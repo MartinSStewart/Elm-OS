@@ -74,9 +74,11 @@ pub const GL_TEXTURE_2D: GLenum = 0x0DE1;
 pub const GL_UNPACK_ALIGNMENT: GLenum = 0x0CF5;
 pub const GL_ALPHA: GLenum = 0x1906;
 pub const GL_RGBA: GLenum = 0x1908;
+pub const GL_LUMINANCE: GLenum = 0x1909;
 pub const GL_TEXTURE_MIN_FILTER: GLenum = 0x2801;
 pub const GL_TEXTURE_MAG_FILTER: GLenum = 0x2800;
 pub const GL_NEAREST: GLint = 0x2600;
+pub const GL_LINEAR: GLint = 0x2601;
 pub const GL_TEXTURE_WRAP_S: GLenum = 0x2802;
 pub const GL_TEXTURE_WRAP_T: GLenum = 0x2803;
 pub const GL_CLAMP_TO_EDGE: GLint = 0x812F;
@@ -104,6 +106,8 @@ extern "C" {
     pub fn glGetUniformLocation(program: GLuint, name: *const c_char) -> GLint;
     pub fn glUniform2f(loc: GLint, x: f32, y: f32);
     pub fn glUniform1i(loc: GLint, x: GLint);
+    pub fn glUniform1f(loc: GLint, x: f32);
+    pub fn glUniform4f(loc: GLint, x: f32, y: f32, z: f32, w: f32);
     pub fn glViewport(x: GLint, y: GLint, w: GLsizei, h: GLsizei);
     pub fn glEnable(cap: GLenum);
     pub fn glBlendFunc(src: GLenum, dst: GLenum);
@@ -119,6 +123,7 @@ extern "C" {
         offset: *const c_void,
     );
     pub fn glGenTextures(n: GLsizei, out: *mut GLuint);
+    pub fn glDeleteTextures(n: GLsizei, textures: *const GLuint);
     pub fn glActiveTexture(unit: GLenum);
     pub fn glBindTexture(target: GLenum, tex: GLuint);
     pub fn glPixelStorei(pname: GLenum, value: GLint);

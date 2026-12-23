@@ -38,7 +38,7 @@ suite =
                     started =
                         StartupSound.init |> StartupSound.booted (Just lastBoot) (Just thisBoot) |> after 0
                 in
-                [ started, after 1000 started, after 1000 started |> after 5000 ]
+                [ started, after 300 started, after 300 started |> after 5000 ]
                     |> List.map (\model -> voiceCount model > 0)
                     |> Expect.equal [ True, True, False ]
             )

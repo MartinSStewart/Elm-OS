@@ -11,6 +11,7 @@ module Calculator exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , press
     , view
@@ -598,17 +599,17 @@ type OutMsg
 
 {-| The window opened: keys go to it.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Calculator.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, TakeFocus )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Calculator.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Calculator.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Calculator.Types.UiId -> Calculator.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
         Calculator.Types.KeyButton key ->
@@ -621,7 +622,7 @@ onClick _ id model =
 {-| The keys of the calculator's buttons press them. Only Backspace repeats. Ctrl+C copies
 the number shown and Ctrl+V types the one on the `clipboard`.
 -}
-onKey : String -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : String -> App.Event Calculator.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey clipboard event { key, repeat } model =
     if event.ctrl then
         case key of
@@ -707,7 +708,14 @@ numberIn text =
         Nothing
 
 
-onTextInput : App.Event -> Calculator.Types.UiId -> String -> Model -> ( Model, OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event Calculator.Types.UiId -> Calculator.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event Calculator.Types.UiId -> Calculator.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 

@@ -8,8 +8,10 @@ Affero General Public License, version 3 or later (licenses/elmboy-LICENSE; see 
 Changed for Elm OS in December 2026: elmboy's modules are merged into this one (each is a section
 below; a name that two of them had got its section's name in front), what only its web page used
 is left out, the RAM's first contents don't come from elm/random, a cartridge has as much RAM as
-its header says, cartridges that rumble work (without rumbling), and the window layer is drawn
-from its own first column, with every line as long as the screen is wide.
+its header says, cartridges that rumble work (without rumbling), the window layer is drawn from
+its own first column, with every line as long as the screen is wide, and the timer and the sound
+channels follow the hardware more closely (the timer's restart value, the divider, the wave
+channel's pitch and sample order, noise that gets louder, short noise, volume changes during a note).
 
 It is written for speed in places, such as the functions that set one field by listing them all.
 
@@ -828,6 +830,48 @@ silence =
     0
 
 
+{-| How many times a channel's timer ran out, given what is left of it. An instruction can take
+longer than the shortest periods, so it can be more than once.
+-}
+timerSteps : Int -> Int -> Int
+timerSteps period left =
+    if left > 0 then
+        0
+
+    else
+        1 + negate left // period
+
+
+{-| What a channel's volume becomes when a game writes to its envelope register while a note
+plays. Music does this to change the volume without starting the note over ("zombie mode"). The
+register's bits change one after the other, and each change can move the volume.
+-}
+volumeAfterEnvelopeWrite : Bool -> Int -> Bool -> Int -> Int
+volumeAfterEnvelopeWrite oldAdd oldPeriod newAdd volume =
+    let
+        adding =
+            if oldAdd then
+                if oldPeriod == 0 then
+                    volume + 1
+
+                else
+                    volume
+
+            else if oldPeriod == 0 then
+                15 - volume
+
+            else
+                14 - volume
+    in
+    Bitwise.and 0x0F
+        (if newAdd then
+            adding
+
+         else
+            16 - adding
+        )
+
+
 
 -- APU NOISECHANNEL
 
@@ -881,22 +925,17 @@ noiseInit =
 noiseClockTimer : Int -> NoiseChannel -> NoiseChannel
 noiseClockTimer cycles channel =
     let
-        triggered =
-            channel.timerCounter - cycles <= 0
+        period =
+            Bitwise.shiftLeftBy channel.clockShift channel.divisor
+
+        steps =
+            timerSteps period (channel.timerCounter - cycles)
 
         timerCounter =
-            if not triggered then
-                channel.timerCounter - cycles
-
-            else
-                Bitwise.shiftLeftBy channel.clockShift channel.divisor + (channel.timerCounter - cycles)
+            channel.timerCounter - cycles + steps * period
 
         ( bits, lastShiftRegisterOutput ) =
-            if triggered then
-                shiftRegister channel.bits channel.width
-
-            else
-                ( channel.bits, channel.lastShiftRegisterOutput )
+            shiftRegisterSteps steps channel.width channel.bits channel.lastShiftRegisterOutput
     in
     setLastShiftRegisterOutputBitsTimerCounter lastShiftRegisterOutput bits timerCounter channel
 
@@ -926,7 +965,7 @@ noiseClockVolumeEnvelope channel =
         volume =
             if triggered && envelopeCounter /= 0 then
                 if channel.envelopeAdd && channel.volume < noiseMaxVolume then
-                    channel.volume - 1
+                    channel.volume + 1
 
                 else if not channel.envelopeAdd && channel.volume > noiseMinVolume then
                     channel.volume - 1
@@ -987,7 +1026,7 @@ noiseWriteNRx2 value channel =
     , clockShift = channel.clockShift
     , divisor = channel.divisor
     , timerCounter = channel.timerCounter
-    , volume = channel.volume
+    , volume = volumeAfterEnvelopeWrite channel.envelopeAdd channel.envelopePeriod envelopeAdd channel.volume
     , lastShiftRegisterOutput = channel.lastShiftRegisterOutput
     , enabled = enabled
     , envelopeStartingVolume = envelopeStartingVolume
@@ -1029,7 +1068,7 @@ noiseWriteNRx3 value channel =
                     96
 
                 _ ->
-                    123
+                    112
 
         widthMode =
             if Bitwise.and bit3Mask value == bit3Mask then
@@ -1151,6 +1190,19 @@ noiseDacEnabled envelopeStartingVolume envelopeAdd =
     envelopeStartingVolume /= 0x00 || envelopeAdd
 
 
+shiftRegisterSteps : Int -> WidthMode -> Int -> Float -> ( Int, Float )
+shiftRegisterSteps steps widthMode bits output =
+    if steps <= 0 then
+        ( bits, output )
+
+    else
+        let
+            ( nextBits, nextOutput ) =
+                shiftRegister bits widthMode
+        in
+        shiftRegisterSteps (steps - 1) widthMode nextBits nextOutput
+
+
 shiftRegister : Int -> WidthMode -> ( Int, Float )
 shiftRegister bits widthMode =
     let
@@ -1173,8 +1225,9 @@ shiftRegister bits widthMode =
                 SevenBit ->
                     bits
                         |> Bitwise.shiftRightZfBy 1
-                        |> Bitwise.and 0xBF
-                        |> Bitwise.or (Bitwise.shiftLeftBy 5 newHighBit)
+                        |> Bitwise.and 0x3FBF
+                        |> Bitwise.or (Bitwise.shiftLeftBy 14 newHighBit)
+                        |> Bitwise.or (Bitwise.shiftLeftBy 6 newHighBit)
 
         generatedSample =
             if bit0 == 0x01 then
@@ -1500,22 +1553,17 @@ pulseInit =
 pulseClockTimer : Int -> PulseChannel -> PulseChannel
 pulseClockTimer cycles channel =
     let
-        triggered =
-            channel.timerValue - cycles <= 0
+        period =
+            (2048 - channel.frequency) * 4
+
+        steps =
+            timerSteps period (channel.timerValue - cycles)
 
         timerValue =
-            if not triggered then
-                channel.timerValue - cycles
-
-            else
-                ((2048 - channel.frequency) * 4) + (channel.timerValue - cycles)
+            channel.timerValue - cycles + steps * period
 
         wavePosition =
-            if triggered then
-                remainderBy 8 (channel.wavePosition + 1)
-
-            else
-                channel.wavePosition
+            remainderBy 8 (channel.wavePosition + steps)
     in
     { dutyCycle = channel.dutyCycle
     , wavePosition = wavePosition
@@ -1565,11 +1613,11 @@ clockSweepUnit channel =
             calculatedFrequency =
                 frequencyCalculation channel.sweepShadowFrequency channel.sweepShift channel.sweepNegate
         in
-        if calculatedFrequency < 2047 && channel.sweepShift /= 0 then
+        if calculatedFrequency <= 2047 && channel.sweepShift /= 0 then
             { dutyCycle = channel.dutyCycle
             , wavePosition = channel.wavePosition
             , volume = channel.volume
-            , enabled = channel.enabled && frequencyCalculation calculatedFrequency channel.sweepShift channel.sweepNegate < 2047
+            , enabled = channel.enabled && frequencyCalculation calculatedFrequency channel.sweepShift channel.sweepNegate <= 2047
             , frequency = calculatedFrequency
             , sweepPeriod = channel.sweepPeriod
             , sweepNegate = channel.sweepNegate
@@ -1587,7 +1635,7 @@ clockSweepUnit channel =
             }
 
         else
-            setEnabledSweepCounter (channel.enabled && calculatedFrequency < 2047) sweepCounter channel
+            setEnabledSweepCounter (channel.enabled && calculatedFrequency <= 2047) sweepCounter channel
 
     else
         setSweepCounter sweepCounter channel
@@ -1641,7 +1689,7 @@ pulseWriteNRx0 : Int -> PulseChannel -> PulseChannel
 pulseWriteNRx0 value channel =
     let
         sweepPeriod =
-            Bitwise.shiftRightZfBy 4 value
+            Bitwise.and 0x07 (Bitwise.shiftRightZfBy 4 value)
 
         sweepNegate =
             Bitwise.and bit3Mask value == bit3Mask
@@ -1696,7 +1744,7 @@ pulseWriteNRx2 value channel =
     in
     { dutyCycle = channel.dutyCycle
     , wavePosition = channel.wavePosition
-    , volume = channel.volume
+    , volume = volumeAfterEnvelopeWrite channel.envelopeAdd channel.envelopePeriod envelopeAdd channel.volume
     , enabled = enabled
     , frequency = channel.frequency
     , sweepPeriod = channel.sweepPeriod
@@ -1744,11 +1792,8 @@ pulseWriteNRx4 value channel =
         , wavePosition = 0
         , volume = channel.envelopeStartingVolume
         , enabled =
-            if channel.sweepShift /= 0 then
-                frequencyCalculation frequency channel.sweepShift channel.sweepNegate < 2047
-
-            else
-                pulseDacEnabled channel.envelopeStartingVolume channel.envelopeAdd
+            pulseDacEnabled channel.envelopeStartingVolume channel.envelopeAdd
+                && (channel.sweepShift == 0 || frequencyCalculation frequency channel.sweepShift channel.sweepNegate <= 2047)
         , frequency = frequency
         , sweepPeriod = channel.sweepPeriod
         , sweepNegate = channel.sweepNegate
@@ -2090,22 +2135,17 @@ waveInit =
 waveClockTimer : Int -> WaveChannel -> WaveChannel
 waveClockTimer cycles channel =
     let
-        triggered =
-            channel.timerValue - cycles <= 0
+        period =
+            (2048 - channel.frequency) * 2
+
+        steps =
+            timerSteps period (channel.timerValue - cycles)
 
         timerValue =
-            if not triggered then
-                channel.timerValue - cycles
-
-            else
-                ((2048 - channel.frequency) * 4) + (channel.timerValue - cycles)
+            channel.timerValue - cycles + steps * period
 
         wavePosition =
-            if triggered then
-                remainderBy sampleCount (channel.wavePosition + 1)
-
-            else
-                channel.wavePosition
+            remainderBy sampleCount (channel.wavePosition + steps)
     in
     setWavePositionTimerValue wavePosition timerValue channel
 
@@ -2122,7 +2162,7 @@ waveClockLengthCounter channel =
 waveSample : WaveChannel -> Float
 waveSample channel =
     if channel.enabled && channel.dacPower then
-        (toFloat channel.volume * (1 / 15)) * sampleFromWaveRam channel.wavePosition channel.waveRam
+        (toFloat channel.volume * (1 / 16)) * sampleFromWaveRam channel.wavePosition channel.waveRam
 
     else
         silence
@@ -2220,7 +2260,7 @@ waveWriteNRx4 value channel =
         { waveRam = channel.waveRam
         , frequency = frequency
         , wavePosition = 0
-        , timerValue = (2048 - frequency) * 4
+        , timerValue = (2048 - frequency) * 2
         , dacPower = channel.dacPower
         , enabled = channel.dacPower
         , volume = channel.volume
@@ -2310,12 +2350,12 @@ sampleFromWaveRam index ram =
 
         rawSample =
             if remainderBy 2 sanitizedIndex == 0 then
-                Bitwise.and 0x0F byte
+                Bitwise.shiftRightZfBy 4 byte
 
             else
-                Bitwise.shiftRightZfBy 4 byte
+                Bitwise.and 0x0F byte
     in
-    toFloat rawSample * (1 / 15)
+    toFloat rawSample * (2 / 15) - 1
 
 
 sampleCount : Int
@@ -2325,7 +2365,7 @@ sampleCount =
 
 waveMaxVolume : Int
 waveMaxVolume =
-    15
+    16
 
 
 
@@ -2743,30 +2783,55 @@ writeNR52 value apu =
         powerOn =
             Bitwise.and bit7Mask value == bit7Mask
     in
-    { channel1 = pulseReset apu.channel1
-    , channel2 = pulseReset apu.channel2
-    , channel3 = waveReset apu.channel3
-    , channel4 = noiseReset apu.channel4
+    if powerOn then
+        -- Only turning the sound off resets it: games also write this while it is on.
+        setPowerOn apu
+
+    else
+        { channel1 = pulseReset apu.channel1
+        , channel2 = pulseReset apu.channel2
+        , channel3 = waveReset apu.channel3
+        , channel4 = noiseReset apu.channel4
+        , sampleBuffer = apu.sampleBuffer
+        , cycleAccumulator = apu.cycleAccumulator
+        , frameSequencerCounter = apu.frameSequencerCounter
+        , frameSequence = apu.frameSequence
+        , enabled = apu.enabled
+        , powerOn = False
+        , leftVolume = 0
+        , rightVolume = 0
+        , vinLeftEnable = False
+        , vinRightEnable = False
+        , enabledChannels =
+            { channel1Left = False
+            , channel2Left = False
+            , channel3Left = False
+            , channel4Left = False
+            , channel1Right = False
+            , channel2Right = False
+            , channel3Right = False
+            , channel4Right = False
+            }
+        }
+
+
+setPowerOn : APU -> APU
+setPowerOn apu =
+    { channel1 = apu.channel1
+    , channel2 = apu.channel2
+    , channel3 = apu.channel3
+    , channel4 = apu.channel4
     , sampleBuffer = apu.sampleBuffer
     , cycleAccumulator = apu.cycleAccumulator
     , frameSequencerCounter = apu.frameSequencerCounter
     , frameSequence = apu.frameSequence
     , enabled = apu.enabled
-    , powerOn = powerOn
-    , leftVolume = 0
-    , rightVolume = 0
-    , vinLeftEnable = False
-    , vinRightEnable = False
-    , enabledChannels =
-        { channel1Left = False
-        , channel2Left = False
-        , channel3Left = False
-        , channel4Left = False
-        , channel1Right = False
-        , channel2Right = False
-        , channel3Right = False
-        , channel4Right = False
-        }
+    , powerOn = True
+    , leftVolume = apu.leftVolume
+    , rightVolume = apu.rightVolume
+    , vinLeftEnable = apu.vinLeftEnable
+    , vinRightEnable = apu.vinRightEnable
+    , enabledChannels = apu.enabledChannels
     }
 
 
@@ -5789,8 +5854,8 @@ timerEmulate cycles timer =
 
 readDivider : Timer -> Int
 readDivider timer =
-    -- Internally, div is 16-bit wide. But only the least significant byte is exposed.
-    Bitwise.and 0xFF timer.divider
+    -- Internally, div is 16-bit wide. But only the most significant byte is exposed.
+    Bitwise.shiftRightZfBy 8 timer.divider
 
 
 readTac : Timer -> Int
@@ -5862,8 +5927,8 @@ writeTma : Int -> Timer -> Timer
 writeTma value timer =
     { divider = timer.divider
     , tac = timer.tac
-    , tima = value
-    , tma = timer.tma
+    , tima = timer.tima
+    , tma = value
     , triggeredInterrupt = timer.triggeredInterrupt
     }
 

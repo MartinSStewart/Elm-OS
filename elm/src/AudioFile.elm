@@ -1,6 +1,6 @@
 module AudioFile exposing
-    ( AudioFile, isSoundFile, fromBytes, duration
-    , id, sampleRate, channels, sampleCount, encode, decode
+    ( AudioFile, isSoundFile, fromBytes, fromTrack, duration
+    , contentId, id, sampleRate, channels, sampleCount, encode, decode
     , Decoder, blockAt, decoderAt, nextBlock
     )
 
@@ -11,22 +11,23 @@ all at once: a song's samples take ten times the memory of its file.
 to play it from any moment. Keep the AudioFile in the Model: its bytes are LargeData, so
 they stay on the disk.
 
-@docs AudioFile, isSoundFile, fromBytes, duration
+@docs AudioFile, isSoundFile, fromBytes, fromTrack, duration
 
 
 # For Audio.elm and the audio process
 
-@docs id, sampleRate, channels, sampleCount, encode, decode
+@docs contentId, id, sampleRate, channels, sampleCount, encode, decode
 
 
 # Decoding
 
-A file is decoded in blocks (an MP3's frames), each a number of samples of every channel.
+A file is decoded in blocks (its frames), each a number of samples of every channel.
 
 @docs Decoder, blockAt, decoderAt, nextBlock
 
 -}
 
+import Aac
 import ByteWords
 import Bytes exposing (Bytes)
 import Bytes.Decode
@@ -35,6 +36,7 @@ import Duration exposing (Duration)
 import FlatArray exposing (FlatArray)
 import LargeData exposing (LargeData)
 import Mp3
+import Mp4
 import Postcard
 import Wire
 
@@ -51,10 +53,25 @@ type AudioFile
 
 type Format
     = Mp3Format Mp3.Info
+    | AacFormat AacTrack
+
+
+{-| The AAC sound of an MP4 file.
+-}
+type alias AacTrack =
+    { info : Aac.Info
+    , -- As `Mp3.Info`'s: the samples to leave out at the start, and how many there are after them.
+      skip : Int
+    , samples : Int
+    , frames : Int
+    , -- Where each frame is (Mp4.sampleAt)
+      table : LargeData Bytes
+    }
 
 
 {-| Whether some bytes start as a sound file does: with an ID3 tag (the song's name and so on)
-or an MP3 frame. Text and pictures don't. `fromBytes` is the real check.
+or an MP3 frame, or as an MP4 file, which can have only a video too. Text and pictures don't. `fromBytes` is the
+real check.
 -}
 isSoundFile : LargeData Bytes -> Bool
 isSoundFile bytes =
@@ -67,17 +84,64 @@ isSoundFile bytes =
             second >= 0xE0 && modBy 32 second // 8 /= 1 && modBy 8 second // 2 == 1
 
         _ ->
-            False
+            Mp4.isMp4 bytes
 
 
-{-| Checks a sound file: an MP3, so far. This goes through all of it, without decoding it,
+{-| Checks a sound file: an MP3, or an MP4 (`.m4a`, `.mp4`) with AAC sound. This goes through all of it, without decoding it,
 which takes some milliseconds for a song. The error says what is wrong with it, as in "it isn't an MP3
 file".
 -}
 fromBytes : LargeData Bytes -> Result String AudioFile
 fromBytes bytes =
-    Mp3.info (read bytes)
-        |> Result.map (\info -> AudioFile { id = contentId bytes, bytes = bytes, format = Mp3Format info })
+    if Mp4.isMp4 bytes then
+        Mp4.tracks bytes
+            |> Result.andThen (\tracks -> tracks.audio |> Maybe.withDefault (Err "it has no sound"))
+            |> Result.andThen (fromTrack bytes)
+
+    else
+        Mp3.info (read bytes)
+            |> Result.map (\info -> AudioFile { id = contentId bytes, bytes = bytes, format = Mp3Format info })
+
+
+{-| The sound of an MP4 file, which `Mp4.tracks` found in it.
+-}
+fromTrack : LargeData Bytes -> Mp4.AudioTrack -> Result String AudioFile
+fromTrack bytes track =
+    Aac.info track.config
+        |> Result.andThen
+            (\info ->
+                let
+                    all : Int
+                    all =
+                        track.sampleCount * Aac.samplesPerFrame
+
+                    toSamples : Duration -> Int
+                    toSamples time =
+                        round (Duration.inSeconds time * toFloat info.sampleRate)
+
+                    skip : Int
+                    skip =
+                        clamp 0 all (toSamples track.start)
+                in
+                if all == 0 then
+                    Err "its sound is empty"
+
+                else
+                    Ok
+                        (AudioFile
+                            { id = contentId bytes
+                            , bytes = bytes
+                            , format =
+                                AacFormat
+                                    { info = info
+                                    , skip = skip
+                                    , samples = clamp 0 (all - skip) (toSamples track.duration)
+                                    , frames = track.sampleCount
+                                    , table = track.table
+                                    }
+                            }
+                        )
+            )
 
 
 read : LargeData Bytes -> Mp3.Read
@@ -124,12 +188,18 @@ sampleRate (AudioFile file) =
         Mp3Format info ->
             info.sampleRate
 
+        AacFormat track ->
+            track.info.sampleRate
+
 
 channels : AudioFile -> Int
 channels (AudioFile file) =
     case file.format of
         Mp3Format info ->
             info.channels
+
+        AacFormat track ->
+            track.info.channels
 
 
 {-| How many samples each channel has.
@@ -139,6 +209,9 @@ sampleCount (AudioFile file) =
     case file.format of
         Mp3Format info ->
             info.samples
+
+        AacFormat track ->
+            track.samples
 
 
 
@@ -153,15 +226,10 @@ encode : { onDisk : Bool } -> AudioFile -> Bytes.Encode.Encoder
 encode { onDisk } (AudioFile file) =
     Bytes.Encode.sequence
         [ Postcard.unsigned file.id
-        , if onDisk then
-            -- Format 0 is a file that every version reads the same way, as the host's.
-            Postcard.variant 1 [ Postcard.string (LargeData.store bytesType 0 (\bytes -> Bytes.Encode.encode (Wire.encodeBytes bytes)) Wire.decodeBytes file.bytes) ]
-
-          else
-            Postcard.variant 0 [ Postcard.bytes (LargeData.get file.bytes) ]
+        , encodeLarge onDisk file.bytes
         , case file.format of
             Mp3Format info ->
-                Bytes.Encode.sequence
+                Postcard.variant 0
                     [ Postcard.unsigned info.sampleRate
                     , Postcard.unsigned info.channels
                     , Postcard.unsigned info.frames
@@ -169,7 +237,41 @@ encode { onDisk } (AudioFile file) =
                     , Postcard.unsigned info.samples
                     , Postcard.list Postcard.unsigned info.seekPoints
                     ]
+
+            AacFormat track ->
+                Postcard.variant 1
+                    [ Postcard.unsigned track.info.sampleRate
+                    , Postcard.unsigned track.info.channels
+                    , Postcard.unsigned track.info.rate
+                    , Postcard.unsigned track.skip
+                    , Postcard.unsigned track.samples
+                    , Postcard.unsigned track.frames
+                    , encodeLarge onDisk track.table
+                    ]
         ]
+
+
+encodeLarge : Bool -> LargeData Bytes -> Bytes.Encode.Encoder
+encodeLarge onDisk large =
+    if onDisk then
+        -- Format 0 is a file that every version reads the same way, as the host's.
+        Postcard.variant 1 [ Postcard.string (LargeData.store bytesType 0 (\bytes -> Bytes.Encode.encode (Wire.encodeBytes bytes)) Wire.decodeBytes large) ]
+
+    else
+        Postcard.variant 0 [ Postcard.bytes (LargeData.get large) ]
+
+
+decodeLarge : Bytes.Decode.Decoder (Maybe (LargeData Bytes))
+decodeLarge =
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
+            (\tag ->
+                if tag == 1 then
+                    Bytes.Decode.map (LargeData.stored { typeName = bytesType, current = True } (Bytes.Decode.decode Wire.decodeBytes)) Postcard.decodeString
+
+                else
+                    Bytes.Decode.map (\bytes -> Just (LargeData.set bytes)) Postcard.decodeBytes
+            )
 
 
 {-| What `encode` wrote; Nothing when the file isn't on the disk.
@@ -177,24 +279,29 @@ encode { onDisk } (AudioFile file) =
 decode : Bytes.Decode.Decoder (Maybe AudioFile)
 decode =
     Bytes.Decode.map3
-        (\fileId bytes info -> Maybe.map (\found -> AudioFile { id = fileId, bytes = found, format = Mp3Format info }) bytes)
+        (\fileId bytes format -> Maybe.map2 (\foundBytes foundFormat -> AudioFile { id = fileId, bytes = foundBytes, format = foundFormat }) bytes format)
         Postcard.decodeUnsigned
+        decodeLarge
         (Postcard.decodeUnsigned
             |> Bytes.Decode.andThen
                 (\tag ->
-                    if tag == 1 then
-                        Bytes.Decode.map (LargeData.stored { typeName = bytesType, current = True } (Bytes.Decode.decode Wire.decodeBytes)) Postcard.decodeString
+                    if tag == 0 then
+                        Bytes.Decode.map5 (\rate channelCount frames skip ( samples, seekPoints ) -> Just (Mp3Format (Mp3.Info rate channelCount frames skip samples seekPoints)))
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            (Postcard.decodeTuple Postcard.decodeUnsigned (Postcard.decodeList Postcard.decodeUnsigned))
 
                     else
-                        Bytes.Decode.map (\bytes -> Just (LargeData.set bytes)) Postcard.decodeBytes
+                        Bytes.Decode.map5
+                            (\info skip samples frames table -> Maybe.map (\found -> AacFormat { info = info, skip = skip, samples = samples, frames = frames, table = found }) table)
+                            (Bytes.Decode.map3 Aac.Info Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeUnsigned)
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            decodeLarge
                 )
-        )
-        (Bytes.Decode.map5 (\rate channelCount frames skip ( samples, seekPoints ) -> Mp3.Info rate channelCount frames skip samples seekPoints)
-            Postcard.decodeUnsigned
-            Postcard.decodeUnsigned
-            Postcard.decodeUnsigned
-            Postcard.decodeUnsigned
-            (Postcard.decodeTuple Postcard.decodeUnsigned (Postcard.decodeList Postcard.decodeUnsigned))
         )
 
 
@@ -211,6 +318,8 @@ bytesType =
 
 type Decoder
     = Mp3Decoder Mp3.Decoder
+      -- The frame it decodes next, and what the one before left for it.
+    | AacDecoder Int Aac.State
 
 
 {-| The block a sample is in, and where in it.
@@ -226,6 +335,9 @@ blockAt sample (AudioFile file) =
             in
             { block = (sample + info.skip) // size, index = modBy size (sample + info.skip) }
 
+        AacFormat track ->
+            { block = (sample + track.skip) // Aac.samplesPerFrame, index = modBy Aac.samplesPerFrame (sample + track.skip) }
+
 
 {-| A decoder whose next block is this one.
 -}
@@ -235,10 +347,49 @@ decoderAt block (AudioFile file) =
         Mp3Format info ->
             Mp3Decoder (Mp3.startAt (read file.bytes) info block)
 
+        AacFormat track ->
+            -- The end of the frame before it is in it.
+            if block == 0 then
+                AacDecoder 0 Aac.silent
+
+            else
+                AacDecoder block (Aac.decodeFrame track.info (block - 1) (aacFrame file.bytes track (block - 1)) Aac.silent |> Tuple.second)
+
+
+aacFrame : LargeData Bytes -> AacTrack -> Int -> Bytes
+aacFrame bytes track index =
+    case Mp4.sampleAt index track.table of
+        Just { offset, size } ->
+            LargeData.slice offset (offset + size) bytes
+
+        Nothing ->
+            LargeData.slice 0 0 bytes
+
 
 {-| The next block's samples (from -1 to 1, the channels interleaved), and the decoder after
 it; Nothing at the end of the file.
 -}
 nextBlock : AudioFile -> Decoder -> Maybe ( FlatArray Float, Decoder )
-nextBlock (AudioFile file) (Mp3Decoder decoder) =
-    Mp3.next (read file.bytes) decoder |> Maybe.map (Tuple.mapSecond Mp3Decoder)
+nextBlock (AudioFile file) decoder =
+    case file.format of
+        Mp3Format _ ->
+            case decoder of
+                Mp3Decoder mp3 ->
+                    Mp3.next (read file.bytes) mp3 |> Maybe.map (Tuple.mapSecond Mp3Decoder)
+
+                AacDecoder _ _ ->
+                    Nothing
+
+        AacFormat track ->
+            case decoder of
+                AacDecoder index state ->
+                    if index >= track.frames then
+                        Nothing
+
+                    else
+                        Aac.decodeFrame track.info index (aacFrame file.bytes track index) state
+                            |> Tuple.mapSecond (AacDecoder (index + 1))
+                            |> Just
+
+                Mp3Decoder _ ->
+                    Nothing

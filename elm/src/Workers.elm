@@ -13,10 +13,11 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 
 -}
 
+import AesGcm
 import Bytes exposing (Bytes)
+import Chess.Bot
+import Chess.Rules
 import LargeData exposing (LargeData)
-import Lichess.Bot
-import Lichess.Chess
 import TypeCheck.Run
 import WebViewer.Picture
 
@@ -26,23 +27,30 @@ type Job
       SelfTest (List Int)
       -- The Code app's type check of one module (TypeCheck.elm).
     | TypeCheck TypeCheck.Run.Job
+      -- The code rules (Rules.Config), over what they collected from modules (TypeCheck.elm).
+    | TypeCheckRules TypeCheck.Run.RulesJob
       -- A picture an app fetched (a PNG, JPEG or WebP file), to decode and shrink to at most
       -- this many pixels across and down: the HTTP body's handle, so the bytes stay in
       -- their file rather than in the Model.
     | DecodePicture Int (LargeData Bytes)
       -- A picture being saved (SavedPictures.elm), to decode and read what it says about itself.
     | StudyPicture (LargeData Bytes)
+      -- An encrypted picture (at-chat's end-to-end encrypted direct messages): AES-256-GCM
+      -- with this key, then decoded as DecodePicture does. (Named to come after SelfTest,
+      -- whose number host/protocol/examples.json holds.)
+    | UnlockPicture Int Bytes (LargeData Bytes)
       -- The computer's next move in a chess game. (Named to come last in the alphabet, as
       -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
-    | WorkOutChessMove Lichess.Bot.Job
+    | WorkOutChessMove Chess.Bot.Job
 
 
 type Answer
     = SelfTestDone { count : Int, sum : Int }
     | TypeChecked TypeCheck.Run.Checked
+    | TypeCheckedRules TypeCheck.Run.RulesChecked
     | PictureDecoded (Result String WebViewer.Picture.Picture)
     | StudiedPicture (Result String WebViewer.Picture.Studied)
-    | ChessMoved (Maybe Lichess.Chess.Move)
+    | ChessMoved (Maybe Chess.Rules.Move)
 
 
 run : Job -> Answer
@@ -54,11 +62,22 @@ run job =
         TypeCheck check ->
             TypeChecked (TypeCheck.Run.check check)
 
+        TypeCheckRules rules ->
+            TypeCheckedRules (TypeCheck.Run.checkRules rules)
+
         DecodePicture limit body ->
             PictureDecoded (WebViewer.Picture.decode limit (LargeData.get body))
 
         StudyPicture body ->
             StudiedPicture (WebViewer.Picture.study (LargeData.get body))
 
+        UnlockPicture limit key body ->
+            case AesGcm.key key |> Maybe.andThen (\aes -> AesGcm.decrypt aes (LargeData.get body)) of
+                Just plain ->
+                    PictureDecoded (WebViewer.Picture.decode limit plain)
+
+                Nothing ->
+                    PictureDecoded (Err "This picture couldn't be decrypted.")
+
         WorkOutChessMove chess ->
-            ChessMoved (Lichess.Bot.choose chess)
+            ChessMoved (Chess.Bot.choose chess)

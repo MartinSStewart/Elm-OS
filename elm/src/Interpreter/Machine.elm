@@ -1,0 +1,853 @@
+module Interpreter.Machine exposing (Call, Key, Machine, Opened, State, Status(..), advance, call, canOpen, keyOf, open)
+
+{-| Runs Elm code a little at a time. What it is doing is a value, as everything in Elm, so it can
+do some steps for each frame, and the rest of Elm OS keeps running meanwhile.
+-}
+
+import Dict exposing (Dict)
+import Interpreter.Native
+import Interpreter.Program
+import Interpreter.Types
+
+
+type alias Machine =
+    { program : Interpreter.Program.Program
+    , status : Status
+    , steps : Int
+    , opened : Opened
+
+    -- The code whose expressions are looked at: the function's of `open`.
+    , home : Maybe Interpreter.Types.Code
+    }
+
+
+type Status
+    = Running State
+    | Finished Interpreter.Types.Value
+      -- Why it can't go on
+    | Stuck String
+
+
+{-| A function and what it is called with.
+-}
+type alias Call =
+    { function : Interpreter.Types.Value, arguments : List Interpreter.Types.Value }
+
+
+{-| An expression by where it is in its module's text.
+-}
+type alias Key =
+    ( ( Int, Int ), ( Int, Int ) )
+
+
+{-| What was seen of the call that is looked at. A function written inside it has the values of its first call.
+-}
+type alias Opened =
+    { values : Dict Key Interpreter.Types.Value
+
+    -- The calls it makes, by where the function called is.
+    , calls : Dict Key Call
+
+    -- The calls of each function written inside it, such as the one it gives `List.map`: the last first.
+    , inner : Dict Key (List Call)
+    }
+
+
+type State
+    = Evaluate Interpreter.Types.Expression Interpreter.Types.Scope Next
+    | Give Interpreter.Types.Value Next
+    | Apply Interpreter.Types.Value (List Interpreter.Types.Value) Next
+    | Paused Pause
+
+
+{-| What to do with a value once there is one.
+-}
+type Next
+    = Done
+    | Note Key Next
+    | ArgumentsOf (List Interpreter.Types.Expression) Interpreter.Types.Scope Key Next
+    | ArgumentsLeft Interpreter.Types.Value (List Interpreter.Types.Expression) Interpreter.Types.Scope (List Interpreter.Types.Value) Key Next
+    | ApplyRest (List Interpreter.Types.Value) Next
+      -- The same after a body that is looked at, which gave a function: what its last call is called with.
+    | ApplyRestSeen Interpreter.Types.Expression (List Interpreter.Types.Value) Next
+    | OperatorRight Interpreter.Types.Native Interpreter.Types.Expression Interpreter.Types.Scope Next
+    | OperatorBoth Interpreter.Types.Native Interpreter.Types.Value Next
+    | AndRight Interpreter.Types.Expression Interpreter.Types.Scope Next
+    | OrRight Interpreter.Types.Expression Interpreter.Types.Scope Next
+    | Branch Interpreter.Types.Expression Interpreter.Types.Expression Interpreter.Types.Scope Next
+    | Bind Interpreter.Types.Pattern (List Interpreter.Types.LetPart) Interpreter.Types.Expression Interpreter.Types.Scope Next
+    | Match (List ( Interpreter.Types.Pattern, Interpreter.Types.Expression )) Interpreter.Types.Scope Next
+    | FieldOf String Next
+    | UpdateFields (List ( String, Interpreter.Types.Expression )) Interpreter.Types.Scope Next
+    | FieldsLeft (Dict String Interpreter.Types.Value) String (List ( String, Interpreter.Types.Expression )) Interpreter.Types.Scope Next
+    | ItemsLeft IsList (List Interpreter.Types.Expression) Interpreter.Types.Scope (List Interpreter.Types.Value) Next
+    | KeepGlobal String Next
+
+
+type IsList
+    = IsList
+    | IsTuple
+
+
+{-| Why `run` stopped: something that is kept outside of it.
+-}
+type Pause
+    = OutOfSteps State
+    | NeedsGlobal String String Next
+    | StoreGlobal String Interpreter.Types.Value Next
+    | SawValue Key Interpreter.Types.Value Next
+    | SawCall Key Interpreter.Types.Value (List Interpreter.Types.Value) Next
+    | SawRest Interpreter.Types.Expression Interpreter.Types.Value (List Interpreter.Types.Value) Next
+    | SawInner Interpreter.Types.Code Interpreter.Types.Value (List Interpreter.Types.Value) Next
+    | Ended Interpreter.Types.Value
+    | Failed String
+
+
+nothingSeen : Opened
+nothingSeen =
+    { values = Dict.empty, calls = Dict.empty, inner = Dict.empty }
+
+
+{-| Runs the call, without keeping what it sees.
+-}
+call : Interpreter.Program.Program -> Call -> Machine
+call program { function, arguments } =
+    { program = program, status = Running (Apply function arguments Done), steps = 0, opened = nothingSeen, home = Nothing }
+
+
+{-| Runs the call, keeping the value of each expression in the function.
+-}
+open : Interpreter.Program.Program -> Call -> Machine
+open program { function, arguments } =
+    { program = program
+    , status =
+        case invoke True function arguments Done of
+            Ok state ->
+                Running state
+
+            Err problem ->
+                Stuck problem
+    , steps = 0
+    , opened = nothingSeen
+    , home =
+        case function of
+            Interpreter.Types.Function (Interpreter.Types.Closure { code }) _ ->
+                Just code
+
+            _ ->
+                Nothing
+    }
+
+
+{-| Whether there is Elm code to look at: not for a kernel function, or one that needs more arguments.
+-}
+canOpen : Call -> Bool
+canOpen { function, arguments } =
+    case function of
+        Interpreter.Types.Function (Interpreter.Types.Closure { code }) had ->
+            List.length had + List.length arguments >= List.length code.parameters
+
+        _ ->
+            False
+
+
+{-| At most this many steps further. Stops early after reading a module.
+-}
+advance : Int -> Machine -> Machine
+advance budget machine =
+    case machine.status of
+        Running state ->
+            let
+                ( left, pause ) =
+                    run machine.program.globals budget state
+
+                after : Machine
+                after =
+                    { machine | steps = machine.steps + budget - left }
+
+                opened : Opened
+                opened =
+                    machine.opened
+            in
+            case pause of
+                OutOfSteps next ->
+                    { after | status = Running next }
+
+                NeedsGlobal module_ name next ->
+                    let
+                        -- Reading a big module takes a frame's time by itself.
+                        leftAfter : Interpreter.Program.Program -> Int
+                        leftAfter program =
+                            if Dict.size program.modules > Dict.size machine.program.modules then
+                                0
+
+                            else
+                                left
+                    in
+                    case Interpreter.Program.global module_ name machine.program of
+                        Interpreter.Program.Known program value ->
+                            advance (leftAfter program) { after | program = program, status = Running (Give value next) }
+
+                        Interpreter.Program.ToEvaluate program body ->
+                            advance (leftAfter program)
+                                { after
+                                    | program = program
+                                    , status = Running (Evaluate body { locals = Dict.empty, isOpened = False } (KeepGlobal (module_ ++ "." ++ name) next))
+                                }
+
+                        Interpreter.Program.Missing problem ->
+                            { after | status = Stuck problem }
+
+                StoreGlobal name value next ->
+                    advance left { after | program = Interpreter.Program.store name value machine.program, status = Running (Give value next) }
+
+                SawValue key value next ->
+                    advance left { after | opened = { opened | values = Dict.insert key value opened.values }, status = Running (Give value next) }
+
+                SawCall key function arguments next ->
+                    advance left
+                        { after
+                            | opened = { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
+                            , status = Running (Apply function arguments next)
+                        }
+
+                SawRest body function arguments next ->
+                    advance left
+                        { after
+                            | opened =
+                                case lastCall opened.values body of
+                                    Just key ->
+                                        { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
+
+                                    Nothing ->
+                                        opened
+                            , status = Running (Apply function arguments next)
+                        }
+
+                SawInner code function arguments next ->
+                    let
+                        key : Key
+                        key =
+                            keyOf code.body.region
+
+                        isHere : Bool
+                        isHere =
+                            Maybe.map (isInside code) machine.home |> Maybe.withDefault False
+                    in
+                    advance left
+                        { after
+                            | opened =
+                                if isHere then
+                                    { opened
+                                        | inner =
+                                            Dict.update key
+                                                (\calls -> Just ({ function = function, arguments = arguments } :: List.take 999 (Maybe.withDefault [] calls)))
+                                                opened.inner
+                                    }
+
+                                else
+                                    opened
+                            , status =
+                                -- The values in it are kept for its first call.
+                                invoke (isHere && canOpen { function = function, arguments = arguments } && not (Dict.member key opened.inner)) function arguments next
+                                    |> applied
+                                    |> Running
+                        }
+
+                Ended value ->
+                    { after | status = Finished value }
+
+                Failed problem ->
+                    { after | status = Stuck problem }
+
+        Finished _ ->
+            machine
+
+        Stuck _ ->
+            machine
+
+
+keyOf : Interpreter.Types.Region -> Key
+keyOf { row, column, endRow, endColumn } =
+    ( ( row, column ), ( endRow, endColumn ) )
+
+
+run : Dict String Interpreter.Types.Value -> Int -> State -> ( Int, Pause )
+run globals left state =
+    case state of
+        Paused pause ->
+            ( left, pause )
+
+        _ ->
+            if left <= 0 then
+                ( 0, OutOfSteps state )
+
+            else
+                run globals (left - 1) (step globals state)
+
+
+step : Dict String Interpreter.Types.Value -> State -> State
+step globals state =
+    case state of
+        Evaluate { region, node } scope next ->
+            evaluate globals
+                node
+                scope
+                (if scope.isOpened then
+                    Note (keyOf region) next
+
+                 else
+                    next
+                )
+
+        Give value next ->
+            give value next
+
+        Apply function arguments next ->
+            case tracedBody function of
+                Just code ->
+                    Paused (SawInner code function arguments next)
+
+                Nothing ->
+                    applied (invoke False function arguments next)
+
+        Paused _ ->
+            state
+
+
+applied : Result String State -> State
+applied result =
+    case result of
+        Ok state ->
+            state
+
+        Err problem ->
+            Paused (Failed problem)
+
+
+{-| Whether the first is written inside the second.
+-}
+isInside : Interpreter.Types.Code -> Interpreter.Types.Code -> Bool
+isInside inner outer =
+    let
+        place : Interpreter.Types.Region
+        place =
+            inner.body.region
+
+        around : Interpreter.Types.Region
+        around =
+            outer.body.region
+    in
+    (inner.module_ == outer.module_)
+        && (( place.row, place.column ) >= ( around.row, around.column ))
+        && (( place.endRow, place.endColumn ) <= ( around.endRow, around.endColumn ))
+
+
+{-| Where the function is that the expression ended with calling, or that it is.
+-}
+lastCall : Dict Key Interpreter.Types.Value -> Interpreter.Types.Expression -> Maybe Key
+lastCall seen expression =
+    let
+        firstThatRan : List Interpreter.Types.Expression -> Maybe Key
+        firstThatRan branches =
+            List.filter (\branch -> Dict.member (keyOf branch.region) seen) branches
+                |> List.head
+                |> Maybe.andThen (lastCall seen)
+    in
+    case expression.node of
+        Interpreter.Types.Call called _ ->
+            Just (keyOf called.region)
+
+        Interpreter.Types.Let _ body ->
+            lastCall seen body
+
+        Interpreter.Types.If _ then_ else_ ->
+            firstThatRan [ then_, else_ ]
+
+        Interpreter.Types.Case _ branches ->
+            firstThatRan (List.map Tuple.second branches)
+
+        _ ->
+            Just (keyOf expression.region)
+
+
+{-| The code of a function that was made in a call that was looked at: this one, or one around it.
+-}
+tracedBody : Interpreter.Types.Value -> Maybe Interpreter.Types.Code
+tracedBody function =
+    case function of
+        Interpreter.Types.Function (Interpreter.Types.Closure { scope, code }) _ ->
+            if scope.isOpened then
+                Just code
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+evaluate : Dict String Interpreter.Types.Value -> Interpreter.Types.Node -> Interpreter.Types.Scope -> Next -> State
+evaluate globals node scope next =
+    case node of
+        Interpreter.Types.Literal value ->
+            Give value next
+
+        Interpreter.Types.Local name ->
+            case Dict.get name scope.locals of
+                Just value ->
+                    Give value next
+
+                Nothing ->
+                    Paused (Failed ("There's no value for " ++ name))
+
+        Interpreter.Types.Global module_ name ->
+            case Dict.get (module_ ++ "." ++ name) globals of
+                Just value ->
+                    Give value next
+
+                Nothing ->
+                    Paused (NeedsGlobal module_ name next)
+
+        Interpreter.Types.Lambda code ->
+            Give (Interpreter.Types.Function (Interpreter.Types.Closure { name = "", code = code, scope = scope, siblings = [] }) []) next
+
+        Interpreter.Types.Call called arguments ->
+            Evaluate called
+                (if isName called then
+                    -- The call says it.
+                    { scope | isOpened = False }
+
+                 else
+                    scope
+                )
+                (ArgumentsOf arguments scope (keyOf called.region) next)
+
+        Interpreter.Types.Operator native first second ->
+            Evaluate first scope (OperatorRight native second scope next)
+
+        Interpreter.Types.And first second ->
+            Evaluate first scope (AndRight second scope next)
+
+        Interpreter.Types.Or first second ->
+            Evaluate first scope (OrRight second scope next)
+
+        Interpreter.Types.If condition then_ else_ ->
+            Evaluate condition scope (Branch then_ else_ scope next)
+
+        Interpreter.Types.Let parts body ->
+            letNext parts body scope next
+
+        Interpreter.Types.Case value branches ->
+            Evaluate value scope (Match branches scope next)
+
+        Interpreter.Types.Access record field ->
+            Evaluate record scope (FieldOf field next)
+
+        Interpreter.Types.Update record fields ->
+            Evaluate record scope (UpdateFields fields scope next)
+
+        Interpreter.Types.RecordOf fields ->
+            fieldsNext Dict.empty fields scope next
+
+        Interpreter.Types.TupleOf items ->
+            itemsNext IsTuple items scope [] next
+
+        Interpreter.Types.ListOf items ->
+            itemsNext IsList items scope [] next
+
+        Interpreter.Types.Broken what ->
+            Paused (Failed ("The debugger can't run " ++ what))
+
+
+isName : Interpreter.Types.Expression -> Bool
+isName expression =
+    case expression.node of
+        Interpreter.Types.Global _ _ ->
+            True
+
+        Interpreter.Types.Local _ ->
+            True
+
+        _ ->
+            False
+
+
+letNext : List Interpreter.Types.LetPart -> Interpreter.Types.Expression -> Interpreter.Types.Scope -> Next -> State
+letNext parts body scope next =
+    case parts of
+        (Interpreter.Types.LetValue pattern value) :: rest ->
+            Evaluate value scope (Bind pattern rest body scope next)
+
+        (Interpreter.Types.LetFunctions functions) :: rest ->
+            letNext rest body { scope | locals = withSiblings functions scope } next
+
+        [] ->
+            Evaluate body scope next
+
+
+withSiblings : List ( String, Interpreter.Types.Code ) -> Interpreter.Types.Scope -> Dict String Interpreter.Types.Value
+withSiblings siblings scope =
+    List.foldl
+        (\( name, code ) locals ->
+            Dict.insert name (Interpreter.Types.Function (Interpreter.Types.Closure { name = name, code = code, scope = scope, siblings = siblings }) []) locals
+        )
+        scope.locals
+        siblings
+
+
+fieldsNext : Dict String Interpreter.Types.Value -> List ( String, Interpreter.Types.Expression ) -> Interpreter.Types.Scope -> Next -> State
+fieldsNext done fields scope next =
+    case fields of
+        ( name, value ) :: rest ->
+            Evaluate value scope (FieldsLeft done name rest scope next)
+
+        [] ->
+            Give (Interpreter.Types.Record done) next
+
+
+itemsNext : IsList -> List Interpreter.Types.Expression -> Interpreter.Types.Scope -> List Interpreter.Types.Value -> Next -> State
+itemsNext kind items scope done next =
+    case items of
+        item :: rest ->
+            Evaluate item scope (ItemsLeft kind rest scope done next)
+
+        [] ->
+            Give
+                (case kind of
+                    IsList ->
+                        Interpreter.Types.List (List.reverse done)
+
+                    IsTuple ->
+                        Interpreter.Types.Tuple (List.reverse done)
+                )
+                next
+
+
+argumentsNext : Interpreter.Types.Value -> List Interpreter.Types.Expression -> Interpreter.Types.Scope -> List Interpreter.Types.Value -> Key -> Next -> State
+argumentsNext function arguments scope done key next =
+    case arguments of
+        argument :: rest ->
+            Evaluate argument scope (ArgumentsLeft function rest scope done key next)
+
+        [] ->
+            if scope.isOpened then
+                Paused (SawCall key function (List.reverse done) next)
+
+            else
+                Apply function (List.reverse done) next
+
+
+give : Interpreter.Types.Value -> Next -> State
+give value next =
+    case next of
+        Done ->
+            Paused (Ended value)
+
+        Note key after ->
+            Paused (SawValue key value after)
+
+        KeepGlobal name after ->
+            Paused (StoreGlobal name value after)
+
+        ArgumentsOf arguments scope key after ->
+            argumentsNext value arguments scope [] key after
+
+        ArgumentsLeft function arguments scope done key after ->
+            argumentsNext function arguments scope (value :: done) key after
+
+        ApplyRest arguments after ->
+            Apply value arguments after
+
+        ApplyRestSeen body arguments after ->
+            Paused (SawRest body value arguments after)
+
+        OperatorRight native second scope after ->
+            Evaluate second scope (OperatorBoth native value after)
+
+        OperatorBoth native first after ->
+            case native.run [ first, value ] of
+                Ok result ->
+                    Give result after
+
+                Err problem ->
+                    Paused (Failed (problem ++ " in " ++ native.name))
+
+        AndRight second scope after ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Bool False ->
+                    Give value after
+
+                _ ->
+                    Evaluate second scope after
+
+        OrRight second scope after ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Bool True ->
+                    Give value after
+
+                _ ->
+                    Evaluate second scope after
+
+        Branch then_ else_ scope after ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Bool True ->
+                    Evaluate then_ scope after
+
+                Interpreter.Types.Bool False ->
+                    Evaluate else_ scope after
+
+                _ ->
+                    Paused (Failed "The `if` got something else than a Bool")
+
+        Bind pattern parts body scope after ->
+            case bind pattern value scope.locals of
+                Just locals ->
+                    letNext parts body { scope | locals = locals } after
+
+                Nothing ->
+                    Paused (Failed "A pattern in a `let` doesn't fit its value")
+
+        Match branches scope after ->
+            case matching (Interpreter.Native.look value) branches scope.locals of
+                Just ( locals, body ) ->
+                    Evaluate body { scope | locals = locals } after
+
+                Nothing ->
+                    Paused (Failed ("The debugger can't look into " ++ unseen value ++ ", which a `case` does here"))
+
+        FieldOf field after ->
+            case Interpreter.Native.access field value of
+                Just found ->
+                    Give found after
+
+                Nothing ->
+                    Paused (Failed ("The debugger can't get ." ++ field ++ " of " ++ unseen value))
+
+        UpdateFields fields scope after ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Record known ->
+                    fieldsNext known fields scope after
+
+                _ ->
+                    Paused (Failed ("The debugger can't change a field of " ++ unseen value))
+
+        FieldsLeft done name fields scope after ->
+            fieldsNext (Dict.insert name value done) fields scope after
+
+        ItemsLeft kind items scope done after ->
+            itemsNext kind items scope (value :: done) after
+
+
+unseen : Interpreter.Types.Value -> String
+unseen value =
+    case Interpreter.Native.look value of
+        Interpreter.Types.Function function _ ->
+            Interpreter.Native.describe function
+
+        _ ->
+            Interpreter.Program.preview value
+
+
+matching : Interpreter.Types.Value -> List ( Interpreter.Types.Pattern, Interpreter.Types.Expression ) -> Dict String Interpreter.Types.Value -> Maybe ( Dict String Interpreter.Types.Value, Interpreter.Types.Expression )
+matching value branches locals =
+    case branches of
+        ( pattern, body ) :: rest ->
+            case bind pattern value locals of
+                Just bound ->
+                    Just ( bound, body )
+
+                Nothing ->
+                    matching value rest locals
+
+        [] ->
+            Nothing
+
+
+{-| The locals with those the pattern names, or Nothing if the value isn't like the pattern.
+-}
+bind : Interpreter.Types.Pattern -> Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bind pattern value locals =
+    case pattern of
+        Interpreter.Types.Anything ->
+            Just locals
+
+        Interpreter.Types.Named name ->
+            Just (Dict.insert name value locals)
+
+        Interpreter.Types.Fields fields ->
+            bindFields fields value locals
+
+        Interpreter.Types.Alias inner name ->
+            bind inner value (Dict.insert name value locals)
+
+        Interpreter.Types.TuplePattern patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Tuple items ->
+                    bindAll patterns items locals
+
+                _ ->
+                    Nothing
+
+        Interpreter.Types.ListPattern patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.List items ->
+                    bindAll patterns items locals
+
+                _ ->
+                    Nothing
+
+        Interpreter.Types.ConsPattern first rest ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.List (item :: items) ->
+                    bind first item locals |> Maybe.andThen (bind rest (Interpreter.Types.List items))
+
+                _ ->
+                    Nothing
+
+        Interpreter.Types.VariantPattern name patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Variant variant arguments ->
+                    if variant == name then
+                        bindAll patterns arguments locals
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        Interpreter.Types.LiteralPattern literal ->
+            if Interpreter.Native.equal literal value then
+                Just locals
+
+            else
+                Nothing
+
+
+bindAll : List Interpreter.Types.Pattern -> List Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bindAll patterns values locals =
+    case patterns of
+        pattern :: restPatterns ->
+            case values of
+                value :: restValues ->
+                    case bind pattern value locals of
+                        Just bound ->
+                            bindAll restPatterns restValues bound
+
+                        Nothing ->
+                            Nothing
+
+                [] ->
+                    Nothing
+
+        [] ->
+            if List.isEmpty values then
+                Just locals
+
+            else
+                Nothing
+
+
+bindFields : List String -> Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bindFields fields value locals =
+    case fields of
+        field :: rest ->
+            case Interpreter.Native.access field value of
+                Just found ->
+                    bindFields rest value (Dict.insert field found locals)
+
+                Nothing ->
+                    Nothing
+
+        [] ->
+            Just locals
+
+
+{-| The function with these arguments after those it has: run, or waiting for more.
+-}
+invoke : Bool -> Interpreter.Types.Value -> List Interpreter.Types.Value -> Next -> Result String State
+invoke isOpened value new next =
+    case value of
+        Interpreter.Types.Function function had ->
+            let
+                arity : Int
+                arity =
+                    arityOf function
+
+                count : Int
+                count =
+                    List.length had + List.length new
+            in
+            if count < arity then
+                Ok (Give (Interpreter.Types.Function function (List.foldl (::) had new)) next)
+
+            else
+                let
+                    arguments : List Interpreter.Types.Value
+                    arguments =
+                        List.foldl (::) new had
+
+                    after : Next
+                    after =
+                        if count == arity then
+                            next
+
+                        else
+                            case function of
+                                Interpreter.Types.Closure { code } ->
+                                    if isOpened then
+                                        ApplyRestSeen code.body (List.drop arity arguments) next
+
+                                    else
+                                        ApplyRest (List.drop arity arguments) next
+
+                                _ ->
+                                    ApplyRest (List.drop arity arguments) next
+
+                    now : List Interpreter.Types.Value
+                    now =
+                        if count == arity then
+                            arguments
+
+                        else
+                            List.take arity arguments
+                in
+                case function of
+                    Interpreter.Types.Closure { name, code, scope, siblings } ->
+                        case bindAll code.parameters now (withSiblings siblings { scope | isOpened = False }) of
+                            Just locals ->
+                                Ok (Evaluate code.body { locals = locals, isOpened = isOpened } after)
+
+                            Nothing ->
+                                Err ("The debugger can't look into an argument of " ++ name)
+
+                    Interpreter.Types.Builtin native ->
+                        native.run now
+                            |> Result.map (\result -> Give result after)
+                            |> Result.mapError (\problem -> problem ++ " in " ++ native.name)
+
+                    Interpreter.Types.Constructor name _ ->
+                        Ok (Give (Interpreter.Types.Variant name now) after)
+
+                    Interpreter.Types.RecordConstructor fields ->
+                        Ok (Give (Interpreter.Types.Record (List.map2 Tuple.pair fields now |> Dict.fromList)) after)
+
+        _ ->
+            Err ("The debugger can't call " ++ Interpreter.Program.preview value)
+
+
+arityOf : Interpreter.Types.Function -> Int
+arityOf function =
+    case function of
+        Interpreter.Types.Closure { code } ->
+            List.length code.parameters
+
+        Interpreter.Types.Builtin { arity } ->
+            arity
+
+        Interpreter.Types.Constructor _ arity ->
+            arity
+
+        Interpreter.Types.RecordConstructor fields ->
+            List.length fields

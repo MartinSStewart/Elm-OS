@@ -2,6 +2,7 @@ module MediaViewer exposing
     ( Item(..)
     , Model
     , OutMsg(..)
+    , audio
     , dragged
     , init
     , itemAdded
@@ -12,24 +13,24 @@ module MediaViewer exposing
     , onClick
     , onFrame
     , onKey
+    , onSlide
     , onTextInput
+    , openVideo
+    , refit
     , scrolledBy
-    , seek
-    , seekBarLayout
     , selectItem
     , startDragging
-    , startSeeking
     , stopDragging
-    , stopSeeking
+    , videoFiles
     , view
     , wheel
     , windowSizes
     )
 
 {-| The media viewer app: a list of previews of the screenshots, screen recordings and pictures
-saved from the web so far (Main's `media`, newest first) and then of the textures everything is drawn
-from (`textures`), and the one picked, which can be dragged around and zoomed. A recording plays (Play, or Space) and has a bar to move through it; a
-screenshot is a recording of one frame.
+saved from the web and videos so far (Main's `media`, newest first) and then of the textures everything is drawn
+from (`textures`), and the one picked, which can be dragged around and zoomed. A recording or a video plays (Play, or Space) and has a
+bar to move through it; a screenshot is a recording of one frame.
 
 A screenshot is the UI as it was, so it is drawn again, as the screen it was taken on
 drew it (with that screen's UI scale, so with the same glyphs), and then scaled: the
@@ -38,7 +39,10 @@ screen showing it. From 2 up they are sampled by the nearest pixel, so they show
 blocks they are; below that, they are blended (`Sprite.Linear`).
 
 A saved picture (SavedPictures.elm) shows with what its file says about itself beside it, and if that
-includes where it was taken, a button that shows the place in the Map app.
+includes where it was taken, a button that shows the place in the World map app.
+
+A video is an MP4 file that was added by its address (MediaViewer.Videos), from a link in another app, or by Syncthing.
+It goes on from where it was left.
 
 A texture is a quad showing all of it, as it is now, one of its pixels to a pixel of the picture.
 
@@ -46,6 +50,7 @@ A texture is a quad showing all of it, as it is now, one of its pixels to a pixe
 
 import App
 import Atlas
+import Audio exposing (Audio)
 import Clock
 import Color
 import Coord exposing (Coord)
@@ -57,16 +62,19 @@ import LargeData exposing (LargeData)
 import Layout
 import Length
 import MediaViewer.Types
+import MediaViewer.Videos
 import Nonempty exposing (Nonempty(..))
 import PanZoom
 import PictureInfo
 import Quantity
 import SavedPictures
+import SeqDict exposing (SeqDict)
 import Sprite
 import Time
 import Ui
 import UiId exposing (UiId)
 import Units
+import VideoFile exposing (VideoFile)
 import WebViewer.Picture
 
 
@@ -80,19 +88,23 @@ type alias Model =
     -- Where the picture's top left corner is, from the top left corner of its area, in UI pixels.
     , offset : ( Float, Float )
 
+    -- The picture is as big as fits, and stays so when the window's size changes.
+    , isFit : Bool
+
     -- The mouse button is down on the picture, and moving the mouse moves the picture.
     , dragging : Bool
 
     -- Delete was pressed once: pressing it again deletes the picture shown.
     , deleting : Bool
 
-    -- Where the recording shown is, in milliseconds from its start, as of `playingSince`
+    -- Where the recording or video shown is, in milliseconds from its start, as of `playingSince`
     -- (when it started playing), or for good if it isn't playing.
     , position : Int
     , playingSince : Maybe Time.Posix
 
-    -- The mouse button is down on the seek bar, and the recording follows the mouse.
-    , seeking : Bool
+    -- Where each video was left (milliseconds), by its file's id.
+    , leftOff : SeqDict Int Int
+    , videos : MediaViewer.Videos.Model
     }
 
 
@@ -101,11 +113,13 @@ init =
     { selected = Nothing
     , zoom = 1
     , offset = ( 0, 0 )
+    , isFit = True
     , dragging = False
     , deleting = False
     , position = 0
     , playingSince = Nothing
-    , seeking = False
+    , leftOff = SeqDict.empty
+    , videos = MediaViewer.Videos.init
     }
 
 
@@ -114,6 +128,7 @@ init =
 type Item
     = Recording (LargeData Ui.ScreenRecording)
     | SavedPicture SavedPictures.SavedPicture
+    | Video MediaViewer.Videos.Video
 
 
 {-| What the viewer can show.
@@ -136,9 +151,15 @@ textures =
     [ Effect.AtlasTexture, Effect.ImageTexture ]
 
 
+{-| The picture shown. None is while the panel for adding videos is there.
+-}
 selectedPicture : List Item -> Model -> Maybe Picture
 selectedPicture items model =
-    Maybe.andThen (\index -> nth index (pictures items)) model.selected
+    if model.videos.isOpen then
+        Nothing
+
+    else
+        Maybe.andThen (\index -> nth index (pictures items)) model.selected
 
 
 zoomLimits : PanZoom.Limits
@@ -217,6 +238,9 @@ areaSize shown window =
                 Just (Item (Recording _)) ->
                     0
 
+                Just (Item (Video _)) ->
+                    0
+
                 Just (Texture _) ->
                     0
 
@@ -233,11 +257,31 @@ areaSize shown window =
 
 
 {-| An item was added at the front of the list (given with it): the one shown is one place
-further on, and if none was, or the viewer isn't open, it shows the new one.
+further on, and if none was, or the viewer isn't open, it shows the new one. A video that comes while the panel for
+adding them is there is shown too.
 -}
 itemAdded : { isOpen : Bool, scale : Units.UiScale, window : Coord Units.UiPixels } -> List Item -> Model -> Model
 itemAdded { isOpen, scale, window } items model =
-    if isOpen then
+    let
+        isWaitedFor : Bool
+        isWaitedFor =
+            case List.head items of
+                Just (Video _) ->
+                    model.videos.isOpen
+
+                Just (Recording _) ->
+                    False
+
+                Just (SavedPicture _) ->
+                    False
+
+                Nothing ->
+                    False
+    in
+    if isOpen && isWaitedFor then
+        select scale window items 0 model
+
+    else if isOpen then
         case model.selected of
             Just index ->
                 { model | selected = Just (index + 1) }
@@ -257,7 +301,7 @@ itemRemoved : { scale : Units.UiScale, window : Coord Units.UiPixels } -> List I
 itemRemoved { scale, window } items index model =
     case model.selected of
         Just selected ->
-            if selected == index then
+            if selected == index && not model.videos.isOpen then
                 deleted scale window items index { model | deleting = False, dragging = False }
 
             else if selected > index then
@@ -276,7 +320,9 @@ type OutMsg
     = NoOutMsg
     | -- Drop the item at this place in Main's list.
       DeleteItem Int
-    | -- Show this picture in the Map app, where it was taken.
+    | -- Download the video at this address, with a number for the download.
+      Download Int String
+    | -- Show this picture in the World map app, where it was taken.
       ShowOnMap SavedPictures.SavedPicture PictureInfo.Location
     | -- The list of previews scrolls to show this part of it (UI pixels).
       ShowInList { top : Int, bottom : Int, height : Int }
@@ -285,7 +331,7 @@ type OutMsg
 {-| The window opened: with nothing picked, it shows the newest screenshot. Takes what `onClick`
 does.
 -}
-onAppOpen : Units.UiScale -> List Item -> App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : Units.UiScale -> List Item -> App.Event MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen scale items event model =
     ( case model.selected of
         Just _ ->
@@ -297,17 +343,22 @@ onAppOpen scale items event model =
     )
 
 
-{-| The window closed: a drag in progress ends.
+{-| The window closed: a drag in progress ends, and what plays stops.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
-onAppClose _ model =
-    ( { model | dragging = False, deleting = False }, NoOutMsg )
+onAppClose : List Item -> App.Event MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onAppClose items event model =
+    let
+        paused : Model
+        paused =
+            pause event.time items model
+    in
+    ( { paused | dragging = False, deleting = False }, NoOutMsg )
 
 
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
 on and the screenshots.
 -}
-onClick : Units.UiScale -> List Item -> App.Event -> MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : Units.UiScale -> List Item -> App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick scale items event id modelBefore =
     let
         -- A click on anything else takes back the first press of Delete.
@@ -344,11 +395,130 @@ onClick scale items event id modelBefore =
                 Just (Recording _) ->
                     ( model, NoOutMsg )
 
+                Just (Video _) ->
+                    ( model, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        MediaViewer.Types.Preview index ->
+            ( pause event.time items model |> select scale event.size items index, NoOutMsg )
+
+        MediaViewer.Types.AddVideoButton ->
+            if model.videos.isOpen then
+                ( select scale event.size items (Maybe.withDefault 0 model.selected) model, NoOutMsg )
+
+            else
+                ( openPanel event.time items model, NoOutMsg )
+
+        MediaViewer.Types.AddButton ->
+            case MediaViewer.Videos.typedAddress model.videos of
+                Just url ->
+                    openVideo scale event.size event.time items url model
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        MediaViewer.Types.FilmButton index ->
+            case MediaViewer.Videos.filmAt index of
+                Just url ->
+                    openVideo scale event.size event.time items url model
+
                 Nothing ->
                     ( model, NoOutMsg )
 
         _ ->
             ( click scale event.size items id model, NoOutMsg )
+
+
+{-| The panel for adding videos takes the picture's place, and what plays stops.
+-}
+openPanel : Maybe Time.Posix -> List Item -> Model -> Model
+openPanel now items model =
+    let
+        paused : Model
+        paused =
+            pause now items model
+
+        videos : MediaViewer.Videos.Model
+        videos =
+            paused.videos
+    in
+    { paused | videos = { videos | isOpen = True } }
+
+
+{-| Shows the video at this address, or downloads it if it isn't in the list yet.
+-}
+openVideo : Units.UiScale -> Coord Units.UiPixels -> Maybe Time.Posix -> List Item -> String -> Model -> ( Model, OutMsg )
+openVideo scale window now items url model =
+    case List.indexedMap Tuple.pair items |> List.filter (\( _, item ) -> videoAddress item == Just url) of
+        ( index, _ ) :: _ ->
+            ( selectItem scale window now items index model, NoOutMsg )
+
+        [] ->
+            let
+                opened : Model
+                opened =
+                    openPanel now items model
+
+                ( videos, download ) =
+                    MediaViewer.Videos.startDownload url opened.videos
+            in
+            ( { opened | videos = videos }
+            , case download of
+                Just number ->
+                    Download number url
+
+                Nothing ->
+                    NoOutMsg
+            )
+
+
+videoAddress : Item -> Maybe String
+videoAddress item =
+    case item of
+        Video video ->
+            Just video.url
+
+        Recording _ ->
+            Nothing
+
+        SavedPicture _ ->
+            Nothing
+
+
+{-| The files of the videos in the list (Main.videoFiles).
+-}
+videoFiles : List Item -> List VideoFile
+videoFiles items =
+    List.filterMap
+        (\item ->
+            case item of
+                Video video ->
+                    Just video.file
+
+                Recording _ ->
+                    Nothing
+
+                SavedPicture _ ->
+                    Nothing
+        )
+        items
+
+
+{-| The sound of the video that plays (`Persist.Config`'s `audio`).
+-}
+audio : List Item -> Model -> Audio
+audio items model =
+    case ( model.playingSince, selectedVideo items model |> Maybe.andThen (\video -> VideoFile.audio video.file) ) of
+        ( Just since, Just sound ) ->
+            Audio.audioWithConfig
+                { loop = Nothing, startAt = Duration.milliseconds (toFloat model.position) }
+                (Audio.fromFile sound)
+                since
+
+        _ ->
+            Audio.silence
 
 
 {-| The item at this place goes from the list: the one after it (older) is shown, or if it
@@ -365,32 +535,59 @@ deleted scale window items index model =
 
 {-| Shows the item at this place in Main's list, for another app that wants it shown.
 -}
-selectItem : Units.UiScale -> Coord Units.UiPixels -> List Item -> Int -> Model -> Model
-selectItem scale window items index model =
-    select scale window items index { model | deleting = False, dragging = False }
+selectItem : Units.UiScale -> Coord Units.UiPixels -> Maybe Time.Posix -> List Item -> Int -> Model -> Model
+selectItem scale window now items index model =
+    pause now items { model | deleting = False, dragging = False } |> select scale window items index
 
 
-{-| Shows the picture at this place in the list (or the nearest there is), all of it.
+{-| Shows the picture at this place in the list (or the nearest there is), all of it, and a video where it was left. The
+panel for adding videos goes. (`pause` first, if what was shown before is still in the list.)
 -}
 select : Units.UiScale -> Coord Units.UiPixels -> List Item -> Int -> Model -> Model
 select scale window items index model =
     let
         nearest =
             clamp 0 (List.length (pictures items) - 1) index
+
+        videos : MediaViewer.Videos.Model
+        videos =
+            model.videos
+
+        stopped : Model
+        stopped =
+            { model | position = 0, playingSince = Nothing, videos = { videos | isOpen = False } }
     in
     case nth nearest (pictures items) of
         Just picture ->
-            fit scale window picture { model | selected = Just nearest, position = 0, playingSince = Nothing, seeking = False }
+            fit scale
+                window
+                picture
+                { stopped
+                    | selected = Just nearest
+                    , position =
+                        case picture of
+                            Item (Video video) ->
+                                SeqDict.get (VideoFile.id video.file) model.leftOff |> Maybe.withDefault 0
+
+                            Item (Recording _) ->
+                                0
+
+                            Item (SavedPicture _) ->
+                                0
+
+                            Texture _ ->
+                                0
+                }
 
         Nothing ->
-            { model | selected = Nothing, position = 0, playingSince = Nothing, seeking = False }
+            { stopped | selected = Nothing }
 
 
 {-| A key: the arrows, Home and End pick another picture, and the others are the buttons'
-(+ and - zoom, 1 is 100%, 0 is Fit, and Delete, pressed twice, deletes). Takes what `onClick`
-does.
+(+ and - zoom, 1 is 100%, 0 is Fit, and Delete, pressed twice, deletes). Left and Right go back and forward in a
+video. Takes what `onClick` does.
 -}
-onKey : Units.UiScale -> List Item -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : Units.UiScale -> List Item -> App.Event MediaViewer.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey scale items event press model =
     let
         button id =
@@ -403,7 +600,7 @@ onKey scale items event press model =
         pick index =
             let
                 picked =
-                    select scale event.size items index { model | deleting = False }
+                    pause event.time items { model | deleting = False } |> select scale event.size items index
             in
             ( picked
             , case picked.selected of
@@ -417,9 +614,25 @@ onKey scale items event press model =
                 Nothing ->
                     NoOutMsg
             )
+
+        -- `by` steps of 5 seconds in a video, or places down the list.
+        skip by =
+            case selectedVideo items model of
+                Just video ->
+                    ( goTo event.time items (positionAt event.time (videoLength video) model + by * 5000) model, NoOutMsg )
+
+                Nothing ->
+                    move by
     in
     if event.ctrl || event.alt then
         ( model, NoOutMsg )
+
+    else if model.videos.isOpen && event.focus == Just MediaViewer.Types.AddressInput then
+        if press.key == Keyboard.Enter then
+            button MediaViewer.Types.AddButton
+
+        else
+            ( model, NoOutMsg )
 
     else
         case press.key of
@@ -427,13 +640,13 @@ onKey scale items event press model =
                 move -1
 
             Keyboard.ArrowLeft ->
-                move -1
+                skip -1
 
             Keyboard.ArrowDown ->
                 move 1
 
             Keyboard.ArrowRight ->
-                move 1
+                skip 1
 
             Keyboard.Home ->
                 pick 0
@@ -475,9 +688,72 @@ onKey scale items event press model =
                 ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
-onTextInput _ _ _ model =
-    ( model, NoOutMsg )
+{-| The seek bar was moved: the recording or video goes there.
+-}
+onSlide : List Item -> App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide items event id level model =
+    case id of
+        MediaViewer.Types.SeekBar ->
+            ( seek event.time items level model, NoOutMsg )
+
+        MediaViewer.Types.PreviewList ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.Preview _ ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.ImageArea ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.ZoomInButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.ZoomOutButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.ActualSizeButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.FitButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.DeleteButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.PlayButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.DetailsViewport ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.MapButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.AddVideoButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.AddressInput ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.AddButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.FilmButton _ ->
+            ( model, NoOutMsg )
+
+
+onTextInput : App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ id string model =
+    if id == MediaViewer.Types.AddressInput then
+        let
+            videos : MediaViewer.Videos.Model
+            videos =
+                model.videos
+        in
+        ( { model | videos = { videos | address = string } }, NoOutMsg )
+
+    else
+        ( model, NoOutMsg )
 
 
 click : Units.UiScale -> Coord Units.UiPixels -> List Item -> MediaViewer.Types.UiId -> Model -> Model
@@ -491,8 +767,9 @@ click scale window items id model =
         MediaViewer.Types.PreviewList ->
             model
 
-        MediaViewer.Types.Preview index ->
-            select scale window items index model
+        MediaViewer.Types.Preview _ ->
+            -- `onClick` handles it.
+            model
 
         MediaViewer.Types.ImageArea ->
             model
@@ -506,7 +783,6 @@ click scale window items id model =
             model
 
         MediaViewer.Types.SeekBar ->
-            -- Main handles it (`startSeeking`), as the mouse goes down.
             model
 
         MediaViewer.Types.MapButton ->
@@ -516,14 +792,30 @@ click scale window items id model =
         MediaViewer.Types.DetailsViewport ->
             model
 
+        MediaViewer.Types.AddVideoButton ->
+            -- `onClick` handles it.
+            model
+
+        MediaViewer.Types.AddressInput ->
+            -- `onClick` handles it.
+            model
+
+        MediaViewer.Types.AddButton ->
+            -- `onClick` handles it.
+            model
+
+        MediaViewer.Types.FilmButton _ ->
+            -- `onClick` handles it.
+            model
+
         MediaViewer.Types.ZoomInButton ->
-            PanZoom.zoomAbout zoomLimits (centre area) PanZoom.step model
+            PanZoom.zoomAbout zoomLimits (centre area) PanZoom.step { model | isFit = False }
 
         MediaViewer.Types.ZoomOutButton ->
-            PanZoom.zoomAbout zoomLimits (centre area) (1 / PanZoom.step) model
+            PanZoom.zoomAbout zoomLimits (centre area) (1 / PanZoom.step) { model | isFit = False }
 
         MediaViewer.Types.ActualSizeButton ->
-            PanZoom.zoomAbout zoomLimits (centre area) (1 / model.zoom) model
+            PanZoom.zoomAbout zoomLimits (centre area) (1 / model.zoom) { model | isFit = False }
 
         MediaViewer.Types.FitButton ->
             case selectedPicture items model of
@@ -560,11 +852,49 @@ selectedRecording items model =
         Just (SavedPicture _) ->
             Nothing
 
+        Just (Video _) ->
+            Nothing
+
         Nothing ->
             Nothing
 
 
-{-| Where the recording shown is at this time, in milliseconds from its start.
+{-| The video shown, if one is.
+-}
+selectedVideo : List Item -> Model -> Maybe MediaViewer.Videos.Video
+selectedVideo items model =
+    case selectedItem items model of
+        Just (Video video) ->
+            Just video
+
+        Just (Recording _) ->
+            Nothing
+
+        Just (SavedPicture _) ->
+            Nothing
+
+        Nothing ->
+            Nothing
+
+
+videoLength : MediaViewer.Videos.Video -> Int
+videoLength video =
+    round (Duration.inMilliseconds (VideoFile.duration video.file))
+
+
+{-| How long the recording or video shown is, in milliseconds, if one is.
+-}
+selectedLength : List Item -> Model -> Maybe Int
+selectedLength items model =
+    case selectedVideo items model of
+        Just video ->
+            Just (videoLength video)
+
+        Nothing ->
+            selectedRecording items model |> Maybe.map Ui.recordingLength
+
+
+{-| Where the recording or video shown is at this time, in milliseconds from its start.
 -}
 positionAt : Maybe Time.Posix -> Int -> Model -> Int
 positionAt maybeNow length model =
@@ -579,22 +909,54 @@ positionAt maybeNow length model =
             model.position
 
 
-{-| Play (from the start, if it is at the end) or pause the recording shown.
+{-| What plays stops where it is, and if that is a video, it goes on from there when it is shown again (or from the
+start, after its end).
+-}
+pause : Maybe Time.Posix -> List Item -> Model -> Model
+pause now items model =
+    case selectedLength items model of
+        Just length ->
+            let
+                position : Int
+                position =
+                    positionAt now length model
+            in
+            { model
+                | position = position
+                , playingSince = Nothing
+                , leftOff =
+                    case selectedVideo items model of
+                        Just video ->
+                            SeqDict.insert (VideoFile.id video.file)
+                                (if position >= length then
+                                    0
+
+                                 else
+                                    position
+                                )
+                                model.leftOff
+
+                        Nothing ->
+                            model.leftOff
+            }
+
+        Nothing ->
+            { model | playingSince = Nothing }
+
+
+{-| Play (from the start, if it is at the end) or pause the recording or video shown.
 -}
 playOrPause : Maybe Time.Posix -> List Item -> Model -> Model
 playOrPause now items model =
-    case selectedRecording items model of
-        Just recording ->
+    case selectedLength items model of
+        Just length ->
             let
-                length =
-                    Ui.recordingLength recording
-
                 position =
                     positionAt now length model
             in
             case model.playingSince of
                 Just _ ->
-                    { model | position = position, playingSince = Nothing }
+                    pause now items model
 
                 Nothing ->
                     if length == 0 then
@@ -615,18 +977,14 @@ playOrPause now items model =
             model
 
 
-{-| A frame: a recording that played to its end stops there.
+{-| A frame: a recording or video that played to its end stops there.
 -}
 onFrame : Maybe Time.Posix -> List Item -> Model -> Model
 onFrame now items model =
     case model.playingSince of
         Just _ ->
-            case selectedRecording items model of
-                Just recording ->
-                    let
-                        length =
-                            Ui.recordingLength recording
-                    in
+            case selectedLength items model of
+                Just length ->
                     if positionAt now length model >= length then
                         { model | position = length, playingSince = Nothing }
 
@@ -640,32 +998,26 @@ onFrame now items model =
             model
 
 
-{-| The mouse went down on the seek bar, at this x in the window (UI pixels), which is this wide:
-the recording goes there, and follows the mouse until the button comes up (`stopSeeking`).
+{-| The recording or video goes to this level (0 to 1) of it, and goes on playing if it was.
 -}
-startSeeking : Maybe Time.Posix -> List Item -> { windowWidth : Int, x : Int } -> Model -> Model
-startSeeking now items mouse model =
-    seek now items mouse { model | seeking = True }
+seek : Maybe Time.Posix -> List Item -> Float -> Model -> Model
+seek now items level model =
+    case selectedLength items model of
+        Just length ->
+            goTo now items (round (level * toFloat length)) model
+
+        Nothing ->
+            model
 
 
-{-| The mouse moved, in the window or out of it.
+{-| The same, to this many milliseconds from its start.
 -}
-seek : Maybe Time.Posix -> List Item -> { windowWidth : Int, x : Int } -> Model -> Model
-seek now items { windowWidth, x } model =
-    case ( model.seeking, selectedRecording items model ) of
-        ( True, Just recording ) ->
-            let
-                length =
-                    Ui.recordingLength recording
-
-                bar =
-                    seekBarLayout (model.playingSince /= Nothing) length windowWidth
-
-                position =
-                    clamp 0 1 (toFloat (x - bar.left) / toFloat (max 1 bar.width)) * toFloat length |> round
-            in
+goTo : Maybe Time.Posix -> List Item -> Int -> Model -> Model
+goTo now items position model =
+    case selectedLength items model of
+        Just length ->
             { model
-                | position = position
+                | position = clamp 0 length position
                 , playingSince =
                     case model.playingSince of
                         Just _ ->
@@ -675,30 +1027,22 @@ seek now items { windowWidth, x } model =
                             Nothing
             }
 
-        _ ->
+        Nothing ->
             model
 
 
-stopSeeking : Model -> Model
-stopSeeking model =
-    { model | seeking = False }
-
-
-{-| Where the seek bar is across a window this wide: how far its left side is from the window's,
-and how wide it is (UI pixels). It comes after the Play button and before the time.
+{-| How wide the seek bar is in a window this wide (UI pixels): what the Play button and the time
+leave.
 -}
-seekBarLayout : Bool -> Int -> Int -> { left : Int, width : Int }
-seekBarLayout playing length windowWidth =
-    let
-        buttonWidth =
-            Coord.xRaw (Ui.size (playButton playing))
-
-        area =
-            Coord.xRaw (areaSize Nothing (Coord.xy windowWidth 0))
-    in
-    { left = windowPadding + listWidth + gap + buttonWidth + gap
-    , width = max 1 (area - buttonWidth - timeWidth length - 2 * gap)
-    }
+seekBarWidth : Bool -> Int -> Int -> Int
+seekBarWidth playing length windowWidth =
+    max
+        1
+        (Coord.xRaw (areaSize Nothing (Coord.xy windowWidth 0))
+            - Coord.xRaw (Ui.size (playButton playing))
+            - timeWidth length
+            - (2 * gap)
+        )
 
 
 {-| The time shown after the seek bar is at most this wide.
@@ -708,9 +1052,35 @@ timeWidth length =
     Coord.xRaw (Ui.size (text (timeText length length)))
 
 
+{-| With tenths of a second, up to a minute of recording or video.
+-}
 timeText : Int -> Int -> String
 timeText position length =
-    clock position ++ " / " ++ clock length
+    if length < 60000 then
+        clock position ++ " / " ++ clock length
+
+    else
+        longClock position ++ " / " ++ longClock length
+
+
+{-| Minutes and seconds, or hours, minutes and seconds: 1:05, 1:01:05
+-}
+longClock : Int -> String
+longClock ms =
+    let
+        two : Int -> String
+        two number =
+            String.padLeft 2 '0' (String.fromInt (modBy 60 number))
+
+        seconds : Int
+        seconds =
+            ms // 1000
+    in
+    if seconds >= 3600 then
+        String.fromInt (seconds // 3600) ++ ":" ++ two (seconds // 60) ++ ":" ++ two seconds
+
+    else
+        String.fromInt (seconds // 60) ++ ":" ++ two seconds
 
 
 {-| Minutes, seconds and tenths: 1:05.3
@@ -729,7 +1099,7 @@ zooms in for clicks up (positive), keeping the point under the mouse where it is
 -}
 wheel : Coord Units.UiPixels -> Int -> Model -> Model
 wheel mouse clicks model =
-    PanZoom.wheel zoomLimits (toFloats mouse) clicks model
+    PanZoom.wheel zoomLimits (toFloats mouse) clicks { model | isFit = False }
 
 
 {-| Two fingers on the touchpad moved over the picture by this many UI pixels across and down,
@@ -737,7 +1107,7 @@ or they pinched by this factor (PanZoom.scrolled).
 -}
 scrolledBy : Coord Units.UiPixels -> ( Float, Float ) -> Float -> Model -> Model
 scrolledBy mouse delta pinch model =
-    PanZoom.scrolled zoomLimits (toFloats mouse) delta pinch model
+    PanZoom.scrolled zoomLimits (toFloats mouse) delta pinch { model | isFit = False }
 
 
 {-| Moves the picture back if none of it, or only a sliver, is left in its area. Takes the UI
@@ -786,7 +1156,7 @@ stopDragging model =
 dragged : Coord Units.UiPixels -> Model -> Model
 dragged by model =
     if model.dragging then
-        PanZoom.moved (toFloats by) model
+        PanZoom.moved (toFloats by) { model | isFit = by == Coord.origin && model.isFit }
 
     else
         model
@@ -804,7 +1174,19 @@ fit scale window picture model =
         (pictureSize picture
             |> Tuple.mapBoth (\x -> x * uiPerScreenPixel scale) (\y -> y * uiPerScreenPixel scale)
         )
-        model
+        { model | isFit = True }
+
+
+{-| A picture that is as big as fits stays so in a window whose size has changed.
+-}
+refit : Units.UiScale -> Coord Units.UiPixels -> List Item -> Model -> Model
+refit scale window items model =
+    case ( model.isFit, selectedPicture items model ) of
+        ( True, Just picture ) ->
+            fit scale window picture model
+
+        _ ->
+            model
 
 
 {-| How many pixels a picture has across and down.
@@ -818,8 +1200,20 @@ pictureSize picture =
         Item (SavedPicture saved) ->
             savedSize (LargeData.get saved.picture)
 
+        Item (Video video) ->
+            toFloats (videoPixels video)
+
         Texture texture ->
             toFloats (textureSize texture)
+
+
+videoPixels : MediaViewer.Videos.Video -> Coord units
+videoPixels video =
+    let
+        { width, height } =
+            VideoFile.size video.file
+    in
+    Coord.xy width height
 
 
 savedSize : WebViewer.Picture.Picture -> ( Float, Float )
@@ -895,15 +1289,15 @@ view lazyCache utcOffsetMinutes scale now window items model =
         area =
             areaSize selected window
 
-        recordingShown : Maybe Ui.ScreenRecording
-        recordingShown =
-            selectedRecording items model
+        length : Maybe Int
+        length =
+            selectedLength items model
 
-        -- Milliseconds into the recording shown.
+        -- Milliseconds into the recording or video shown.
         position =
-            case recordingShown of
-                Just recording ->
-                    positionAt now (Ui.recordingLength recording) model
+            case length of
+                Just length2 ->
+                    positionAt now length2 model
 
                 Nothing ->
                     0
@@ -957,16 +1351,43 @@ view lazyCache utcOffsetMinutes scale now window items model =
             [ header
             , Ui.row
                 gap
-                [ previewList lazyCache scale (Coord.yRaw area + gap + controlsHeight) items model
+                [ Ui.column gap
+                    [ previewList lazyCache scale (Coord.yRaw area) items model
+                    , Ui.selectableButton
+                        { id = UiId.MediaViewer MediaViewer.Types.AddVideoButton, pad = Ui.padXY 6 3 }
+                        model.videos.isOpen
+                        (Ui.center2
+                            (text
+                                (case List.length model.videos.downloads of
+                                    0 ->
+                                        "Add video"
+
+                                    count ->
+                                        "Add video (" ++ String.fromInt count ++ " coming)"
+                                )
+                            )
+                            { width = Just (listWidth - 12), height = Nothing }
+                        )
+                    ]
                 , Ui.column gap
-                    [ imageArea lazyCache scale area selected position model
-                    , controls (Coord.xRaw window) area recordingShown position model
+                    [ if model.videos.isOpen then
+                        MediaViewer.Videos.view
+                            (List.filterMap videoAddress items)
+                            model.videos
+                            { width = Just (Coord.xRaw area), height = Just (Coord.yRaw area) }
+
+                      else
+                        imageArea lazyCache scale area selected position model
+                    , controls (Coord.xRaw window) area length position model
                     ]
                 , case selectedItem items model of
                     Just (SavedPicture saved) ->
                         details utcOffsetMinutes (Coord.yRaw area + gap + controlsHeight) saved
 
                     Just (Recording _) ->
+                        Ui.empty
+
+                    Just (Video _) ->
                         Ui.empty
 
                     Nothing ->
@@ -976,7 +1397,7 @@ view lazyCache utcOffsetMinutes scale now window items model =
         )
 
 
-{-| When a screenshot was taken, a saved picture's name, or which texture it is.
+{-| When a screenshot was taken, a saved picture's or video's name, or which texture it is.
 -}
 description : Maybe Int -> Picture -> String
 description utcOffsetMinutes picture =
@@ -986,6 +1407,9 @@ description utcOffsetMinutes picture =
 
         Item (SavedPicture saved) ->
             shortened 60 saved.name
+
+        Item (Video video) ->
+            shortened 60 video.title
 
         Texture texture ->
             let
@@ -1178,27 +1602,24 @@ rounded decimals number =
     String.fromFloat (toFloat (round (number * scale)) / scale)
 
 
-{-| Under the picture: a recording's Play button, seek bar and time.
+{-| Under the picture: a recording's or video's Play button, seek bar and time.
 -}
-controls : Int -> Coord Units.UiPixels -> Maybe Ui.ScreenRecording -> Int -> Model -> Ui.Element UiId
-controls windowWidth area recordingShown position model =
+controls : Int -> Coord Units.UiPixels -> Maybe Int -> Int -> Model -> Ui.Element UiId
+controls windowWidth area maybeLength position model =
     let
         spacer =
             Ui.triangles { size = Coord.xy (Coord.xRaw area) controlsHeight, triangles = [] }
     in
-    case recordingShown of
-        Just recording ->
+    case maybeLength of
+        Just length ->
             let
-                length =
-                    Ui.recordingLength recording
-
                 playing =
                     model.playingSince /= Nothing
             in
             if length > 0 then
                 Ui.row gap
                     [ playButton playing
-                    , seekBar (seekBarLayout playing length windowWidth).width position length
+                    , seekBar (seekBarWidth playing length windowWidth) position length
                     , Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (text (timeText position length))
                     ]
 
@@ -1220,31 +1641,20 @@ playButton playing =
         )
 
 
-{-| A bar as wide as given, filled as far as the recording has played; pressing or dragging on it
-moves the recording there.
+{-| How far the recording has played. It is in the middle of the row's height.
 -}
 seekBar : Int -> Int -> Int -> Ui.Element UiId
 seekBar width position length =
     let
-        height =
-            controlsHeight
-
-        played =
-            toFloat width * toFloat position / toFloat (max 1 length)
-
-        rect color x w =
-            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = Coord.xy width height } (Coord.xy (round x) 0) (Coord.xy (round w) height)
+        slider : Ui.Element UiId
+        slider =
+            Ui.slider
+                { id = UiId.MediaViewer MediaViewer.Types.SeekBar
+                , width = Units.ui width
+                , level = toFloat position / toFloat (max 1 length)
+                }
     in
-    Ui.elWithId (UiId.MediaViewer MediaViewer.Types.SeekBar)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles
-            { size = Coord.xy width height
-            , triangles =
-                rect (Color.recordingSeekBarColor False) 0 (toFloat width)
-                    ++ rect (Color.recordingSeekBarColor True) 0 played
-                    ++ rect Color.textColor (clamp 0 (toFloat width - 3) (played - 1)) 3
-            }
-        )
+    Ui.el { pad = Ui.padXY 0 ((controlsHeight - Coord.yRaw (Ui.size slider)) // 2), style = Ui.NoBorderOrFill } slider
 
 
 headerButton : MediaViewer.Types.UiId -> String -> Ui.Element UiId
@@ -1282,7 +1692,7 @@ nothingYet =
         { pad = Ui.padXY buttonPadding buttonPadding, style = Ui.NoBorderOrFill }
         (Ui.customTextWrapped Sprite.Small
             (Units.ui (Coord.xRaw previewSize))
-            [ { text = "No screenshots or saved pictures yet. Print Screen takes a screenshot; holding it for a second records the screen until it is pressed again. Pictures in the Web viewer and other apps have a Save button while the mouse is over them."
+            [ { text = "No screenshots or saved pictures yet. Print Screen takes a screenshot; holding it for a second records the screen until it is pressed again. Pictures in the Web viewer and other apps have a Save button while the mouse is over them. Videos come from the button below, or from links to MP4 files."
               , color = Color.textColor
               , font = Sprite.Sans Sprite.Regular
               , decorations = []
@@ -1303,6 +1713,9 @@ preview lazyCache scale model index picture =
 
             Item (SavedPicture saved) ->
                 previewSaved scale saved
+
+            Item (Video video) ->
+                previewVideo video
 
             Texture texture ->
                 labelled
@@ -1332,6 +1745,31 @@ previewSaved scale saved =
 
         Nothing ->
             small
+
+
+{-| A video's title and length. Its picture would take a decoder for each video in the list.
+-}
+previewVideo : MediaViewer.Videos.Video -> Ui.Element UiId
+previewVideo video =
+    labelled
+        (Coord.xy 2 2)
+        ("Video " ++ longClock (videoLength video))
+        (Ui.el
+            { pad = Ui.noPadding, style = Ui.FillOnly Color.black }
+            (Ui.center
+                { size = previewSize }
+                (Ui.customTextWrapped Sprite.Small
+                    (Units.ui (Coord.xRaw previewSize - 12))
+                    [ { text = shortened 50 video.title
+                      , color = Color.white
+                      , font = Sprite.Sans Sprite.Regular
+                      , decorations = []
+                      , link = Nothing
+                      }
+                    ]
+                )
+            )
+        )
 
 
 {-| A saved picture's pixels, without the transparent ones that fill out its chunks.
@@ -1425,6 +1863,11 @@ imageArea lazyCache scale area selected position model =
                     ( scale, area )
                     ( model.zoom, model.offset )
                     ( recording, position )
+
+            Just (Item (Video video)) ->
+                Sprite.video video.file (Duration.milliseconds (toFloat position)) (videoPixels video)
+                    |> pictureTriangles scale model.zoom model.offset area
+                    |> inArea area
 
             Just (Texture texture) ->
                 inArea area (pictureTriangles scale model.zoom model.offset area (textureTriangles texture))

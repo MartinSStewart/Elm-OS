@@ -142,7 +142,7 @@ qemu = subprocess.Popen(
      "-append", "console=ttyS0 loglevel=4 mac80211_hwsim.radios=0 ELMOS_CURSOR=software ELMOS_TEST=1"
      f" ELMOS_UPDATES=1 ELMOS_UPDATE_API={url} ELMOS_UPDATE_DOWNLOAD={url}"
      " ELMOS_UPDATE_FIRST=2 ELMOS_UPDATE_EVERY=3",
-     "-vga", "none", "-device", "virtio-gpu-pci", "-display", "none",
+     "-vga", "none", "-device", "virtio-gpu-pci,xres=1920,yres=1080", "-display", "none",
      "-no-reboot", "-serial", f"file:{serial_path}"])
 
 
@@ -217,7 +217,7 @@ qemu = subprocess.Popen(
      "-append", "console=ttyS0 loglevel=4 mac80211_hwsim.radios=0 ELMOS_CURSOR=software ELMOS_TEST=1"
      f" ELMOS_UPDATES=1 ELMOS_UPDATE_API={url} ELMOS_UPDATE_DOWNLOAD={url}"
      " ELMOS_UPDATE_FIRST=2 ELMOS_UPDATE_EVERY=3",
-     "-vga", "none", "-device", "virtio-gpu-pci", "-display", "none",
+     "-vga", "none", "-device", "virtio-gpu-pci,xres=1920,yres=1080", "-display", "none",
      "-device", "qemu-xhci,id=xhci", "-device", "usb-tablet",
      "-no-reboot", "-serial", f"file:{serial_path}", "-qmp", f"unix:{qmp_path},server=on,wait=off"])
 for _ in range(100):
@@ -243,7 +243,7 @@ def qmp_cmd(name, **args):
 
 def click(label):
     x, y = facts.button(label, 60)
-    w, h = 1280, 800
+    w, h = 1920, 1080
     mode = re.findall(r"\[host\] display \S+ (\d+)x(\d+)", serial())
     if mode:
         w, h = map(int, mode[-1])

@@ -27,9 +27,9 @@ shutil.copy(f"{ROOT}/build/data-empty.img", disk)
 serial_path = os.path.join(tmp, "serial.log")
 accel = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else ["-cpu", "max"]
 if gpu:
-    devices = ["-device", "virtio-gpu-gl-pci", "-display", os.environ.get("QEMU_DISPLAY", "egl-headless")]
+    devices = ["-device", "virtio-gpu-gl-pci,xres=1920,yres=1080", "-display", os.environ.get("QEMU_DISPLAY", "egl-headless")]
 else:
-    devices = ["-device", "virtio-gpu-pci", "-display", "none"]
+    devices = ["-device", "virtio-gpu-pci,xres=1920,yres=1080", "-display", "none"]
 qemu = subprocess.Popen(
     ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2",
      "-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs-qemu.cpio",

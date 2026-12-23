@@ -6,8 +6,9 @@
 # with your real graphics card. QEMU_GPU=0 gives it a plain framebuffer instead,
 # and Elm OS falls back to drawing on the CPU.
 #
-# The screen is 1920 x 1080, like a typical laptop; QEMU_RES=1280x800 (or any
-# WIDTHxHEIGHT) changes it. `make run QEMU_RES=...` works too. QEMU_HEADS=2 gives the
+# The screen is 1920 x 1080, the size Elm OS is designed for; QEMU_RES=3840x2160 makes it
+# 4K, which gets the 2x UI (so the same 1920 x 1080 UI pixels). `make run QEMU_RES=...`
+# works too. QEMU_HEADS=2 gives the
 # virtio GPU two displays (QEMU shows the second in a window or tab of its own), which
 # Elm OS puts side by side, the first on the left. The mouse is QEMU's tablet, which
 # Elm OS spreads across both displays, so in QEMU's windows it lands in the wrong place;
@@ -55,6 +56,11 @@ if [ -z "$AUDIO_DRIVER" ]; then
 fi
 SOUND="-audiodev $AUDIO_DRIVER,id=snd0 -device intel-hda -device hda-output,audiodev=snd0"
 
+RES="${QEMU_RES:-1920x1080}"
+# The firmware takes its framebuffer's size from here (the display's EDID); OVMF falls
+# back to 1280x800 for 4K, so --usb and --install can't try that.
+VGA="VGA,xres=${RES%x*},yres=${RES#*x},vgamem_mb=64"
+
 if [ "$1" = --install ]; then
   shift
   CODE=""
@@ -72,7 +78,7 @@ if [ "$1" = --install ]; then
     -drive if=pflash,format=raw,readonly=on,file="$CODE" -drive if=pflash,format=raw,file=build/install-vars.fd \
     -device qemu-xhci,id=xhci $STICK_OPTS \
     -drive if=none,id=disk,format=raw,file=build/install-disk.img -device nvme,serial=elmos-disk,drive=disk \
-    -device usb-kbd -device usb-tablet -vga std -nic user,model=e1000e \
+    -device usb-kbd -device usb-tablet -vga none -device "$VGA" -nic user,model=e1000e \
     $SOUND -display "${QEMU_DISPLAY:-gtk}" -serial mon:stdio -no-reboot $QMP "$@"
 fi
 if [ "$1" = --usb ]; then
@@ -85,10 +91,9 @@ if [ "$1" = --usb ]; then
   exec qemu-system-x86_64 $ACCEL -machine q35 -m 2G -smp 2 -bios "$OVMF" \
     -drive if=none,id=stick,format=raw,file=build/elmos-usb.img,snapshot=on \
     -device qemu-xhci -device usb-storage,drive=stick,bootindex=0 \
-    -device usb-kbd -device usb-tablet -vga std -nic user,model=e1000e \
+    -device usb-kbd -device usb-tablet -vga none -device "$VGA" -nic user,model=e1000e \
     $SOUND -display "${QEMU_DISPLAY:-gtk}" -serial mon:stdio -no-reboot $QMP "$@"
 fi
-RES="${QEMU_RES:-1920x1080}"
 XRES="xres=${RES%x*},yres=${RES#*x},max_outputs=${QEMU_HEADS:-1}"
 if [ "${QEMU_GPU:-1}" = 1 ]; then
   GPU="-device virtio-gpu-gl-pci,$XRES"

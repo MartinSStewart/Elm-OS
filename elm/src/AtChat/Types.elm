@@ -1,0 +1,47 @@
+module AtChat.Types exposing (UiId(..))
+
+{-| The at-chat app's elements. Messages are named by their number in the conversation that is
+open (a channel, a DM or a thread).
+-}
+
+
+type UiId
+    = EmailInput
+    | CodeInput
+    | NameInput
+    | SubmitButton
+    | StartOverButton
+    | ChannelButton Int Int
+    | DmButton Int
+    | BackButton
+    | OlderMessagesButton
+    | MessageInput
+    | SendButton
+    | CancelButton
+    | SidebarViewport
+    | MessagesViewport
+    | MessageLink
+      -- A message's name and time: shows its buttons.
+    | MessageButton Int
+    | ReplyButton
+    | ThreadButton Int
+    | EditButton
+    | DeleteButton
+    | QuickReaction Int
+      -- A message's reaction, by its place in the message's list of them.
+    | ReactionButton Int Int
+      -- An attached picture, by its message and file number.
+    | PictureButton Int Int
+    | SearchInput
+      -- A thread in the list: its server, channel and first message.
+    | ThreadListButton Int Int Int
+      -- A thread in a direct message: the other person and its first message.
+    | DmThreadListButton Int Int
+      -- Where the private key of an encrypted direct message is typed, and its button.
+    | PrivateKeyInput
+    | PrivateKeyButton
+      -- An encryption request's buttons: accept or decline the other person's, cancel one's own.
+    | AcceptE2eeButton
+    | DeclineE2eeButton
+    | CancelE2eeButton
+    | RequestE2eeButton

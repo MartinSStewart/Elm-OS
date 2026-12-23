@@ -6,6 +6,7 @@ module Compiler.Type.State.IO exposing
     , NameState, getNames, putNames, withFreshNames
     , NodeIdState, getNodeIds, modifyNodeIds, withNodeIds
     , classifySorted, pointKey, unionSortedAsc
+    , later
     )
 
 {-| The type checker and the monomorphization solver are imperative algorithms
@@ -87,6 +88,14 @@ unsafePerformIO ioA =
     Tuple.second (ioA emptyState)
 
 
+{-| `f` as a plain function, each call of it run on the state as it is at this step, for
+answers that are only worked out when asked for. What a call changes is lost.
+-}
+later : (a -> IO b) -> IO (a -> b)
+later f state =
+    ( state, \a -> Tuple.second (f a state) )
+
+
 {-| A state with an empty point store, no vectors, the empty name state, and the
 empty node-id state, in which recording is off.
 -}
@@ -96,6 +105,7 @@ emptyState =
     , ioRefsMVector = Array.empty
     , names = emptyNameState
     , nodeIds = emptyNodeIds
+    , aliases = Nothing
     }
 
 
@@ -121,12 +131,16 @@ back the point store from before it.
 as the solver's pools of variables by rank. A reference to a vector is its
 position in this array.
 
+`aliases` holds the variable of each type alias without arguments that the solver has met, by
+package, module and name, when it shares them (`Compiler.Type.Solve.run`).
+
 -}
 type alias State =
     { ioRefsPoint : Array PointCell
     , ioRefsMVector : Array (Array (List Variable))
     , names : NameState
     , nodeIds : NodeIdState
+    , aliases : Maybe (CoreDict.Dict ( ( String, String ), String, String ) Variable)
     }
 
 

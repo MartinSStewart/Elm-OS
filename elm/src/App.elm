@@ -1,4 +1,4 @@
-module App exposing (App, Event, Handlers, KeyPress, bodySize, em, heading, headingSize, hotkeyLabel, sans, smallWindow, smallWindow2, smallWindowPadding)
+module App exposing (App, Event, Handlers, KeyPress, bodySize, em, heading, headingSize, hotkeyLabel, sans, smallWindow, smallWindow2)
 
 {-| What the OS needs to know about an app to name it, size its window and draw it: the
 same for every app, so Main has one place that builds this for each.
@@ -36,11 +36,12 @@ type alias App =
 functions, with these types (`Model`, `UiId` and `OutMsg` its own), and Main wires them up
 the same way for every app (Main's `AppWiring`):
 
-    onAppOpen : App.Event -> Model -> ( Model, OutMsg )
-    onAppClose : App.Event -> Model -> ( Model, OutMsg )
-    onClick : App.Event -> UiId -> Model -> ( Model, OutMsg )
-    onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
-    onTextInput : App.Event -> UiId -> String -> Model -> ( Model, OutMsg )
+    onAppOpen : App.Event UiId -> Model -> ( Model, OutMsg )
+    onAppClose : App.Event UiId -> Model -> ( Model, OutMsg )
+    onClick : App.Event UiId -> UiId -> Model -> ( Model, OutMsg )
+    onKey : App.Event UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
+    onSlide : App.Event UiId -> UiId -> Float -> Model -> ( Model, OutMsg )
+    onTextInput : App.Event UiId -> UiId -> String -> Model -> ( Model, OutMsg )
 
   - `onAppOpen`: the app's window opened (it wasn't open).
   - `onAppClose`: its window closed.
@@ -52,6 +53,9 @@ the same way for every app (Main's `AppWiring`):
     If the app gives back its `NoOutMsg` and a text box has the focus, the key then goes to
     the box (Ui.typeKey: Escape leaves it, Ctrl+V pastes, Ctrl+C copies...); any other
     OutMsg keeps the key from the box.
+  - `onSlide`: the mouse pressed or is dragging one of its sliders (Ui.slider), and this is
+    the level (0 to 1) to put it at. `onClick` isn't called for a slider. The focus is on it,
+    and moving the focus elsewhere ends the drag.
   - `onTextInput`: the text in one of its text boxes changed, to this.
 
 The OutMsg says what the app asks of the OS: effects for the host, moving the focus, and so
@@ -61,17 +65,18 @@ before the Event, which Main gives when it wires the app up.
 
 -}
 type alias Handlers model id outMsg =
-    { onAppOpen : Event -> model -> ( model, outMsg )
-    , onAppClose : Event -> model -> ( model, outMsg )
-    , onClick : Event -> id -> model -> ( model, outMsg )
-    , onKey : Event -> KeyPress -> model -> ( model, outMsg )
-    , onTextInput : Event -> id -> String -> model -> ( model, outMsg )
+    { onAppOpen : Event id -> model -> ( model, outMsg )
+    , onAppClose : Event id -> model -> ( model, outMsg )
+    , onClick : Event id -> id -> model -> ( model, outMsg )
+    , onKey : Event id -> KeyPress -> model -> ( model, outMsg )
+    , onSlide : Event id -> id -> Float -> model -> ( model, outMsg )
+    , onTextInput : Event id -> id -> String -> model -> ( model, outMsg )
     }
 
 
 {-| What every event handler of every app is told, besides what happened.
 -}
-type alias Event =
+type alias Event id =
     { ctrl : Bool
     , shift : Bool
     , alt : Bool
@@ -79,8 +84,11 @@ type alias Event =
       time : Maybe Time.Posix
     , -- The size of the app's window.
       size : Coord Units.UiPixels
-    , -- The state of every element (text boxes' text, the focus...), of every app.
-      uiState : Ui.Model UiId
+    , -- The app's element that has the focus. Nothing if none has it, or one that isn't the app's.
+      focus : Maybe id
+    , -- The state of every element (text boxes' text...), of every app. It is opaque: an app gets
+      -- at one of its own with its id (`Ui.getTextInput id event`).
+      uiState : Ui.UiState UiId
     }
 
 

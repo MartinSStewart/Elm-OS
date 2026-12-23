@@ -1,17 +1,17 @@
 """Boot Elm OS headless in QEMU, plug a second display in and out, and check each
 display gets its own frame.
 
-The virtio GPU has two heads, 1280 x 800 and 1024 x 768, the second unplugged at boot.
-ELMOS_TEST_HOTPLUG has /init plug it in 20 seconds after it starts and out again a
-minute later (host/init/src/hotplug.rs), through the kernel's switch for the connector,
+The virtio GPU has two heads, both 1920 x 1080, the second unplugged at boot.
+ELMOS_TEST_HOTPLUG has /init plug it in 20 seconds after it starts and out again
+two minutes later (host/init/src/hotplug.rs), through the kernel's switch for the connector,
 which sends the same uevent a cable does. Elm OS puts the displays side by side, the
 first on the left. Passes when:
 
   - the host finds one display at boot, and both once the second is plugged in,
-  - each shows a toolbar, and the debug app is only on the first,
+  - each shows the app list, with no app open yet,
   - the cursor shows on whichever display the mouse is on, and only there,
-  - the About button on the second display's toolbar opens the about page there, and
-    the one on the first display's toolbar then moves it to the first,
+  - the About button in the second display's app list opens the about page there, and
+    the one in the first display's app list then moves it to the first,
   - once the second display is unplugged, an about page that was on it shows on the
     first.
 
@@ -34,8 +34,8 @@ import json, os, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
 from testfacts import Facts
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-W, H = 1280, 800
-W2, H2 = 1024, 768  # one of the modes Linux offers a virtio head without a size
+W, H = 1920, 1080
+W2, H2 = 1920, 1080
 tmp = tempfile.mkdtemp()
 qmp_path, serial_path = os.path.join(tmp, "qmp.sock"), os.path.join(tmp, "serial.log")
 accel = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else ["-cpu", "max"]
@@ -212,27 +212,32 @@ for head in (0, 1):
     for name in ["About", "Calculator"]:
         facts.wait("buttons", lambda bs: any(b["label"] == name and (b["x"] >= W) == (head == 1) for b in bs),
                               f"a {name} button on display {head}")
-print("a toolbar on each display")
+print("the app list on each display")
 
-# The apps open from the start are on the first display.
-windows([["Debug", "Network", "Weather"], []], "the debug, network and weather apps on the first display only")
-print("debug app on the first display only")
+windows([[], []], "no app open at the start")
 
-# The cursor is drawn where the pointer is, and only there: the screen under it changes
-# when the pointer moves to the other display.
-move(1, 500, 500)
-a, b = screen(0), screen(1)
-move(0, 640, 500)
-c, d = screen(0), screen(1)
-if region(b, 500, 500) == region(d, 500, 500) or region(a, 640, 500) == region(c, 640, 500):
+# The cursor is drawn where the pointer is, and only there: moving it to a place on a
+# display changes the screen there, and moving it away changes it back. Two displays this
+# big take a while to draw without KVM, so wait for it rather than for a fixed time.
+SPOTS = [(640, 500), (500, 500)]
+plain = [region(shot, *spot) for shot, spot in zip(shots, SPOTS)]
+
+
+def cursor_shows_only_on(head):
+    end = time.time() + 30
+    while time.time() < end:
+        now = [region(screen(h), *SPOTS[h]) for h in (0, 1)]
+        if now[head] != plain[head] and now[1 - head] == plain[1 - head]:
+            return
+        time.sleep(0.3)
     save("cursor")
-    fail("expected the cursor to move from the second display to the first (build/displays-cursor-*.png)")
-print("the cursor moves from one display to the other")
+    fail(f"expected the cursor on display {head} only (build/displays-cursor-*.png)")
 
-# Close the apps open from the start, so the about page is the only window.
-for name in ["Debug", "Network", "Weather"]:
-    press(0, name)
-windows([[], []], "the apps open at start to close")
+
+for head in (1, 0):
+    move(head, *SPOTS[head])
+    cursor_shows_only_on(head)
+print("the cursor moves from one display to the other")
 
 press(1, "About")
 windows([[], ["About"]], "the second display's About button to open the about page there")
@@ -247,15 +252,15 @@ save("two")
 # Open it on the second display again, then unplug that display: it comes to the first.
 press(1, "About")
 windows([[], ["About"]], "the about page to open on the second display again")
-wait_for("ELMOS_TEST_HOTPLUG: Virtual-2 off", timeout=120)
+wait_for("ELMOS_TEST_HOTPLUG: Virtual-2 off", timeout=180)
 end = time.time() + 30
 while log().count("[host] the displays changed") < 2:
     if time.time() > end:
         fail("the host didn't notice the second display going")
     time.sleep(0.5)
+windows([["About"]], "the about page to show on the first display once the second has gone")
 one = displays_now()
 print("unplugged:\n" + "\n".join(one))
-windows([["About"]], "the about page to show on the first display once the second has gone")
 if len(one) != 1:
     fail(f"expected one display after unplugging the second, found {one}")
 save_png(screen(0), f"{ROOT}/build/displays-one.png")

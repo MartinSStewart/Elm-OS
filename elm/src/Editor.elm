@@ -1,4 +1,4 @@
-module Editor exposing (OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onTextInput, style, view, windowSizes)
+module Editor exposing (OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, style, view, windowSizes)
 
 {-| The text editor: a title, the text, and where the cursor is. The
 text stays when the window closes and when Elm OS restarts.
@@ -143,17 +143,17 @@ type OutMsg
 
 {-| It opens ready to type in.
 -}
-onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen : App.Event Editor.Types.UiId -> () -> ( (), OutMsg )
 onAppOpen _ model =
     ( model, FocusText )
 
 
-onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose : App.Event Editor.Types.UiId -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Editor.Types.UiId -> () -> ( (), OutMsg )
+onClick : App.Event Editor.Types.UiId -> Editor.Types.UiId -> () -> ( (), OutMsg )
 onClick _ id model =
     case id of
         Editor.Types.Input ->
@@ -166,11 +166,18 @@ onClick _ id model =
 
 {-| Keys go to the text box.
 -}
-onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey : App.Event Editor.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Editor.Types.UiId -> String -> () -> ( (), OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event Editor.Types.UiId -> Editor.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event Editor.Types.UiId -> Editor.Types.UiId -> String -> () -> ( (), OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

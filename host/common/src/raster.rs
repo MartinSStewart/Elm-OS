@@ -3,13 +3,16 @@
 
 use crate::atlas::{Tri, ATLAS_H, ATLAS_W};
 use crate::images::{IMAGES_H, IMAGES_W};
+use crate::video;
 
-/// What triangles sample: the atlas (atlas.rs), or the image texture (images.rs) for
-/// those with `Tri::IMAGE`.
+/// What triangles sample: the atlas (atlas.rs), the image texture (images.rs) for
+/// those with `Tri::IMAGE`, or the picture a video shows (video.rs) for those with
+/// `Tri::VIDEO` (None while it has no picture yet: then they show nothing).
 #[derive(Clone, Copy)]
 pub struct Textures<'a> {
     pub atlas: &'a [u8],
     pub images: &'a [u8],
+    pub videos: &'a [Option<video::Picture<'a>>],
 }
 
 /// The line through two corners of a triangle: which side of it a point is on. The two
@@ -109,8 +112,8 @@ fn sample_image(images: &[u8], tile: [u16; 4], clamp: bool, u: f32, v: f32, line
 
 /// One textured triangle into `back` (w x h pixels, `stride` per row): each pixel
 /// samples the atlas at its interpolated u, v (the nearest pixel, or bilinear with
-/// `Tri::LINEAR`), and blends the colour in by the sample; or with `Tri::IMAGE`, the
-/// image texture's colour times the triangle's.
+/// `Tri::LINEAR`), and blends the colour in by the sample; or with `Tri::IMAGE` or
+/// `Tri::VIDEO`, the image texture's or the video's colour times the triangle's.
 pub fn fill_triangle(back: &mut [u32], stride: usize, w: u32, h: u32, textures: Textures, t: &Tri) {
     fill_triangle_rows(back, stride, w, 0, h, textures, t)
 }
@@ -120,6 +123,13 @@ pub fn fill_triangle(back: &mut [u32], stride: usize, w: u32, h: u32, textures: 
 pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: u32, textures: Textures, t: &Tri) {
     let atlas = textures.atlas;
     let image = t.flags & Tri::IMAGE != 0;
+    let video = match t.video() {
+        Some(i) => match textures.videos.get(i) {
+            Some(Some(picture)) => Some((picture, picture.colors.factors())),
+            _ => return,
+        },
+        None => None,
+    };
     let p0 = t.p[0];
     let (mut p1, mut p2) = (t.p[1], t.p[2]);
     let mut area = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
@@ -143,7 +153,7 @@ pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: 
     let linear = t.flags & Tri::LINEAR != 0;
     let sample = if linear { sample_linear } else { sample };
     let tile = t.tile;
-    let flat_cover = sample(atlas, tile, p0[2], p0[3]);
+    let flat_cover = if video.is_some() { 0 } else { sample(atlas, tile, p0[2], p0[3]) };
     let inv = 1.0 / area;
     if minx >= maxx || miny >= maxy {
         return;
@@ -166,10 +176,16 @@ pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: 
                 continue;
             }
             entered = true;
-            if image {
+            if image || video.is_some() {
                 let u = (w0 * p0[2] + w1 * p1[2] + w2 * p2[2]) * inv;
                 let v = (w0 * p0[3] + w1 * p1[3] + w2 * p2[3]) * inv;
-                let [ir, ig, ib, ia] = sample_image(textures.images, tile, t.flags & Tri::CLAMP != 0, u, v, linear);
+                let [ir, ig, ib, ia] = match video {
+                    Some((picture, factors)) => {
+                        let [r, g, b] = picture.sample(factors, u, v);
+                        [r, g, b, 255.0]
+                    }
+                    None => sample_image(textures.images, tile, t.flags & Tri::CLAMP != 0, u, v, linear),
+                };
                 // The triangle's colour times the image's, blended in by their alpha.
                 let k = a as f32 * ia / 65025.0;
                 if k <= 0.0 {
@@ -224,7 +240,7 @@ mod tests {
             let (tl, tr, bl, br) =
                 (corner(0.0, 0.0), corner(w as f32, 0.0), corner(0.0, h as f32), corner(w as f32, h as f32));
             let mut back = vec![0u32; (w * h) as usize];
-            let textures = Textures { atlas: &a, images: &[] };
+            let textures = Textures { atlas: &a, images: &[], videos: &[] };
             fill_triangle(&mut back, w as usize, w, h, textures, &tri([tl, tr, br]));
             fill_triangle(&mut back, w as usize, w, h, textures, &tri([tl, br, bl]));
             for y in 0..h {
@@ -251,7 +267,7 @@ mod tests {
             }
         }
         let a = vec![0u8; ATLAS_W * ATLAS_H];
-        let textures = Textures { atlas: &a, images: &images };
+        let textures = Textures { atlas: &a, images: &images, videos: &[] };
         let corner = |x: f32, y: f32| [x, y, 10.0 + x, 20.0 + y];
         let (tl, tr, bl, br) = (corner(0.0, 0.0), corner(4.0, 0.0), corner(0.0, 2.0), corner(4.0, 2.0));
         for (rgba, want) in [
@@ -273,7 +289,7 @@ mod tests {
     #[test]
     fn tiles_cover_each_pixel_once() {
         let atlas = vec![255u8; ATLAS_W * ATLAS_H];
-        let textures = Textures { atlas: &atlas, images: &[] };
+        let textures = Textures { atlas: &atlas, images: &[], videos: &[] };
         let (w, h) = (400u32, 300u32);
         for step in 0..60 {
             let size = 40.0 + step as f32 * 1.37;

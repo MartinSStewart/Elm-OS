@@ -382,6 +382,20 @@ merge props content =
         )
 
 
+{-| Which of two structures whose parts were just unified to keep: `first`, the context's first
+variable's, or `second`. They are the same type, but one may name a type alias where the other
+has what it stands for. A type alias that all its uses share (`Compiler.Type.Solve.run`) has the
+lowest rank, and has to stay as it was declared.
+-}
+declared : Context -> a -> a -> a
+declared props first second =
+    if props.desc1.rank < props.desc2.rank then
+        first
+
+    else
+        second
+
+
 {-| Returns a step that makes a new variable holding `content`, at the lower of
 the context's two ranks, and adds it to the fresh variables.
 -}
@@ -896,7 +910,7 @@ unifyStructure ctx flatType content otherContent =
                 ( Vars.App1 home name args, Vars.App1 otherHome otherName otherArgs ) ->
                     if home == otherHome && name == otherName then
                         zipAllWithM_ subUnify args otherArgs
-                            |> andThen (\_ -> merge ctx otherContent)
+                            |> andThen (\_ -> merge ctx (declared ctx content otherContent))
 
                     else
                         mismatch
@@ -904,7 +918,7 @@ unifyStructure ctx flatType content otherContent =
                 ( Vars.Fun1 arg1 res1, Vars.Fun1 arg2 res2 ) ->
                     subUnify arg1 arg2
                         |> andThen (\_ -> subUnify res1 res2)
-                        |> andThen (\_ -> merge ctx otherContent)
+                        |> andThen (\_ -> merge ctx (declared ctx content otherContent))
 
                 ( Vars.FunL arg1 res1 set1, Vars.FunL arg2 res2 set2 ) ->
                     subUnify arg1 arg2
@@ -1004,7 +1018,7 @@ unifyStructure ctx flatType content otherContent =
                 ( Vars.Tuple1 a b cs, Vars.Tuple1 x y zs ) ->
                     subUnify a x
                         |> andThen (\_ -> subUnify b y)
-                        |> andThen (\_ -> subUnifyTuple cs zs ctx otherContent)
+                        |> andThen (\_ -> subUnifyTuple cs zs ctx (declared ctx content otherContent))
 
                 ( Vars.Unit1, Vars.Unit1 ) ->
                     merge ctx otherContent
@@ -1096,7 +1110,7 @@ the shared fields and `otherFields` with extension `ext`.
 -}
 unifySharedFields : Context -> Dict Name.Name ( Vars.Variable, Vars.Variable ) -> Dict Name.Name Vars.Variable -> Vars.Variable -> Unify ()
 unifySharedFields context sharedFields otherFields ext =
-    traverseAll unifyField sharedFields
+    traverseAll (unifyField context) sharedFields
         |> andThen
             (\result ->
                 case result of
@@ -1128,16 +1142,20 @@ traverseAll func =
         (pure (Just Dict.empty))
 
 
-{-| Returns a step that unifies a shared field's two variables, giving the
-first one on success and `Nothing` on a mismatch, without mismatching itself.
+{-| Returns a step that unifies a shared field's two variables, giving
+one on success (the declared one's, or else the first) and `Nothing` on a mismatch, without mismatching itself.
 -}
-unifyField : Name.Name -> ( Vars.Variable, Vars.Variable ) -> Unify (Maybe Vars.Variable)
-unifyField _ ( actual, expected ) =
+unifyField : Context -> Name.Name -> ( Vars.Variable, Vars.Variable ) -> Unify (Maybe Vars.Variable)
+unifyField context _ ( actual, expected ) =
     try (subUnify actual expected)
         |> map
             (\ok ->
                 if ok then
-                    Just actual
+                    if context.desc2.rank < context.desc1.rank then
+                        Just expected
+
+                    else
+                        Just actual
 
                 else
                     Nothing

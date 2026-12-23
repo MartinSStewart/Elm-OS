@@ -21,9 +21,9 @@ module WebViewer exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , requestIdToString
-    , seek
     , stringToRequestId
     , textBlock
     , urlStyle
@@ -41,7 +41,7 @@ sends. Pictures are PNG, JPEG and WebP (Png.elm, Jpeg.elm, WebP.elm), fetched on
 address once, however often the page shows it), decoded in a worker process
 (Workers.elm), as that takes a while, and kept as LargeData.
 
-A link to an MP3 file gets a player: the file stays on the disk, and the audio process
+A link to an MP3 or M4A file gets a player (one to a video opens in the Media viewer): the file stays on the disk, and the audio process
 decodes it as it plays (AudioFile.elm).
 
 -}
@@ -67,6 +67,7 @@ import Time
 import Ui
 import UiId exposing (UiId)
 import Units
+import VideoFile
 import WebViewer.Page
 import WebViewer.Picture
 import WebViewer.Types
@@ -185,14 +186,16 @@ type OutMsg
       Load RequestId String
     | -- Put this address in the box.
       ShowAddress String
+    | -- Show the video at this address in the Media viewer.
+      OpenVideo String
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose event model =
     ( pauseShown event.time model, NoOutMsg )
 
@@ -200,7 +203,7 @@ onAppClose event model =
 {-| A click on one of the app's elements. The Go button loads the address typed in the
 box, which Ui keeps.
 -}
-onClick : App.Event -> WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event WebViewer.Types.UiId -> WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
         WebViewer.Types.GoButton ->
@@ -237,7 +240,6 @@ onClick event uiId model =
             ( updatePage model.number (playOrPause event.time) model, NoOutMsg )
 
         WebViewer.Types.SeekBar ->
-            -- Main moves the sound (`seek`).
             ( model, NoOutMsg )
 
         WebViewer.Types.PageLink ->
@@ -249,7 +251,7 @@ onClick event uiId model =
 and forward, and Ctrl+R loads the page again. With a sound shown, Space plays or pauses it and
 the left and right arrows move it, unless the address box has the keys.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event WebViewer.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     if event.alt && press.key == Keyboard.ArrowLeft then
         goBack event.time model
@@ -260,10 +262,10 @@ onKey event press model =
     else if event.ctrl && press.key == Keyboard.Character "r" && not press.repeat then
         reload model
 
-    else if event.uiState.focus == Just urlInputId && press.key == Keyboard.Enter && not event.ctrl then
+    else if event.focus == Just WebViewer.Types.UrlInput && press.key == Keyboard.Enter && not event.ctrl then
         goTyped event model
 
-    else if event.uiState.focus == Just urlInputId || event.ctrl || event.alt then
+    else if event.focus == Just WebViewer.Types.UrlInput || event.ctrl || event.alt then
         ( model, NoOutMsg )
 
     else
@@ -285,16 +287,61 @@ onKey event press model =
                 ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+{-| The seek bar was moved: the sound goes there.
+-}
+onSlide : App.Event WebViewer.Types.UiId -> WebViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide event id level model =
+    case id of
+        WebViewer.Types.SeekBar ->
+            ( seek event.time level model, NoOutMsg )
+
+        WebViewer.Types.UrlInput ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.GoButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.BackButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.ForwardButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.ReloadButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.ArticleModeButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.TextModeButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.HtmlModeButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.PlayButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.TextViewport _ ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.HtmlViewport _ ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.PageLink ->
+            ( model, NoOutMsg )
+
+
+onTextInput : App.Event WebViewer.Types.UiId -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
 
 {-| Loads the page whose address is in the box.
 -}
-goTyped : App.Event -> Model -> ( Model, OutMsg )
+goTyped : App.Event WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 goTyped event model =
-    go event.time (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model
+    go event.time (Ui.getTextInput urlInputId event |> .current |> .text) model
 
 
 urlInputId : UiId
@@ -467,7 +514,11 @@ go : Maybe Time.Posix -> String -> Model -> ( Model, OutMsg )
 go now typed model =
     case normaliseUrl typed of
         Just url ->
-            load url { model | back = remember now model model.back, forward = [] }
+            if VideoFile.isVideoAddress url then
+                ( model, OpenVideo url )
+
+            else
+                load url { model | back = remember now model model.back, forward = [] }
 
         Nothing ->
             ( model, NoOutMsg )
@@ -795,17 +846,16 @@ pauseShown now model =
     { model | page = updateSound (pause now) model.page }
 
 
-{-| A press on the seek bar, `x` UI pixels along its `width`: the sound goes there, and goes on
-playing if it was.
+{-| The sound goes to this level (0 to 1) of it, and goes on playing if it was.
 -}
-seek : Maybe Time.Posix -> { width : Int, x : Int } -> Model -> Model
-seek now { width, x } model =
+seek : Maybe Time.Posix -> Float -> Model -> Model
+seek now level model =
     updatePage
         model.number
         (updateSound
             (\sound ->
                 { sound
-                    | position = Quantity.multiplyBy (clamp 0 1 (toFloat x / toFloat (max 1 width))) (AudioFile.duration sound.file)
+                    | position = Quantity.multiplyBy level (AudioFile.duration sound.file)
                     , playingSince =
                         if isPlaying now sound then
                             now
@@ -1070,32 +1120,12 @@ viewSound now sound target =
                 )
             , Ui.colorText Color.dimTextColor (clock position ++ " / " ++ clock length)
             ]
-        , seekBar width (Quantity.ratio position (Quantity.max (Duration.milliseconds 1) length))
-        ]
-
-
-{-| A bar filled as far as the sound has played. A press on it moves the sound there.
--}
-seekBar : Int -> Float -> Ui.Element UiId
-seekBar width played =
-    let
-        height : Int
-        height =
-            12
-
-        part : Color -> Int -> List (Sprite.Triangle Units.UiPixels)
-        part color partWidth =
-            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = Coord.xy width height } Coord.origin (Coord.xy partWidth height)
-    in
-    Ui.elWithId (UiId.WebViewer WebViewer.Types.SeekBar)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles
-            { size = Coord.xy width height
-            , triangles =
-                part (Color.soundSeekBarColor False) width
-                    ++ part (Color.soundSeekBarColor True) (round (toFloat width * played))
+        , Ui.slider
+            { id = UiId.WebViewer WebViewer.Types.SeekBar
+            , width = Units.ui width
+            , level = Quantity.ratio position (Quantity.max (Duration.milliseconds 1) length)
             }
-        )
+        ]
 
 
 {-| Minutes and seconds: 1:05
@@ -1322,4 +1352,4 @@ viewImage savedPictures width image =
                     else
                         Sprite.Nearest
                 }
-                |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt } picture
+                |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt }

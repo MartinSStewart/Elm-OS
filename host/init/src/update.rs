@@ -40,9 +40,10 @@ use std::time::Duration;
 
 use crate::{build, elm, persist, programs};
 
-/// The largest program the host takes (unzipped). Hosts before this one stop at 64 MiB,
-/// so a bigger build reaches a computer only once its USB stick is flashed again.
-const MAX_PROGRAM: u64 = 256 << 20;
+/// The largest program the host takes (unzipped): only so that a wrong download can't fill the
+/// memory, so raise it when the program comes near. Hosts from before 2026-12-23 stop at 256 MiB, and
+/// a bigger build reaches their computers only once the USB stick is flashed again.
+const MAX_PROGRAM: u64 = 512 << 20;
 
 /// Starts the thread, once, if updates are on.
 pub fn start() {
@@ -376,7 +377,7 @@ fn cannot_read(
         Some(false) if !ours.local => Some("it can't read this build's Model, whose types no version has: not switching".into()),
         // A build from CI: its types are its version's.
         None if !ours.local => None,
-        _ => Some("it can't read this build's Model, whose types were changed on this computer. Go back with the History app instead: pick a commit and \"Go to this commit\", then Build and run, which makes a migration to its types.".into()),
+        _ => Some("it can't read this build's Model, whose types were changed on this computer. Go back with the Git app instead: pick a commit and \"Go to this commit\", then Build and run, which makes a migration to its types.".into()),
     })
 }
 

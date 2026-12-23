@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, OutMsg(..), notices, onAppClose, onAppOpen, onClick, onKey, onTextInput, view, windowSizes)
+module DebugInfo exposing (Info, OutMsg(..), memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -240,10 +240,11 @@ view model size =
         )
 
 
-{-| What needs attention, at the top of the Debug app (which opens when one comes,
-`showDebug`): an upgrade going on, a newer build that needs a reflash, low memory,
-nothing being saved, a data disk low on space, a battery nearly empty.
-Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
+{-| What needs attention, at the top of the Debug app: an upgrade going on, a newer build that
+needs a reflash, low memory (which Main also shows in the corner of the screen,
+Notifications.elm), nothing being saved, a data disk low on space, a battery nearly empty (for
+which the Debug app opens, Main's `showDebug`). Jobs whose worker ran out of memory are listed
+there too, and open it (`outOfMemory`).
 -}
 notices : Info a -> List String
 notices model =
@@ -255,14 +256,10 @@ notices model =
 
           else
             Nothing
-        , Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
-        , Maybe.map
-            (\build ->
-                "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
-            )
-            model.reflashNeeded
+        , Maybe.map upgradingNotice model.upgradingTo
+        , Maybe.map reflashNotice model.reflashNeeded
         , if model.memoryLow then
-            Just "The computer is low on memory. Closing apps frees some."
+            Just memoryLowNotice
 
           else
             Nothing
@@ -281,6 +278,21 @@ notices model =
           else
             Nothing
         ]
+
+
+upgradingNotice : String -> String
+upgradingNotice build =
+    "Upgrade to " ++ build ++ " in progress"
+
+
+reflashNotice : String -> String
+reflashNotice build =
+    "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
+
+
+memoryLowNotice : String
+memoryLowNotice =
+    "The computer is low on memory. Closing apps frees some."
 
 
 brightnessLine : Brightness.Model -> Ui.Element UiId
@@ -307,7 +319,7 @@ volumeLine volume =
         [ Ui.monoText (String.padRight 10 ' ' "Volume" ++ String.padRight 6 ' ' (SoundVolume.percentText volume))
         , Ui.button { id = UiId.VolumeDownButton, pad = Ui.padXY 6 0 } (Ui.monoText "-")
         , Ui.button { id = UiId.VolumeUpButton, pad = Ui.padXY 6 0 } (Ui.monoText "+")
-        , Ui.button { id = UiId.MuteButton, pad = Ui.padXY 6 0 } (Ui.monoText "Mute")
+        , Ui.checkbox { id = UiId.MuteButton, pad = Ui.padXY 6 0, isChecked = volume.muted } (Ui.monoText "Mute")
         ]
 
 
@@ -580,26 +592,33 @@ type OutMsg
     = NoOutMsg
 
 
-onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen : App.Event DebugInfo.Types.UiId -> () -> ( (), OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose : App.Event DebugInfo.Types.UiId -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )
+onClick : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )
 onClick _ _ model =
     ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey : App.Event DebugInfo.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> DebugInfo.Types.UiId -> String -> () -> ( (), OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> String -> () -> ( (), OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

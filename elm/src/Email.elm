@@ -15,6 +15,7 @@ module Email exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , serverFor
     , tick
@@ -266,7 +267,7 @@ toOutMsg ( model, effects ) =
 
 {-| The window opened: look for new mail.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Email.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     case model.session of
         Just _ ->
@@ -276,7 +277,7 @@ onAppOpen _ model =
             listInbox model |> toOutMsg
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Email.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
@@ -284,7 +285,7 @@ onAppClose _ model =
 {-| A click on one of the app's elements. The Link button needs the text typed in the
 form's boxes, which Ui keeps.
 -}
-onClick : App.Event -> Email.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Email.Types.UiId -> Email.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
         Email.Types.LinkButton ->
@@ -298,12 +299,12 @@ onClick event uiId model =
 message, Escape goes back to the list, and the left and right arrows to the newer and
 older message. Ctrl+R looks for new mail.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Email.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     case model.account of
         Nothing ->
-            case event.uiState.focus of
-                Just (UiId.Email (Email.Types.InputField field)) ->
+            case event.focus of
+                Just (Email.Types.InputField field) ->
                     if event.ctrl then
                         ( model, NoOutMsg )
 
@@ -342,7 +343,14 @@ onKey event press model =
                         ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Email.Types.UiId -> String -> Model -> ( Model, OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event Email.Types.UiId -> Email.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event Email.Types.UiId -> Email.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
@@ -362,12 +370,12 @@ nextField field =
 
 {-| Links the account the form describes, if the address and password are filled in.
 -}
-linkTyped : App.Event -> Model -> ( Model, OutMsg )
+linkTyped : App.Event Email.Types.UiId -> Model -> ( Model, OutMsg )
 linkTyped event model =
     let
         typed : Email.Types.Field -> String
         typed field =
-            Ui.getTextInput (UiId.Email (Email.Types.InputField field)) event.uiState |> .current |> .text |> String.trim
+            Ui.getTextInput (UiId.Email (Email.Types.InputField field)) event |> .current |> .text |> String.trim
 
         address : String
         address =
@@ -375,7 +383,7 @@ linkTyped event model =
 
         password : String
         password =
-            Ui.getTextInput (UiId.Email (Email.Types.InputField Email.Types.PasswordField)) event.uiState
+            Ui.getTextInput (UiId.Email (Email.Types.InputField Email.Types.PasswordField)) event
                 |> .current
                 |> .text
     in

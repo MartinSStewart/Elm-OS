@@ -21,6 +21,7 @@ module Syncthing exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , pictureRejected
     , rejected
@@ -36,7 +37,7 @@ module Syncthing exposing
 
 {-| The Syncthing app: gets files from the folders that your other devices share with Syncthing
 (<https://syncthing.net>), and gives them to the apps that can use them, as Elm OS has no files of
-its own: songs to Music, pictures to the Media viewer, games to the Game Boy, and text to the
+its own: songs to Music, videos and pictures to the Media viewer, games to the Game Boy, and text to the
 Text editor when you ask. Main does the giving (`Action`).
 
 It is a Syncthing device like the others, with its own id, that only receives: the messages in
@@ -184,6 +185,7 @@ type FileState
 -}
 type Kind
     = Song
+    | Video
     | Picture
     | Game
     | Text
@@ -261,8 +263,11 @@ kindOf path =
     if String.startsWith "." (fileName path) then
         Nothing
 
-    else if is [ ".mp3" ] then
+    else if is [ ".mp3", ".m4a" ] then
         Just Song
+
+    else if is [ ".mp4", ".m4v", ".mov" ] then
+        Just Video
 
     else if is [ ".jpg", ".jpeg", ".png" ] then
         Just Picture
@@ -284,6 +289,9 @@ maxSize kind =
     case kind of
         Song ->
             64 * mebibyte
+
+        Video ->
+            256 * mebibyte
 
         Picture ->
             64 * mebibyte
@@ -1503,7 +1511,7 @@ gotFiles now deviceId folderId infos model =
 
 {-| The window opened: the first time, this computer gets its id.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model
     , Actions
@@ -1521,14 +1529,14 @@ onAppOpen _ model =
 
 {-| The window closed: files still come.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | error = "" }, NoOutMsg )
 
 
 {-| One of the app's elements was clicked.
 -}
-onClick : App.Event -> Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Syncthing.Types.UiId -> Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id model =
     let
         now : Int
@@ -1675,18 +1683,25 @@ parseAddress typed =
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the text box, if that has the focus.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Syncthing.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
-    if press.key == Keyboard.Enter && event.uiState.focus == Just (UiId.Syncthing Syncthing.Types.AddressInput) then
+    if press.key == Keyboard.Enter && event.focus == Just Syncthing.Types.AddressInput then
         onClick event Syncthing.Types.ConnectButton model
 
     else
         ( model, NoOutMsg )
 
 
+{-| There are no sliders to move.
+-}
+onSlide : App.Event Syncthing.Types.UiId -> Syncthing.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
 {-| The text in the text box changed.
 -}
-onTextInput : App.Event -> Syncthing.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Syncthing.Types.UiId -> Syncthing.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     if id == Syncthing.Types.AddressInput then
         ( { model | address = text }, NoOutMsg )
@@ -1913,13 +1928,7 @@ folderRows model ( folderId, folder ) =
                     String.join ", " parts
                 )
             ]
-        , button (Syncthing.Types.FilesButton folderId)
-            (if model.listed == Just folderId then
-                "Hide files"
-
-             else
-                "Show files"
-            )
+        , Ui.checkbox { id = UiId.Syncthing (Syncthing.Types.FilesButton folderId), pad = Ui.padXY 8 2, isChecked = model.listed == Just folderId } (Ui.text "Show files") |> Ui.fixed2
         , button (Syncthing.Types.StopButton folderId) "Stop syncing"
         ]
         :: (if model.listed == Just folderId then
@@ -2029,6 +2038,9 @@ appOf kind =
     case kind of
         Song ->
             "Music"
+
+        Video ->
+            "Media viewer"
 
         Picture ->
             "Media viewer"

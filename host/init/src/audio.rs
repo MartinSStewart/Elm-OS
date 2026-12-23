@@ -17,7 +17,8 @@
 //! (the answer says so), the stream stops and the thread waits for a new description,
 //! so an idle computer isn't woken a hundred times a second for nothing.
 //!
-//! The audio process is started at the first description, and again for a program of
+//! The audio process is started with the first program (`warm_up`), so the startup sound
+//! doesn't have to wait for it, or at the first description, and again for a program of
 //! another build (`program_started`), whose descriptions are in its own encoding. If it
 //! ends (a crash), the program is told (`ToElm::AudioRestarted`) and sends everything
 //! again, which starts another; after `MAX_CRASHES` in a minute, sound stays off until
@@ -54,6 +55,8 @@ struct State {
     /// The thread writing to the sound card is running, or couldn't open it.
     playing_thread: bool,
     no_sound_card: bool,
+    /// The audio process has worked out samples for the card: see `ready`.
+    warm: bool,
     /// A description came since the stream stopped: start it again.
     woken: bool,
     /// The process ended by itself: the program needs telling.
@@ -77,6 +80,22 @@ fn shared() -> &'static Shared {
 
 fn state() -> MutexGuard<'static, State> {
     shared().state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Opens the sound card and starts the audio process before there is anything to play, by
+/// playing an empty description (AudioMix.decodeGraph can't read it, so plays nothing).
+/// On a thread, as the first frame shouldn't wait for it.
+pub fn warm_up(build: Build) {
+    let started = std::thread::Builder::new().name("audio warm up".into()).spawn(move || graph(&build, Vec::new(), Vec::new()));
+    if let Err(e) = started {
+        log!("audio", "couldn't start a thread to get sound ready: {e}");
+    }
+}
+
+/// Whether a sound would be heard as soon as a program asks for it, or never will be.
+pub fn ready() -> bool {
+    let s = state();
+    s.warm || s.no_sound_card || s.gave_up
 }
 
 /// Effect::Audio, from a program of `build`.
@@ -274,6 +293,9 @@ fn play(answers: Receiver<(f64, Vec<u8>, bool)>) {
                     Ok((start_ms, samples, more_to_come)) if start_ms == next_ms => {
                         more = more_to_come;
                         if samples.len() == period * 4 {
+                            if more {
+                                state().warm = true; // otherwise once the stream stops
+                            }
                             got = Some(samples);
                         }
                         break;
@@ -314,6 +336,7 @@ fn play(answers: Receiver<(f64, Vec<u8>, bool)>) {
                 let left = pcm.delay().unwrap_or(0).max(0) as f64 * ms_per_frame;
                 std::thread::sleep(Duration::from_secs_f64(left / 1000.0));
                 let _ = pcm.drop_buffered();
+                state().warm = true;
                 log!("audio", "stopped after {periods} periods; the audio process was late with {late}");
                 break;
             }

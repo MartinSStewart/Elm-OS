@@ -1,11 +1,14 @@
 module MediaViewerTest exposing (suite)
 
+import App
+import ClipMp4
 import Coord
 import Expect
 import Keyboard
 import LargeData
 import MediaViewer
 import MediaViewer.Types
+import MediaViewer.Videos
 import Quantity
 import Test exposing (Test)
 import TestEvent
@@ -131,9 +134,6 @@ suite =
                     recordings =
                         recording ()
 
-                    at ms =
-                        { event | time = Just (Time.millisToPosix ms) }
-
                     event =
                         TestEvent.event
 
@@ -151,29 +151,126 @@ suite =
                 )
                     |> Expect.equal ( True, ( Nothing, 2000 ) )
             )
-        , Test.test "seeking halfway along the bar goes halfway into the recording"
+        , Test.test "the seek bar halfway goes halfway into the recording"
             (\_ ->
                 let
                     recordings =
                         recording ()
-
-                    opened =
-                        MediaViewer.onAppOpen scale recordings TestEvent.event MediaViewer.init |> Tuple.first
-
-                    windowWidth =
-                        Coord.xRaw TestEvent.event.size
-
-                    bar =
-                        MediaViewer.seekBarLayout False 2000 windowWidth
                 in
-                Expect.all
-                    [ \_ -> Expect.atLeast 100 bar.width
-                    , \_ ->
-                        MediaViewer.startSeeking Nothing recordings { windowWidth = windowWidth, x = bar.left + bar.width // 2 } opened
-                            |> .position
-                            |> toFloat
-                            |> Expect.within (Expect.Absolute 10) 1000
-                    ]
-                    ()
+                MediaViewer.onAppOpen scale recordings TestEvent.event MediaViewer.init
+                    |> Tuple.first
+                    |> MediaViewer.onSlide recordings TestEvent.event MediaViewer.Types.SeekBar 0.5
+                    |> Tuple.first
+                    |> .position
+                    |> Expect.equal 1000
+            )
+        , Test.test "a video goes on from where it was left, also after another picture was shown"
+            (\_ ->
+                withVideo
+                    (\video ->
+                        let
+                            items : List MediaViewer.Item
+                            items =
+                                video :: screenshots ()
+
+                            press : Int -> MediaViewer.Types.UiId -> MediaViewer.Model -> MediaViewer.Model
+                            press ms id model =
+                                MediaViewer.onClick scale items (at ms) id model |> Tuple.first
+
+                            left : MediaViewer.Model
+                            left =
+                                MediaViewer.onAppOpen scale items (at 1000) MediaViewer.init
+                                    |> Tuple.first
+                                    |> press 1000 MediaViewer.Types.PlayButton
+                                    |> press 1400 (MediaViewer.Types.Preview 1)
+                        in
+                        ( ( left.position, left.playingSince )
+                        , (press 9000 (MediaViewer.Types.Preview 0) left).position
+                        )
+                            |> Expect.equal ( ( 0, Nothing ), 400 )
+                    )
+            )
+        , Test.test "adding a video downloads it once, and it is shown when it comes"
+            (\_ ->
+                withVideo
+                    (\video ->
+                        let
+                            asked : List MediaViewer.Item -> String -> MediaViewer.Model -> ( MediaViewer.Model, MediaViewer.OutMsg )
+                            asked =
+                                MediaViewer.openVideo scale (Coord.xy 1000 800) Nothing
+
+                            items : List MediaViewer.Item
+                            items =
+                                screenshots ()
+
+                            ( waiting, first ) =
+                                MediaViewer.onAppOpen scale items TestEvent.event MediaViewer.init |> Tuple.first |> asked items clipUrl
+
+                            shown : MediaViewer.Model
+                            shown =
+                                MediaViewer.itemAdded { isOpen = True, scale = scale, window = Coord.xy 1000 800 } (video :: items) waiting
+                        in
+                        Expect.equal
+                            [ ( ( True, Just 0 ), MediaViewer.Download 1 clipUrl )
+                            , ( ( True, Just 0 ), MediaViewer.NoOutMsg )
+                            , ( ( False, Just 0 ), MediaViewer.NoOutMsg )
+                            , ( ( False, Just 0 ), MediaViewer.NoOutMsg )
+                            ]
+                            ([ ( waiting, first )
+                             , asked items clipUrl waiting
+                             , ( shown, MediaViewer.NoOutMsg )
+                             , asked (video :: items) clipUrl shown
+                             ]
+                                |> List.map (Tuple.mapFirst (\model -> ( model.videos.isOpen, model.selected )))
+                            )
+                    )
+            )
+        , Test.test "a picture that fits still does when the window gets smaller, but not one that was zoomed"
+            (\_ ->
+                let
+                    items : List MediaViewer.Item
+                    items =
+                        recording ()
+
+                    fitted : MediaViewer.Model
+                    fitted =
+                        MediaViewer.onAppOpen scale items TestEvent.event MediaViewer.init |> Tuple.first
+
+                    zoomed : MediaViewer.Model
+                    zoomed =
+                        MediaViewer.onClick scale items TestEvent.event MediaViewer.Types.ZoomInButton fitted |> Tuple.first
+
+                    smaller : MediaViewer.Model -> Bool
+                    smaller model =
+                        (MediaViewer.refit scale (Coord.xy 400 300) items model).zoom < model.zoom
+                in
+                Expect.equal ( True, False ) ( smaller fitted, smaller zoomed )
             )
         ]
+
+
+clipUrl : String
+clipUrl =
+    "https://a.example/clip.mp4"
+
+
+{-| With a video a second long.
+-}
+withVideo : (MediaViewer.Item -> Expect.Expectation) -> Expect.Expectation
+withVideo check =
+    case MediaViewer.Videos.fromFile { url = clipUrl, name = "clip.mp4" } (LargeData.set ClipMp4.bytes) of
+        Ok video ->
+            check (MediaViewer.Video video)
+
+        Err error ->
+            Expect.fail error
+
+
+at : Int -> App.Event MediaViewer.Types.UiId
+at ms =
+    let
+        event : App.Event MediaViewer.Types.UiId
+        event =
+            TestEvent.event
+    in
+    { event | time = Just (Time.millisToPosix ms) }

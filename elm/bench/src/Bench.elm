@@ -123,8 +123,8 @@ steps =
                         timed "snapshot of HackerNews.Model" (\() -> Wire.toBytes (HackerNews.w3_encode_Model loaded) |> Bytes.width)
                             |> Task.andThen (\_ -> timed "lay out 100,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 1100000 Fixture.item)))
                             |> Task.andThen (\_ -> timed "lay out 2,000,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 3000000 Fixture.item)))
-                            |> Task.andThen (\_ -> frame (Coord.xy 1280 800) loaded)
-                            |> Task.andThen (\_ -> frame (Coord.xy 2560 1600) loaded)
+                            |> Task.andThen (\_ -> frame (Coord.xy 1920 1080) loaded)
+                            |> Task.andThen (\_ -> frame (Coord.xy 3840 2160) loaded)
                             |> Task.andThen (\_ -> mediaViewer 1 loaded)
                             |> Task.andThen (\_ -> mediaViewer 5 loaded)
                     )
@@ -135,7 +135,7 @@ steps =
 
 
 {-| One frame of the comments page on a screen this big (device pixels), at its UI scale:
-1280 x 800 is 1x, 2560 x 1600 is 2x (the same 1280 x 800 UI pixels).
+1920 x 1080 is 1x, 3840 x 2160 is 2x (the same 1920 x 1080 UI pixels).
 -}
 frame : Coord.Coord Units.DevicePixels -> HackerNews.Model -> Task Never ()
 frame screen model =
@@ -249,7 +249,7 @@ mediaViewer count model =
             Units.scaleFor (Coord.x screen)
 
         screen =
-            Coord.xy 1280 800
+            Coord.xy 1920 1080
 
         window =
             Coord.xy 1000 700
@@ -323,7 +323,7 @@ webViewer name html =
             Units.scaleFor (Coord.x screen)
 
         screen =
-            Coord.xy 1280 800
+            Coord.xy 1920 1080
 
         window =
             Coord.xy 900 700
@@ -385,7 +385,7 @@ codeEditor text =
             Units.scaleFor (Coord.x screen)
 
         screen =
-            Coord.xy 1280 800
+            Coord.xy 1920 1080
 
         style : CodeEditor.Style
         style =

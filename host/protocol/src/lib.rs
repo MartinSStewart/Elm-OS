@@ -44,6 +44,9 @@ pub struct RenderTriangle {
     /// 1 to clamp u, v into the tile rather than wrap them round (so a picture's edge
     /// pixels repeat outwards, and bilinear sampling doesn't blend in its neighbours).
     pub clamp: u32,
+    /// 1 to show a video's picture: u, v go from 0 to 1 across and down it, whatever its size, and
+    /// the tile's left is the video's place in the frame's `Effect::ShowVideos`.
+    pub video: u32,
 }
 
 /// A piece of a snapshot (`Effect::WriteSnapshot`, elm/src/Pieces.elm).
@@ -66,7 +69,7 @@ pub const RENDER_TRIANGLE_BYTES: usize = 60;
 /// Reads the scene in `Effect::Render`: 60 bytes a triangle, all little-endian. First
 /// the 12 numbers of its corners as 32-bit floats, then three unsigned 32-bit integers:
 /// its colour; its tile's left (low 16 bits) and top (high 16 bits); and its tile's
-/// width (bits 0-15), height (bits 16-28), whether u, v clamp into the tile rather than
+/// width (bits 0-14), whether it shows a video (bit 15 set), height (bits 16-28), whether u, v clamp into the tile rather than
 /// wrap round (bit 29 set), whether it samples the image texture rather than the atlas
 /// (bit 30 set), and whether it samples bilinearly (bit 31 set) or by the nearest pixel. None if the length isn't a whole number of triangles.
 pub fn read_render(bytes: &[u8]) -> Option<Vec<RenderTriangle>> {
@@ -84,7 +87,8 @@ pub fn read_render(bytes: &[u8]) -> Option<Vec<RenderTriangle>> {
                 }
                 t.rgba = u32::from_le_bytes(word(b, 12));
                 let (at, size) = (u32::from_le_bytes(word(b, 13)), u32::from_le_bytes(word(b, 14)));
-                t.tile = [at as u16, (at >> 16) as u16, size as u16, (size >> 16) as u16 & 0x1fff];
+                t.tile = [at as u16, (at >> 16) as u16, size as u16 & 0x7fff, (size >> 16) as u16 & 0x1fff];
+                t.video = (size >> 15) & 1;
                 t.linear = size >> 31;
                 t.image = (size >> 30) & 1;
                 t.clamp = (size >> 29) & 1;
@@ -369,6 +373,42 @@ pub enum Effect {
     /// Listens for UDP packets to this port, broadcasts too, until the computer
     /// restarts: each comes as a `ToElm::UdpPacket`. Asking again changes nothing.
     UdpListen { port: u16 },
+    /// The videos that the triangles of the next `Render` show (`RenderTriangle::video`), and
+    /// the moment each is at. Sent before every frame with a video in it, and once, empty,
+    /// after the last one. A video that isn't listed any more is closed.
+    ShowVideos { videos: Vec<ShownVideo> },
+    /// The next compressed pictures of a video, in the order they are to be decoded, sent
+    /// some time before they are shown. With `restart`, what was sent before is forgotten and these
+    /// follow nothing (the first is one that can be decoded on its own): at the start, and after a jump
+    /// to another place in the video. The host decodes them in a process of its own (video.rs). What
+    /// a file is, and which pictures are needed when, is worked out in Elm (VideoStream.elm).
+    VideoData { video: u32, restart: bool, pictures: Vec<VideoPicture> },
+}
+
+/// A video on the screen.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShownVideo {
+    /// The number `Effect::VideoData` gives it.
+    pub video: u32,
+    /// The moment to show, in milliseconds from its start: the last picture at or before it.
+    pub time_ms: f64,
+    /// Its colours are those of HD video (BT.709), not of older video (BT.601).
+    pub bt709: bool,
+    /// They use all of 0 to 255, not 16 to 235.
+    pub full_range: bool,
+}
+
+/// A compressed picture of a video.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VideoPicture {
+    /// When it is shown, in milliseconds from the start of the video.
+    pub time_ms: f64,
+    /// An H.264 access unit as a byte stream (with start codes: H.264's Annex B), with the
+    /// parameter sets it needs in front of one that can be decoded on its own.
+    #[serde(with = "serde_bytes")]
+    pub data: Vec<u8>,
 }
 
 /// A sound for the audio process: 16-bit little-endian samples, `channels` (1 or 2) of
@@ -537,6 +577,8 @@ pub struct HttpRequest {
     #[serde(default, with = "serde_bytes")]
     pub body: Vec<u8>,
     pub timeout_ms: Option<f64>,
+    /// The longest answer to take, in bytes; none for 16 MiB. A longer one fails.
+    pub max_bytes: Option<u64>,
 }
 
 /// What the host tells Elm: input, frames, hardware and network state, and the answers
@@ -1018,6 +1060,8 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::MakeCertificate { .. } => "MakeCertificate",
         Effect::TlsOpenPeer { .. } => "TlsOpenPeer",
         Effect::UdpListen { .. } => "UdpListen",
+        Effect::ShowVideos { .. } => "ShowVideos",
+        Effect::VideoData { .. } => "VideoData",
     }
 }
 
@@ -1102,9 +1146,11 @@ mod tests {
             Effect::MakeCertificate { .. } => "makeCertificate",
             Effect::TlsOpenPeer { .. } => "tlsOpenPeer",
             Effect::UdpListen { .. } => "udpListen",
+            Effect::ShowVideos { .. } => "showVideos",
+            Effect::VideoData { .. } => "videoData",
         }
     }
-    const EFFECT_TAGS: usize = 41;
+    const EFFECT_TAGS: usize = 43;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -1177,7 +1223,7 @@ mod tests {
         assert_eq!(read_render(&scenes[1].triangles), Some(vec![]));
         let bytes = &scenes[0].triangles;
         let at = |x: f32, y: f32| [x, y, 4.0 + x, 3588.0 + y];
-        let tri = |corners| RenderTriangle { corners, rgba: 0xffff_ffff, linear: 0, tile: [0; 4], image: 0, clamp: 0 };
+        let tri = |corners| RenderTriangle { corners, rgba: 0xffff_ffff, linear: 0, tile: [0; 4], image: 0, clamp: 0, video: 0 };
         let (tl, tr, br, bl) = (at(0.0, 0.0), at(10.0, 0.0), at(10.0, 10.0), at(0.0, 10.0));
         assert_eq!(read_render(bytes), Some(vec![tri([tl, tr, br]), tri([tl, br, bl])]));
         assert_eq!(read_render(&bytes[1..]), None);

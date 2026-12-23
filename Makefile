@@ -30,6 +30,8 @@
 #   make format     format every Elm source (tools/format); make format-check fails if one isn't formatted
 #   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx)
 #   make review-tests  run the tests of the custom review rules
+#   make rules      check Elm OS's own code rules (elm/src/Rules, tools/rules/README.md); make rules-fix
+#                   also applies their fixes
 #   make elm-tests  run the Elm program's unit tests (elm/tests, e.g. the calculator)
 #   make test-wire  test tools/wire, which writes the encoders and decoders for the Model and Msg
 #   make test-tla   check the TLA+ models in tools/tla with TLC (needs java)
@@ -47,7 +49,7 @@
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
 #   make host-tests  /init's unit tests (host/init: touchpad scrolling, error screen text)
 #   make check      the tests that don't boot anything: check-migration, format-check, test-format, test-typecheck,
-#                   test-new-app, review, review-tests,
+#                   rules, test-new-app, review, review-tests,
 #                   elm-tests, test-wire, protocol-tests, host-tests, dev-check (CI runs these, then test
 #                   and test-persist)
 #   make refresh    move the kernel, wpa_supplicant, packages and crates to their newest releases
@@ -153,7 +155,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: bench-audio new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: rules rules-fix bench-audio new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -445,7 +447,7 @@ test-largedata: eco
 	  echo "test-largedata: get of a migrated value didn't stop the program"; cat $(LDT)/abort.txt; exit 1; fi
 	grep -q "passed on by .migrate." $(LDT)/abort.txt || { cat $(LDT)/abort.txt; exit 1; }
 	for f in native js; do \
-	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 20 ]; then \
+	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 21 ]; then \
 	    echo "test-largedata ($$f):"; cat $(LDT)/$$f.txt; exit 1; fi; done
 	# Assets (tools/largedata-test/src/LargeDataAsset.elm): read from the build's own files,
 	# copied to the program's by a snapshot, and a missing one stops the program.
@@ -593,13 +595,13 @@ release: check-migration
 	+$(MAKE) $(BUILD)/elm $(BUILD)/host-version
 	tools/release.sh
 
-# The host is Rust (host/): /init, and elmos-gpu.
+# The host is Rust (host/): /init, elmos-gpu and elmos-video.
 # Both build for musl and x86-64-v3 (AVX2), like eco's output. ring (rustls's
 # crypto) has some C and
 # assembly, which cargo compiles with musl-gcc.
 CARGO       ?= cargo
 RUST_TARGET := x86_64-unknown-linux-musl
-HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
+HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu host/video -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
 # Paths to this checkout and to cargo's crate sources end up in panic messages and in
 # ring's C code; map them to fixed names so the output doesn't depend on where they are.
 CARGO_HOME_DIR := $(or $(CARGO_HOME),$(HOME)/.cargo)
@@ -614,6 +616,12 @@ $(BUILD)/init: $(HOST_SRC) | check-deps
 	$(CARGO_BUILD) -p elmos-host --target-dir $(abspath $(BUILD)/cargo-init) \
 	  --config 'target.$(RUST_TARGET).rustflags=["-Ctarget-cpu=x86-64-v3",$(RUST_REMAP)]'
 	strip -o $@ $(BUILD)/cargo-init/$(RUST_TARGET)/release/elmos-init
+
+# Decodes videos, a process each, for /init (host/video).
+$(BUILD)/elmos-video: $(HOST_SRC) | check-deps
+	$(CARGO_BUILD) -p elmos-video --target-dir $(abspath $(BUILD)/cargo-video) \
+	  --config 'target.$(RUST_TARGET).rustflags=["-Ctarget-cpu=x86-64-v3",$(RUST_REMAP)]'
+	strip -o $@ $(BUILD)/cargo-video/$(RUST_TARGET)/release/elmos-video
 
 $(BUILD)/libelmos_link.a: $(HOST_SRC) | check-deps
 	$(CARGO_BUILD) -p elmos-link --target-dir $(abspath $(BUILD)/cargo-link) \
@@ -733,7 +741,7 @@ $(BUILD)/wpa_supplicant $(BUILD)/hostapd: $(BUILD)/%: $(BUILD)/src/%-$(HOSTAP_VE
 	  $(MAKE) -C $(BUILD)/hostap-$*/$* $*
 	strip -o $@ $(BUILD)/hostap-$*/$*/$*
 
-INITRAMFS_DEPS := $(BUILD)/init $(BUILD)/elm $(BUILD)/wpa_supplicant $(if $(filter 1,$(GPU)),$(BUILD)/elmos-gpu $(BUILD)/llvm-stub/.done)
+INITRAMFS_DEPS := $(BUILD)/init $(BUILD)/elmos-video $(BUILD)/elm $(BUILD)/wpa_supplicant $(if $(filter 1,$(GPU)),$(BUILD)/elmos-gpu $(BUILD)/llvm-stub/.done)
 
 # Rebuild the initramfs when GPU= changes.
 $(BUILD)/gpu-setting: FORCE
@@ -780,8 +788,9 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/wire/src/model-shape $(BUILD)/rootfs/etc/elmos/model-shape
 	cp $(BUILD)/wire/src/model-structure $(BUILD)/rootfs/etc/elmos/model-structure
 	cp $(BUILD)/wire/src/version-structures $(BUILD)/rootfs/etc/elmos/version-structures
-ifeq ($(GPU),1)
 	mkdir -p $(BUILD)/rootfs/usr/bin
+	cp $(BUILD)/elmos-video $(BUILD)/rootfs/usr/bin/
+ifeq ($(GPU),1)
 	cp $(BUILD)/elmos-gpu $(BUILD)/rootfs/usr/bin/
 	STUB_DIR=$(BUILD)/llvm-stub tools/copy-libs.sh $(ALPINE)/root $(BUILD)/rootfs $(BUILD)/elmos-gpu
 endif
@@ -971,7 +980,7 @@ measure-frames: all $(BUILD)/data-empty.img | check-run-deps
 #   make dev-native  the native build/elm that goes into Elm OS: the same bytes, but
 #                    eco takes a minute or more to compile it.
 #
-# DEV_SIZE sets the window's size (it can be resized too); a list such as 1920x1080,1280x800
+# DEV_SIZE sets the window's size (it can be resized too); 3840x2160 gives the 2x UI. A list such as 1920x1080,1920x1080
 # opens a window per display, side by side as Elm sees them. To start afresh, remove the
 # DEV_DATA directory.
 DEV_SIZE ?= 1920x1080
@@ -988,7 +997,8 @@ $(BUILD)/elm.js: $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
 
 # For this computer, not Elm OS: no musl target, and the window library is dynamic.
 $(BUILD)/elmos-dev: $(DEV_SRC)
-	cd host && $(CARGO) build --release --locked -p elmos-dev --target-dir $(abspath $(BUILD)/cargo-dev)
+	cd host && $(CARGO) build --release --locked -p elmos-dev -p elmos-video --target-dir $(abspath $(BUILD)/cargo-dev)
+	cp $(BUILD)/cargo-dev/release/elmos-video $(BUILD)/elmos-video-dev
 	cp $(BUILD)/cargo-dev/release/elmos-dev $@
 
 # The program's assets (elm/assets) are where `make` made them.
@@ -1044,7 +1054,7 @@ bench-audio: $(BUILD)/wire/.done
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what
 # elm-format 0.8.8 writes; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/new-app/cli tools/atlas/src
+ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/rules/cli tools/new-app/cli tools/atlas/src
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -1072,7 +1082,8 @@ test-format: $(BUILD)/format.js
 # it, starting from the packages' interfaces in elm/src/Generated/PackageInterfaces.elm.
 # `make package-interfaces` writes those again (after a package changes in elm/elm.json);
 # test-typecheck checks every module in elm/src, which eco compiles, so it must find no
-# problem, and that PackageInterfaces.elm is up to date.
+# problem, and that both files are up to date. PackageSources.elm, beside it, is the text of
+# the package modules the Replay app's interpreter runs.
 
 ECO_PACKAGES := $(ECO_DIR)/home/.eco/0.3.0/packages
 TYPECHECK = node tools/typecheck/typecheck.js $(BUILD)/typecheck.js $(ECO_PACKAGES)
@@ -1088,6 +1099,24 @@ package-interfaces: $(BUILD)/typecheck.js
 test-typecheck: $(BUILD)/typecheck.js
 	$(TYPECHECK) --check
 	@echo "passed: test-typecheck" $(SAY)
+
+# ---- code rules: Elm OS's own, which are to replace elm-review's (elm/src/Rules, see
+# tools/rules/README.md), run in node over elm/src. They use the type checker, so this
+# takes a few minutes.
+
+RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src
+RULES_SRC := tools/rules/elm.json $(shell find elm/src tools/rules/cli -name "*.elm")
+
+$(BUILD)/rules.js: $(RULES_SRC) $(BUILD)/eco-setting | check-deps
+	@mkdir -p $(BUILD)
+	cd tools/rules && $(ECO) make cli/RulesCli.elm --output=$(abspath $@)
+
+rules: $(BUILD)/rules.js
+	$(RULES)
+	@echo "passed: rules" $(SAY)
+
+rules-fix: $(BUILD)/rules.js
+	$(RULES) --fix
 
 # ---- new apps: the Code app's "New app" button (elm/src/Code/NewApp.elm), run in node.
 
@@ -1151,7 +1180,7 @@ protocol-tests:
 # The unit tests of /init and of what it shares with the dev runner (host/common: the
 # CPU rasteriser), on the build machine (they need nothing of eco's or musl's).
 host-tests:
-	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p elmos-host -p common --target-dir $(abspath $(BUILD)/cargo-tools)
+	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p elmos-host -p common -p elmos-video --target-dir $(abspath $(BUILD)/cargo-tools)
 	@echo "passed: host-tests" $(SAY)
 
 # One after the other: they share npx's and eco's caches.
@@ -1162,7 +1191,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck test-new-app review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. Elm makes it as each program starts (elm/src/Atlas.elm)

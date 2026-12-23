@@ -9,22 +9,24 @@ So this module imports the modules of the types the ids hold, and of the argumen
 every `Ui.lazy` call (see `LazyKey`), and those modules mustn't import this one: an
 app keeps such types in `<App>/Types.elm`, not in `<App>.elm`.
 
+An app can only make its own ids: the elm-review rule OnlyOwnUiIds checks that.
+
 -}
 
 import AsciiCollab.Types
+import AtChat.Types
 import Blogs.Types
 import Bluesky.Types
 import Calculator.Types
+import Chess.Types
 import Code.Types
 import DebugInfo.Types
 import Editor.Types
 import Email.Types
 import GameBoy.Types
+import Git.Types
 import HackerNews.Types
-import History.Types
 import Install.Types
-import Lichess.Types
-import Map.Types
 import MediaViewer.Types
 import MidiViewer.Types
 import ModelViewer.Types
@@ -33,6 +35,7 @@ import Network.Types
 import News.Types
 import Paint.Types
 import Reddit.Types
+import Replay.Types
 import Spreadsheet.Types
 import Syncthing.Types
 import TicTacToe.Types
@@ -40,6 +43,7 @@ import VectorEditor.Types
 import Weather.Types
 import WebViewer.Types
 import Wikipedia.Types
+import WorldMap.Types
 
 
 type UiId
@@ -53,6 +57,8 @@ type UiId
       -- The low-memory warning's buttons for a job (Main.outOfMemory), by its id.
     | RetryJobButton String
     | StopJobButton String
+      -- A notice in the corner of the screen (Notifications.elm), by its text.
+    | NotificationButton String
     | BrightnessDownButton
     | BrightnessUpButton
     | VolumeDownButton
@@ -71,26 +77,27 @@ type UiId
     | WebViewer WebViewer.Types.UiId
     | MediaViewer MediaViewer.Types.UiId
     | Install Install.Types.UiId
-    | History History.Types.UiId
+    | Git Git.Types.UiId
     | ModelViewer ModelViewer.Types.UiId
     | MidiViewer MidiViewer.Types.UiId
     | VectorEditor VectorEditor.Types.UiId
-    | Lichess Lichess.Types.UiId
+    | Chess Chess.Types.UiId
     | Bluesky Bluesky.Types.UiId
     | Blogs Blogs.Types.UiId
     | Reddit Reddit.Types.UiId
     | GameBoy GameBoy.Types.UiId
-    | Map Map.Types.UiId
+    | WorldMap WorldMap.Types.UiId
     | Wikipedia Wikipedia.Types.UiId
     | Music Music.Types.UiId
     | Spreadsheet Spreadsheet.Types.UiId
     | Syncthing Syncthing.Types.UiId
+    | AtChat AtChat.Types.UiId
+    | Replay Replay.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
-      -- (SavedPictures.saveable).
-    | SaveablePicture String
+      -- A web picture, which a click zooms, and its Save button (SavedPictures.saveable).
+    | SaveablePicture { address : String, description : String }
     | SavePictureButton { address : String, description : String }
-      -- A large one's Zoom button, and what a zoomed picture covers a window with (PictureZoom.elm).
-    | ZoomPictureButton { address : String, description : String }
+      -- What a zoomed picture covers a window with (PictureZoom.elm).
     | PictureZoomOverlay
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
@@ -117,22 +124,24 @@ type App
     | CodeApp
     | MediaViewerApp
     | InstallApp
-    | HistoryApp
+    | GitApp
     | ModelViewerApp
     | MidiViewerApp
     | DebugApp
     | NetworkApp
     | WeatherApp
-    | LichessApp
+    | ChessApp
     | BlueskyApp
     | BlogsApp
     | RedditApp
     | GameBoyApp
-    | MapApp
+    | WorldMapApp
     | WikipediaApp
     | MusicApp
     | SpreadsheetApp
     | SyncthingApp
+    | AtChatApp
+    | ReplayApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

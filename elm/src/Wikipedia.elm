@@ -13,6 +13,7 @@ module Wikipedia exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , openLink
     , requestIdToString
@@ -155,7 +156,7 @@ toOutMsg ( model, effects ) =
 -- EVENTS (see App.Handlers)
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Wikipedia.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     case model.page.address of
         Home ->
@@ -171,12 +172,12 @@ onAppOpen _ model =
             ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Wikipedia.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Wikipedia.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Wikipedia.Types.UiId -> Wikipedia.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
         Wikipedia.Types.SearchInput ->
@@ -227,12 +228,12 @@ onClick event uiId model =
 {-| Enter in the search box searches. Escape, or Alt with the left arrow, goes back, Alt
 with the right arrow goes forward, and Ctrl+R loads the page again.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Wikipedia.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     let
         inSearchBox : Bool
         inSearchBox =
-            event.uiState.focus == Just searchInputId
+            event.focus == Just Wikipedia.Types.SearchInput
     in
     if inSearchBox && press.key == Keyboard.Enter && not event.ctrl then
         searchTyped event model
@@ -250,7 +251,14 @@ onKey event press model =
         ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Wikipedia.Types.UiId -> String -> Model -> ( Model, OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event Wikipedia.Types.UiId -> Wikipedia.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event Wikipedia.Types.UiId -> Wikipedia.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
@@ -269,9 +277,9 @@ searchInputId =
     UiId.Wikipedia Wikipedia.Types.SearchInput
 
 
-searchTyped : App.Event -> Model -> ( Model, OutMsg )
+searchTyped : App.Event Wikipedia.Types.UiId -> Model -> ( Model, OutMsg )
 searchTyped event model =
-    case Ui.getTextInput searchInputId event.uiState |> .current |> .text |> String.trim of
+    case Ui.getTextInput searchInputId event |> .current |> .text |> String.trim of
         "" ->
             ( model, NoOutMsg )
 

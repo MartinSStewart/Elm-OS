@@ -1,5 +1,11 @@
 module Color exposing
     ( Color
+    , asciiCollabIconGreen
+    , asciiCollabIconPurple
+    , asciiCollabIconRed
+    , asciiCollabLinkColor
+    , asciiCollabShade
+    , atChatIconColor
     , black
     , checkerColor
     , chessBlackPieceColor
@@ -35,10 +41,10 @@ module Color exposing
     , focusedUiColor
     , fromInt
     , gameBoyShade
+    , gitLaneColor
+    , gitRunningRowColor
+    , gitSelectedRowColor
     , highlightColor
-    , historyLaneColor
-    , historyRunningRowColor
-    , historySelectedRowColor
     , lineNumberColor
     , linkColor
     , midiChannelColor
@@ -49,7 +55,6 @@ module Color exposing
     , midiNoteBorderColor
     , midiPressedKeyColor
     , midiRollColor
-    , midiSeekBarColor
     , midiStartPointColor
     , midiUserKeyColor
     , multiply
@@ -58,7 +63,6 @@ module Color exposing
     , pressColor
     , recordingBackgroundColor
     , recordingColor
-    , recordingSeekBarColor
     , rgb
     , rgb255
     , rgba255
@@ -68,7 +72,7 @@ module Color exposing
     , scrollbarErrorMarkColor
     , scrollbarMarkColor
     , selectionColor
-    , soundSeekBarColor
+    , sliderColor
     , successColor
     , textColor
     , toInt
@@ -202,22 +206,11 @@ recordingBackgroundColor =
     rgba255 0 0 0 170
 
 
-{-| The media viewer's seek bar for a recording: the part played, and the rest.
+{-| A slider's line (Ui.slider): the part up to the mark, and the rest.
 -}
-recordingSeekBarColor : Bool -> Color
-recordingSeekBarColor played =
-    if played then
-        highlightColor
-
-    else
-        fillColor2
-
-
-{-| The bar that shows how far into a sound file the web viewer is: the part played, and the rest.
--}
-soundSeekBarColor : Bool -> Color
-soundSeekBarColor played =
-    if played then
+sliderColor : Bool -> Color
+sliderColor isBeforeMark =
+    if isBeforeMark then
         highlightColor
 
     else
@@ -443,11 +436,11 @@ codeExposedVariantsColor =
     rgb255 255 120 80
 
 
-{-| The History app's lines and tags: lane `n` of the commit graph, going round a few
+{-| The Git app's lines and tags: lane `n` of the commit graph, going round a few
 colours so neighbouring lanes differ.
 -}
-historyLaneColor : Int -> Color
-historyLaneColor n =
+gitLaneColor : Int -> Color
+gitLaneColor n =
     case modBy 6 n of
         0 ->
             rgb255 90 175 235
@@ -468,17 +461,17 @@ historyLaneColor n =
             rgb255 165 135 240
 
 
-{-| The row of the commit Elm OS is running, in the History app.
+{-| The row of the commit Elm OS is running, in the Git app.
 -}
-historyRunningRowColor : Color
-historyRunningRowColor =
+gitRunningRowColor : Color
+gitRunningRowColor =
     rgb255 52 66 86
 
 
-{-| The row clicked in the History app, whose changes show under the graph.
+{-| The row clicked in the Git app, whose changes show under the graph.
 -}
-historySelectedRowColor : Color
-historySelectedRowColor =
+gitSelectedRowColor : Color
+gitSelectedRowColor =
     rgb255 66 84 110
 
 
@@ -630,17 +623,6 @@ midiKeyColor white_ =
         rgb255 24 22 21
 
 
-{-| The MIDI app's bar that shows how far into the song it is: the part played, and the rest.
--}
-midiSeekBarColor : Bool -> Color
-midiSeekBarColor played =
-    if played then
-        midiChannelShade 1 0
-
-    else
-        fillColor2
-
-
 {-| The MIDI app's piano roll behind the notes: the lanes of the white keys, of the black
 keys (a little darker), and the lines between octaves and each second.
 -}
@@ -663,7 +645,7 @@ midiStartPointColor =
     rgb255 240 190 60
 
 
-{-| The Lichess app's board: its dark and light squares.
+{-| The Chess app's board: its dark and light squares.
 -}
 chessDarkColor : Color
 chessDarkColor =
@@ -770,3 +752,42 @@ gameBoyShade { brightness, contrast } shade =
 
         _ ->
             adjusted 24 32 28
+
+
+{-| ascii-collab's icon for its highlight tool: three pieces of writing by three users.
+-}
+asciiCollabIconRed : Color
+asciiCollabIconRed =
+    rgb255 0xFE 0x55 0x55
+
+
+asciiCollabIconPurple : Color
+asciiCollabIconPurple =
+    rgb255 0x73 0x44 0x9E
+
+
+asciiCollabIconGreen : Color
+asciiCollabIconGreen =
+    rgb255 0x09 0xDC 0x95
+
+
+{-| A link on ascii-collab's grid, while the mouse is over it.
+-}
+asciiCollabLinkColor : Color
+asciiCollabLinkColor =
+    rgb255 0 0 255
+
+
+{-| Over ascii-collab's grid while its form for email notifications is in front of it.
+-}
+asciiCollabShade : Color
+asciiCollabShade =
+    rgba255 0 0 0 128
+
+
+{-| Behind the initials of an at-chat guild or person without a picture (at-chat's
+secondary gray).
+-}
+atChatIconColor : Color
+atChatIconColor =
+    rgb255 72 68 64

@@ -19,6 +19,7 @@ module HackerNews exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , postIdToString
     , stringToHttpRequestId
@@ -299,7 +300,7 @@ toOutMsg ( model, effects ) =
 
 {-| The window opened: load the posts again, unless they are being loaded already.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event HackerNews.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     loadPosts model |> toOutMsg
 
@@ -392,19 +393,19 @@ loadComments postId =
 
 {-| The window closed.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event HackerNews.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> HackerNews.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event HackerNews.Types.UiId -> HackerNews.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ uiId model =
     click uiId model |> toOutMsg
 
 
 {-| Escape goes back to the posts, and Ctrl+R loads the page shown again.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event HackerNews.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     if press.key == Keyboard.Escape then
         ( { model | page = PostsPage }, NoOutMsg )
@@ -416,7 +417,14 @@ onKey event press model =
         ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> HackerNews.Types.UiId -> String -> Model -> ( Model, OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event HackerNews.Types.UiId -> HackerNews.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event HackerNews.Types.UiId -> HackerNews.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 

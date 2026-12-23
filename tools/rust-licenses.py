@@ -1,9 +1,9 @@
-# Write the license files of every Rust crate built into Elm OS's own programs (/init
-# and the GPU renderer) into one text file, for /usr/share/licenses in the initramfs.
+# Write the license files of every Rust crate built into Elm OS's own programs (/init,
+# the GPU renderer and the video decoder) into one text file, for /usr/share/licenses in the initramfs.
 #
 #   usage: python3 -I tools/rust-licenses.py OUT_FILE
 #
-# Follows only normal (not build or dev) dependencies of elmos-host and elmos-gpu for
+# Follows only normal (not build or dev) dependencies of elmos-host, elmos-gpu and elmos-video for
 # the musl target, skipping proc-macro crates (they run in the compiler and nothing of
 # them is in the binaries) and our own crates (they're under LICENSE). OUT_FILE lists
 # each crate with its declared license, then each distinct LICENSE*, COPYING*, NOTICE*
@@ -18,7 +18,7 @@ meta = json.loads(subprocess.run(
     cwd=host, check=True, capture_output=True).stdout)
 pkgs = {p["id"]: p for p in meta["packages"]}
 nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-todo = [i for i, p in pkgs.items() if p["name"] in ("elmos-host", "elmos-gpu")]
+todo = [i for i, p in pkgs.items() if p["name"] in ("elmos-host", "elmos-gpu", "elmos-video")]
 seen = set()
 while todo:
     i = todo.pop()
@@ -45,7 +45,7 @@ for p in sorted((pkgs[i] for i in seen if pkgs[i]["source"]
             texts.setdefault(h.read().strip(), []).append(f"{name} ({f})")
     lines.append(f'{name}: {p["license"] or "?"}' + ("" if files else " (the crate ships no license file)"))
 with open(out + ".tmp", "w") as f:
-    f.write("Rust crates built into /init and /usr/bin/elmos-gpu, with their declared licenses.\n"
+    f.write("Rust crates built into /init, /usr/bin/elmos-gpu and /usr/bin/elmos-video, with their declared licenses.\n"
             "Their license texts follow, each once.\n\n" + "\n".join(lines) + "\n")
     for text, users in texts.items():
         f.write("\n" + "=" * 72 + "\n" + "\n".join(users) + "\n" + "=" * 72 + "\n\n" + text + "\n")

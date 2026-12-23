@@ -24,7 +24,7 @@ at =
 
 scale : Units.UiScale
 scale =
-    Units.scaleFor (Quantity 1280)
+    Units.scaleFor (Quantity 1920)
 
 
 recording : Ui.ScreenRecording

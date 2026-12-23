@@ -22,8 +22,8 @@ module PictureZoom exposing
     , zoomedIn
     )
 
-{-| A web picture over an app's window, the page behind it dimmed: opened with the Zoom button
-that a large one has while the mouse is over it (SavedPictures.saveable). One at a time, as a big
+{-| A web picture over an app's window, the page behind it dimmed: opened by a click on the
+picture (SavedPictures.saveable). One at a time, as a big
 picture takes much of the image texture.
 
 It is moved and zoomed as the Media viewer's pictures are (PanZoom.elm). A press beside it or
@@ -115,7 +115,7 @@ maxSize =
     1920
 
 
-{-| A press of a picture's Zoom button, in an app's window.
+{-| A click on a picture in an app's window.
 -}
 open : UiId.App -> { address : String, description : String } -> Model -> ( Model, List Effect )
 open app { address, description } model =

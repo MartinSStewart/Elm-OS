@@ -1,0 +1,291 @@
+module InterpreterTest exposing (suite)
+
+{-| The interpreter the Replay app steps with (Interpreter.\*): small programs, and real msgs, which
+must give the same Model as the compiled program did.
+-}
+
+import Dict
+import Expect
+import Generated.PackageSources
+import HostMessage
+import Inspect
+import Interpreter.Machine
+import Interpreter.Program
+import Interpreter.Shims
+import Interpreter.Types
+import Main
+import MsgHistory
+import Replay.Stepper
+import Test exposing (Test)
+
+
+{-| The text of the value that a module's `answer` has.
+-}
+answerOf : List String -> String -> String
+answerOf declarations answer =
+    let
+        text : String
+        text =
+            [ "module Test exposing (..)"
+            , "import Array"
+            , "import Bytes"
+            , "import Bytes.Decode"
+            , "import Bytes.Encode"
+            , "import Date"
+            , "import Dict"
+            , "import Hex"
+            , "import Json.Decode"
+            , "import Json.Encode"
+            , "import Quantity"
+            , "import SeqDict"
+            , "import Set"
+            , "import Time"
+            ]
+                ++ declarations
+                ++ [ "answer _ =", "    " ++ answer ]
+                |> String.join "\n"
+
+        source : String -> Maybe String
+        source name =
+            if name == "Test" then
+                Just text
+
+            else
+                case Interpreter.Shims.source name of
+                    Just shim ->
+                        Just shim
+
+                    Nothing ->
+                        Generated.PackageSources.source name
+    in
+    case Interpreter.Program.global "Test" "answer" (Interpreter.Program.program source) of
+        Interpreter.Program.Known program function ->
+            let
+                machine : Interpreter.Machine.Machine
+                machine =
+                    Interpreter.Machine.call program { function = function, arguments = [ Interpreter.Types.Unit ] }
+                        |> advanceFar 100
+            in
+            case machine.status of
+                Interpreter.Machine.Finished value ->
+                    Interpreter.Program.preview value
+
+                Interpreter.Machine.Stuck problem ->
+                    "stuck: " ++ problem
+
+                Interpreter.Machine.Running _ ->
+                    "still running"
+
+        Interpreter.Program.ToEvaluate _ _ ->
+            "not a function"
+
+        Interpreter.Program.Missing problem ->
+            "missing: " ++ problem
+
+
+advanceFar : Int -> Interpreter.Machine.Machine -> Interpreter.Machine.Machine
+advanceFar times machine =
+    if times == 0 then
+        machine
+
+    else
+        advanceFar (times - 1) (Interpreter.Machine.advance 100000 machine)
+
+
+gives : String -> List String -> String -> String -> Test
+gives name declarations answer expected =
+    Test.test name (\_ -> answerOf declarations answer |> Expect.equal expected)
+
+
+programs : Test
+programs =
+    Test.describe "programs"
+        [ gives "operators have their precedence" [] "( 1 + 2 * 3 - 4 // 2 ^ 1, 7 - 2 - 1, 2 ^ 3 ^ 2 )" "( 5, 4, 512 )"
+        , gives "pipelines and sorting" [] "[ 3, 1, 2 ] |> List.sort |> List.map (\\n -> n * 2)" "[ 2, 4, 6 ]"
+        , gives "functions in a let that call each other, defined after they are used"
+            [ "isEven number ="
+            , "    let"
+            , "        even n = if n == 0 then True else odd (n - one)"
+            , "        odd n = if n == 0 then False else even (n - one)"
+            , "        one = 1"
+            , "    in"
+            , "    even number"
+            ]
+            "( isEven 10, isEven 7 )"
+            "( True, False )"
+        , gives "fifty thousand calls don't fill the stack"
+            [ "count n = if n == 0 then \"done\" else count (n - 1)" ]
+            "count 50000"
+            "\"done\""
+        , gives "patterns"
+            [ "type Shape = Circle Float | Box { w : Int, h : Int }"
+            , "area shape ="
+            , "    case shape of"
+            , "        Circle _ -> 0"
+            , "        Box { w, h } -> w * h"
+            , "third list ="
+            , "    case list of"
+            , "        _ :: _ :: found :: _ -> Just found"
+            , "        _ -> Nothing"
+            ]
+            "( area (Box { w = 3, h = 4 }), third [ 1, 2, 3 ], third [ 1 ] )"
+            "( 12, Just 3, Nothing )"
+        , gives "record updates and accessors" [] "let point = { x = 1, y = 2 } in ( { point | x = 5 }, .y point )" "( { x = 5, y = 2 }, 2 )"
+        , gives "dictionaries" [] "Dict.fromList [ ( \"b\", 2 ), ( \"a\", 1 ) ] |> Dict.insert \"c\" 3 |> Dict.remove \"a\" |> Dict.toList" "[ ( \"b\", 2 ), ( \"c\", 3 ) ]"
+        , gives "records as keys, whatever the order of their fields" [] "SeqDict.fromList [ ( { w = 1, h = 2 }, \"found\" ) ] |> SeqDict.get { h = 2, w = 1 }" "Just \"found\""
+        , gives "arrays and sets" [] "( Array.fromList [ 1, 2, 3 ] |> Array.set 1 9 |> Array.toList, Set.fromList [ 3, 1, 3 ] |> Set.toList )" "( [ 1, 9, 3 ], [ 1, 3 ] )"
+        , gives "bytes" [] "Bytes.Encode.unsignedInt16 Bytes.BE 513 |> Bytes.Encode.encode |> Bytes.Decode.decode (Bytes.Decode.unsignedInt16 Bytes.LE)" "Just 258"
+        , gives "JSON" [] "Json.Decode.decodeString (Json.Decode.field \"x\" Json.Decode.int) \"{\\\"x\\\":7}\"" "Ok 7"
+        , gives "other packages" [] "( Date.fromPosix Time.utc (Time.millisToPosix 1766500000000) |> Date.toIsoString, Hex.toString 255 )" "( \"2025-12-23\", \"ff\" )"
+        , gives "a name that isn't there stops it" [] "List.nothing 1" "stuck: The debugger can't run List.nothing"
+        ]
+
+
+{-| The msgs of a session, the oldest first.
+-}
+session : List MsgHistory.Entry
+session =
+    let
+        tap : Int -> List HostMessage.ToElm
+        tap code =
+            [ HostMessage.Key code True False, HostMessage.Key code False False ]
+    in
+    List.concatMap tap [ 46, 30, 38, 46, 28 ]
+        ++ [ HostMessage.Mouse 60 490, HostMessage.Button 0 True, HostMessage.Button 0 False, HostMessage.Wheel 1 ]
+        |> List.foldl (\message model -> Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model |> Tuple.first) Main.persistConfig.init
+        |> .msgHistory
+        |> MsgHistory.entries
+        |> List.reverse
+
+
+finish : Int -> MsgHistory.Entry -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
+finish framesLeft entry stepper =
+    let
+        isDone : Bool
+        isDone =
+            case Replay.Stepper.current stepper |> Maybe.map (\level -> level.machine.status) of
+                Just (Interpreter.Machine.Finished _) ->
+                    True
+
+                Just (Interpreter.Machine.Stuck _) ->
+                    True
+
+                _ ->
+                    framesLeft == 0
+    in
+    if isDone then
+        stepper
+
+    else
+        finish (framesLeft - 1) entry (Replay.Stepper.step entry [] stepper)
+
+
+differences : Replay.Stepper.Stepper -> Maybe (List (List String))
+differences stepper =
+    Replay.Stepper.current stepper
+        |> Maybe.andThen .differences
+        |> Maybe.map (List.map .path)
+
+
+{-| What is seen of the call of Test.answer.
+-}
+openedAnswer : List String -> Interpreter.Machine.Opened
+openedAnswer declarations =
+    let
+        source : String -> Maybe String
+        source name =
+            if name == "Test" then
+                Just (String.join "\n" ("module Test exposing (..)" :: declarations))
+
+            else
+                Generated.PackageSources.source name
+    in
+    case Interpreter.Program.global "Test" "answer" (Interpreter.Program.program source) of
+        Interpreter.Program.Known program function ->
+            Interpreter.Machine.open program { function = function, arguments = [ Interpreter.Types.Int 1, Interpreter.Types.Int 2 ] }
+                |> advanceFar 100
+                |> .opened
+
+        _ ->
+            { values = Dict.empty, calls = Dict.empty, inner = Dict.empty }
+
+
+calls : Test
+calls =
+    Test.describe "calls that can be stepped into"
+        [ Test.test "one that is only given its last argument from outside"
+            (\_ ->
+                openedAnswer [ "answer a =", "    add a", "", "add a b =", "    a + b" ]
+                    |> .calls
+                    |> Dict.toList
+                    |> List.filter (\( _, call ) -> Interpreter.Machine.canOpen call)
+                    |> List.map (\( key, call ) -> ( key, Replay.Stepper.functionName call ))
+                    |> Expect.equal [ ( ( ( 3, 5 ), ( 3, 8 ) ), "Test.add" ) ]
+            )
+        , Test.test "a function written inside it, but not one from around it"
+            (\_ ->
+                openedAnswer [ "answer a b =", "    List.map (\\n -> n + a) [ b, 3 ]" ]
+                    |> .inner
+                    |> Dict.toList
+                    |> List.map (\( key, made ) -> ( key, List.length made ))
+                    |> Expect.equal [ ( ( ( 3, 21 ), ( 3, 26 ) ), 2 ) ]
+            )
+        ]
+
+
+realMsgs : Test
+realMsgs =
+    Test.describe "real msgs"
+        [ Test.test "the interpreter gets the Model that the program got"
+            (\_ ->
+                List.foldl
+                    (\entry ( stepper, found ) ->
+                        let
+                            after : Replay.Stepper.Stepper
+                            after =
+                                -- A new msg starts it over.
+                                finish 1000 entry (Replay.Stepper.step entry [] stepper)
+                        in
+                        ( after, ( Inspect.preview entry.msg, differences after ) :: found )
+                    )
+                    ( Replay.Stepper.empty, [] )
+                    session
+                    |> Tuple.second
+                    |> List.filter (\( _, found ) -> found /= Just [])
+                    |> Expect.equal []
+            )
+        , Test.test "a Model that isn't what the program got is found"
+            (\_ ->
+                case session of
+                    first :: _ ->
+                        finish 1000 { first | after = first.before } (Replay.Stepper.step first [] Replay.Stepper.empty)
+                            |> differences
+                            |> Maybe.map List.isEmpty
+                            |> Expect.equal (Just False)
+
+                    [] ->
+                        Expect.fail "no msgs"
+            )
+        , Test.test "the call is looked at from inside: the values in it, and the calls it does"
+            (\_ ->
+                case session of
+                    first :: _ ->
+                        case finish 1000 first (Replay.Stepper.step first [] Replay.Stepper.empty) |> Replay.Stepper.current of
+                            Just level ->
+                                Dict.values level.machine.opened.calls
+                                    |> List.map Replay.Stepper.functionName
+                                    |> List.member "Main.updateHelp"
+                                    |> Expect.equal True
+
+                            Nothing ->
+                                Expect.fail "nothing opened"
+
+                    [] ->
+                        Expect.fail "no msgs"
+            )
+        ]
+
+
+suite : Test
+suite =
+    Test.describe "Interpreter" [ programs, calls, realMsgs ]

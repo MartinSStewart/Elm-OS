@@ -167,7 +167,7 @@ codeApp =
                 sized =
                     TestEvent.sized (Coord.xy 900 700)
             in
-            { sized | uiState = uiState }
+            { sized | uiState = uiState.uiState, focus = Maybe.andThen codeId uiState.focus }
 
         after : Ui.Model UiId -> ( Code.Model, Code.OutMsg ) -> ( Code.Model, Ui.Model UiId )
         after uiState ( model, outMsg ) =
@@ -227,7 +227,7 @@ codeApp =
                     problem changedHere =
                         case
                             Code.NewApp.create
-                                { main = String.replace "textChanged" "textWasChanged" (textOf "Main")
+                                { main = String.replace "elementChanged" "elementWasChanged" (textOf "Main")
                                 , uiId = textOf "UiId"
                                 , moduleNames = SeqDict.keys SourceCode.sourceCode
                                 , changedHere = changedHere
@@ -240,10 +240,20 @@ codeApp =
                             Err text ->
                                 text
                 in
-                ( String.contains "`textChanged` in Main" (problem [])
+                ( String.contains "`elementChanged` in Main" (problem [])
                 , String.contains "local changes" (problem [])
                 , String.contains "local changes to Main," (problem [ "Drawings", "Main" ])
                 )
                     |> Expect.equal ( True, False, True )
             )
         ]
+
+
+codeId : UiId -> Maybe Code.Types.UiId
+codeId id =
+    case id of
+        UiId.Code codeUiId ->
+            Just codeUiId
+
+        _ ->
+            Nothing

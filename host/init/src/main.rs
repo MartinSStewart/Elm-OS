@@ -55,6 +55,7 @@ mod removable;
 mod sleep;
 mod udp;
 mod update;
+mod video;
 mod stats;
 mod sys;
 mod tls_socket;

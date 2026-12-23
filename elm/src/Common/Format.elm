@@ -1,4 +1,4 @@
-module Common.Format exposing (format)
+module Common.Format exposing (format, render)
 
 {-| The built-in Elm source formatter: it turns the text of a module into the
 same module laid out in one standard style.
@@ -15,7 +15,7 @@ compile.
 
 # Formatting
 
-@docs format
+@docs format, render
 
 -}
 

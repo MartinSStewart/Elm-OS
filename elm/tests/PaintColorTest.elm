@@ -7,6 +7,7 @@ import Paint.ColorSpace
 import Paint.Types
 import Sprite
 import Test exposing (Test)
+import TestEvent
 
 
 suite : Test
@@ -41,13 +42,11 @@ suite =
                     , Paint.ColorSpace.channelText Paint.Types.Lab 0 whiteL
                     ]
             )
-        , Test.test "a slider sets the colour, and dragging it follows the mouse"
+        , Test.test "a slider sets its channel of the colour"
             (\_ ->
                 let
-                    model =
-                        Paint.init
-                            |> Paint.startSlider 0 75
-                            |> Paint.slideBy 15
+                    ( model, _ ) =
+                        Paint.onSlide TestEvent.event (Paint.Types.ColorSlider 0) 0.6 Paint.init
                 in
                 Expect.equal (Color.toInt (Color.rgb255 153 0 0)) (Color.toInt model.color)
             )

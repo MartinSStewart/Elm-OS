@@ -124,7 +124,7 @@ def boot(with_stick, name):
          # No bootindex: with one, OVMF puts QEMU's order first in BootOrder, ahead of
          # the entry the install adds.
          "-device", "nvme,serial=elmos-test,drive=disk",
-         "-device", "usb-kbd", "-device", "usb-tablet", "-vga", "std", "-display", "none",
+         "-device", "usb-kbd", "-device", "usb-tablet", "-vga", "none", "-device", "VGA,xres=1920,yres=1080", "-display", "none",
          "-nic", "user,model=e1000e", "-no-reboot",
          "-serial", f"file:{serial_path}", "-qmp", f"unix:{qmp_path},server=on,wait=off"])
     for _ in range(100):
@@ -167,7 +167,7 @@ def power_off(cmd):
 def clicker(cmd, facts):
     screen = facts.wait("buttons", lambda b: True, "Elm OS to start", timeout=600)
     del screen
-    w, h = 1280, 800
+    w, h = 1920, 1080
     mode = re.findall(r"\[host\] display \S+ (\d+)x(\d+)", log())
     if mode:
         w, h = map(int, mode[-1])
@@ -201,6 +201,9 @@ cmd, facts = boot(True, "stick")
 click = clicker(cmd, facts)
 click("Install")
 facts.wait("install", lambda v: "nvme0n1" in v["disks"], "the Install app to list the NVMe disk", timeout=60)
+# Clicks only reach the app once the app list, shown at start, is hidden (the Windows key).
+cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
 click("Free space...")
 time.sleep(2)
 shot(cmd, "install-pick")
@@ -310,6 +313,9 @@ cmd, facts = boot(True, "update")
 click = clicker(cmd, facts)
 click("Install")
 facts.wait("install", lambda v: "nvme0n1" in v["disks"], "the Install app to list the NVMe disk", timeout=60)
+# Clicks only reach the app once the app list, shown at start, is hidden (the Windows key).
+cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
 click("Update the Elm OS on it")
 time.sleep(2)
 click("Update…")

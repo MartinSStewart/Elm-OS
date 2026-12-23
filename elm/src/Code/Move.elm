@@ -829,7 +829,7 @@ move { from, name, to } modules =
         Err (name ++ " is in " ++ to ++ " already.")
 
     else if not (isModuleName to) then
-        Err ("\"" ++ to ++ "\" isn't a module name: capitalised words joined by dots, like History.Types.")
+        Err ("\"" ++ to ++ "\" isn't a module name: capitalised words joined by dots, like Git.Types.")
 
     else
         case Dict.get from texts |> Maybe.andThen (parse from) of

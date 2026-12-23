@@ -8,6 +8,7 @@ module TicTacToe exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , press
     , status
@@ -181,19 +182,19 @@ type OutMsg
 
 {-| The window opened.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, TakeFocus )
 
 
 {-| The window closed.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event TicTacToe.Types.UiId -> TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
         TicTacToe.Types.NewGameButton ->
@@ -209,7 +210,7 @@ onClick _ id model =
 {-| The digits are the squares, laid out as on the number pad (7 is the top left one), and
 Enter starts a new game.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event TicTacToe.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event { key, repeat } model =
     if event.ctrl || repeat then
         ( model, NoOutMsg )
@@ -241,7 +242,14 @@ squareOfDigit digit =
         Nothing
 
 
-onTextInput : App.Event -> TicTacToe.Types.UiId -> String -> Model -> ( Model, OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event TicTacToe.Types.UiId -> TicTacToe.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event TicTacToe.Types.UiId -> TicTacToe.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 

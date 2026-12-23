@@ -1,6 +1,6 @@
 module DiffView exposing (changeCounts, countSegments, file, fileHeading, plain, row)
 
-{-| How a file's changes (a unified diff, History.Diff) look: in the History app, and in the
+{-| How a file's changes (a unified diff, Git.Diff) look: in the Git app, and in the
 Code app before a commit.
 -}
 

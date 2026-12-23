@@ -46,7 +46,7 @@ window lazyCache texts title =
 
 screen : Coord Units.DevicePixels
 screen =
-    Coord.xy 1280 800
+    Coord.xy 1920 1080
 
 
 draw : Ui.Element Id -> List (Sprite.Triangle Units.DevicePixels)

@@ -1,10 +1,14 @@
 module TypeCheck exposing
     ( Check
     , Problem
+    , RulesCheck(..)
     , Search
     , Shown
     , TypeCheckCache
     , answer
+    , buildFrame
+    , buildProgress
+    , buildVerdict
     , emptyCache
     , fieldSitesNow
     , forgetResults
@@ -13,6 +17,7 @@ module TypeCheck exposing
     , latest
     , progress
     , restore
+    , rulesAnswer
     , search
     , searchFrame
     , toSave
@@ -45,6 +50,11 @@ the checker doesn't change the Model's types. Saved by another Elm OS commit (or
 
 A check waits for the text to stay the same for `pause`.
 
+The code rules (Rules.Config) run here too. Each module's check also gives what they need to
+know about it (`collected`), kept beside its interface. Once the module shown has no problems,
+a job finds its rule errors from what was collected from it and the modules it imports. Before
+a build, `buildFrame` checks every module the same way, and `buildVerdict` says how that went.
+
 -}
 
 import Array exposing (Array)
@@ -62,6 +72,7 @@ import Compiler.Parse.Module
 import Dict exposing (Dict)
 import Formatter
 import Set exposing (Set)
+import TypeCheck.Packages
 import TypeCheck.Run
 import Workers
 
@@ -99,6 +110,19 @@ type alias Data =
     -- next one's id.
     , inFlight : Dict String Pending
     , nextJob : Int
+
+    -- The check of every module before a build (`buildFrame`).
+    , build : Maybe Build
+    }
+
+
+{-| The check of every module before the build `tree` (Code.treeId): how many are checked, and
+the problems found, once they all are, by module, with the modules they were found in.
+-}
+type alias Build =
+    { tree : String
+    , progress : { done : Int, total : Int }
+    , found : Maybe { modules : Dict String Int, problems : List ( String, Problem ) }
     }
 
 
@@ -121,6 +145,11 @@ type Purpose
     | ShownModule Int
       -- A module looked in for a field's uses.
     | Searching Code.Fields.Target
+      -- The code rules' errors in the module shown, its text at this `revision`.
+    | ShownRules Int
+      -- The code rules' errors in every module, before the build with this id: the modules'
+      -- `stamp`s.
+    | BuildRules String (Dict String Int)
 
 
 {-| The most jobs sent at once. The host runs a few at a time and queues the rest; more
@@ -163,6 +192,11 @@ type alias Entry =
     -- `textHash`, for `toSave`.
     , encoded : Bytes
     , hash : Int
+
+    -- What the code rules need to know about it (empty when it has problems), and its
+    -- problems.
+    , collected : Bytes
+    , problems : List Problem
     }
 
 
@@ -179,6 +213,7 @@ emptyCache =
         , search = Nothing
         , inFlight = Dict.empty
         , nextJob = 0
+        , build = Nothing
         }
 
 
@@ -200,7 +235,17 @@ type alias Check =
     , problems : List Problem
     , inferred : Dict String Code.Annotate.Inferred
     , fields : Maybe (List Compiler.Checker.FieldSite)
+    , rules : RulesCheck
     }
+
+
+{-| How far the code rules are with a module that has no other problems: what they collected
+from it, to find its errors with, or done, with its text with those fixed that can be. The
+errors are then among its problems.
+-}
+type RulesCheck
+    = RulesWaiting Bytes
+    | RulesDone (Maybe String)
 
 
 {-| How long the text must stay the same before it is checked, in milliseconds.
@@ -222,66 +267,107 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
             ( cache, [] )
 
         Just shown ->
-            if Maybe.map .revision (Dict.get shown.module_ data.results) == Just shown.revision then
-                ( cache, [] )
+            case Dict.get shown.module_ data.results of
+                Just result ->
+                    if result.revision == shown.revision then
+                        case result.rules of
+                            RulesDone _ ->
+                                ( cache, [] )
 
-            else
-                let
-                    quiet : Float
-                    quiet =
-                        case data.waiting of
-                            Just waiting ->
-                                if waiting.module_ == shown.module_ && waiting.revision == shown.revision then
-                                    waiting.quiet + elapsed
+                            RulesWaiting collected ->
+                                if List.any (\pending -> pending.purpose == ShownRules shown.revision && pending.module_ == shown.module_) (Dict.values data.inFlight) then
+                                    ( cache, [] )
 
                                 else
-                                    0
-
-                            Nothing ->
-                                0
-
-                    waited : Data
-                    waited =
-                        { data | waiting = Just { module_ = shown.module_, revision = shown.revision, quiet = quiet } }
-                in
-                if quiet < pause then
-                    ( TypeCheckCache waited, [] )
-
-                else
-                    let
-                        sent : Bool
-                        sent =
-                            List.any (\pending -> pending.module_ == shown.module_ && pending.purpose == ShownModule shown.revision) (Dict.values waited.inFlight)
-                    in
-                    if sent then
-                        ( TypeCheckCache waited, [] )
+                                    sendShownRules moduleText shown collected data
 
                     else
-                        let
-                            -- Flat: the text box's text is built from its lines, and eco's
-                            -- parser takes minutes over a String built from thousands of pieces
-                            -- (see Formatter.format), so the hang watchdog stopped Elm OS.
-                            text : String
-                            text =
-                                Formatter.flat (shown.text ())
-                        in
-                        case prepare moduleText shown.module_ text ( waited, [] ) of
-                            ( prepared, jobs, Ready ) ->
-                                send (ShownModule shown.revision) shown.module_ text ( { prepared | working = Nothing }, jobs )
-                                    |> Tuple.mapFirst TypeCheckCache
+                        typesFrame elapsed moduleText shown data
 
-                            ( prepared, jobs, Waiting sofar ) ->
-                                ( TypeCheckCache { prepared | working = Just sofar }, jobs )
+                Nothing ->
+                    typesFrame elapsed moduleText shown data
 
-                            ( prepared, jobs, Broken broken ) ->
-                                ( TypeCheckCache
-                                    { prepared
-                                        | working = Nothing
-                                        , results = Dict.insert shown.module_ { revision = shown.revision, problems = List.map (brokenImport text) broken, inferred = Dict.empty, fields = Just [] } prepared.results
-                                        , unsaved = True
-                                    }
-                                , jobs
-                                )
+
+{-| The job that finds the code rules' errors in the module shown, whose types are checked.
+-}
+sendShownRules : (String -> Maybe String) -> Shown -> Bytes -> Data -> ( TypeCheckCache, List ( String, Workers.Job ) )
+sendShownRules sourceText shown collected data =
+    let
+        text : String
+        text =
+            Formatter.flat (shown.text ())
+
+        collectedFrom : List ( String, Bytes )
+        collectedFrom =
+            dependencies (textOrGenerated sourceText) shown.module_ text
+                |> List.filterMap (\name -> Dict.get name data.modules |> Maybe.map (\entry -> ( name, entry.collected )))
+    in
+    sendRules { module_ = shown.module_, text = text, purpose = ShownRules shown.revision }
+        { collected = ( shown.module_, collected ) :: collectedFrom
+        , shown = Just { module_ = shown.module_, text = text, imports = List.map (\( name, entry ) -> ( name, entry.encoded )) (importedEntries text data) }
+        }
+        data
+        |> Tuple.mapFirst TypeCheckCache
+
+
+typesFrame : Float -> (String -> Maybe String) -> Shown -> Data -> ( TypeCheckCache, List ( String, Workers.Job ) )
+typesFrame elapsed moduleText shown data =
+    let
+        quiet : Float
+        quiet =
+            case data.waiting of
+                Just waiting ->
+                    if waiting.module_ == shown.module_ && waiting.revision == shown.revision then
+                        waiting.quiet + elapsed
+
+                    else
+                        0
+
+                Nothing ->
+                    0
+
+        waited : Data
+        waited =
+            { data | waiting = Just { module_ = shown.module_, revision = shown.revision, quiet = quiet } }
+    in
+    if quiet < pause then
+        ( TypeCheckCache waited, [] )
+
+    else
+        let
+            sent : Bool
+            sent =
+                List.any (\pending -> pending.module_ == shown.module_ && pending.purpose == ShownModule shown.revision) (Dict.values waited.inFlight)
+        in
+        if sent then
+            ( TypeCheckCache waited, [] )
+
+        else
+            let
+                -- Flat: the text box's text is built from its lines, and eco's
+                -- parser takes minutes over a String built from thousands of pieces
+                -- (see Formatter.format), so the hang watchdog stopped Elm OS.
+                text : String
+                text =
+                    Formatter.flat (shown.text ())
+            in
+            case prepare moduleText shown.module_ text ( waited, [] ) of
+                ( prepared, jobs, Ready ) ->
+                    send (ShownModule shown.revision) shown.module_ text ( { prepared | working = Nothing }, jobs )
+                        |> Tuple.mapFirst TypeCheckCache
+
+                ( prepared, jobs, Waiting sofar ) ->
+                    ( TypeCheckCache { prepared | working = Just sofar }, jobs )
+
+                ( prepared, jobs, Broken broken ) ->
+                    ( TypeCheckCache
+                        { prepared
+                            | working = Nothing
+                            , results = Dict.insert shown.module_ { revision = shown.revision, problems = List.map (brokenImport text) broken, inferred = Dict.empty, fields = Just [], rules = RulesDone Nothing } prepared.results
+                            , unsaved = True
+                        }
+                    , jobs
+                    )
 
 
 {-| Whether a module can be checked now: once every Elm OS module it imports, directly or
@@ -298,13 +384,8 @@ prepare : (String -> Maybe String) -> String -> String -> ( Data, List ( String,
 prepare sourceText name text ( data, jobs ) =
     let
         moduleText : String -> Maybe String
-        moduleText module_ =
-            case sourceText module_ of
-                Just found ->
-                    Just found
-
-                Nothing ->
-                    generated module_
+        moduleText =
+            textOrGenerated sourceText
 
         order : List String
         order =
@@ -394,7 +475,7 @@ send purpose module_ text ( data, jobs ) =
         let
             imported : List ( String, Entry )
             imported =
-                List.filterMap (\name -> Dict.get name data.modules |> Maybe.map (Tuple.pair name)) (importNames text)
+                importedEntries text data
 
             id : String
             id =
@@ -411,6 +492,12 @@ send purpose module_ text ( data, jobs ) =
 
                     Searching _ ->
                         True
+
+                    ShownRules _ ->
+                        False
+
+                    BuildRules _ _ ->
+                        False
         in
         ( { data
             | inFlight =
@@ -427,12 +514,38 @@ send purpose module_ text ( data, jobs ) =
         )
 
 
+{-| The Elm OS modules `text` imports that were checked.
+-}
+importedEntries : String -> Data -> List ( String, Entry )
+importedEntries text data =
+    List.filterMap (\name -> Dict.get name data.modules |> Maybe.map (Tuple.pair name)) (importNames text)
+
+
+{-| Adds a job for the code rules. There is only ever one for the module shown and one for a
+build, so they don't wait for the checks on their way.
+-}
+sendRules : { module_ : String, text : String, purpose : Purpose } -> TypeCheck.Run.RulesJob -> Data -> ( Data, List ( String, Workers.Job ) )
+sendRules { module_, text, purpose } job data =
+    let
+        id : String
+        id =
+            "typecheck_" ++ String.fromInt data.nextJob
+    in
+    ( { data
+        | inFlight = Dict.insert id { module_ = module_, text = text, importStamps = [], purpose = purpose } data.inFlight
+        , nextJob = data.nextJob + 1
+      }
+    , [ ( id, Workers.TypeCheckRules job ) ]
+    )
+
+
 {-| What a worker found for job `id` (one `frame` or `searchFrame` gave), or why it
 didn't answer. Taken only if this cache is waiting for it and it is of the text sent;
-a module's interface only if what it imports hasn't been checked again since.
+a module's interface only if what it imports hasn't been checked again since. `isCurrent`:
+whether a module's text is still this.
 -}
-answer : (String -> Maybe String) -> String -> Result String TypeCheck.Run.Checked -> TypeCheckCache -> TypeCheckCache
-answer sourceText id result ((TypeCheckCache data) as cache) =
+answer : (String -> String -> Bool) -> String -> Result String TypeCheck.Run.Checked -> TypeCheckCache -> TypeCheckCache
+answer isCurrent id result ((TypeCheckCache data) as cache) =
     case Dict.get id data.inFlight of
         Nothing ->
             cache
@@ -442,15 +555,6 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                 answered : Data
                 answered =
                     { data | inFlight = Dict.remove id data.inFlight }
-
-                moduleText : String -> Maybe String
-                moduleText module_ =
-                    case sourceText module_ of
-                        Just found ->
-                            Just found
-
-                        Nothing ->
-                            generated module_
 
                 unchangedImports : Bool
                 unchangedImports =
@@ -464,7 +568,7 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                     else
                         case pending.purpose of
                             Dependency ->
-                                if moduleText pending.module_ == Just pending.text && unchangedImports then
+                                if (isCurrent pending.module_ pending.text || generated pending.module_ == Just pending.text) && unchangedImports then
                                     TypeCheckCache
                                         { answered
                                             | modules =
@@ -475,6 +579,8 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                                                     , stamp = data.stamps + 1
                                                     , hash = checked.hash
                                                     , encoded = checked.interface
+                                                    , collected = checked.collected
+                                                    , problems = checked.problems
                                                     }
                                                     data.modules
                                             , stamps = data.stamps + 1
@@ -487,7 +593,20 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                                 if unchangedImports then
                                     TypeCheckCache
                                         { answered
-                                            | results = Dict.insert pending.module_ { revision = revision, problems = checked.problems, inferred = checked.inferred, fields = Just checked.fields } data.results
+                                            | results =
+                                                Dict.insert pending.module_
+                                                    { revision = revision
+                                                    , problems = checked.problems
+                                                    , inferred = checked.inferred
+                                                    , fields = Just checked.fields
+                                                    , rules =
+                                                        if List.isEmpty checked.problems && Bytes.width checked.collected > 0 then
+                                                            RulesWaiting checked.collected
+
+                                                        else
+                                                            RulesDone Nothing
+                                                    }
+                                                    data.results
                                             , unsaved = True
                                         }
 
@@ -497,18 +616,13 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                             Searching target ->
                                 TypeCheckCache (searched target pending (Just checked.fields) answered)
 
+                            ShownRules _ ->
+                                TypeCheckCache answered
+
+                            BuildRules _ _ ->
+                                TypeCheckCache answered
+
                 Err why ->
-                    let
-                        failed : Problem
-                        failed =
-                            { title = "TYPE CHECK FAILED"
-                            , startLine = 1
-                            , startColumn = 1
-                            , endLine = 1
-                            , endColumn = 1
-                            , message = "The worker process checking this module stopped: " ++ why
-                            }
-                    in
                     case pending.purpose of
                         Dependency ->
                             -- Kept without an interface, so it isn't sent again and again:
@@ -522,7 +636,9 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                                             , interface = Nothing
                                             , stamp = data.stamps + 1
                                             , hash = TypeCheck.Run.textHash pending.text
-                                            , encoded = Bytes.Encode.encode (Bytes.Encode.sequence [])
+                                            , encoded = TypeCheck.Run.empty
+                                            , collected = TypeCheck.Run.empty
+                                            , problems = [ failed why ]
                                             }
                                             data.modules
                                     , stamps = data.stamps + 1
@@ -531,11 +647,253 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                         ShownModule revision ->
                             TypeCheckCache
                                 { answered
-                                    | results = Dict.insert pending.module_ { revision = revision, problems = [ failed ], inferred = Dict.empty, fields = Just [] } data.results
+                                    | results = Dict.insert pending.module_ { revision = revision, problems = [ failed why ], inferred = Dict.empty, fields = Just [], rules = RulesDone Nothing } data.results
                                 }
 
                         Searching target ->
                             TypeCheckCache (searched target pending Nothing answered)
+
+                        ShownRules _ ->
+                            rulesAnswer id (Err why) cache
+
+                        BuildRules _ _ ->
+                            rulesAnswer id (Err why) cache
+
+
+failed : String -> Problem
+failed why =
+    { title = "TYPE CHECK FAILED"
+    , startLine = 1
+    , startColumn = 1
+    , endLine = 1
+    , endColumn = 1
+    , message = "The worker process checking this module stopped: " ++ why
+    }
+
+
+{-| What a worker found for a job with the code rules, as `answer`.
+-}
+rulesAnswer : String -> Result String TypeCheck.Run.RulesChecked -> TypeCheckCache -> TypeCheckCache
+rulesAnswer id result ((TypeCheckCache data) as cache) =
+    case Dict.get id data.inFlight of
+        Nothing ->
+            cache
+
+        Just pending ->
+            let
+                answered : Data
+                answered =
+                    { data | inFlight = Dict.remove id data.inFlight }
+
+                found : TypeCheck.Run.RulesChecked
+                found =
+                    case result of
+                        Ok checked ->
+                            checked
+
+                        Err why ->
+                            { problems = [ ( pending.module_, failed why ) ], fixed = Nothing }
+            in
+            case pending.purpose of
+                ShownRules revision ->
+                    case Dict.get pending.module_ data.results of
+                        Just shown ->
+                            case ( shown.revision == revision, shown.rules ) of
+                                ( True, RulesWaiting _ ) ->
+                                    TypeCheckCache
+                                        { answered
+                                            | results =
+                                                Dict.insert pending.module_
+                                                    { shown | problems = List.map Tuple.second found.problems, rules = RulesDone found.fixed }
+                                                    data.results
+                                            , unsaved = True
+                                        }
+
+                                ( True, RulesDone _ ) ->
+                                    TypeCheckCache answered
+
+                                ( False, _ ) ->
+                                    TypeCheckCache answered
+
+                        Nothing ->
+                            TypeCheckCache answered
+
+                BuildRules tree stamps ->
+                    case data.build of
+                        Just build ->
+                            if build.tree == tree then
+                                TypeCheckCache { answered | build = Just { build | found = Just { modules = stamps, problems = found.problems } }, unsaved = True }
+
+                            else
+                                TypeCheckCache answered
+
+                        Nothing ->
+                            TypeCheckCache answered
+
+                Dependency ->
+                    TypeCheckCache answered
+
+                ShownModule _ ->
+                    TypeCheckCache answered
+
+                Searching _ ->
+                    TypeCheckCache answered
+
+
+
+-- BEFORE A BUILD
+
+
+{-| A frame's step in checking every module before a build (`Nothing`: none is waiting), as
+`frame`: the jobs that check those that are new or out of date, then the one that finds the code
+rules' errors in all of them.
+-}
+buildFrame : (String -> Maybe String) -> Maybe { tree : String, modules : List String } -> TypeCheckCache -> ( TypeCheckCache, List ( String, Workers.Job ) )
+buildFrame moduleText maybeBuild ((TypeCheckCache data) as cache) =
+    case maybeBuild of
+        Nothing ->
+            if data.build == Nothing then
+                ( cache, [] )
+
+            else
+                ( TypeCheckCache { data | build = Nothing }, [] )
+
+        Just { tree, modules } ->
+            if Maybe.map .tree data.build /= Just tree then
+                -- Modules with problems are checked again: a worker may have stopped for
+                -- another reason than the module.
+                buildStep moduleText
+                    modules
+                    { tree = tree, progress = { done = 0, total = List.length modules }, found = Nothing }
+                    { data | modules = Dict.filter (\_ entry -> entry.interface /= Nothing) data.modules }
+
+            else if buildVerdict moduleText tree modules cache /= Nothing then
+                ( cache, [] )
+
+            else
+                case data.build of
+                    Just build ->
+                        buildStep moduleText modules build data
+
+                    Nothing ->
+                        ( cache, [] )
+
+
+buildStep : (String -> Maybe String) -> List String -> Build -> Data -> ( TypeCheckCache, List ( String, Workers.Job ) )
+buildStep moduleText modules build data =
+    let
+        -- A module that imports them all.
+        everything : String
+        everything =
+            "module Everything exposing (..)\n\n" ++ String.concat (List.map (\name -> "import " ++ name ++ "\n") modules)
+
+        checkedModules : Data -> List ( String, Entry )
+        checkedModules prepared =
+            List.filterMap (\name -> Dict.get name prepared.modules |> Maybe.map (Tuple.pair name)) modules
+
+        stampsOf : Data -> Dict String Int
+        stampsOf prepared =
+            checkedModules prepared |> List.map (Tuple.mapSecond .stamp) |> Dict.fromList
+    in
+    case prepare moduleText "Everything" everything ( data, [] ) of
+        ( prepared, jobs, Waiting progressSoFar ) ->
+            ( TypeCheckCache { prepared | build = Just { build | progress = progressSoFar, found = Nothing } }, jobs )
+
+        ( prepared, jobs, Broken _ ) ->
+            ( TypeCheckCache
+                { prepared
+                    | build =
+                        Just
+                            { build
+                                | found =
+                                    Just
+                                        { modules = stampsOf prepared
+                                        , problems =
+                                            -- Not those whose only problem is a module they import.
+                                            checkedModules prepared
+                                                |> List.filter
+                                                    (\( _, entry ) ->
+                                                        (entry.interface == Nothing)
+                                                            && List.all (\( _, imported ) -> imported.interface /= Nothing) (importedEntries entry.text prepared)
+                                                    )
+                                                |> List.concatMap (\( name, entry ) -> List.map (Tuple.pair name) entry.problems)
+                                        }
+                            }
+                    , unsaved = True
+                }
+            , jobs
+            )
+
+        ( prepared, jobs, Ready ) ->
+            case List.filter (\( _, entry ) -> Bytes.width entry.collected == 0) (checkedModules prepared) of
+                [] ->
+                    if List.any (\pending -> pending.purpose == BuildRules build.tree (stampsOf prepared)) (Dict.values prepared.inFlight) then
+                        ( TypeCheckCache prepared, jobs )
+
+                    else
+                        sendRules { module_ = "", text = "", purpose = BuildRules build.tree (stampsOf prepared) }
+                            { collected = checkedModules prepared |> List.map (Tuple.mapSecond .collected), shown = Nothing }
+                            { prepared | build = Just { build | progress = { done = List.length modules, total = List.length modules }, found = Nothing } }
+                            |> Tuple.mapBoth TypeCheckCache (\rulesJobs -> jobs ++ rulesJobs)
+
+                untyped ->
+                    -- The rules can't look at these, so they can't pass.
+                    ( TypeCheckCache
+                        { prepared
+                            | build =
+                                Just
+                                    { build
+                                        | found =
+                                            Just
+                                                { modules = stampsOf prepared
+                                                , problems = List.map (\( name, _ ) -> ( name, failed "the code rules couldn't get its types." )) untyped
+                                                }
+                                    }
+                        }
+                    , jobs
+                    )
+
+
+{-| The problems found in all the `modules` of the build `tree`, once they are checked as
+they are now.
+-}
+buildVerdict : (String -> Maybe String) -> String -> List String -> TypeCheckCache -> Maybe (List ( String, Problem ))
+buildVerdict moduleText tree modules (TypeCheckCache data) =
+    case data.build of
+        Just build ->
+            case build.found of
+                Just found ->
+                    if
+                        (build.tree == tree)
+                            && (Dict.size found.modules == List.length modules)
+                            && List.all
+                                (\name ->
+                                    case Dict.get name data.modules of
+                                        Just entry ->
+                                            (Dict.get name found.modules == Just entry.stamp) && (Just entry.text == moduleText name)
+
+                                        Nothing ->
+                                            False
+                                )
+                                modules
+                    then
+                        Just found.problems
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| How many modules are checked before the build asked for, of how many.
+-}
+buildProgress : TypeCheckCache -> Maybe { done : Int, total : Int }
+buildProgress (TypeCheckCache data) =
+    Maybe.map .progress data.build
 
 
 {-| Forgets what the checks of the modules shown found, so the one shown is checked again
@@ -566,11 +924,24 @@ its own to check: one with the same interface.
 -}
 generated : String -> Maybe String
 generated module_ =
-    if module_ == "SourceCode" then
+    if module_ == "BuildInfo" then
+        Just "module BuildInfo exposing (base, branch, commit, tree)\n\n\ncommit : String\ncommit =\n    \"\"\n\n\nbranch : String\nbranch =\n    \"\"\n\n\ntree : String\ntree =\n    \"\"\n\n\nbase : List ( String, Maybe String )\nbase =\n    []\n"
+
+    else if module_ == "SourceCode" then
         Just "module SourceCode exposing (sourceCode)\n\nimport SeqDict exposing (SeqDict)\n\n\nsourceCode : SeqDict String String\nsourceCode =\n    SeqDict.empty\n"
 
     else
         Nothing
+
+
+textOrGenerated : (String -> Maybe String) -> String -> Maybe String
+textOrGenerated moduleText module_ =
+    case moduleText module_ of
+        Just found ->
+            Just found
+
+        Nothing ->
+            generated module_
 
 
 {-| The modules the shown module's check needs, each after the modules it imports:
@@ -654,7 +1025,7 @@ builds of uncommitted code (BuildInfo.commit is "" then).
 -}
 savedVersion : Int
 savedVersion =
-    2
+    3
 
 
 {-| What the checks found, to keep in the Model, when there is more than last time: the
@@ -704,6 +1075,10 @@ encodeEntry ( name, entry ) =
         , encodeInt entry.stamp
         , encodeInt (Bytes.width entry.encoded)
         , Bytes.Encode.bytes entry.encoded
+        , encodeInt (Bytes.width entry.collected)
+        , Bytes.Encode.bytes entry.collected
+        , encodeInt (List.length entry.problems)
+        , Bytes.Encode.sequence (List.map encodeProblem entry.problems)
         ]
 
 
@@ -716,6 +1091,15 @@ encodeResult ( name, checked ) =
         , Bytes.Encode.sequence (List.map encodeProblem checked.problems)
         , encodeInt (Dict.size checked.inferred)
         , Bytes.Encode.sequence (List.map encodeInferred (Dict.toList checked.inferred))
+        , case checked.rules of
+            RulesDone Nothing ->
+                encodeInt 0
+
+            RulesDone (Just fixed) ->
+                Bytes.Encode.sequence [ encodeInt 1, encodeString fixed ]
+
+            RulesWaiting collected ->
+                Bytes.Encode.sequence [ encodeInt 2, encodeInt (Bytes.width collected), Bytes.Encode.bytes collected ]
         ]
 
 
@@ -769,14 +1153,19 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                                 )
                         )
 
-            module_ : Bytes.Decode.Decoder ( String, { hash : Int, length : Int, imports : List String, stamp : Int, encoded : Bytes } )
+            module_ : Bytes.Decode.Decoder ( String, { hash : Int, length : Int, imports : List String, stamp : Int, encoded : Bytes, collected : Bytes, problems : List Problem } )
             module_ =
-                Bytes.Decode.map5 (\name hash length imports ( stamp, encoded ) -> ( name, { hash = hash, length = length, imports = imports, stamp = stamp, encoded = encoded } ))
+                Bytes.Decode.map5 (\name hash length imports rest -> ( name, { hash = hash, length = length, imports = imports, stamp = rest.stamp, encoded = rest.encoded, collected = rest.collected, problems = rest.problems } ))
                     string
                     int
                     int
                     (list string)
-                    (Bytes.Decode.map2 Tuple.pair int (int |> Bytes.Decode.andThen Bytes.Decode.bytes))
+                    (Bytes.Decode.map4 (\stamp encoded collected problems -> { stamp = stamp, encoded = encoded, collected = collected, problems = problems })
+                        int
+                        (int |> Bytes.Decode.andThen Bytes.Decode.bytes)
+                        (int |> Bytes.Decode.andThen Bytes.Decode.bytes)
+                        (list problem)
+                    )
 
             problem : Bytes.Decode.Decoder Problem
             problem =
@@ -798,11 +1187,28 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
 
             result : Bytes.Decode.Decoder ( String, Check )
             result =
-                Bytes.Decode.map4 (\name revision problems inferredList -> ( name, { revision = revision, problems = problems, inferred = Dict.fromList inferredList, fields = Nothing } ))
+                Bytes.Decode.map5 (\name revision problems inferredList rules -> ( name, { revision = revision, problems = problems, inferred = Dict.fromList inferredList, fields = Nothing, rules = rules } ))
                     string
                     int
                     (list problem)
                     (list inferred)
+                    rulesCheck
+
+            rulesCheck : Bytes.Decode.Decoder RulesCheck
+            rulesCheck =
+                int
+                    |> Bytes.Decode.andThen
+                        (\kind ->
+                            case kind of
+                                0 ->
+                                    Bytes.Decode.succeed (RulesDone Nothing)
+
+                                1 ->
+                                    Bytes.Decode.map (\fixed -> RulesDone (Just fixed)) string
+
+                                _ ->
+                                    int |> Bytes.Decode.andThen Bytes.Decode.bytes |> Bytes.Decode.map RulesWaiting
+                        )
 
             decoder =
                 Bytes.Decode.map2 Tuple.pair int string
@@ -841,6 +1247,8 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                                                 , stamp = entry.stamp
                                                 , encoded = entry.encoded
                                                 , hash = entry.hash
+                                                , collected = entry.collected
+                                                , problems = entry.problems
                                                 }
                                                 acc
 
@@ -872,7 +1280,7 @@ fieldSitesNow : String -> TypeCheckCache -> List Compiler.Checker.FieldSite
 fieldSitesNow text (TypeCheckCache data) =
     Compiler.Checker.fieldSites Compiler.Parse.Module.Application
         TypeCheck.Run.applicationPackage
-        (interfaces TypeCheck.Run.packageInterfaces data.modules)
+        (interfaces TypeCheck.Packages.interfaces data.modules)
         (Formatter.flat text)
 
 

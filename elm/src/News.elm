@@ -6,6 +6,7 @@ module News exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , parseWikitext
     , request
@@ -347,6 +348,7 @@ request id dates =
             [ ( "User-Agent", "ElmOS/0.1 (https://github.com/MartinSStewart/Elm-OS)" ) ]
         , body = Effect.noBody
         , timeoutMs = Just (Duration.seconds 30)
+        , maxBytes = Nothing
         }
 
 
@@ -1115,7 +1117,7 @@ type OutMsg
 {-| The window opened: asks for the last two days' news, as the request `requestId`,
 showing the ones there are until they come.
 -}
-onAppOpen : String -> App.Event -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onAppOpen : String -> App.Event News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onAppOpen requestId event model =
     case model of
         News.Types.LoadingNews _ ->
@@ -1131,7 +1133,7 @@ onAppOpen requestId event model =
             load requestId Nothing event
 
 
-load : String -> Maybe (List News.Types.Day) -> App.Event -> ( News.Types.NewsState, OutMsg )
+load : String -> Maybe (List News.Types.Day) -> App.Event News.Types.UiId -> ( News.Types.NewsState, OutMsg )
 load requestId old event =
     ( News.Types.LoadingNews old
     , case event.time of
@@ -1149,21 +1151,28 @@ load requestId old event =
     )
 
 
-onAppClose : App.Event -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onAppClose : App.Event News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onClick : App.Event News.Types.UiId -> News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onClick _ _ model =
     ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onKey : App.Event News.Types.UiId -> App.KeyPress -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> News.Types.UiId -> String -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event News.Types.UiId -> News.Types.UiId -> Float -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event News.Types.UiId -> News.Types.UiId -> String -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

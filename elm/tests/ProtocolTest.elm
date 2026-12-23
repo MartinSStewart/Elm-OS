@@ -54,8 +54,9 @@ effects =
         , headers = [ ( "Accept", "application/json" ) ]
         , body = Effect.noBody
         , timeoutMs = Just (Duration.seconds 30)
+        , maxBytes = Nothing
         }
-    , Effect.Http { id = "post", method = "POST", url = "https://example.com/", headers = [], body = Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 [ 123, 125, 0, 255 ])), timeoutMs = Nothing }
+    , Effect.Http { id = "post", method = "POST", url = "https://example.com/", headers = [], body = Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 [ 123, 125, 0, 255 ])), timeoutMs = Nothing, maxBytes = Just 1073741824 }
     , Effect.ListDir "/sys/block"
     , Effect.ReadFiles { id = "persist", paths = [ "/data/snapshot", "/data/log" ] }
     , Effect.ReadBytes { path = "/dev/sda", offset = 512, length = 512 }
@@ -94,6 +95,19 @@ effects =
     , Effect.MakeCertificate "syncthing"
     , Effect.TlsOpenPeer { id = "syncthing-1", host = "192.168.1.5", portNumber = 22000, certificate = byteList [ 48, 1 ], key = byteList [ 48, 2, 255 ], protocol = "bep/1.0" }
     , Effect.UdpListen 21027
+    , Effect.ShowVideos
+        [ { video = 3000000000, time = Duration.milliseconds 1234.5, bt709 = True, fullRange = False }
+        , { video = 7, time = Duration.milliseconds 0, bt709 = False, fullRange = True }
+        ]
+    , Effect.ShowVideos []
+    , Effect.VideoData
+        { video = 7
+        , restart = True
+        , pictures =
+            [ { time = Duration.milliseconds 0, data = byteList [ 0, 0, 0, 1, 101, 136 ] }
+            , { time = Duration.milliseconds 33.5, data = byteList [ 0, 0, 0, 1, 65 ] }
+            ]
+        }
     , Effect.WriteTexture { texture = Effect.AtlasTexture, left = 5, top = 3600, width = 3, pixels = byteList [ 0, 128, 255, 255, 64, 0 ] }
     , Effect.Render
         (\() ->

@@ -1,8 +1,8 @@
 module Sprites exposing (Name(..), Sprite, all, atlasWrites, file, get)
 
 {-| Every picture in the texture atlas that isn't a glyph: the solid block for flat colours,
-the dot grid over app windows, the mouse cursors. Their pictures are files in
-elm/assets/Sprites, two for each, NAME.1x.webp and NAME.2x.webp: the picture drawn at UI
+the dot grid over app windows, the mouse cursors, the icons on ascii-collab's
+toolbar. Their pictures are files in elm/assets/Sprites, two for each, NAME.1x.webp and NAME.2x.webp: the picture drawn at UI
 scale 1 and at UI scale 2, the second exactly twice the size of the first. Save them as
 **lossless** WebP (GIMP: export with "Lossless"; Pillow: `save(..., lossless=True, exact=True)`);
 lossy WebP smudges the edges, and WebP.elm only reads lossless ones.
@@ -44,6 +44,11 @@ type Name
     | CursorWait
     | DotGrid
     | Solid
+    | IconDrag
+    | IconUndo
+    | IconRedo
+    | IconCopy
+    | IconCut
 
 
 {-| A sprite at one UI scale, in device pixels: its size, its hot spot (the pixel that is
@@ -75,6 +80,11 @@ all =
     , ( CursorWait, { width = 15, height = 18, hotSpot = ( 7, 9 ), outline = True } )
     , ( DotGrid, { width = 16, height = 16, hotSpot = ( 0, 0 ), outline = False } )
     , ( Solid, { width = 8, height = 8, hotSpot = ( 0, 0 ), outline = False } )
+    , ( IconDrag, { width = 22, height = 22, hotSpot = ( 0, 0 ), outline = False } )
+    , ( IconUndo, { width = 22, height = 22, hotSpot = ( 0, 0 ), outline = False } )
+    , ( IconRedo, { width = 22, height = 22, hotSpot = ( 0, 0 ), outline = False } )
+    , ( IconCopy, { width = 22, height = 22, hotSpot = ( 0, 0 ), outline = False } )
+    , ( IconCut, { width = 22, height = 22, hotSpot = ( 0, 0 ), outline = False } )
     ]
 
 
@@ -123,6 +133,21 @@ file scale name =
 
                 Solid ->
                     ( Assets.Sprites.solid_1x_webp, Assets.Sprites.solid_2x_webp )
+
+                IconDrag ->
+                    ( Assets.Sprites.icon_drag_1x_webp, Assets.Sprites.icon_drag_2x_webp )
+
+                IconUndo ->
+                    ( Assets.Sprites.icon_undo_1x_webp, Assets.Sprites.icon_undo_2x_webp )
+
+                IconRedo ->
+                    ( Assets.Sprites.icon_redo_1x_webp, Assets.Sprites.icon_redo_2x_webp )
+
+                IconCopy ->
+                    ( Assets.Sprites.icon_copy_1x_webp, Assets.Sprites.icon_copy_2x_webp )
+
+                IconCut ->
+                    ( Assets.Sprites.icon_cut_1x_webp, Assets.Sprites.icon_cut_2x_webp )
     in
     if scale >= 2 then
         large
@@ -202,6 +227,21 @@ index name =
 
         Solid ->
             12
+
+        IconDrag ->
+            13
+
+        IconUndo ->
+            14
+
+        IconRedo ->
+            15
+
+        IconCopy ->
+            16
+
+        IconCut ->
+            17
 
 
 {-| A layer as the packing places it: sprite `sprite` (its place in `all`, times 2, plus 1

@@ -1,6 +1,5 @@
-module CodeTest exposing (annotating, checkingOut, forgetting, history, localNavigation, moduleSearch, navigation, reopening, running, suite)
+module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, stashing, suite)
 
-import BuildInfo
 import Bytes.Encode
 import Code
 import Code.Types
@@ -11,6 +10,7 @@ import Drawing
 import Effect exposing (Effect)
 import Expect
 import Keyboard
+import Quantity
 import SeqDict exposing (SeqDict)
 import SourceCode
 import Test exposing (Test)
@@ -28,13 +28,19 @@ suite : Test
 suite =
     let
         window =
-            Coord.xy 832 1035
+            Coord.xy 1920 1035
+
+        half =
+            Coord.xy 956 1080
 
         model =
             Code.init
 
         sizeOf m =
-            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
+            sizeIn window m
+
+        sizeIn size m =
+            Ui.size (Code.view Ui.noLazyCache size (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
 
         failed =
             Just (Code.Types.BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
@@ -42,9 +48,39 @@ suite =
     Test.describe "Code app size"
         [ Test.test "editing" (\_ -> sizeOf { model | module_ = Just "Code" } |> Expect.equal window)
         , Test.test "editing with a failed build" (\_ -> sizeOf { model | module_ = Just "Code", build = failed } |> Expect.equal window)
+        , Test.test "editing with a long build message in a narrow window"
+            (\_ ->
+                sizeIn (Coord.xy 500 1035) { model | module_ = Just "Code", build = Just (Code.Types.BuildFailed "Going to a commit, with a step name that is long" "") }
+                    |> Expect.equal (Coord.xy 500 1035)
+            )
         , Test.test "editing with the module search" (\_ -> sizeOf { model | module_ = Just "Code", moduleSearch = Just 0 } |> Expect.equal window)
         , Test.test "editing with the find bar" (\_ -> sizeOf { model | module_ = Just "Code", finding = True } |> Expect.equal window)
         , Test.test "list of modules" (\_ -> sizeOf model |> Expect.equal window)
+        , Test.test "half a screen, with the list of modules over the code"
+            (\_ -> sizeIn half { model | module_ = Just "Code", showModules = True } |> Expect.equal half)
+        , Test.test "half a screen, with the module search over the code"
+            (\_ -> sizeIn half { model | module_ = Just "Code", moduleSearch = Just 0 } |> Expect.equal half)
+        , Test.test "half a screen has a wider code box than one beside the list would be"
+            (\_ ->
+                Quantity.unwrap (Code.style half model).width
+                    |> Expect.equal (Coord.xRaw half - 16)
+            )
+        , Test.test "a click on the code closes the list of modules"
+            (\_ ->
+                Code.onClick [] TypeCheck.emptyCache (TestEvent.sized half) Code.Types.Input { model | module_ = Just "Code", showModules = True }
+                    |> Tuple.first
+                    |> .showModules
+                    |> Expect.equal False
+            )
+        , Test.test "the button opens and closes the list of modules"
+            (\_ ->
+                let
+                    press m =
+                        Code.onClick [] TypeCheck.emptyCache (TestEvent.sized half) Code.Types.ModulesButton m |> Tuple.first
+                in
+                ( (press model).showModules, (press (press model)).showModules )
+                    |> Expect.equal ( True, False )
+            )
         , Test.test "errors" (\_ -> sizeOf { model | showErrors = True, build = failed } |> Expect.equal window)
         , Test.test "commit" (\_ -> sizeOf { model | committing = True, saved = SeqDict.fromList [ ( "Code", "module Code" ) ] } |> Expect.equal window)
         , Test.test "new app" (\_ -> sizeOf { model | newApp = Just { problem = Just "That name is taken." } } |> Expect.equal window)
@@ -65,121 +101,71 @@ suite =
         ]
 
 
-{-| Once Elm OS runs a build of another commit than the one the last push went on top of,
-saved modules that build has as they are stop being changes.
--}
-forgetting : Test
-forgetting =
-    let
-        builtColor =
-            SeqDict.get "Color" SourceCode.sourceCode |> Maybe.withDefault ""
-
-        model =
-            Code.init
-
-        git =
-            model.git
-
-        pushed =
-            { model
-                | saved = SeqDict.fromList [ ( "Color", builtColor ), ( "Main", "module Main, changed" ) ]
-                , git = { git | from = "aaa", base = "ccc", branch = "dev" }
-            }
-    in
-    Test.describe "Forgetting pushed changes"
-        [ Test.test "a build of another commit has Color as saved, so it stops being a change"
-            (\_ -> (Code.forgetPushed "bbb" pushed).saved |> SeqDict.keys |> Expect.equal [ "Main" ])
-        , Test.test "a module as the push had it goes too, as the new build's code may have moved on"
-            (\_ ->
-                (Code.forgetPushed "bbb" { pushed | git = { git | from = "aaa", pushed = SeqDict.fromList [ ( "Main", "module Main, changed" ) ] } }).saved
-                    |> SeqDict.keys
-                    |> Expect.equal []
-            )
-        , Test.test "a build of the same commit (one made here) keeps everything"
-            (\_ -> Code.forgetPushed "aaa" pushed |> Expect.equal pushed)
-        , Test.test "without a push, nothing goes"
-            (\_ -> Code.forgetPushed "bbb" { pushed | git = git } |> Expect.equal { pushed | git = git })
-        , Test.test "a build made here on top of another commit (after a pull) keeps everything, as its code is the saved modules"
-            (\_ ->
-                (pushed |> Code.programStarted "local-0123456789ab" |> Code.forgetPushed "bbb").saved
-                    |> Expect.equal pushed.saved
-            )
-        ]
-
-
 running : Test
 running =
     let
         builtColor =
             SeqDict.get "Color" SourceCode.sourceCode |> Maybe.withDefault ""
 
-        git =
-            Code.init.git
-
-        pushedModel =
-            { local = True
-            , git = { git | status = Code.Types.GitPushed "ccc" "dev", pushed = SeqDict.fromList [ ( "Color", builtColor ) ] }
-            }
-
         model =
             Code.init
-
-        -- A deployed build, with Color pushed with this text since.
-        pushedOnTop : String -> Code.Model
-        pushedOnTop text =
-            { model
-                | module_ = Just "Color"
-                , saved = SeqDict.fromList [ ( "Color", text ) ]
-                , git = { git | from = BuildInfo.commit, base = "ccc", branch = "dev", pushed = SeqDict.fromList [ ( "Color", text ) ] }
-            }
     in
-    Test.describe "Running a build made here"
-        [ Test.test "saving the text the build was made from keeps it as a change to commit"
-            (\_ -> (Code.save builtColor { model | local = True, module_ = Just "Color" }).saved |> SeqDict.keys |> Expect.equal [ "Color" ])
-        , Test.test "on a deployed build it is no change"
+    Test.describe "Changes to the commit"
+        [ Test.test "saving the commit's text is no change"
             (\_ -> (Code.save builtColor { model | module_ = Just "Color" }).saved |> SeqDict.keys |> Expect.equal [])
-        , Test.test "a pushed module put back as built is a change to commit"
+        , Test.test "saving other text is a change"
+            (\_ -> (Code.save "module Color exposing (a)\n" { model | module_ = Just "Color" }).saved |> SeqDict.keys |> Expect.equal [ "Color" ])
+        , Test.test "Back to the commit's undoes the change"
             (\_ ->
-                (Code.save builtColor (pushedOnTop "module Color exposing (a)\n")).saved
-                    |> SeqDict.toList
-                    |> Expect.equal [ ( "Color", builtColor ) ]
-            )
-        , Test.test "the same with Back to built-in"
-            (\_ ->
-                Code.onClick [] TypeCheck.emptyCache TestEvent.event Code.Types.RevertButton (pushedOnTop "module Color exposing (a)\n")
+                Code.onClick [] TypeCheck.emptyCache TestEvent.event Code.Types.RevertButton { model | module_ = Just "Color", saved = SeqDict.fromList [ ( "Color", "changed" ) ] }
                     |> Tuple.first
                     |> Code.modulesToCommit
                     |> SeqDict.toList
-                    |> Expect.equal [ ( "Color", builtColor ) ]
+                    |> Expect.equal []
             )
-        , Test.test "a module pushed as built is no change"
-            (\_ -> (Code.save builtColor (pushedOnTop builtColor)).saved |> SeqDict.keys |> Expect.equal [])
-        , Test.test "the push is awaited when every saved module is as pushed"
+        , Test.test "a change stays one to commit after Build and run (2026-12-22: the commit preview left built changes out)"
             (\_ ->
-                Code.awaitedCommit { model | local = True, git = pushedModel.git, saved = SeqDict.fromList [ ( "Color", builtColor ) ] }
-                    |> Expect.equal (Just "ccc")
+                let
+                    edited =
+                        { model | module_ = Just "Color", saved = SeqDict.fromList [ ( "Color", "module Color exposing (a)\n" ) ] }
+
+                    ( built, _, _ ) =
+                        clickCode Code.Types.BuildButton (Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText "module Color exposing (a)\n")) Ui.init) edited
+                in
+                Code.modulesToCommit built |> SeqDict.keys |> Expect.equal [ "Color" ]
             )
-        , Test.test "not when a module was changed since"
-            (\_ ->
-                Code.awaitedCommit { model | local = True, git = pushedModel.git, saved = SeqDict.fromList [ ( "Color", "changed" ) ] }
-                    |> Expect.equal Nothing
-            )
-        , Test.test "not on a deployed build"
-            (\_ -> Code.awaitedCommit { model | git = pushedModel.git } |> Expect.equal Nothing)
         , Test.test "a commit leaves out the migration from this computer's Model types"
             (\_ ->
-                Code.modulesToCommit
-                    { model
-                        | saved =
-                            SeqDict.fromList
-                                [ ( "Color", "changed" )
-                                , ( "Evergreen.Migrate.Local", "module Evergreen.Migrate.Local" )
-                                , ( "Evergreen.Local.Main", "module Evergreen.Local.Main" )
-                                , ( "Evergreen.LocalNew.Main", "module Evergreen.LocalNew.Main" )
-                                ]
-                    }
+                Code.modulesToCommit { model | saved = withMigration }
                     |> SeqDict.keys
                     |> Expect.equal [ "Color" ]
+            )
+        , Test.test "a pushed commit is the head, and what it holds is no longer a change"
+            (\_ ->
+                let
+                    work =
+                        { request = 1
+                        , step = Code.Types.MakingCommit
+                        , token = "t"
+                        , message = "m"
+                        , base = model.head.commit
+                        , branch = "dev"
+                        , modules = SeqDict.fromList [ ( "Color", "changed" ) ]
+                        , removed = [ "Ui" ]
+                        , files = []
+                        , blobs = []
+                        }
+
+                    after =
+                        Code.committed work
+                            "ccc"
+                            "dev"
+                            { model | saved = SeqDict.fromList [ ( "Color", "changed" ), ( "Main", "changed since" ) ], removed = [ "Ui" ] }
+                in
+                ( ( after.head.commit, SeqDict.get "Color" after.head.files, SeqDict.member "Ui" after.head.files )
+                , ( SeqDict.keys after.saved, after.removed )
+                )
+                    |> Expect.equal ( ( "ccc", Just "changed", False ), ( [ "Main" ], [] ) )
             )
         , Test.test "the host's copies of the types a migration is between replace the ones there were"
             (\_ ->
@@ -204,21 +190,6 @@ running =
                         , ( "Evergreen.Migrate.Local", "being filled in" )
                         ]
             )
-        , Test.test "once the build asked for here runs, the migration it was made with is done with"
-            (\_ ->
-                { model | build = Just (Code.Types.Built "local-js-0123456789ab"), saved = withMigration }
-                    |> Code.programStarted "local-js-0123456789ab"
-                    |> .saved
-                    |> SeqDict.keys
-                    |> Expect.equal [ "Color" ]
-            )
-        , Test.test "but not when another build starts (a restart while filling it in)"
-            (\_ ->
-                { model | build = Just (Code.Types.BuildFailed "Checking the Model's types" ""), saved = withMigration }
-                    |> Code.programStarted "local-js-0123456789ab"
-                    |> .saved
-                    |> Expect.equal withMigration
-            )
         ]
 
 
@@ -228,6 +199,153 @@ withMigration =
         [ ( "Color", "changed" )
         , ( "Evergreen.Migrate.Local", "module Evergreen.Migrate.Local" )
         , ( "Evergreen.Local.Main", "module Evergreen.Local.Main" )
+        ]
+
+
+{-| Other code starting (a USB install, an update) puts the changes in a stash on their
+commit and leaves the modules exactly as the program has them; a stash applies with git's
+rule for lines both changed.
+-}
+stashing : Test
+stashing =
+    let
+        builtMain =
+            SeqDict.get "Main" SourceCode.sourceCode |> Maybe.withDefault ""
+
+        builtColor =
+            SeqDict.get "Color" SourceCode.sourceCode |> Maybe.withDefault ""
+
+        oldMain =
+            "module Main exposing (main)\n\n-- an old Main, from before the install\n"
+
+        model =
+            Code.init
+
+        -- 2026-12-22: a USB install on top of old local changes to Main left a mixed Main.
+        changed =
+            { model | program = "old", module_ = Just "Main", saved = SeqDict.fromList [ ( "Main", oldMain ) ] }
+
+        box text =
+            Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text)) Ui.init
+
+        boxText uiState =
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+
+        ( installed, installedUi ) =
+            Code.programStarted "new" (box oldMain) changed
+
+        added =
+            builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
+
+        onColor text =
+            { model | stashes = [ { id = 7, commit = model.head.commit, branch = "", saved = SeqDict.fromList [ ( "Color", text ) ], removed = [], base = SeqDict.fromList [ ( "Color", builtColor ) ], baseKnown = True, reason = "test" } ] }
+
+        firstLine =
+            String.lines builtColor |> List.head |> Maybe.withDefault ""
+
+        -- The stash as a migration makes it from changes from before stashes: on commit ccc, base not known.
+        fromBefore m =
+            { m | stashes = List.map (\stash -> { stash | commit = "ccc", base = SeqDict.empty, baseKnown = False }) m.stashes }
+
+        -- Color at commit ccc: without its sixth line, which came since.
+        olderColor =
+            String.lines builtColor |> (\lines -> List.take 5 lines ++ List.drop 6 lines) |> String.join "\n"
+
+        stashedOnColor =
+            onColor (String.replace firstLine (firstLine ++ " -- stashed") builtColor)
+
+        clashing =
+            Code.applyStash 7 Ui.init (Code.save (String.replace firstLine (firstLine ++ " -- here") builtColor) { stashedOnColor | module_ = Just "Color" })
+                |> Tuple.first
+    in
+    Test.describe "Stashes"
+        [ Test.test "other code starting stashes the changes"
+            (\_ -> List.map (\stash -> SeqDict.toList stash.saved) installed.stashes |> Expect.equal [ [ ( "Main", oldMain ) ] ])
+        , Test.test "and the modules are exactly the program's"
+            (\_ -> ( installed.saved, installed.removed, Code.moduleText "Main" installed ) |> Expect.equal ( SeqDict.empty, [], Just builtMain ))
+        , Test.test "the open module shows the program's text"
+            (\_ -> boxText installedUi |> Expect.equal builtMain)
+        , Test.test "a restart of the same program changes nothing"
+            (\_ -> Code.programStarted "old" (box oldMain) changed |> Tuple.first |> Expect.equal changed)
+        , Test.test "a picture no commit has isn't stashed, and has its function on the new code too"
+            (\_ ->
+                let
+                    picture function key =
+                        { kind = Drawing.Vector, function = function, key = key }
+
+                    started =
+                        Code.changeDrawings (Drawing.withSaved (picture "sprite_new" "a-u-0")) model
+                            |> Code.programStarted "new" Ui.init
+                            |> Tuple.first
+
+                    withPictures =
+                        Code.withPictures [ picture "sprite_new" "a-u-0", picture "sprite_Chess_pawn" "b-u-0" ] started
+
+                    entries code =
+                        Code.moduleText "Assets.Drawings" code |> Maybe.withDefault "" |> Drawing.entriesOf
+                in
+                Expect.equal
+                    ( [], entries withPictures |> List.sortBy .function )
+                    ( started.stashes, picture "sprite_new" "a-u-0" :: entries started |> List.sortBy .function )
+            )
+        , Test.test "a committed picture that was changed is stashed"
+            (\_ ->
+                Code.changeDrawings (Drawing.withSaved { kind = Drawing.Vector, function = "sprite_Chess_pawn", key = "a-u-0" }) model
+                    |> Code.programStarted "new" Ui.init
+                    |> Tuple.first
+                    |> .stashes
+                    |> List.map (\stash -> SeqDict.keys stash.saved)
+                    |> Expect.equal [ [ "Assets.Drawings" ] ]
+            )
+        , Test.test "without changes no stash is made"
+            (\_ -> Code.programStarted "new" Ui.init model |> Tuple.first |> .stashes |> Expect.equal [])
+        , Test.test "a stash that doesn't clash applies and goes"
+            (\_ ->
+                Code.applyStash 7 Ui.init (onColor added)
+                    |> Tuple.first
+                    |> (\after -> ( Code.moduleText "Color" after, after.stashes ))
+                    |> Expect.equal ( Just added, [] )
+            )
+        , Test.test "lines both changed get conflict markers, and the stash stays"
+            (\_ ->
+                ( Maybe.map (String.contains "<<<<<<< Updated upstream") (Code.moduleText "Color" clashing), List.length clashing.stashes )
+                    |> Expect.equal ( Just True, 1 )
+            )
+        , Test.test "Build and run is refused while markers are left"
+            (\_ ->
+                let
+                    ( _, _, effects ) =
+                        clickCode Code.Types.BuildButton (box (Code.moduleText "Color" clashing |> Maybe.withDefault "")) clashing
+                in
+                List.length effects |> Expect.equal 0
+            )
+        , Test.test "and so is a commit"
+            (\_ ->
+                let
+                    ( after, _, _ ) =
+                        clickCode Code.Types.PushButton Ui.init { clashing | module_ = Nothing }
+                in
+                case after.git.status of
+                    Code.Types.GitFailed _ why ->
+                        String.contains "conflicts" why |> Expect.equal True
+
+                    _ ->
+                        Expect.fail "not refused"
+            )
+        , Test.test "a stash from before stashes asks for its commit's text first"
+            (\_ ->
+                Code.stashBaseCommit 7 (fromBefore (onColor added)) |> Expect.equal (Just "ccc")
+            )
+        , Test.test "and then merges only what it changed"
+            (\_ ->
+                -- What changed since its commit (the sixth line) stays, and so does the stash's change.
+                Code.applyStashOn 7 (SeqDict.fromList [ ( "Color.elm", olderColor ) ]) Ui.init (fromBefore { model | stashes = (onColor (olderColor ++ "\n\nadded : Int\nadded =\n    1\n")).stashes })
+                    |> Tuple.first
+                    |> (\after -> ( Code.moduleText "Color" after, after.stashes ))
+                    |> Expect.equal ( Just added, [] )
+            )
+        , Test.test "Delete stash"
+            (\_ -> (Code.dropStash 7 (onColor added)).stashes |> Expect.equal [])
         ]
 
 
@@ -419,16 +537,16 @@ navigation =
                     |> place
                     |> Expect.equal ( Just "Scrollbar", 35 )
             )
-        , Test.test "on a saved picture's function: its definition in Drawings"
+        , Test.test "on a saved picture's function: its definition in Assets.Drawings"
             (\_ ->
-                ( Code.changeDrawings (\_ -> [ { kind = Drawing.Painted, name = "My cat", key = "abc-u-0", width = 3, height = 4 } ])
-                    { start | saved = SeqDict.insert "TextInputMultiline" "module TextInputMultiline exposing (x)\n\nimport Drawings\n\nx =\n    Drawings.sprite_My_cat\n" start.saved }
+                ( Code.changeDrawings (\_ -> [ { kind = Drawing.Painted, function = "sprite_My_cat", key = "abc-u-0" } ])
+                    { start | saved = SeqDict.insert "TextInputMultiline" "module TextInputMultiline exposing (x)\n\nimport Assets.Drawings\n\nx =\n    Assets.Drawings.sprite_My_cat\n" start.saved }
                 , Ui.init
                 )
                     |> open "TextInputMultiline"
                     |> clickOn "sprite_My_cat"
                     |> place
-                    |> Expect.equal ( Just "Drawings", 453 )
+                    |> Expect.equal ( Just "Assets.Drawings", 395 )
             )
         , Test.test "on a name from a package: nothing"
             (\_ ->
@@ -667,7 +785,7 @@ moduleSearch =
             Code.init
 
         results typed =
-            Code.moduleSearchResults typed (SeqDict.insert "Evergreen.Migrate.Local" "" model.saved)
+            Code.moduleSearchResults typed (Code.filesOf { model | saved = SeqDict.insert "Evergreen.Migrate.Local" "" model.saved })
     in
     Test.describe "Module search"
         [ Test.test "emi finds Evergreen.Migrate.Local"
@@ -693,7 +811,7 @@ checkingOut =
             builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
 
         start =
-            Code.init |> (\init -> { init | module_ = Just "Color" })
+            Code.init |> (\init -> { init | module_ = Just "Color", saved = SeqDict.fromList [ ( "Ui", "module Ui, changed" ) ] })
 
         boxBefore =
             Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText builtColor)) Ui.init
@@ -723,25 +841,46 @@ checkingOut =
                 effects
     in
     Test.describe "Going to a commit"
-        [ Test.test "the box shows the commit's text"
+        [ Test.test "the changes go in a stash, and the modules are the commit's"
+            (\_ ->
+                ( List.map (\stash -> SeqDict.keys stash.saved) checkedOut.stashes, SeqDict.keys checkedOut.saved, checkedOut.head.commit )
+                    |> Expect.equal ( [ [ "Ui" ] ], [], String.repeat 40 "a" )
+            )
+        , Test.test "the box shows the commit's text"
             (\_ -> CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) |> Expect.equal changed)
         , Test.test "Build and run builds the commit's text"
             (\_ ->
                 let
-                    ( _, _, effects ) =
-                        clickCode Code.Types.BuildButton uiState checkedOut
+                    effects =
+                        clickBuild uiState checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
         , Test.test "even if the box wasn't reloaded, an unedited box isn't saved over the commit's text"
             (\_ ->
                 let
-                    ( _, _, effects ) =
-                        clickCode Code.Types.BuildButton boxBefore checkedOut
+                    effects =
+                        clickBuild boxBefore checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
         ]
+
+
+{-| A click on Build and run, and the effects of the build once its modules are checked. Only
+Color is among them, as checking them all takes minutes here.
+-}
+clickBuild : Ui.Model UiId -> Code.Model -> List Effect
+clickBuild uiState model =
+    let
+        head : Code.Types.Head
+        head =
+            model.head
+
+        ( clicked, _, _ ) =
+            clickCode Code.Types.BuildButton uiState { model | head = { head | files = SeqDict.filter (\name _ -> name == "Color") head.files } }
+    in
+    TypeCheckWorker.checkedBuild clicked |> Maybe.map Tuple.second |> Maybe.withDefault []
 
 
 {-| A click in the Code app: its Model, the UI's state and the effects after it.
@@ -753,7 +892,7 @@ clickCode id uiState model =
             TestEvent.sized (Coord.xy 832 1035)
 
         ( clicked, outMsg ) =
-            Code.onClick [] TypeCheck.emptyCache { event | uiState = uiState } id model
+            Code.onClick [] TypeCheck.emptyCache { event | uiState = uiState.uiState, focus = Maybe.andThen codeId uiState.focus } id model
     in
     case outMsg of
         Code.Changed changedUiState effects ->
@@ -764,3 +903,13 @@ clickCode id uiState model =
 
         Code.NoOutMsg ->
             ( clicked, uiState, [] )
+
+
+codeId : UiId -> Maybe Code.Types.UiId
+codeId id =
+    case id of
+        UiId.Code codeUiId ->
+            Just codeUiId
+
+        _ ->
+            Nothing

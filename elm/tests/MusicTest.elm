@@ -69,7 +69,23 @@ playingId model =
 tests : Test
 tests =
     Test.describe "Music"
-        [ Test.test "songs added by address are named after their files"
+        [ Test.test "the seek bar moves the song, and at its end doesn't go on to the next one"
+            (\() ->
+                let
+                    slide level model =
+                        Music.onSlide { slideEvent | time = at 100 } Music.Types.SeekBar level model |> Tuple.first
+
+                    slideEvent =
+                        TestEvent.event
+
+                    playing =
+                        library 2 |> click 0 (Music.Types.SongButton 1)
+                in
+                [ playing, slide 1 playing, slide 1 playing |> slide 1 ]
+                    |> List.map playingId
+                    |> Expect.equal [ playingId playing, playingId playing, playingId playing ]
+            )
+        , Test.test "songs added by address are named after their files"
             (\() ->
                 List.map .title (library 2).songs |> Expect.equal [ "song1", "song2" ]
             )

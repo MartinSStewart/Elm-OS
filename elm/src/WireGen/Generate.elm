@@ -648,7 +648,7 @@ generateWith options modules modelKey msgKey configKey =
                     (\( m, stub ) ->
                         (walk defs used (m.name ++ "." ++ stub.name) stub.ty ( [], [] ) |> Tuple.second)
                             ++ (if stub.kind == Unknown then
-                                    [ m.name ++ "." ++ stub.name ++ ": a function in " ++ codecsModule ++ " must be a `T -> Wire.Value` or a `Wire.Decoder T`" ]
+                                    [ m.name ++ "." ++ stub.name ++ ": a function in " ++ m.name ++ " must be a `T -> Wire.Value` or a `Wire.Decoder T`" ]
 
                                 else
                                     []
@@ -785,7 +785,7 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
                 |> Dict.values
                 |> List.map
                     (\m ->
-                        if m.name == codecsModule then
+                        if List.member m.name codecsModules then
                             { path = m.path, source = writeStubs lamderaCtx m (List.filterMap (\( sm, stub ) -> ifSame sm m stub) stubs) }
 
                         else
@@ -796,6 +796,11 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
                                 Nothing ->
                                     { path = m.path, source = m.source }
                     )
+                |> addInspection inspections modules
+
+        inspections : Inspections
+        inspections =
+            inspectionsOf ctx modules
 
         modelShape =
             rootShape defs used identity modelKey
@@ -2200,7 +2205,7 @@ isLazyKey m name =
 {-| Types that are never saved, and what they come back as: `Ui.lazy`'s keys (see
 `isLazyKey`), Ui's `LazyCache`, last frame's lazy elements, which would be big and
 are only a cache, and `ImageCache.ImageCache`, where image chunks are in the image
-texture, which is empty after a reboot. The rest of wire sees each as a type with one variant and nothing in
+texture, which is empty after a reboot, and `VideoStream.VideoStreams`, which videos the host has. The rest of wire sees each as a type with one variant and nothing in
 it (`unsavedBody`), so it has a fixed shape.
 -}
 unsavedValue : Module -> String -> Maybe String
@@ -2224,6 +2229,15 @@ unsavedCache ( moduleName, name ) =
 
     else if unfreezeAny moduleName == "TypeCheck" && name == "TypeCheckCache" then
         Just "emptyCache"
+
+    else if unfreezeAny moduleName == "VideoStream" && name == "VideoStreams" then
+        Just "noStreams"
+
+    else if unfreezeAny moduleName == "MsgHistory" && name == "MsgHistory" then
+        Just "empty"
+
+    else if unfreezeAny moduleName == "Replay.Stepper" && name == "Stepper" then
+        Just "empty"
 
     else if unfreezeAny moduleName == "CodeEditor.Declarations" && name == "Declarations" then
         Just "empty"
@@ -2366,7 +2380,7 @@ mentionsLargeData ty =
 
 unsavedBody : String -> Body
 unsavedBody name =
-    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "Declarations" then
+    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "MsgHistory" || name == "Stepper" || name == "Declarations" || name == "VideoStreams" then
         Custom [ ( "Empty", [] ) ]
 
     else
@@ -2924,15 +2938,15 @@ leadsTo graph to from =
 -- CODECS FOR OTHER CODE
 
 
-{-| The module whose functions are codecs for types other than the Model: what a
+{-| The modules whose functions are codecs for types other than the Model: what a
 program sends to a server and gets back, say. In elm/src each is a placeholder that
 compiles (any body will do, such as `Wire.fail`); tools/wire writes the real codec in
 its place, from its type: a `T -> Wire.Value` encodes a `T`, and a `Wire.Decoder T`
 decodes one. So other code calls them as `WireCodecs.name` and gets Wire3.
 -}
-codecsModule : String
-codecsModule =
-    "WireCodecs"
+codecsModules : List String
+codecsModules =
+    [ "WireCodecs", "Rules.Codecs" ]
 
 
 type StubKind
@@ -2947,32 +2961,31 @@ type alias Stub =
 
 codecStubs : Dict String Module -> List ( Module, Stub )
 codecStubs modules =
-    case Dict.get codecsModule modules of
-        Nothing ->
-            []
+    List.filterMap (\name -> Dict.get name modules) codecsModules
+        |> List.concatMap
+            (\m ->
+                m.file.declarations
+                    |> List.filterMap
+                        (\decl ->
+                            case Syntax.value decl of
+                                FunctionDeclaration f ->
+                                    f.signature
+                                        |> Maybe.map
+                                            (\sig ->
+                                                let
+                                                    name =
+                                                        Syntax.value (Syntax.value sig).name
 
-        Just m ->
-            m.file.declarations
-                |> List.filterMap
-                    (\decl ->
-                        case Syntax.value decl of
-                            FunctionDeclaration f ->
-                                f.signature
-                                    |> Maybe.map
-                                        (\sig ->
-                                            let
-                                                name =
-                                                    Syntax.value (Syntax.value sig).name
+                                                    annotation =
+                                                        Syntax.value (Syntax.value sig).typeAnnotation
+                                                in
+                                                ( m, stubOf m name annotation )
+                                            )
 
-                                                annotation =
-                                                    Syntax.value (Syntax.value sig).typeAnnotation
-                                            in
-                                            ( m, stubOf m name annotation )
-                                        )
-
-                            _ ->
-                                Nothing
-                    )
+                                _ ->
+                                    Nothing
+                        )
+            )
 
 
 stubOf : Module -> String -> TypeAnnotation -> Stub
@@ -6239,6 +6252,465 @@ fixed ty =
 describeTy : Int -> Ty -> String
 describeTy _ ty =
     renderTy packageRef False ty
+
+
+
+-- VALUES WITHOUT THEIR TYPES (elm/src/Inspect.elm)
+
+
+{-| The functions asked for with `Inspect.byWire` and `Inspect.changesByWire`: where, and what
+goes there; and the ones written for that, by the module they go in.
+-}
+type alias Inspections =
+    { stubs : List { moduleName : String, row : Int, placeholder : String, code : String }
+    , added : Dict String (List InspectFunction)
+    }
+
+
+type alias InspectFunction =
+    { name : String, code : String }
+
+
+inspectionsOf : Ctx -> Dict String Module -> Inspections
+inspectionsOf ctx modules =
+    let
+        found : List { module_ : Module, row : Int, isChanges : Bool, ty : Ty }
+        found =
+            Dict.values modules
+                |> List.filter (\m -> not (isFrozen m.name) && String.contains "yWire" m.source)
+                |> List.concatMap (\m -> List.filterMap (inspectStub m) m.file.declarations)
+
+        values : Set Key
+        values =
+            inspectReach ctx (List.concatMap (.ty >> namedIn) found) Set.empty
+
+        changes : Set Key
+        changes =
+            List.filter .isChanges found |> List.concatMap (.ty >> namedIn) |> List.foldl (changesReach ctx) Set.empty
+
+        functions : Set Key -> (Module -> Def -> InspectFunction) -> List ( String, InspectFunction )
+        functions keys write =
+            Set.toList keys
+                |> List.filterMap
+                    (\(( moduleName, _ ) as key) ->
+                        Maybe.map2 (\m def -> ( moduleName, write m def )) (Dict.get moduleName modules) (Dict.get key ctx.defs)
+                    )
+    in
+    { stubs =
+        List.map
+            (\stub ->
+                { moduleName = stub.module_.name
+                , row = stub.row
+                , placeholder =
+                    if stub.isChanges then
+                        "Inspect.changesByWire"
+
+                    else
+                        "Inspect.byWire"
+                , code =
+                    case ( stub.isChanges, stub.ty ) of
+                        ( True, TNamed key _ ) ->
+                            qualify stub.module_ (Tuple.first key) ("w3_changes_" ++ Tuple.second key)
+
+                        ( True, _ ) ->
+                            "Inspect.changesByWire"
+
+                        ( False, ty ) ->
+                            inspectFn ctx stub.module_ 1 ty
+                }
+            )
+            found
+    , added =
+        functions values (inspectFunction ctx)
+            ++ functions changes (changesFunction ctx)
+            |> List.foldl (\( moduleName, function ) -> Dict.update moduleName (\others -> Just (Maybe.withDefault [] others ++ [ function ]))) Dict.empty
+    }
+
+
+{-| A declaration whose body is one of the placeholders, with the type in its signature.
+-}
+inspectStub : Module -> Node Declaration -> Maybe { module_ : Module, row : Int, isChanges : Bool, ty : Ty }
+inspectStub m declaration =
+    case Syntax.value declaration of
+        FunctionDeclaration f ->
+            case ( f.signature, Syntax.value (Syntax.value f.declaration).expression ) of
+                ( Just signature, FunctionOrValue [ "Inspect" ] name ) ->
+                    case ( name == "byWire" || name == "changesByWire", Syntax.value (Syntax.value signature).typeAnnotation ) of
+                        ( True, FunctionTypeAnnotation argument _ ) ->
+                            Just
+                                { module_ = m
+                                , row = (Syntax.range (Syntax.value f.declaration).expression).start.row
+                                , isChanges = name == "changesByWire"
+                                , ty = canonical m (Syntax.value argument)
+                                }
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The program's types a value of these is made of. A type that is never saved isn't looked into.
+-}
+inspectReach : Ctx -> List Key -> Set Key -> Set Key
+inspectReach ctx queue seen =
+    case queue of
+        [] ->
+            seen
+
+        key :: others ->
+            case ( Set.member key seen || isUnsaved key, Dict.get key ctx.defs ) of
+                ( False, Just def ) ->
+                    inspectReach ctx (List.concatMap namedIn (bodyTypes def.body) ++ others) (Set.insert key seen)
+
+                _ ->
+                    inspectReach ctx others seen
+
+
+{-| The records whose changes are looked for field by field, from the one named: those that are
+fields of it, and of those.
+-}
+changesReach : Ctx -> Key -> Set Key -> Set Key
+changesReach ctx key seen =
+    if Set.member key seen then
+        seen
+
+    else
+        case changedFields ctx (TNamed key []) of
+            Just fields ->
+                List.foldl
+                    (\( _, ty ) acc ->
+                        case ty of
+                            TNamed inner [] ->
+                                changesReach ctx inner acc
+
+                            _ ->
+                                acc
+                    )
+                    (Set.insert key seen)
+                    fields
+
+            Nothing ->
+                seen
+
+
+changedFields : Ctx -> Ty -> Maybe (List ( String, Ty ))
+changedFields ctx ty =
+    case ty of
+        TNamed key [] ->
+            case Dict.get key ctx.defs |> Maybe.map .body of
+                Just (Alias (TRecord fields)) ->
+                    Just fields
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+changesFunction : Ctx -> Module -> Def -> InspectFunction
+changesFunction ctx m def =
+    let
+        name : String
+        name =
+            "w3_changes_" ++ def.name
+
+        fields : List ( String, Ty )
+        fields =
+            changedFields ctx (TNamed ( def.moduleName, def.name ) []) |> Maybe.withDefault []
+
+        isUnsavedType : Ty -> Bool
+        isUnsavedType ty =
+            case ty of
+                TNamed key _ ->
+                    isUnsaved key
+
+                _ ->
+                    False
+
+        field : ( String, Ty ) -> String
+        field ( fieldName, ty ) =
+            let
+                before =
+                    "w3_a." ++ fieldName
+
+                after =
+                    "w3_b." ++ fieldName
+
+                difference =
+                    case ( ty, changedFields ctx ty ) of
+                        ( TNamed key _, Just _ ) ->
+                            "Inspect.inField "
+                                ++ stringLiteral fieldName
+                                ++ " ("
+                                ++ qualify m (Tuple.first key) ("w3_changes_" ++ Tuple.second key)
+                                ++ " "
+                                ++ before
+                                ++ " "
+                                ++ after
+                                ++ ")"
+
+                        _ ->
+                            "[ Inspect.changed " ++ stringLiteral fieldName ++ " " ++ inspectLazy ctx m 1 ty before ++ " " ++ inspectLazy ctx m 1 ty after ++ " ]"
+            in
+            if mentionsAny ctx.pieces.incomparable ty then
+                difference
+
+            else
+                "if " ++ before ++ " == " ++ after ++ " then [] else " ++ difference
+    in
+    { name = name
+    , code =
+        name
+            ++ " : "
+            ++ def.name
+            ++ " -> "
+            ++ def.name
+            ++ " -> List Inspect.Change\n"
+            ++ name
+            ++ " w3_a w3_b =\n    "
+            ++ layoutList 4 "List.concat" (List.map field (List.filter (\( _, ty ) -> not (isUnsavedType ty)) fields))
+    }
+
+
+inspectFunction : Ctx -> Module -> Def -> InspectFunction
+inspectFunction ctx m def =
+    let
+        generics : List String
+        generics =
+            usedOf ctx def
+
+        name : String
+        name =
+            "w3_value_" ++ def.name
+
+        body : String
+        body =
+            case def.body of
+                Custom variants ->
+                    "    case w3_v of\n"
+                        ++ String.join "\n\n"
+                            (List.map
+                                (\( ctor, tys ) ->
+                                    let
+                                        vars =
+                                            List.indexedMap (\i _ -> "w3_x" ++ String.fromInt i) tys
+                                    in
+                                    "        "
+                                        ++ String.join " " (ctor :: vars)
+                                        ++ " ->\n            "
+                                        ++ layoutList 12 ("Inspect.VariantValue " ++ stringLiteral ctor) (List.map2 (inspectLazy ctx m 1) tys vars)
+                                )
+                                variants
+                            )
+
+                Alias (TRecord fields) ->
+                    "    " ++ inspectRecord ctx m 1 fields "w3_v"
+
+                Alias ty ->
+                    "    " ++ inspectFn ctx m 1 ty ++ " w3_v"
+    in
+    { name = name
+    , code =
+        name
+            ++ " : "
+            ++ String.concat (List.map (\g -> "Inspect.Show " ++ g ++ " -> ") generics)
+            ++ typeExpr def
+            ++ " -> Inspect.Value\n"
+            ++ name
+            ++ String.concat (List.map (\g -> " (Inspect.Show w3_show_" ++ g ++ ")") generics)
+            ++ " w3_v =\n"
+            ++ body
+    }
+
+
+inspectRecord : Ctx -> Module -> Int -> List ( String, Ty ) -> String -> String
+inspectRecord ctx m depth fields v =
+    "Inspect.RecordValue [ "
+        ++ String.join ", " (List.map (\( name, ty ) -> "( " ++ stringLiteral name ++ ", " ++ inspectLazy ctx m depth ty (v ++ "." ++ name) ++ " )") fields)
+        ++ " ]"
+
+
+{-| The `Value` of an expression of type `ty`, made only when it is looked at.
+-}
+inspectLazy : Ctx -> Module -> Int -> Ty -> String -> String
+inspectLazy ctx m depth ty expression =
+    "(Inspect.Lazy (\\() -> " ++ inspectFn ctx m depth ty ++ " " ++ expression ++ "))"
+
+
+{-| An expression for a function that makes a `Value` of a `ty` (see `encFn`).
+-}
+inspectFn : Ctx -> Module -> Int -> Ty -> String
+inspectFn ctx m depth ty =
+    let
+        show : Ty -> String
+        show item =
+            " (Inspect.Show " ++ inspectFn ctx m depth item ++ ")"
+    in
+    case ty of
+        TVar v ->
+            "w3_show_" ++ v
+
+        TUnit ->
+            "(\\() -> Inspect.UnitValue)"
+
+        TTuple items ->
+            let
+                vars : List String
+                vars =
+                    List.indexedMap (\i _ -> "w3_t" ++ String.fromInt depth ++ "_" ++ String.fromInt i) items
+            in
+            "(\\( " ++ String.join ", " vars ++ " ) -> Inspect.TupleValue [ " ++ String.join ", " (List.map2 (inspectLazy ctx m (depth + 1)) items vars) ++ " ])"
+
+        TRecord fields ->
+            let
+                v : String
+                v =
+                    "w3_r" ++ String.fromInt depth
+            in
+            "(\\" ++ v ++ " -> " ++ inspectRecord ctx m (depth + 1) fields v ++ ")"
+
+        TNamed key args ->
+            case ( Dict.get key inspectBuiltins, Dict.get key ctx.defs ) of
+                ( Just "", _ ) ->
+                    "(Inspect.opaque " ++ stringLiteral (keyName key) ++ ")"
+
+                ( Just builtin, _ ) ->
+                    "(" ++ builtin ++ String.concat (List.map show (dataArgs ctx.used key args)) ++ ")"
+
+                ( Nothing, Just _ ) ->
+                    if isUnsaved key then
+                        "(Inspect.opaque " ++ stringLiteral (keyName key) ++ ")"
+
+                    else
+                        "("
+                            ++ qualify m (Tuple.first key) ("w3_value_" ++ Tuple.second key)
+                            ++ String.concat (List.map show (dataArgs ctx.used key args))
+                            ++ ")"
+
+                ( Nothing, Nothing ) ->
+                    "(Inspect.opaque " ++ stringLiteral (keyName key) ++ ")"
+
+        TFunction ->
+            "(Inspect.opaque \"function\")"
+
+        TExtensibleRecord ->
+            "(Inspect.opaque \"record\")"
+
+        TUnknown name ->
+            "(Inspect.opaque " ++ stringLiteral name ++ ")"
+
+
+{-| Inspect.elm's function for each of the packages' types; "" for one that isn't looked into.
+LargeData isn't, as reading one from a Model of a while ago can fail: its file may be gone.
+-}
+inspectBuiltins : Dict Key String
+inspectBuiltins =
+    Dict.fromList
+        [ ( ( "Basics", "Int" ), "Inspect.int" )
+        , ( ( "Basics", "Float" ), "Inspect.float" )
+        , ( ( "Basics", "Bool" ), "Inspect.bool" )
+        , ( ( "Basics", "Never" ), "never" )
+        , ( ( "Basics", "Order" ), "Inspect.order" )
+        , ( ( "String", "String" ), "Inspect.string" )
+        , ( ( "Char", "Char" ), "Inspect.CharValue" )
+        , ( ( "Bytes", "Bytes" ), "Inspect.BytesValue" )
+        , ( ( "LargeData", "LargeData" ), "" )
+        , ( ( "List", "List" ), "Inspect.list" )
+        , ( ( "Array", "Array" ), "Inspect.array" )
+        , ( ( "Set", "Set" ), "Inspect.set" )
+        , ( ( "Dict", "Dict" ), "Inspect.dict" )
+        , ( ( "SeqSet", "SeqSet" ), "Inspect.seqSet" )
+        , ( ( "SeqDict", "SeqDict" ), "Inspect.seqDict" )
+        , ( ( "Kv", "Kv" ), "Inspect.kv" )
+        , ( ( "Interned", "Interner" ), "Inspect.interner" )
+        , ( ( "Maybe", "Maybe" ), "Inspect.maybe" )
+        , ( ( "Result", "Result" ), "Inspect.result" )
+        , ( ( "Quantity", "Quantity" ), "Inspect.quantity" )
+        , ( ( "Date", "Date" ), "Inspect.date" )
+        , ( ( "Time", "Posix" ), "Inspect.posix" )
+        , ( ( "Json.Encode", "Value" ), "Inspect.json" )
+        , ( ( "Json.Decode", "Value" ), "Inspect.json" )
+        ]
+
+
+{-| Writes the functions into the modules' texts, which may have codecs in them already: lines
+stay where they were.
+-}
+addInspection : Inspections -> Dict String Module -> List SourceFile -> List SourceFile
+addInspection inspections modules files =
+    let
+        byPath : Dict String Module
+        byPath =
+            Dict.values modules |> List.map (\m -> ( m.path, m )) |> Dict.fromList
+
+        fill : Module -> List String -> List String
+        fill m lines =
+            case List.filter (\stub -> stub.moduleName == m.name) inspections.stubs of
+                [] ->
+                    lines
+
+                stubs ->
+                    let
+                        byRow : Dict Int { moduleName : String, row : Int, placeholder : String, code : String }
+                        byRow =
+                            List.map (\stub -> ( stub.row, stub )) stubs |> Dict.fromList
+                    in
+                    List.indexedMap
+                        (\i line ->
+                            case Dict.get (i + 1) byRow of
+                                Just stub ->
+                                    String.replace stub.placeholder stub.code line
+
+                                Nothing ->
+                                    line
+                        )
+                        lines
+
+        import_ : Module -> List String -> List String
+        import_ m lines =
+            if List.any (\i -> Syntax.value (Syntax.value i).moduleName == [ "Inspect" ]) m.file.imports then
+                lines
+
+            else
+                addImportAfter m "import Inspect" lines
+
+        write : Module -> String -> String
+        write m source =
+            case Dict.get m.name inspections.added of
+                Just functions ->
+                    (String.lines source
+                        |> fill m
+                        |> exposeNames m (List.map .name functions)
+                        |> import_ m
+                        |> String.join "\n"
+                    )
+                        ++ "\n\n\n-- VALUES WITHOUT THEIR TYPES, written by tools/wire (Inspect.elm)\n\n\n"
+                        ++ String.join "\n\n\n" (List.map .code functions)
+                        ++ "\n"
+
+                Nothing ->
+                    if List.any (\stub -> stub.moduleName == m.name) inspections.stubs then
+                        String.lines source |> fill m |> String.join "\n"
+
+                    else
+                        source
+    in
+    List.map
+        (\file ->
+            case Dict.get file.path byPath of
+                Just m ->
+                    { file | source = write m file.source }
+
+                Nothing ->
+                    file
+        )
+        files
 
 
 

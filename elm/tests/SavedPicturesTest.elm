@@ -11,7 +11,6 @@ import Hex
 import Image
 import LargeData exposing (LargeData)
 import Length
-import Map
 import PictureInfo
 import PictureZoom
 import SavedPictures
@@ -21,6 +20,7 @@ import Ui
 import UiId exposing (UiId)
 import Units
 import WebViewer.Picture
+import WorldMap
 
 
 suite : Test
@@ -168,13 +168,13 @@ suite =
                     ]
                     ()
             )
-        , Test.test "a picture has a Save button in its corner, unless it is too small for one"
+        , Test.test "a picture can be clicked to zoom it, and has a Save button unless it is too small"
             (\_ ->
                 let
                     hovered : Int -> List UiId
                     hovered size =
                         Ui.triangles { size = Coord.xy size size, triangles = [] }
-                            |> SavedPictures.saveable SavedPictures.init source { width = size, height = size }
+                            |> SavedPictures.saveable SavedPictures.init source
                             |> Ui.hoverIdOnly Ui.init (Coord.xy (size - 10) 10)
                             |> List.map Tuple.first
 
@@ -183,29 +183,8 @@ suite =
                         { address = "https://example.com/a.png", description = "" }
                 in
                 Expect.equal
-                    ( [ UiId.SavePictureButton source, UiId.SaveablePicture source.address ], [] )
+                    ( [ UiId.SavePictureButton source, UiId.SaveablePicture source ], [ UiId.SaveablePicture source ] )
                     ( hovered 200, hovered 20 )
-            )
-        , Test.test "a large picture has a Zoom button beside its Save button"
-            (\_ ->
-                let
-                    ids : Int -> List UiId
-                    ids decoded =
-                        List.range 0 39
-                            |> List.concatMap
-                                (\step ->
-                                    Ui.triangles { size = Coord.xy 200 200, triangles = [] }
-                                        |> SavedPictures.saveable SavedPictures.init source { width = decoded, height = decoded }
-                                        |> Ui.hoverIdOnly Ui.init (Coord.xy (step * 5) 10)
-                                        |> List.map Tuple.first
-                                )
-
-                    source : { address : String, description : String }
-                    source =
-                        { address = "https://example.com/a.png", description = "" }
-                in
-                Expect.equal ( True, False )
-                    ( List.member (UiId.ZoomPictureButton source) (ids 750), List.member (UiId.ZoomPictureButton source) (ids 200) )
             )
         , Test.test "zooming fetches the full-size picture, or else the one shown"
             (\_ ->
@@ -265,9 +244,9 @@ suite =
                 case WebViewer.Picture.study (bytes cameraJpeg) of
                     Ok studied ->
                         let
-                            map : Map.Model
+                            map : WorldMap.Model
                             map =
-                                Map.showPicture { name = "a", lat = 0, lon = 90, picture = LargeData.set studied.preview } Map.init
+                                WorldMap.showPicture { name = "a", lat = 0, lon = 90, picture = LargeData.set studied.preview } WorldMap.init
                         in
                         Expect.equal ( ( 0.75, 0.5 ), 16, Just "a" ) ( ( map.x, map.y ), map.zoom, Maybe.map (\marker -> marker.place.name) map.marker )
 

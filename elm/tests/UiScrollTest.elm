@@ -7,7 +7,6 @@ import Expect
 import Interned
 import Quantity exposing (Quantity(..))
 import Scroll
-import SeqDict
 import Sprite
 import Test exposing (Test)
 import Time
@@ -38,12 +37,7 @@ scroll by model =
 
 offset : Ui.Model () -> Float
 offset model =
-    case SeqDict.get () model.uiState of
-        Just (Ui.ViewportState state) ->
-            Quantity.unwrap state.offset
-
-        _ ->
-            0
+    Quantity.unwrap (Ui.getViewport () model).offset
 
 
 frames : Int -> Ui.Model () -> Ui.Model ()
@@ -152,12 +146,7 @@ suite =
 
                     scrollbar : Ui.Model () -> ( Float, Float )
                     scrollbar model =
-                        case SeqDict.get () model.uiState of
-                            Just (Ui.ViewportState state) ->
-                                ( state.scrollbarShown, state.scrollbarWidened )
-
-                            _ ->
-                                ( 0, 0 )
+                        Ui.getViewport () model |> (\state -> ( state.scrollbarShown, state.scrollbarWidened ))
 
                     overBar =
                         after 30 (Coord.xy 90 50) Ui.init
@@ -189,7 +178,7 @@ suite =
                 let
                     scale : Units.UiScale
                     scale =
-                        Units.scaleFor (Quantity 1280)
+                        Units.scaleFor (Quantity 1920)
 
                     fill : Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.DevicePixels)
                     fill topLeft bottomRight =
@@ -208,7 +197,7 @@ suite =
                             scale
                             False
                             Nothing
-                            (Coord.xy 1280 800)
+                            (Coord.xy 1920 1080)
                             (Ui.viewport
                                 { id = (), viewportHeight = Units.ui 100 }
                                 (Ui.el
@@ -230,7 +219,7 @@ suite =
 
                     screenshot : Ui.Screenshot
                     screenshot =
-                        Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Quantity 1280)) scrolled viewport
+                        Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Quantity 1920)) scrolled viewport
                 in
                 case Interned.byId screenshot.frame.root screenshot.nodes |> Maybe.map Interned.value of
                     Just (Ui.CompactViewport { state } _) ->

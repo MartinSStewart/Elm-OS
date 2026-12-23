@@ -116,7 +116,7 @@ struct Request {
 const LOCAL_MIGRATION: &str = "Evergreen/Migrate/Local.elm";
 
 /// The commit the sources say they were made from: the full hash in their BuildInfo.elm
-/// (which the Code app writes: the running build's commit, or the one the History app's
+/// (which the Code app writes: the running build's commit, or the one the Git app's
 /// "Go to this commit" fetched), if it names one.
 fn built_from(modules: &[(String, String)]) -> Option<String> {
     let (_, text) = modules.iter().find(|(p, _)| p == "BuildInfo.elm")?;
@@ -467,12 +467,12 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
 }
 
 /// Gives build `name` the files of the pictures saved in Paint and the Vector editor that
-/// its sources draw (elm/src/Drawings.elm, which the Code app writes: Drawing.elm). Until a
+/// its sources draw (elm/src/Assets/Drawings.elm, which the Code app writes: Drawing.elm). Until a
 /// commit puts them in elm/assets they are only the Model's LargeData files, which go once
 /// the Model no longer holds them (a picture deleted), and a build that drew one then
 /// would stop. So it gets its own link to each.
 fn give_pictures(name: &str) -> std::io::Result<()> {
-    let drawings = match std::fs::read_to_string(sources_dir().join("src").join("Drawings.elm")) {
+    let drawings = match std::fs::read_to_string(sources_dir().join("src").join("Assets").join("Drawings.elm")) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
@@ -480,7 +480,7 @@ fn give_pictures(name: &str) -> std::io::Result<()> {
     programs::add_assets(name, &persist::large_data_dir(), &picture_files(&drawings))
 }
 
-/// The files the pictures in Drawings are read from: each picture's key is
+/// The files the pictures in Assets.Drawings are read from: each picture's key is
 /// `"<SHA-256 in hex>-u-0"` (Drawing.elm), and its file is named by the SHA-256.
 fn picture_files(drawings: &str) -> Vec<String> {
     drawings
@@ -1189,7 +1189,7 @@ mod tests {
     fn picture_files_are_the_keys_in_drawings() {
         let sha = "0123456789abcdef".repeat(4);
         let drawings = format!(
-            "all =\n    [ ( \"sprite_a\", Drawing.painted 3 4 \"{sha}-u-0\" \"a \\\"b\\\"\" )\n    , ( \"sprite_c\", Drawing.vector \"{}-u-0\" \"x-u-0\" )\n    ]\n",
+            "sprite_a =\n    Drawing.painted \"{sha}-u-0\"\n\n\nsprite_c =\n    Drawing.vectorFile \"{}-u-0\"\n\n\nsprite_x =\n    Drawing.vectorFile \"x-u-0\"\n",
             sha.to_uppercase()
         );
         assert_eq!(picture_files(&drawings), vec![sha]);

@@ -9,6 +9,9 @@ type UiId
     = HandleInput
     | GoButton
     | BackButton
+    | ForwardButton
+      -- On the options screen: whether feeds leave out reposts.
+    | HideRepostsButton
     | PopularButton
     | RefreshButton
     | MoreButton

@@ -5,7 +5,8 @@
 //!   its stdin  <- frames: u32 number of writes into the textures, each u32 texture
 //!                 (0 the atlas, 1 the image texture: images::Texture::id), left,
 //!                 top, width, height and its pixels (common/src/images.rs);
-//!                 then u32 number of scenes, and for each the display's connector
+//!                 then u32 number of videos and the picture each shows
+//!                 (common/src/video.rs, Shown); then u32 number of scenes, and for each the display's connector
 //!                 id, a u32 count and that many Tri (common/src/atlas.rs)
 //!   its stdout -> "out CONNECTOR X Y W H MM_W MM_H NAME" for each display, then
 //!                 "ok CURSOR RENDERER" once they are up; then "f GPU_NS" for each
@@ -17,6 +18,7 @@
 use common::atlas::Tri;
 use common::cursor::Picture;
 use common::images;
+use common::video::Shown;
 use protocol::Display;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -199,8 +201,8 @@ impl Gpu {
     }
 
     /// Hands a frame over: the writes into the textures since the last one (each
-    /// `clipped`), then each display's triangles. False if the renderer is gone.
-    pub fn send_frame(&mut self, writes: &[images::Write], scenes: &[(u32, Vec<Tri>)]) -> bool {
+    /// `clipped`), the videos' pictures, then each display's triangles. False if the renderer is gone.
+    pub fn send_frame(&mut self, writes: &[images::Write], videos: &[Shown], scenes: &[(u32, Vec<Tri>)]) -> bool {
         let mut head = (writes.len() as u32).to_ne_bytes().to_vec();
         for w in writes {
             for n in [w.texture.id(), w.left, w.top, w.width, w.height()] {
@@ -210,6 +212,10 @@ impl Gpu {
                 return false;
             }
             head.clear();
+        }
+        head.extend_from_slice(&(videos.len() as u32).to_ne_bytes());
+        for video in videos {
+            head.extend_from_slice(&video.to_bytes());
         }
         head.extend_from_slice(&(scenes.len() as u32).to_ne_bytes());
         for (display, tris) in scenes {

@@ -5,7 +5,7 @@ import CodeEditor.Document
 import ElmSyntax
 import Expect
 import Fuzz
-import History.Diff
+import Git.Diff
 import Keyboard
 import Sprite
 import Test exposing (Test)
@@ -23,26 +23,64 @@ suite =
         ]
 
 
+{-| A search that ignores case and finds text also inside longer words.
+-}
+anyText : CodeEditor.Document.SearchOptions
+anyText =
+    { matchCase = False, wholeWord = False }
+
+
+found : CodeEditor.Document.SearchOptions -> String -> String -> List Int
+found options needle source =
+    (CodeEditor.withText source |> CodeEditor.search options needle).document
+        |> CodeEditor.Document.allMatches
+        |> List.map .index
+
+
 find : Test
 find =
     Test.describe "finding"
         [ Test.test "matches ignore case and don't overlap"
             (\_ ->
                 CodeEditor.withText "Aaaa xAA"
-                    |> CodeEditor.search "aa"
+                    |> CodeEditor.search anyText "aa"
                     |> (\editor -> CodeEditor.Document.allMatches editor.document)
                     |> List.map .index
                     |> Expect.equal [ 0, 2, 6 ]
             )
+        , Test.test "matching case"
+            (\_ ->
+                found { matchCase = True, wholeWord = False } "Ab" "ab Ab aB Abc"
+                    |> Expect.equal [ 3, 9 ]
+            )
+        , Test.test "whole words only"
+            (\_ ->
+                found { matchCase = False, wholeWord = True } "one" "one bone one_two Oneé (one) one"
+                    |> Expect.equal [ 0, 23, 28 ]
+            )
+        , Test.test "whole words next to punctuation in what is searched for"
+            (\_ ->
+                found { matchCase = False, wholeWord = True } "(a" "f(a) f(ab)"
+                    |> Expect.equal [ 1 ]
+            )
+        , Test.test "changing how the search compares finds again"
+            (\_ ->
+                (CodeEditor.withText "Aa aa"
+                    |> CodeEditor.search anyText "aa"
+                    |> CodeEditor.search { matchCase = True, wholeWord = False } "aa"
+                )
+                    |> CodeEditor.matchCount
+                    |> Expect.equal 1
+            )
         , Test.test "an empty needle matches nothing"
             (\_ ->
-                CodeEditor.withText "abc" |> CodeEditor.search "" |> CodeEditor.matchCount |> Expect.equal 0
+                CodeEditor.withText "abc" |> CodeEditor.search anyText "" |> CodeEditor.matchCount |> Expect.equal 0
             )
         , Test.test "next wraps around"
             (\_ ->
                 let
                     editor =
-                        CodeEditor.withText "xa\nxxxxa" |> CodeEditor.search "a"
+                        CodeEditor.withText "xa\nxxxxa" |> CodeEditor.search anyText "a"
                 in
                 ( CodeEditor.nextMatch 5 editor, CodeEditor.nextMatch 9 editor )
                     |> Expect.equal ( Just ( 7, 8 ), Just ( 1, 2 ) )
@@ -51,7 +89,7 @@ find =
             (\_ ->
                 let
                     editor =
-                        CodeEditor.withText "xa\nxxxxa" |> CodeEditor.search "a"
+                        CodeEditor.withText "xa\nxxxxa" |> CodeEditor.search anyText "a"
                 in
                 ( CodeEditor.previousMatch 5 editor, CodeEditor.previousMatch 1 editor )
                     |> Expect.equal ( Just ( 1, 2 ), Just ( 7, 8 ) )
@@ -60,7 +98,7 @@ find =
             (\_ ->
                 let
                     editor =
-                        CodeEditor.withText "one\ntwo one\none" |> CodeEditor.search "one"
+                        CodeEditor.withText "one\ntwo one\none" |> CodeEditor.search anyText "one"
                 in
                 ( CodeEditor.matchNumber (CodeEditor.select style 8 11 editor)
                 , CodeEditor.matchNumber (CodeEditor.select style 8 10 editor)
@@ -87,7 +125,7 @@ find =
                 let
                     replaced : CodeEditor.Model
                     replaced =
-                        CodeEditor.withText "One two\none" |> CodeEditor.search "one" |> CodeEditor.replaceMatches style "three"
+                        CodeEditor.withText "One two\none" |> CodeEditor.search anyText "one" |> CodeEditor.replaceMatches style "three"
                 in
                 ( CodeEditor.text replaced
                 , CodeEditor.matchCount replaced
@@ -168,7 +206,7 @@ documentMatchesString =
         (\initial changes needle ->
             let
                 ( string, document ) =
-                    applyEdits changes ( initial, CodeEditor.Document.search needle (CodeEditor.Document.fromString initial) )
+                    applyEdits changes ( initial, CodeEditor.Document.search anyText needle (CodeEditor.Document.fromString initial) )
 
                 lines =
                     String.split "\n" string
@@ -382,12 +420,12 @@ editing =
             )
         , Test.test "changed lines: added, changed and removed"
             (\_ ->
-                History.Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
+                Git.Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
                     |> Expect.equal [ 1, 3, 4 ]
             )
         , Test.test "changed lines: a removed line marks the one after it"
             (\_ ->
-                History.Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
+                Git.Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
                     |> Expect.equal [ 1 ]
             )
         , Test.test "changed lines: two edits far apart in a long file stay small"
@@ -407,7 +445,7 @@ editing =
                             )
                             before
                 in
-                History.Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
+                Git.Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
             )
         , Test.test "Down keeps the column through a short line"
             (\_ ->

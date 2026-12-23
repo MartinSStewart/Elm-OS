@@ -227,7 +227,7 @@ suite =
                 (\_ ->
                     soundPage
                         |> pressAt 1000 WebViewer.Types.PlayButton
-                        |> WebViewer.seek (Just (Time.millisToPosix 1100)) { width = 200, x = 100 }
+                        |> slideAt 1100 0.5
                         |> playingFrom
                         |> Expect.equal [ ( 1100, 500 ) ]
                 )
@@ -239,6 +239,12 @@ suite =
                         |> Tuple.first
                         |> (\left -> ( playingFrom left, left |> pressAt 7000 WebViewer.Types.BackButton |> pressAt 8000 WebViewer.Types.PlayButton |> playingFrom ))
                         |> Expect.equal ( [], [ ( 8000, 400 ) ] )
+                )
+            , Test.test "the address of a video goes to the Media viewer, and the page stays"
+                (\_ ->
+                    soundPage
+                        |> WebViewer.go Nothing "https://a.example/film.mp4"
+                        |> Expect.equal ( soundPage, WebViewer.OpenVideo "https://a.example/film.mp4" )
                 )
             , Test.test "closing the app pauses it"
                 (\_ ->
@@ -262,10 +268,10 @@ soundPage =
         |> Tuple.first
 
 
-eventAt : Int -> App.Event
+eventAt : Int -> App.Event WebViewer.Types.UiId
 eventAt ms =
     let
-        event : App.Event
+        event : App.Event WebViewer.Types.UiId
         event =
             TestEvent.event
     in
@@ -275,6 +281,11 @@ eventAt ms =
 pressAt : Int -> WebViewer.Types.UiId -> WebViewer.Model -> WebViewer.Model
 pressAt ms uiId model =
     WebViewer.onClick (eventAt ms) uiId model |> Tuple.first
+
+
+slideAt : Int -> Float -> WebViewer.Model -> WebViewer.Model
+slideAt ms level model =
+    WebViewer.onSlide (eventAt ms) WebViewer.Types.SeekBar level model |> Tuple.first
 
 
 {-| When what is playing started, and from how far into it, in ms.

@@ -1,14 +1,18 @@
 module AsciiCollab.Grid exposing
     ( addChange
     , asciiToCellAndLocalCoord
+    , authorAt
     , boundsContains
     , boundsContainsBounds
     , cellSize
+    , cellsIn
     , flatten
     , fromChar
+    , hasChangesBy
     , moveUndoPoint
-    , singleton
     , space
+    , textIn
+    , textToChanges
     , toChar
     )
 
@@ -31,11 +35,6 @@ import Sprite
 cellSize : Int
 cellSize =
     16
-
-
-singleton : a -> AsciiCollab.Types.Nonempty a
-singleton a =
-    AsciiCollab.Types.Nonempty a []
 
 
 fromChar : Char -> Maybe AsciiCollab.Types.Ascii
@@ -190,3 +189,101 @@ flatten hidden (AsciiCollab.Types.Cell cell) =
 nonemptyToList : AsciiCollab.Types.Nonempty a -> List a
 nonemptyToList (AsciiCollab.Types.Nonempty head rest) =
     head :: rest
+
+
+hasChangesBy : AsciiCollab.Types.UserId -> AsciiCollab.Types.Cell -> Bool
+hasChangesBy (AsciiCollab.Types.UserId rawUserId) (AsciiCollab.Types.Cell cell) =
+    Dict.member rawUserId cell.undoPoint
+
+
+{-| The cells inside the bounds that have been written in.
+-}
+cellsIn : AsciiCollab.Types.Bounds AsciiCollab.Types.CellUnit -> AsciiCollab.Types.Grid -> List ( ( Int, Int ), AsciiCollab.Types.Cell )
+cellsIn bounds (AsciiCollab.Types.Grid grid) =
+    Dict.toList grid
+        |> List.filter (\( ( x, y ), _ ) -> boundsContains (Coord.xy x y) bounds)
+
+
+{-| Who wrote the character there, if anyone did.
+-}
+authorAt : Coord AsciiCollab.Types.AsciiUnit -> SeqSet AsciiCollab.Types.UserId -> AsciiCollab.Types.Grid -> Maybe AsciiCollab.Types.UserId
+authorAt position hidden (AsciiCollab.Types.Grid grid) =
+    let
+        ( cellPosition, localPosition ) =
+            asciiToCellAndLocalCoord position
+    in
+    Dict.get (Coord.toTuple cellPosition) grid
+        |> Maybe.andThen (\cell -> Array.get localPosition (flatten hidden cell))
+        |> Maybe.andThen Tuple.first
+
+
+{-| The characters inside the bounds, a line for each row.
+-}
+textIn : AsciiCollab.Types.Bounds AsciiCollab.Types.AsciiUnit -> SeqSet AsciiCollab.Types.UserId -> AsciiCollab.Types.Grid -> String
+textIn (AsciiCollab.Types.Bounds bounds) hidden grid =
+    let
+        cells : Dict ( Int, Int ) (Array ( Maybe AsciiCollab.Types.UserId, AsciiCollab.Types.Ascii ))
+        cells =
+            cellsIn
+                (AsciiCollab.Types.Bounds
+                    { min = asciiToCellAndLocalCoord bounds.min |> Tuple.first
+                    , max = asciiToCellAndLocalCoord bounds.max |> Tuple.first
+                    }
+                )
+                grid
+                |> List.map (Tuple.mapSecond (flatten hidden))
+                |> Dict.fromList
+
+        charAt : Int -> Int -> Char
+        charAt y x =
+            let
+                ( cellPosition, localPosition ) =
+                    asciiToCellAndLocalCoord (Coord.xy x y)
+            in
+            Dict.get (Coord.toTuple cellPosition) cells
+                |> Maybe.andThen (Array.get localPosition)
+                |> Maybe.map (\( _, ascii ) -> toChar ascii)
+                |> Maybe.withDefault ' '
+    in
+    List.range (Coord.yRaw bounds.min) (Coord.yRaw bounds.max)
+        |> List.map (\y -> List.range (Coord.xRaw bounds.min) (Coord.xRaw bounds.max) |> List.map (charAt y) |> String.fromList)
+        |> String.join "\n"
+
+
+{-| The changes that write these lines of text, the first starting at `position` and the
+others under it: one for each cell a line goes through. A character the font doesn't have
+is written as a space.
+-}
+textToChanges : Coord AsciiCollab.Types.AsciiUnit -> List String -> List AsciiCollab.Types.LocalGridChangeData
+textToChanges position lines =
+    List.indexedMap
+        (\row line ->
+            String.toList line
+                |> List.map (\char -> fromChar char |> Maybe.withDefault space)
+                |> lineToChanges (Coord.plus (Coord.xy 0 row) position)
+        )
+        lines
+        |> List.concat
+
+
+lineToChanges : Coord AsciiCollab.Types.AsciiUnit -> List AsciiCollab.Types.Ascii -> List AsciiCollab.Types.LocalGridChangeData
+lineToChanges position line =
+    let
+        ( cellPosition, localPosition ) =
+            asciiToCellAndLocalCoord position
+
+        -- How much of the line fits in this cell.
+        room : Int
+        room =
+            cellSize - modBy cellSize localPosition
+    in
+    case List.take room line of
+        first :: rest ->
+            { cellPosition = cellPosition
+            , localPosition = localPosition
+            , change = AsciiCollab.Types.Nonempty first rest
+            }
+                :: lineToChanges (Coord.plus (Coord.xy room 0) position) (List.drop room line)
+
+        [] ->
+            []

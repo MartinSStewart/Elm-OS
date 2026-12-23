@@ -116,7 +116,7 @@ afterGap st comments newPos newRow newCol =
             case comments of
                 (Src.LineComment text) :: _ ->
                     if onlySpacesThenLineComment st.src st.pos st.end then
-                        Just { row = st.layoutRow, col = st.col, text = text }
+                        Just { row = P.treeRow st, col = st.col, text = text }
 
                     else
                         st.eol

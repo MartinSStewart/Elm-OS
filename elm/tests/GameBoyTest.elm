@@ -73,6 +73,11 @@ click id model =
     GameBoy.onClick TestEvent.event id model |> Tuple.first
 
 
+slide : GameBoy.Types.Slider -> Float -> GameBoy.Model -> GameBoy.Model
+slide slider level model =
+    GameBoy.onSlide TestEvent.event (GameBoy.Types.Slider slider) level model |> Tuple.first
+
+
 {-| The model after typing an address, and what the website answers.
 -}
 downloaded : Bytes -> GameBoy.Model
@@ -141,33 +146,82 @@ windowRom windowX =
         )
 
 
+toArray : Bytes -> Array Int
+toArray bytes =
+    Bytes.Decode.decode
+        (Bytes.Decode.loop
+            ( Bytes.width bytes, [] )
+            (\( left, before ) ->
+                if left == 0 then
+                    Bytes.Decode.succeed (Bytes.Decode.Done before)
+
+                else
+                    Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, byte :: before )) Bytes.Decode.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.withDefault []
+        |> List.reverse
+        |> Array.fromList
+
+
+{-| Runs a game that writes these values to these registers (0xFF00 and up) and then does nothing,
+for this many frames. Gives the machine and the sound on the left, oldest first.
+-}
+afterWrites : Int -> List ( Int, Int ) -> Maybe ( Elmboy.GameBoy, List Float )
+afterWrites frameCount writes =
+    -- ld a,value; ldh (register),a for each, then jr -2
+    List.concatMap (\( register, value ) -> [ 0x3E, value, 0xE0, register ]) writes
+        ++ [ 0x18, 0xFE ]
+        |> List.indexedMap (\i byte -> ( 0x0150 + i, byte ))
+        |> romWith
+        |> toArray
+        |> Elmboy.cartridgeFromBytes
+        |> Maybe.map
+            (\cartridge ->
+                let
+                    ( machine, samples, _ ) =
+                        Elmboy.gameBoyInit cartridge True
+                            |> Elmboy.emulateCycles (70224 * frameCount)
+                            |> Elmboy.drainBuffers
+                in
+                ( machine, List.reverse samples |> List.map Tuple.first )
+            )
+
+
+soundAfterWrites : Int -> List ( Int, Int ) -> List Float
+soundAfterWrites frameCount writes =
+    -- The sound on, as loud as it can be, with every channel on both sides.
+    ( 0x26, 0x80 )
+        :: ( 0x24, 0x77 )
+        :: ( 0x25, 0xFF )
+        :: writes
+        |> afterWrites frameCount
+        |> Maybe.map Tuple.second
+        |> Maybe.withDefault []
+
+
+{-| How loud a channel is at the end, from 0 to 15.
+-}
+loudness : List Float -> Int
+loudness samples =
+    List.drop (List.length samples - 700) samples
+        |> List.map abs
+        |> List.maximum
+        |> Maybe.withDefault 0
+        |> (*) (4 * 15)
+        |> round
+
+
 drawsWindow : String -> Int -> List Int -> Test
 drawsWindow name windowX expected =
     Test.test name
         (\() ->
             let
-                bytes : Array Int
-                bytes =
-                    Bytes.Decode.decode
-                        (Bytes.Decode.loop
-                            ( 32768, [] )
-                            (\( left, before ) ->
-                                if left == 0 then
-                                    Bytes.Decode.succeed (Bytes.Decode.Done before)
-
-                                else
-                                    Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, byte :: before )) Bytes.Decode.unsignedInt8
-                            )
-                        )
-                        (windowRom windowX)
-                        |> Maybe.withDefault []
-                        |> List.reverse
-                        |> Array.fromList
-
                 -- 16 pixels each.
                 batches : List Int
                 batches =
-                    case Elmboy.cartridgeFromBytes bytes of
+                    case Elmboy.cartridgeFromBytes (toArray (windowRom windowX)) of
                         Just cartridge ->
                             -- elmboy draws every other frame.
                             List.foldl
@@ -293,29 +347,9 @@ suite =
                     ]
                     ()
             )
-        , Test.test "the volume slider follows the mouse, also from past its end"
+        , Test.test "the volume slider sets the volume"
             (\() ->
-                let
-                    volume model =
-                        ( SoundVolume.percentText model.volume, model.drag /= Nothing )
-
-                    now =
-                        Just (Time.millisToPosix 1000000)
-
-                    atRightEnd =
-                        GameBoy.startDrag now GameBoy.Types.Volume 155 GameBoy.init
-
-                    pastIt =
-                        GameBoy.dragBy now 75 atRightEnd
-                in
-                [ atRightEnd
-                , pastIt
-                , GameBoy.dragBy now -75 pastIt
-                , GameBoy.dragBy now -150 pastIt
-                , GameBoy.dragBy now -150 pastIt |> GameBoy.endDrag |> GameBoy.dragBy now 75
-                ]
-                    |> List.map volume
-                    |> Expect.equal [ ( "100%", True ), ( "100%", True ), ( "100%", True ), ( "50%", True ), ( "50%", False ) ]
+                slide GameBoy.Types.Volume 0.5 GameBoy.init |> .volume |> SoundVolume.percentText |> Expect.equal "50%"
             )
         , Test.test "brightness and contrast change the picture, also of a paused game, and the middle puts it back"
             (\() ->
@@ -327,23 +361,66 @@ suite =
                         Maybe.andThen .screen model.playing
 
                     brighter =
-                        GameBoy.startDrag Nothing GameBoy.Types.Brightness 20 paused
+                        slide GameBoy.Types.Brightness 0.2 paused
 
                     lessContrast =
-                        GameBoy.startDrag Nothing GameBoy.Types.Contrast 20 paused
+                        slide GameBoy.Types.Contrast 0.2 paused
                 in
                 Expect.all
                     [ \() -> screenOf paused |> Expect.notEqual Nothing
                     , \() -> screenOf brighter |> Expect.notEqual (screenOf paused)
                     , \() -> screenOf lessContrast |> Expect.notEqual (screenOf paused)
-                    , \() -> GameBoy.dragBy Nothing 32 brighter |> screenOf |> Expect.equal (screenOf paused)
-                    , \() -> GameBoy.dragBy Nothing 32 lessContrast |> screenOf |> Expect.equal (screenOf paused)
+                    , \() -> slide GameBoy.Types.Brightness 0.52 brighter |> screenOf |> Expect.equal (screenOf paused)
+                    , \() -> slide GameBoy.Types.Contrast 0.52 lessContrast |> screenOf |> Expect.equal (screenOf paused)
                     ]
                     ()
             )
         , drawsWindow "the window layer starts with its own first column" 107 (List.range 100 107)
         , drawsWindow "a window left of the screen's edge is cut off there" 3 (List.range 0 3)
         , drawsWindow "a window right of the screen is out of sight" 200 []
+        , Test.test "the timer starts over from the value in TMA"
+            (\() ->
+                afterWrites 2 [ ( 0x06, 0xF0 ), ( 0x07, 0x05 ) ]
+                    |> Maybe.map (\( machine, _ ) -> Elmboy.mmuReadWord8 machine 0xFF05)
+                    |> Maybe.withDefault 0
+                    |> Expect.atLeast 0xF0
+            )
+        , Test.test "the wave channel plays its samples in order, at the right pitch"
+            (\() ->
+                let
+                    -- Two rising ramps, played 64 times a second.
+                    samples : List Float
+                    samples =
+                        List.map2 Tuple.pair
+                            (List.range 0x30 0x3F)
+                            [ 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF ]
+                            ++ [ ( 0x1A, 0x80 ), ( 0x1C, 0x20 ), ( 0x1D, 0x00 ), ( 0x1E, 0x84 ) ]
+                            |> soundAfterWrites 10
+                in
+                List.map2 (\sample next -> next < sample) samples (List.drop 1 samples)
+                    |> List.filter identity
+                    |> List.length
+                    -- 21 ramps end in 10 frames, and the first starts below silence.
+                    |> Expect.equal 22
+            )
+        , Test.test "noise can get louder"
+            (\() ->
+                soundAfterWrites 20 [ ( 0x21, 0x09 ), ( 0x22, 0x40 ), ( 0x23, 0x80 ) ]
+                    |> loudness
+                    |> Expect.equal 15
+            )
+        , Test.test "turning the sound on while it is on changes nothing"
+            (\() ->
+                soundAfterWrites 2 [ ( 0x12, 0x80 ), ( 0x14, 0x84 ), ( 0x26, 0x80 ) ]
+                    |> loudness
+                    |> Expect.equal 8
+            )
+        , Test.test "a note gets louder when a game writes to its envelope"
+            (\() ->
+                soundAfterWrites 2 [ ( 0x12, 0x88 ), ( 0x14, 0x84 ), ( 0x12, 0x88 ) ]
+                    |> loudness
+                    |> Expect.equal 9
+            )
         , Test.test "closing the window pauses"
             (\() ->
                 downloaded rom

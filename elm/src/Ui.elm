@@ -15,6 +15,7 @@ module Ui exposing
     , Source
     , Style(..)
     , TargetSize
+    , UiState
     , ViewportData
     , ViewportModel
     , addFrame
@@ -26,7 +27,9 @@ module Ui exposing
     , center
     , center2
     , centerX
+    , checkbox
     , codeEditor
+    , colorSlider
     , colorText
     , colorText2
     , column
@@ -60,6 +63,7 @@ module Ui exposing
     , hoverIdOnly
     , image
     , inFront
+    , inFrontClipped
     , init
     , insertElement
     , lazy2
@@ -97,6 +101,9 @@ module Ui exposing
     , setFocus
     , showOnHover
     , size
+    , slider
+    , sliderLevel
+    , sliderMiddle
     , sourced
     , sourcesAt
     , startRecording
@@ -113,6 +120,7 @@ module Ui exposing
     , view
     , viewport
     , viewport2
+    , viewportScroll
     , windowBorderAndFill
     , withOutlineColor
     )
@@ -354,6 +362,8 @@ type Element id
       -- it. `cachedSize` is the first one's size: the others can reach outside it.
     | InFront { cachedSize : Coord Units.UiPixels } (List ( Coord Units.UiPixels, Element id ))
     | Quads { size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
+      -- Quads the mouse can drag along (`slider`).
+    | Slider { id : id, size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
       -- An image (`image`): its triangles are made in `view`, only for the chunks in sight.
     | Picture { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
     | Empty
@@ -385,14 +395,22 @@ type ElementState
 
 type alias Model id =
     { focus : Maybe id
-    , uiState : SeqDict id ElementState
+    , uiState : UiState id
     , mouseStill : { at : Coord Units.UiPixels, seconds : Duration }
     }
 
 
+{-| The state of every element that has any, under its id. An app is given every app's
+(App.Event), so it is opaque: a state can be looked up by its id, and an app has only its own ids,
+but nothing this module exposes may list the ids or the states, or say anything about all of them.
+-}
+type UiState id
+    = UiState (SeqDict id ElementState)
+
+
 init : Model id
 init =
-    { focus = Nothing, uiState = SeqDict.empty, mouseStill = { at = Coord.origin, seconds = Quantity.zero } }
+    { focus = Nothing, uiState = UiState SeqDict.empty, mouseStill = { at = Coord.origin, seconds = Quantity.zero } }
 
 
 type alias ViewportModel =
@@ -509,6 +527,9 @@ compact model element nodes =
 
         Quads data ->
             intern (CompactQuads data) nodes
+
+        Slider data ->
+            intern (CompactQuads { size = data.size, triangles = data.triangles }) nodes
 
         Picture data ->
             intern (CompactPicture data) nodes
@@ -700,7 +721,7 @@ screenshotElement screenshot =
         ( acc, element ) =
             expand screenshot.nodes screenshot.frame.root { next = 0, uiState = SeqDict.empty }
     in
-    ( { init | uiState = acc.uiState }, element )
+    ( { init | uiState = UiState acc.uiState }, element )
 
 
 {-| How big a screenshot is, in UI pixels.
@@ -736,7 +757,7 @@ stopMomentum : Model id -> Model id
 stopMomentum model =
     { model
         | uiState =
-            SeqDict.map
+            mapStates
                 (\_ value ->
                     case value of
                         ViewportState viewportModel ->
@@ -764,7 +785,7 @@ onMouseUp : Model id -> Model id
 onMouseUp model =
     { model
         | uiState =
-            SeqDict.map
+            mapStates
                 (\_ value ->
                     case value of
                         ViewportState viewportModel ->
@@ -791,9 +812,32 @@ setFocus maybe model =
     { model | focus = maybe }
 
 
+{-| The state of one element, from a Model or an app's App.Event.
+-}
+getState : id -> { a | uiState : UiState id } -> Maybe ElementState
+getState id model =
+    let
+        (UiState states) =
+            model.uiState
+    in
+    SeqDict.get id states
+
+
+insertState : id -> ElementState -> UiState id -> UiState id
+insertState id state (UiState states) =
+    UiState (SeqDict.insert id state states)
+
+
+{-| Changes the state of every element.
+-}
+mapStates : (id -> ElementState -> ElementState) -> UiState id -> UiState id
+mapStates change (UiState states) =
+    UiState (SeqDict.map change states)
+
+
 getViewport : id -> Model id -> ViewportModel
 getViewport id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (ViewportState viewportModel) ->
             viewportModel
 
@@ -818,6 +862,23 @@ scrollViewportTo id pixels model =
     insertElement id (ViewportState { viewportModel | offset = offset, target = offset, momentum = 0 }) model
 
 
+{-| How far the viewport `id` in `element` is scrolled down from the top of its content, and
+how far down it can scroll, in UI pixels. For apps whose content grows while it is shown (a
+chat): compare it before and after to keep the same part in view, or to stay at the bottom.
+-}
+viewportScroll : id -> Element id -> Model id -> Maybe { scrolled : Float, maxScroll : Float }
+viewportScroll id element model =
+    case findElement id element of
+        Just (Viewport data child) ->
+            Just
+                { scrolled = negate (Quantity.unwrap (shownViewport data child model).offset)
+                , maxScroll = Quantity.unwrap (maxScroll data.viewportHeight (sizeHelper child))
+                }
+
+        _ ->
+            Nothing
+
+
 {-| A viewport's state, its offset kept inside its content as it is now: content that got
 shorter (a list that lost items) would otherwise show blank, scrolled past its end.
 -}
@@ -839,9 +900,9 @@ shownViewport data child model =
     { state | offset = clamp state.offset, target = clamp state.target }
 
 
-getTextInput : id -> Model id -> TextInput.Model
+getTextInput : id -> { a | uiState : UiState id } -> TextInput.Model
 getTextInput id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (TextInputState data) ->
             data
 
@@ -849,9 +910,9 @@ getTextInput id model =
             TextInput.init
 
 
-getTextInputMultiline : id -> Model id -> TextInputMultiline.Model
+getTextInputMultiline : id -> { a | uiState : UiState id } -> TextInputMultiline.Model
 getTextInputMultiline id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (TextInputMultilineState data) ->
             data
 
@@ -859,9 +920,9 @@ getTextInputMultiline id model =
             TextInputMultiline.init
 
 
-getCodeEditor : id -> Model id -> CodeEditor.Model
+getCodeEditor : id -> { a | uiState : UiState id } -> CodeEditor.Model
 getCodeEditor id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (CodeEditorState data) ->
             data
 
@@ -871,7 +932,7 @@ getCodeEditor id model =
 
 getButton : id -> Model id -> Button.Model
 getButton id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (ButtonState data) ->
             data
 
@@ -894,7 +955,7 @@ onAnimationFrame timeElapsed mouse model =
             else
                 { at = mouse, seconds = Quantity.zero }
         , uiState =
-            SeqDict.map
+            mapStates
                 (\_ value ->
                     case value of
                         TextInputState _ ->
@@ -972,16 +1033,16 @@ fadeScrollbars timeElapsed mouse hovered model =
                 SeqDict.empty
                 hovered
 
-        withHovered : SeqDict id ElementState
+        withHovered : UiState id
         withHovered =
             SeqDict.foldl
                 (\id ( _, initState ) dict ->
-                    case SeqDict.get id dict of
+                    case getState id { uiState = dict } of
                         Just _ ->
                             dict
 
                         Nothing ->
-                            SeqDict.insert id initState dict
+                            insertState id initState dict
                 )
                 model.uiState
                 hoveredScrollbars
@@ -1008,7 +1069,7 @@ fadeScrollbars timeElapsed mouse hovered model =
     in
     { model
         | uiState =
-            SeqDict.map
+            mapStates
                 (\id value ->
                     case value of
                         TextInputState _ ->
@@ -1032,12 +1093,16 @@ fadeScrollbars timeElapsed mouse hovered model =
 
 insertElement : id -> ElementState -> Model id -> Model id
 insertElement id state model =
-    { model | uiState = SeqDict.insert id state model.uiState }
+    { model | uiState = insertState id state model.uiState }
 
 
 updateElement : id -> (Maybe ElementState -> Maybe ElementState) -> Model id -> Model id
 updateElement id state model =
-    { model | uiState = SeqDict.update id state model.uiState }
+    let
+        (UiState states) =
+            model.uiState
+    in
+    { model | uiState = UiState (SeqDict.update id state states) }
 
 
 onMouseDown :
@@ -1076,7 +1141,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                         (getTextInput id model)
             in
             { model
-                | uiState = SeqDict.insert id (TextInputState state3) model.uiState
+                | uiState = insertState id (TextInputState state3) model.uiState
                 , focus = Just id
             }
 
@@ -1092,7 +1157,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                         (getTextInputMultiline id model)
             in
             { model
-                | uiState = SeqDict.insert id (TextInputMultilineState state3) model.uiState
+                | uiState = insertState id (TextInputMultilineState state3) model.uiState
                 , focus = Just id
             }
 
@@ -1108,7 +1173,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                         (getCodeEditor id model)
             in
             { model
-                | uiState = SeqDict.insert id (CodeEditorState state3) model.uiState
+                | uiState = insertState id (CodeEditorState state3) model.uiState
                 , focus = Just id
             }
 
@@ -1118,7 +1183,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
         Button _ _ ->
             { model
                 | uiState =
-                    SeqDict.insert id
+                    insertState id
                         (Button.mouseDown
                             time
                             (Coord.toLocal relativePositionToUi cursor)
@@ -1143,6 +1208,9 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
 
         Quads _ ->
             { model | focus = Nothing }
+
+        Slider _ ->
+            { model | focus = Just id }
 
         Picture _ ->
             { model | focus = Nothing }
@@ -1173,7 +1241,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                     Just pressed ->
                         { model
                             | uiState =
-                                SeqDict.insert
+                                insertState
                                     data.id
                                     (ViewportState
                                         (scrollTo
@@ -1214,13 +1282,13 @@ dragScrollbar :
     -> Model id
     -> Model id
 dragScrollbar id mouse { position, viewportHeight, contentSize } model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (ViewportState state) ->
             case state.grab of
                 Just grab ->
                     { model
                         | uiState =
-                            SeqDict.insert
+                            insertState
                                 id
                                 (ViewportState
                                     (scrollTo
@@ -1294,14 +1362,14 @@ onWheelHelper id scrollBy element model =
                 state3 =
                     TextInputMultiline.scroll textInput2.style scrollBy (getTextInputMultiline id model)
             in
-            { model | uiState = SeqDict.insert id (TextInputMultilineState state3) model.uiState }
+            { model | uiState = insertState id (TextInputMultilineState state3) model.uiState }
 
         CodeEditor editor ->
             let
                 state3 =
                     CodeEditor.scroll editor.style scrollBy (getCodeEditor id model)
             in
-            { model | uiState = SeqDict.insert id (CodeEditorState state3) model.uiState }
+            { model | uiState = insertState id (CodeEditorState state3) model.uiState }
 
         Text _ ->
             model
@@ -1322,6 +1390,9 @@ onWheelHelper id scrollBy element model =
             model
 
         Quads _ ->
+            model
+
+        Slider _ ->
             model
 
         Picture _ ->
@@ -1347,7 +1418,7 @@ onWheelHelper id scrollBy element model =
                         scrollBy
                         (sizeHelper element2)
                         data
-                        (case SeqDict.get id model.uiState of
+                        (case getState id model of
                             Just (ViewportState state2) ->
                                 state2
 
@@ -1355,7 +1426,7 @@ onWheelHelper id scrollBy element model =
                                 initViewportModel
                         )
             in
-            { model | uiState = SeqDict.insert id (ViewportState state3) model.uiState }
+            { model | uiState = insertState id (ViewportState state3) model.uiState }
 
 
 {-| Whether the wheel does something over this element. The wheel goes to the
@@ -1396,6 +1467,9 @@ scrolls element =
             False
 
         Quads _ ->
+            False
+
+        Slider _ ->
             False
 
         Picture _ ->
@@ -1767,6 +1841,61 @@ selectableButton data isSelected child =
         child
 
 
+{-| A `button` that turns something on or off, with a box to the left of its content that is
+ticked while it is on. The app flips it in its `onClick`. For picking one of several choices, use
+`selectableButton`.
+-}
+checkbox : { id : id, pad : Padding, isChecked : Bool } -> Element id -> Element id
+checkbox { id, pad, isChecked } child =
+    button
+        { id = id, pad = pad }
+        (row 6
+            [ center
+                { size = Coord.xy checkboxSize (max checkboxSize (Coord.yRaw (sizeHelper child))) }
+                (checkboxBox isChecked)
+            , child
+            ]
+        )
+
+
+checkboxSize : Int
+checkboxSize =
+    16
+
+
+checkboxBox : Bool -> Element id
+checkboxBox isChecked =
+    let
+        boxSize : Coord Units.UiPixels
+        boxSize =
+            Coord.xy checkboxSize checkboxSize
+
+        square : Color -> Int -> List (Sprite.Triangle Units.UiPixels)
+        square color inset =
+            Sprite.rectangle color
+                { topLeft = Coord.origin, bottomRight = boxSize }
+                (Coord.xy inset inset)
+                (Coord.xy (checkboxSize - 2 * inset) (checkboxSize - 2 * inset))
+
+        -- A line of the tick, 3 tall all along. Both go at 45 degrees, as slanted edges
+        -- aren't smoothed.
+        stroke : ( Float, Float ) -> ( Float, Float ) -> List (Sprite.Triangle Units.UiPixels)
+        stroke ( x1, y1 ) ( x2, y2 ) =
+            [ Sprite.triangle Color.white ( x1, y1 ) ( x2, y2 ) ( x2, y2 + 3 )
+            , Sprite.triangle Color.white ( x1, y1 ) ( x2, y2 + 3 ) ( x1, y1 + 3 )
+            ]
+    in
+    Quads
+        { size = boxSize
+        , triangles =
+            if isChecked then
+                square Color.focusedUiColor 0 ++ stroke ( 3, 7 ) ( 6, 10 ) ++ stroke ( 6, 10 ) ( 13, 3 )
+
+            else
+                square Color.outlineColor 0 ++ square Color.fillColor3 2
+        }
+
+
 
 -- LAYOUT
 
@@ -1855,6 +1984,14 @@ inFront inFront2 =
                 inFront2
         }
         inFront2
+
+
+{-| `inFront`, exactly this big whatever is in it: what goes past its edges is cut off, so it
+can show a part of something bigger, such as a canvas that is dragged around.
+-}
+inFrontClipped : Coord Units.UiPixels -> List ( Coord Units.UiPixels, Element id ) -> Element id
+inFrontClipped size2 children =
+    InFront { cachedSize = size2 } children
 
 
 viewport : { id : id, viewportHeight : Quantity Int Units.UiPixels } -> Element id -> Element id
@@ -1956,6 +2093,9 @@ lazyParts element found =
         Quads _ ->
             found
 
+        Slider _ ->
+            found
+
         Picture _ ->
             found
 
@@ -2018,6 +2158,126 @@ lazyKeyed (LazyCache cache) key build =
 triangles : { size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) } -> Element id
 triangles data =
     Quads data
+
+
+{-| A line with a mark on it at `level` (0 at the left end, 1 at the right), brighter up to the
+mark. While the mouse holds it, Main tells the app where the mark should go with the app's
+`onSlide` (App.Handlers).
+-}
+slider : { id : id, width : Quantity Int Units.UiPixels, level : Float } -> Element id
+slider { id, width, level } =
+    let
+        size2 : Coord Units.UiPixels
+        size2 =
+            Coord.xy (Quantity.unwrap width) sliderHeight
+
+        markLeft : Int
+        markLeft =
+            sliderMarkLeft size2 level
+
+        part : Color -> Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels)
+        part color =
+            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = size2 }
+    in
+    Slider
+        { id = id
+        , size = size2
+        , triangles =
+            part (Color.sliderColor False) (Coord.xy 0 8) (Coord.xy (Coord.xRaw size2) 4)
+                ++ part (Color.sliderColor True) (Coord.xy 0 8) (Coord.xy (markLeft + sliderMarkRadius) 4)
+                ++ part Color.textColor (Coord.xy markLeft 0) (Coord.xy (2 * sliderMarkRadius) sliderHeight)
+        }
+
+
+{-| A `slider` whose line is as tall as the mark, and shows the colour `colorAt` gives for each
+level.
+-}
+colorSlider : { id : id, width : Quantity Int Units.UiPixels, level : Float, colorAt : Float -> Color } -> Element id
+colorSlider { id, width, level, colorAt } =
+    let
+        size2 : Coord Units.UiPixels
+        size2 =
+            Coord.xy (Quantity.unwrap width) sliderHeight
+
+        markLeft : Int
+        markLeft =
+            sliderMarkLeft size2 level
+
+        part : Color -> Int -> Int -> List (Sprite.Triangle Units.UiPixels)
+        part color left2 right2 =
+            Sprite.rectangle
+                color
+                { topLeft = Coord.origin, bottomRight = size2 }
+                (Coord.xy left2 0)
+                (Coord.xy (right2 - left2) sliderHeight)
+
+        bands : Int
+        bands =
+            40
+
+        bandLeft : Int -> Int
+        bandLeft band =
+            Coord.xRaw size2 * band // bands
+    in
+    Slider
+        { id = id
+        , size = size2
+        , triangles =
+            List.concatMap
+                (\band ->
+                    part
+                        (colorAt (levelAt size2 (toFloat (bandLeft band + bandLeft (band + 1)) / 2)))
+                        (bandLeft band)
+                        (bandLeft (band + 1))
+                )
+                (List.range 0 (bands - 1))
+                ++ part Color.black (markLeft + 2) (markLeft + 2 * sliderMarkRadius - 2)
+                ++ part Color.white (markLeft + 4) (markLeft + 2 * sliderMarkRadius - 4)
+        }
+
+
+sliderHeight : Int
+sliderHeight =
+    20
+
+
+sliderMarkRadius : Int
+sliderMarkRadius =
+    5
+
+
+{-| How far a slider's mark goes from one end to the other.
+-}
+sliderTravel : Coord Units.UiPixels -> Int
+sliderTravel sliderSize =
+    max 1 (Coord.xRaw sliderSize - 2 * sliderMarkRadius)
+
+
+sliderMarkLeft : Coord Units.UiPixels -> Float -> Int
+sliderMarkLeft sliderSize level =
+    round (clamp 0 1 level * toFloat (sliderTravel sliderSize))
+
+
+{-| How far from the left end of a slider this wide the middle of its mark is at this level, for
+drawing something else there.
+-}
+sliderMiddle : Quantity Int Units.UiPixels -> Float -> Int
+sliderMiddle width level =
+    sliderMarkLeft (Coord.xy (Quantity.unwrap width) sliderHeight) level + sliderMarkRadius
+
+
+{-| The level (0 to 1) whose mark has its middle this far from the slider's left end.
+-}
+levelAt : Coord Units.UiPixels -> Float -> Float
+levelAt sliderSize x =
+    clamp 0 1 ((x - toFloat sliderMarkRadius) / toFloat (sliderTravel sliderSize))
+
+
+{-| Where the mouse puts the mark of a slider found with `findInput`, also from past its ends.
+-}
+sliderLevel : { position : Coord Units.UiPixels, size : Coord Units.UiPixels } -> Coord Units.UiPixels -> Float
+sliderLevel found mouse =
+    levelAt found.size (toFloat (Coord.xRaw mouse - Coord.xRaw found.position))
 
 
 {-| An image (Image.elm), `scale` UI pixels to an image pixel, cut off at `size`. Unlike
@@ -2151,6 +2411,9 @@ sizeHelper element =
             data.cachedSize
 
         Quads data ->
+            data.size
+
+        Slider data ->
             data.size
 
         Picture data ->
@@ -2423,8 +2686,9 @@ ellipsisText2 { color, font } text3 target =
         |> fitTo target
 
 
-{-| The element with its outermost border (an `el`'s, inside nothing but other wrappers
-of the same size) in this colour: an app's window with the focus in it.
+{-| The element with its outermost border (an `el`'s or a button's, inside nothing but other
+wrappers of the same size) in this colour: an app's window with the focus in it. A button keeps
+its own colours while it has the focus or the mouse is over it.
 -}
 withOutlineColor : Color -> Element id -> Element id
 withOutlineColor color element =
@@ -2447,8 +2711,8 @@ withOutlineColor color element =
         Text _ ->
             element
 
-        Button _ _ ->
-            element
+        Button data child ->
+            Button { data | style = styleWithBorderColor color data.style } child
 
         Row _ _ ->
             element
@@ -2460,6 +2724,9 @@ withOutlineColor color element =
             element
 
         Quads _ ->
+            element
+
+        Slider _ ->
             element
 
         Picture _ ->
@@ -2793,6 +3060,9 @@ sourcesAtHelper model point clip position element found =
             Quads _ ->
                 Just found
 
+            Slider _ ->
+                Just found
+
             Picture _ ->
                 Just found
 
@@ -2987,6 +3257,9 @@ buttonsHelper model clip position element found =
         Quads _ ->
             found
 
+        Slider _ ->
+            found
+
         Picture _ ->
             found
 
@@ -3039,6 +3312,9 @@ textsIn element found =
             found
 
         Quads _ ->
+            found
+
+        Slider _ ->
             found
 
         Picture _ ->
@@ -3141,6 +3417,9 @@ cursorAt uiState point element =
                 Quads _ ->
                     Cursor.Arrow
 
+                Slider _ ->
+                    Cursor.Arrow
+
                 Picture _ ->
                     Cursor.Arrow
 
@@ -3161,6 +3440,15 @@ cursorAt uiState point element =
 
         [] ->
             Cursor.Arrow
+
+
+{-| Triangles placed at `position`, in device pixels, and only what is inside the bounds.
+-}
+viewTriangles : Units.UiScale -> Bounds Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels) -> List (Sprite.Triangle Units.DevicePixels)
+viewTriangles scale clipBounds position list =
+    Sprite.move position list
+        |> Sprite.clipTo (boundsToArea clipBounds)
+        |> Sprite.toDevice scale
 
 
 contains : Coord Units.UiPixels -> Coord Units.UiPixels -> Coord Units.UiPixels -> Bool
@@ -3237,6 +3525,9 @@ hoverHelper model hovers point position element =
             Quads _ ->
                 ( Nothing, { relativePositionToUi = position, ui = element } ) :: hovers
 
+            Slider data ->
+                ( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers
+
             Picture _ ->
                 ( Nothing, { relativePositionToUi = position, ui = element } ) :: hovers
 
@@ -3285,6 +3576,7 @@ hoverHelper model hovers point position element =
 type InputType id
     = ButtonType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | TextInputType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
+    | SliderType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | ViewportType { position : Coord Units.UiPixels, viewportHeight : Quantity Int Units.UiPixels, contentSize : Coord Units.UiPixels }
 
 
@@ -3352,6 +3644,13 @@ findInputHelper model id position element =
 
         Quads _ ->
             Nothing
+
+        Slider data ->
+            if data.id == id then
+                Just (SliderType { position = position, size = data.size })
+
+            else
+                Nothing
 
         Picture _ ->
             Nothing
@@ -3499,6 +3798,9 @@ typeKey keys key element model =
                 Just (Quads _) ->
                     Nothing
 
+                Just (Slider _) ->
+                    Nothing
+
                 Just (Picture _) ->
                     Nothing
 
@@ -3606,6 +3908,9 @@ findElement id element =
 
         Quads _ ->
             Nothing
+
+        Slider data ->
+            found data
 
         Picture _ ->
             Nothing
@@ -3866,9 +4171,10 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                         children
 
                 Quads data ->
-                    Sprite.move position data.triangles
-                        |> Sprite.clipTo (boundsToArea viewport3)
-                        |> Sprite.toDevice scale
+                    viewTriangles scale viewport3 position data.triangles
+
+                Slider data ->
+                    viewTriangles scale viewport3 position data.triangles
 
                 Picture data ->
                     let

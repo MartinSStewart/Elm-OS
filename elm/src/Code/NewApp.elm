@@ -8,7 +8,7 @@ StopWatch.Types, and it shows a text box and a button. The wiring is in two modu
 
   - UiId: a variant for its elements' ids in `UiId`, and one for the app in `App`.
   - Main: a field in `Model` and `init`, its `AppWiring` (`stopWatchApp`), and a line or
-    branch in `allApps`, `click`, `textChanged`, `appOf`, `dragSelect`, `signalApp` and
+    branch in `allApps`, `click`, `elementChanged`, `appOf`, `dragSelect`, `signalApp` and
     `appConfig`.
 
 The new code goes after what the last app has in each place. The modules are changed line
@@ -318,9 +318,9 @@ wireMain names uiIdVariants appVariants lines =
                 ]
             )
         |> Result.andThen
-            (onUiId "textChanged"
+            (onUiId "elementChanged"
                 [ "        " ++ id ++ " appId ->"
-                , "            elementApp (" ++ names.wiring ++ " model) (TextChanged text) appId model"
+                , "            elementApp (" ++ names.wiring ++ " model) elementEvent appId model"
                 ]
             )
         |> Result.andThen
@@ -383,6 +383,14 @@ wiring names =
             """@fieldApp : Model -> AppWiring @Module.Model @Module.Types.UiId @Module.OutMsg
 @fieldApp _ =
     { app = UiId.@ModuleApp
+    , ownId =
+        \\uiId ->
+            case uiId of
+                UiId.@Module appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .@field
     , set = \\@field model -> { model | @field = @field }
     , noOutMsg = @Module.NoOutMsg
@@ -396,6 +404,7 @@ wiring names =
         , onAppClose = @Module.onAppClose
         , onClick = @Module.onClick
         , onKey = @Module.onKey
+        , onSlide = @Module.onSlide
         , onTextInput = @Module.onTextInput
         }
     }"""
@@ -443,6 +452,7 @@ appModule names =
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , textInputStyle
     , view
@@ -492,21 +502,21 @@ init =
 
 {-| The window opened.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event @Module.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
 {-| The window closed.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event @Module.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
 {-| One of the app's elements was clicked.
 -}
-onClick : App.Event -> @Module.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event @Module.Types.UiId -> @Module.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
         @Module.Types.TextInput ->
@@ -518,14 +528,21 @@ onClick _ id model =
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the text box, if that has the focus.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event @Module.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+{-| A slider was moved: there are none so far (Ui.slider makes one).
+-}
+onSlide : App.Event @Module.Types.UiId -> @Module.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
 {-| The text in the text box changed.
 -}
-onTextInput : App.Event -> @Module.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event @Module.Types.UiId -> @Module.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     case id of
         @Module.Types.TextInput ->

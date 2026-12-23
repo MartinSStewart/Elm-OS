@@ -238,6 +238,13 @@ run () =
                 List.length keys == 50 && List.map (LargeData.get >> .n) stored == List.range 1 50
           )
         , ( "a missing file is Nothing", \() -> LargeData.stored { typeName = "Text", current = True } (BD.decode textDecoder) (String.repeat 64 "0" ++ "-x-1@7") == Nothing )
+        , ( "a key can't name a file outside the directory"
+          , \() ->
+                -- elm.json is there: `make test-largedata` runs next to a copy of it.
+                List.all
+                    (\key -> LargeData.stored { typeName = "Outside", current = False } Just key == Nothing)
+                    [ "../elm.json-u-0", String.repeat 24 "./" ++ "../../elm.json-u-0", String.repeat 63 "a" ++ "/-u-0" ]
+          )
         , ( "a migrated value keeps its file and format, with its hash not known"
           , \() -> Maybe.map (String.split "-" >> List.drop 1) (migratedKey ()) == Just [ "u", "0@7" ] && Maybe.map (String.left 64) (migratedKey ()) == Just (String.left 64 (keyA ()))
           )

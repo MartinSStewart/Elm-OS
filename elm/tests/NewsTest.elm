@@ -132,6 +132,7 @@ suite =
                         , headers = request.headers
                         , bodyWidth = Bytes.width request.body
                         , timeoutMs = request.timeoutMs
+                        , maxBytes = request.maxBytes
                         }
                             |> Expect.equal
                                 { id = "news"
@@ -140,6 +141,7 @@ suite =
                                 , headers = [ ( "User-Agent", "ElmOS/0.1 (https://github.com/MartinSStewart/Elm-OS)" ) ]
                                 , bodyWidth = 0
                                 , timeoutMs = Just (Duration.seconds 30)
+                                , maxBytes = Nothing
                                 }
 
                     _ ->

@@ -1,4 +1,4 @@
-module About exposing (Info, OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onTextInput, view, windowSizes)
+module About exposing (Info, OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, view, windowSizes)
 
 {-| The About app: what Elm OS is, and what it is running on.
 -}
@@ -86,26 +86,33 @@ type OutMsg
     = NoOutMsg
 
 
-onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen : App.Event Never -> () -> ( (), OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose : App.Event Never -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Never -> () -> ( (), OutMsg )
+onClick : App.Event Never -> Never -> () -> ( (), OutMsg )
 onClick _ _ model =
     ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey : App.Event Never -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Never -> String -> () -> ( (), OutMsg )
+{-| There are no sliders to move.
+-}
+onSlide : App.Event Never -> Never -> Float -> () -> ( (), OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event Never -> Never -> String -> () -> ( (), OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

@@ -20,3 +20,9 @@ type UiId
       -- What a saved picture says about itself, and the button that shows where it was taken.
     | DetailsViewport
     | MapButton
+      -- Shows the panel for adding videos (MediaViewer.Videos), or puts it away. The rest are in it.
+    | AddVideoButton
+    | AddressInput
+    | AddButton
+      -- A film's place in the panel's list.
+    | FilmButton Int

@@ -78,7 +78,8 @@ if usb:
     boot = ["-machine", "q35", "-bios", ovmf,
             "-drive", f"if=none,id=stick,format=raw,file={ROOT}/build/elmos-usb.img,snapshot=on",
             "-device", "qemu-xhci", "-device", "usb-storage,drive=stick,bootindex=0",
-            "-device", "usb-kbd", "-device", "usb-tablet", "-device", "usb-mouse", "-vga", "std", "-display", "none",
+            "-device", "usb-kbd", "-device", "usb-tablet", "-device", "usb-mouse",
+            "-vga", "none", "-device", f"VGA,{res}", "-display", "none",
             # Like a desktop: wired Ethernet (Intel, the e1000e driver), and no wifi.
             "-nic", "user,model=e1000e"]
 else:
@@ -390,8 +391,8 @@ elif "-enable-kvm" in accel:
     fail("the startup sound isn't in the recording")
 else:
     # It plays by the clock, just after the first frame, and is over in half a second: sooner
-    # than the audio process can take to start on an emulated CPU.
-    print("the startup sound isn't in the recording: not a failure without KVM, where the audio process can start after it")
+    # than Elm can take to draw a frame, and so to ask for it, on an emulated CPU.
+    print("the startup sound isn't in the recording: not a failure without KVM, where a frame can take longer than the sound")
 wait_for("[audio] stopped after", timeout=60)
 for line in [line for line in open(serial_path, errors="replace").read().splitlines() if "[audio]" in line][:12]:
     print("   ", line.strip())

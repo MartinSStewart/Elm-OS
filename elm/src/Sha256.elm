@@ -1,4 +1,4 @@
-module Sha256 exposing (hex)
+module Sha256 exposing (digest, hex)
 
 {-| SHA-256 (FIPS 180-4), for the keys of assets: tools/assets/gen.js names each file of
 elm/assets by the SHA-256 of its bytes, and the Code app writes the same keys for
@@ -22,6 +22,23 @@ import Hex
 -}
 hex : Bytes -> String
 hex bytes =
+    hashWords bytes
+        |> List.map (\word -> String.padLeft 8 '0' (Hex.toString word))
+        |> String.concat
+
+
+{-| The SHA-256 of the bytes: 32 bytes (for HMAC and HKDF, Hkdf.elm).
+-}
+digest : Bytes -> Bytes
+digest bytes =
+    hashWords bytes
+        |> List.map (Bytes.Encode.unsignedInt32 Bytes.BE)
+        |> Bytes.Encode.sequence
+        |> Bytes.Encode.encode
+
+
+hashWords : Bytes -> List Int
+hashWords bytes =
     let
         length : Int
         length =
@@ -64,8 +81,6 @@ hex bytes =
                 |> Maybe.withDefault initial
     in
     [ state.a, state.b, state.c, state.d, state.e, state.f, state.g, state.h ]
-        |> List.map (\word -> String.padLeft 8 '0' (Hex.toString word))
-        |> String.concat
 
 
 type alias State =

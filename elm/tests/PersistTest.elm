@@ -10,6 +10,7 @@ import ElmOs
 import Expect
 import HostMessage
 import Main
+import MsgHistory
 import Network
 import Network.Types
 import Persist
@@ -27,7 +28,7 @@ session : List HostIn
 session =
     [ Ok
         (HostMessage.Displays
-            [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1280 800, sizeMm = ( 0, 0 ) } ]
+            [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
         )
     , Ok (HostMessage.Renderer { gpu = False, name = "rasteriser in /init", hardwareCursor = False })
     , Ok (HostMessage.Frame 1000.5 (Time.millisToPosix 0))
@@ -203,12 +204,12 @@ bootWith httpInFlight early later host =
         |> Tuple.mapFirst appModel
 
 
-{-| The Model, without what it noted about the snapshots written (Main.lastSnapshot), which
-differs between a run with restarts and one without.
+{-| The Model, without what it noted about the snapshots written (Main.lastSnapshot) and the msgs
+kept for the Replay app, which differ between a run with restarts and one without.
 -}
 appModel : Persist.Model Main.Model Main.Msg -> Maybe Main.Model
 appModel state =
-    Persist.appModel state |> Maybe.map (\model -> { model | lastSnapshot = Nothing })
+    Persist.appModel state |> Maybe.map (\model -> { model | lastSnapshot = Nothing, msgHistory = MsgHistory.empty })
 
 
 boot : Host -> List HostIn -> ( Maybe Main.Model, Host )
@@ -232,7 +233,12 @@ direct messages =
 
 directMsgs : List Main.Msg -> Main.Model
 directMsgs msgs =
-    List.foldl (\msg model -> Tuple.first (Main.persistConfig.update msg model)) Main.persistConfig.init msgs
+    let
+        model : Main.Model
+        model =
+            List.foldl (\msg before -> Tuple.first (Main.persistConfig.update msg before)) Main.persistConfig.init msgs
+    in
+    { model | msgHistory = MsgHistory.empty }
 
 
 {-| The Model after these messages and a restart: the session asks for "geo", which a

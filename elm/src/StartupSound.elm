@@ -3,9 +3,10 @@ module StartupSound exposing (Model(..), at, audio, booted, init)
 {-| The sound the computer makes when it is turned on: two quiet, soft notes, the second
 a little after the first, over in half a second.
 
-It plays once the first frame is on screen. The host sends its boot times (BootInfo) to
-each program it starts, so also after a crash or a Build and run: they only mean the
-computer was turned on when they aren't the ones the Model already has (`booted`).
+It plays once the first frame is on screen, which is when the host sends its boot times
+(BootInfo), as long as sound is ready by then (host/init/src/audio.rs). They go to each
+program it starts, so also after a crash or a Build and run: they only mean the computer was
+turned on when they aren't the ones the Model already has (`booted`).
 
 There is no recording: it is worked out here (`sound`).
 
@@ -58,11 +59,11 @@ at now model =
                 elapsed =
                     Duration.from start now
             in
-            -- Before it starts by more than that, the clock was set back meanwhile: without
-            -- this it would play again once the clock got there.
+            -- Long before it starts, the clock was set back meanwhile: without this it
+            -- would play again once the clock got there.
             if
                 (elapsed |> Quantity.greaterThan soundLength)
-                    || (elapsed |> Quantity.lessThan (Quantity.negate headStart))
+                    || (elapsed |> Quantity.lessThan (Duration.seconds -1))
             then
                 Silent
 
@@ -70,12 +71,12 @@ at now model =
                 model
 
 
-{-| How long the audio process has to start, which this is usually the first to need, so
-that the first note isn't cut off.
+{-| The host gets the sound once this frame is drawn, and the card plays what it is given
+some tens of milliseconds later: a sound that starts now would lose its start.
 -}
 headStart : Duration
 headStart =
-    Duration.milliseconds 700
+    Duration.milliseconds 100
 
 
 soundLength : Duration
@@ -130,8 +131,8 @@ note frequency seconds =
         0
 
     else
-        smooth (seconds / 0.07)
-            * (smooth ((noteLength - seconds) / (noteLength - 0.07)) ^ 2)
+        smooth (seconds / riseLength)
+            * (smooth ((noteLength - seconds) / (noteLength - riseLength)) ^ 2)
             * sin (2 * pi * frequency * seconds)
 
 
@@ -140,6 +141,13 @@ note frequency seconds =
 smooth : Float -> Float
 smooth x =
     (1 - cos (pi * clamp 0 1 x)) / 2
+
+
+{-| Short enough that the sound is heard when it starts, long enough not to click.
+-}
+riseLength : Float
+riseLength =
+    0.02
 
 
 noteLength : Float

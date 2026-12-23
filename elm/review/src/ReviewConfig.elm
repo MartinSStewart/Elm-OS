@@ -22,6 +22,7 @@ import NoConfusingPrefixOperator
 import NoDebug.TodoOrToString
 import NoExposingEverything
 import NoImportingEverything
+import NoKvFold
 import NoMissingTypeAnnotation
 import NoMissingTypeConstructor
 import NoMissingTypeExpose
@@ -35,10 +36,12 @@ import NoUnused.Modules
 import NoUnused.Parameters
 import NoUnused.Patterns
 import NoUnused.Variables
+import OnlyOwnUiIds
 import QualifiedImports
 import Review.Rule exposing (Rule)
 import ReviewPipelineStyles
 import ReviewPipelineStyles.Fixes
+import SafeLargeData
 import Simplify
 import SimplifyUi
 
@@ -53,11 +56,73 @@ config =
     -- can be copied across, so it isn't held to these rules. src/WireGen is tools/wire's
     -- code generators, which the program itself doesn't use (tools/wire/cli runs them).
     -- src/Assets is tools/assets/gen.js's modules for the files in elm/assets.
+    -- src/AtChat is at-chat's own code (its types and local-state logic), copied by
+    -- tools/at-chat/copy.sh and cut down: kept as at-chat writes it, so a new version can be
+    -- copied over it.
     List.map
         (Review.Rule.ignoreErrorsForDirectories
-            [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/" ]
+            [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/", "src/AtChat/" ]
         )
         rules
+        ++ [ onlyOwnUiIds, safeLargeData, noKvFold, noDebug ]
+
+
+{-| Not held to the list of ignored directories, as some are apps' code (src/AtChat). Main
+makes the ids of the system's own elements, and passes every app's around.
+src/Generated/ModelTree.elm, which tools/wire writes, reads and makes any value the Model has.
+-}
+onlyOwnUiIds : Rule
+onlyOwnUiIds =
+    OnlyOwnUiIds.rule
+        [ { moduleName = "DebugInfo"
+          , variants =
+                [ "RetryJobButton"
+                , "StopJobButton"
+                , "TestSoundButton"
+                , "BrightnessDownButton"
+                , "BrightnessUpButton"
+                , "VolumeDownButton"
+                , "VolumeUpButton"
+                , "MuteButton"
+                ]
+          }
+        , { moduleName = "Notifications", variants = [ "NotificationButton" ] }
+        , { moduleName = "PictureZoom", variants = [ "PictureZoomOverlay" ] }
+        , { moduleName = "SavedPictures", variants = [ "SaveablePicture", "SavePictureButton" ] }
+        ]
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/", "tests/" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Main.elm" ]
+
+
+{-| Not held to the list of ignored directories either, for the same reason: only the OS's own
+modules that need the rest of LargeData are left out, by name.
+-}
+safeLargeData : Rule
+safeLargeData =
+    SafeLargeData.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/", "src/WireGen/", "src/Assets/", "tests/" ]
+        |> Review.Rule.ignoreErrorsForFiles
+            [ "src/Wire.elm", "src/Drawing.elm", "src/HostMessage.elm", "src/AudioFile.elm", "src/Pieces.elm", "src/Persist.elm", "src/Main.elm" ]
+
+
+{-| Not held to the list of ignored directories either. The ones left out turn a Kv into something
+that is read back as the same Kv, or show it as a tree.
+-}
+noKvFold : Rule
+noKvFold =
+    NoKvFold.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Wire.elm", "src/Pieces.elm", "src/ModelTree.elm" ]
+
+
+{-| Debug.toString shows what is in an opaque type, such as the text boxes of every app
+(Ui.UiState), so src/AtChat is held to this one, being an app's code.
+-}
+noDebug : Rule
+noDebug =
+    NoDebug.TodoOrToString.rule
+        |> Review.Rule.ignoreErrorsForDirectories
+            [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/" ]
 
 
 rules : List Rule
@@ -74,13 +139,13 @@ rules =
     , NoUnused.CustomTypeConstructors.rule []
         |> Review.Rule.ignoreErrorsForFiles
             [ "src/Sprite.elm"
+            , "src/Inspect.elm"
             , "src/AsciiCollab/Types.elm"
             , "src/UiId.elm"
             ]
     , NoUnused.Patterns.rule
     , Docs.ReviewAtDocs.rule
     , NoConfusingPrefixOperator.rule
-    , NoDebug.TodoOrToString.rule
     , NoExposingEverything.rule
     , QualifiedImports.rule
     , NoImportingEverything.rule []
@@ -92,11 +157,15 @@ rules =
     -- Persist.program is used by build/wire/src/ElmOs.elm, Wire's and Pieces' functions by
     -- the codecs, and UiSource by every view: tools/wire writes those uses. ModelTree's are
     -- for src/Generated/ModelTree.elm, which uses those of the types the Model has now.
-    -- Drawings is the pictures saved in Paint and the Vector editor, for code to use (or not),
-    -- and Drawing what its code and the code that draws them use. Nonempty and NonemptyArray
-    -- are kept whole, like a package, whichever of their functions are used.
-    , NoUnused.Exports.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Pieces.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawings.elm", "src/Drawing.elm" ]
-    , NoUnused.Modules.rule |> Review.Rule.ignoreErrorsForFiles [ "src/UiSource.elm", "src/Drawings.elm", "src/Nonempty.elm", "src/NonemptyArray.elm" ]
+    -- Drawing is what draws the pictures saved in Paint and the Vector editor, for code to use (or not). Nonempty and NonemptyArray
+    -- are kept whole, like a package, whichever of their functions are used. Rules is only used
+    -- by tools/rules, which isn't checked here.
+    , NoUnused.Exports.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Rules/" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Pieces.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawing.elm", "src/Inspect.elm" ]
+    , NoUnused.Modules.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Rules/" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/UiSource.elm", "src/Nonempty.elm", "src/NonemptyArray.elm" ]
     , NoUnused.Parameters.rule
         -- Unsafe.unreachable recurses on purpose, to crash with a stack overflow.
         |> Review.Rule.ignoreErrorsForFiles [ "src/Unsafe.elm" ]

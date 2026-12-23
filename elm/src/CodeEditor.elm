@@ -82,7 +82,7 @@ import Coord exposing (Coord)
 import Dict exposing (Dict)
 import ElmSyntax
 import Emoji
-import History.Diff
+import Git.Diff
 import Keyboard
 import Quantity exposing (Quantity)
 import Scroll
@@ -144,7 +144,7 @@ syncChanges key baseline model =
         let
             lines : List Int
             lines =
-                History.Diff.changedLines
+                Git.Diff.changedLines
                     (String.lines baseline)
                     -- The document's own lines: joining and splitting the text takes far longer.
                     (CodeEditor.Document.lines 0 (CodeEditor.Document.lineCount model.document) model.document
@@ -733,12 +733,12 @@ replaceAll style string model =
 -- SEARCHING
 
 
-{-| Mark where `needle` is (ignoring case) in the text, from now on, as the text changes
-too. "" marks nothing.
+{-| Mark where `needle` is in the text, compared as `options` say, from now on, as the text
+changes too. "" marks nothing.
 -}
-search : String -> Model -> Model
-search needle model =
-    { model | document = CodeEditor.Document.search needle model.document }
+search : CodeEditor.Document.SearchOptions -> String -> Model -> Model
+search options needle model =
+    { model | document = CodeEditor.Document.search options needle model.document }
 
 
 {-| Whether the box searches for something (see `search`).
@@ -752,7 +752,8 @@ isSearching model =
 -}
 sameSearch : Model -> Model -> Bool
 sameSearch a b =
-    CodeEditor.Document.needle a.document == CodeEditor.Document.needle b.document
+    (CodeEditor.Document.needle a.document == CodeEditor.Document.needle b.document)
+        && (CodeEditor.Document.searchOptions a.document == CodeEditor.Document.searchOptions b.document)
 
 
 matchCount : Model -> Int

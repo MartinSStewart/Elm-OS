@@ -1,7 +1,7 @@
 module Compiler.Parse.Module exposing
     ( fromByteString, fromByteStringRecovering
     , Module, Header, ProjectType(..), Effects(..)
-    , chompModule, chompImports, chompDecls
+    , chompModule, chompImports, chompDecls, checkParsed
     , isKernel
     )
 
@@ -55,7 +55,7 @@ reverse order, followed by the file's own imports in source order.
 
 # Parsers
 
-@docs chompModule, chompImports, chompDecls
+@docs chompModule, chompImports, chompDecls, checkParsed
 
 
 # Utilities
@@ -1038,7 +1038,7 @@ is `E.KernelImportAlias` for the first import of a kernel module written with
 -}
 fromByteString : ProjectType -> String -> Result E.Error Src.Module
 fromByteString projectType source =
-    fromModule projectType (P.fromByteStringWithRows (chompModule projectType) E.ModuleBadEnd source)
+    checkParsed projectType (P.fromByteStringWithRows (chompModule projectType) E.ModuleBadEnd source)
 
 
 {-| `fromByteString`, keeping the parts of declarations, and whole declarations, that
@@ -1051,11 +1051,14 @@ still parse.
 -}
 fromByteStringRecovering : ProjectType -> String -> Result E.Error Src.Module
 fromByteStringRecovering projectType source =
-    fromModule projectType (P.fromByteStringRecovering (chompModule projectType) E.ModuleBadEnd source)
+    checkParsed projectType (P.fromByteStringRecovering (chompModule projectType) E.ModuleBadEnd source)
 
 
-fromModule : ProjectType -> Result E.Module Module -> Result E.Error Src.Module
-fromModule projectType parsed =
+{-| The module as the type checker takes it, from what `chompModule` parsed, or what it can't
+be compiled for.
+-}
+checkParsed : ProjectType -> Result E.Module Module -> Result E.Error Src.Module
+checkParsed projectType parsed =
     case parsed of
         Ok modul ->
             checkKernelImports projectType modul

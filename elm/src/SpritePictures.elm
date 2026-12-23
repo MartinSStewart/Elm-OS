@@ -65,6 +65,21 @@ label name =
         Sprites.Solid ->
             "Solid"
 
+        Sprites.IconDrag ->
+            "Icon drag"
+
+        Sprites.IconUndo ->
+            "Icon undo"
+
+        Sprites.IconRedo ->
+            "Icon redo"
+
+        Sprites.IconCopy ->
+            "Icon copy"
+
+        Sprites.IconCut ->
+            "Icon cut"
+
 
 {-| A sprite at one UI scale: the 2x picture from scale 2 up.
 -}
