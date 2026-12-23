@@ -1,5 +1,5 @@
 diff --git a/src/FrontendExtra.elm b/src/FrontendExtra.elm
-index debd135c..54c9783f 100644
+index debd135c..9d3929e3 100644
 --- a/src/FrontendExtra.elm
 +++ b/src/FrontendExtra.elm
 @@ -4133,15 +4133,7 @@ changeUpdate localMsg local =
@@ -604,7 +604,7 @@ index debd135c..54c9783f 100644
  
                  Local_SetUserColor color ->
                      let
-@@ -5575,102 +5139,61 @@ changeUpdate localMsg local =
+@@ -5575,87 +5139,52 @@ changeUpdate localMsg local =
                      { local | localUser = { localUser | user = User.setColor color localUser.user } }
  
                  Local_AddCustomEmojisAndStickersToUser customEmojiIds stickerIds ->
@@ -707,50 +707,9 @@ index debd135c..54c9783f 100644
 +                    local
  
                  Local_RequestE2ee id ->
--                    LocalState.setDmE2ee
--                        id
--                        (DmChannel.E2eeRequestedBy ( local.localUser.session.userId, local.localUser.session.sessionIdHash ))
--                        local
-+                    local
- 
-                 Local_DeclineE2eeRequestAsInitiator id ->
--                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled Nothing) local
-+                    local
- 
-                 Local_DeclineE2eeRequest id ->
--                    LocalState.setDmE2ee
--                        id
--                        (DmChannel.E2eeDeclinedBy local.localUser.session.userId)
--                        local
-+                    local
- 
-                 Local_SendEncryptedEditMessage createdAt { otherUserId } threadRoute fileHashes content ->
-                     editEncryptedDmMessage
-@@ -5716,77 +5239,25 @@ changeUpdate localMsg local =
-                     }
- 
-                 Local_AcceptE2ee id time _ ->
--                    case SeqDict.get id.otherUserId local.dmChannels of
--                        Just dmChannel ->
--                            case dmChannel.e2ee of
--                                E2eeRequestedBy requestedBy ->
--                                    LocalState.setDmE2ee
--                                        id
--                                        (DmChannel.E2eeEnabled { enabledAt = time, requestedBy = requestedBy })
--                                        local
--
--                                E2eeDisabled _ ->
--                                    local
--
--                                E2eeDeclinedBy _ ->
--                                    local
--
--                                E2eeEnabled _ ->
--                                    local
--
--                        Nothing ->
--                            local
-+                    local
+                     LocalState.setDmE2ee
+@@ -5738,19 +5267,10 @@ changeUpdate localMsg local =
+                             local
  
                  Local_SetE2eeRisksAccepted isAccepted ->
 -                    let
@@ -770,30 +729,9 @@ index debd135c..54c9783f 100644
 +                    local
  
                  Local_EncryptOldMessages { otherUserId } messages ->
--                    { local
--                        | dmChannels =
--                            SeqDict.updateIfExists
--                                otherUserId
--                                (encryptOldMessages messages)
--                                local.dmChannels
--                    }
-+                    local
- 
-                 Local_DisableE2ee _ _ ->
-                     local
- 
-                 Local_DecryptOldMessages id time messages ->
--                    LocalState.setDmE2ee
--                        id
--                        (DmChannel.E2eeDisabled (Just ( local.localUser.session.userId, time )))
--                        { local
--                            | dmChannels =
--                                SeqDict.updateIfExists
--                                    id.otherUserId
--                                    (decryptOldMessages messages)
--                                    local.dmChannels
--                        }
-+                    local
+                     { local
+@@ -5777,16 +5297,7 @@ changeUpdate localMsg local =
+                         }
  
                  Local_SetPublicKey publicKey _ ->
 -                    let
@@ -810,7 +748,7 @@ index debd135c..54c9783f 100644
  
          ServerChange serverChange ->
              case serverChange of
-@@ -5897,313 +5368,49 @@ changeUpdate localMsg local =
+@@ -5897,352 +5408,76 @@ changeUpdate localMsg local =
                                  local
  
                  Server_Slack_SendMessage createdAt guildOrDmId threadRoute content attachedFiles maybeThreadStarter ->
@@ -893,11 +831,20 @@ index debd135c..54c9783f 100644
 -                                        localUser : LocalUser
 -                                        localUser =
 -                                            local.localUser
--
++                    local
+ 
 -                                        user : FrontendCurrentUser
 -                                        user =
 -                                            localUser.user
--
++                Server_NewChannel time guildId channelName channelDescription ->
++                    { local
++                        | guilds =
++                            SeqDict.updateIfExists
++                                guildId
++                                (LocalState.createChannelFrontend time local.localUser.session.userId channelName channelDescription)
++                                local.guilds
++                    }
+ 
 -                                        threadRouteNoReply : ThreadRoute
 -                                        threadRouteNoReply =
 -                                            case threadRouteWithRepliedTo of
@@ -918,16 +865,23 @@ index debd135c..54c9783f 100644
 -                                                ( UserSession.Viewing_DiscordChannel data, NoThread ) ->
 -                                                    if data.id.guildId == guildId && data.id.channelId == channelId then
 -                                                        DiscordGuildOrDmId (DiscordGuildOrDmId_Guild data.id) |> Just
-+                    local
- 
--                                                    else
--                                                        Nothing
-+                Server_NewChannel time guildId channelName channelDescription ->
++                Server_ImportedChannel guildId channelId channel ->
 +                    { local
 +                        | guilds =
 +                            SeqDict.updateIfExists
 +                                guildId
-+                                (LocalState.createChannelFrontend time local.localUser.session.userId channelName channelDescription)
++                                (\guild -> { guild | channels = SeqDict.insert channelId channel guild.channels })
++                                local.guilds
++                    }
+ 
+-                                                    else
+-                                                        Nothing
++                Server_EditChannel guildId channelId channelName channelDescription ->
++                    { local
++                        | guilds =
++                            SeqDict.updateIfExists
++                                guildId
++                                (LocalState.editChannel channelName channelDescription channelId)
 +                                local.guilds
 +                    }
  
@@ -946,21 +900,31 @@ index debd135c..54c9783f 100644
 -                                                                }
 -                                                            )
 -                                                            |> Just
-+                Server_ImportedChannel guildId channelId channel ->
++                Server_DeleteChannel guildId channelId ->
 +                    { local
 +                        | guilds =
 +                            SeqDict.updateIfExists
 +                                guildId
-+                                (\guild -> { guild | channels = SeqDict.insert channelId channel guild.channels })
++                                (LocalState.deleteChannelFrontend channelId)
 +                                local.guilds
 +                    }
  
 -                                                    else
 -                                                        Nothing
--
++                Server_EditGuildName guildId guildName ->
++                    { local
++                        | guilds =
++                            SeqDict.updateIfExists
++                                guildId
++                                (LocalState.editGuildName guildName)
++                                local.guilds
++                    }
+ 
 -                                                _ ->
 -                                                    Nothing
--
++                Server_DeleteGuild guildId ->
++                    { local | guilds = SeqDict.remove guildId local.guilds }
+ 
 -                                        ( currentlyViewing2, user2 ) =
 -                                            if LinkedAndOtherDiscordUsers.isLinkedUser currentUserId localUser.discordUsers then
 -                                                LocalState.ownMessageIsReadFrontend
@@ -1143,21 +1107,29 @@ index debd135c..54c9783f 100644
 -                                (LocalState.editChannel channelName channelDescription channelId)
 -                                local.guilds
 -                    }
-+                Server_EditChannel guildId channelId channelName channelDescription ->
-+                    { local
-+                        | guilds =
-+                            SeqDict.updateIfExists
-+                                guildId
-+                                (LocalState.editChannel channelName channelDescription channelId)
-+                                local.guilds
-+                    }
- 
-                 Server_DeleteChannel guildId channelId ->
-                     { local
-@@ -6227,22 +5434,10 @@ changeUpdate localMsg local =
-                     { local | guilds = SeqDict.remove guildId local.guilds }
- 
-                 Server_NewInviteLink time userId guildId inviteLinkId ->
+-
+-                Server_DeleteChannel guildId channelId ->
+-                    { local
+-                        | guilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.deleteChannelFrontend channelId)
+-                                local.guilds
+-                    }
+-
+-                Server_EditGuildName guildId guildName ->
+-                    { local
+-                        | guilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.editGuildName guildName)
+-                                local.guilds
+-                    }
+-
+-                Server_DeleteGuild guildId ->
+-                    { local | guilds = SeqDict.remove guildId local.guilds }
+-
+-                Server_NewInviteLink time userId guildId inviteLinkId ->
 -                    { local
 -                        | guilds =
 -                            SeqDict.updateIfExists
@@ -1165,6 +1137,7 @@ index debd135c..54c9783f 100644
 -                                (LocalState.addInvite inviteLinkId userId time)
 -                                local.guilds
 -                    }
++                Server_NewInviteLink time userId guildId inviteLinkId ->
 +                    local
  
                  Server_DeleteInviteLink guildId inviteLinkId ->
@@ -1179,7 +1152,7 @@ index debd135c..54c9783f 100644
  
                  Server_MemberJoined time userId guildId user ->
                      let
-@@ -6309,150 +5504,40 @@ changeUpdate localMsg local =
+@@ -6309,150 +5544,40 @@ changeUpdate localMsg local =
                      memberTyping time userId guildOrDmId threadRoute local
  
                  Server_DiscordGuildMemberTyping time userId guildId channelId threadRoute ->
@@ -1340,7 +1313,7 @@ index debd135c..54c9783f 100644
  
                  Server_SendEditMessage time userId guildOrDmId threadRoute newContent attachedFiles ->
                      case guildOrDmId of
-@@ -6498,48 +5583,10 @@ changeUpdate localMsg local =
+@@ -6498,48 +5623,10 @@ changeUpdate localMsg local =
                              }
  
                  Server_DiscordSendEditGuildMessage time editedBy guildId channelId threadRoute newContent attachedFiles ->
@@ -1391,7 +1364,7 @@ index debd135c..54c9783f 100644
  
                  Server_MemberEditTyping time userId guildOrDmId messageIndex ->
                      memberEditTyping time userId guildOrDmId messageIndex local
-@@ -6548,31 +5595,13 @@ changeUpdate localMsg local =
+@@ -6548,31 +5635,13 @@ changeUpdate localMsg local =
                      deleteMessage guildOrDmId messageIndex local
  
                  Server_DiscordDeleteGuildMessage guildId channelId threadRoute ->
@@ -1426,7 +1399,7 @@ index debd135c..54c9783f 100644
  
                  Server_SetName userId name ->
                      let
-@@ -6629,7 +5658,7 @@ changeUpdate localMsg local =
+@@ -6629,7 +5698,7 @@ changeUpdate localMsg local =
                      }
  
                  Server_PushNotificationsReset publicVapidKey ->
@@ -1435,7 +1408,7 @@ index debd135c..54c9783f 100644
  
                  Server_SetGuildNotificationLevel guildId notificationLevel ->
                      let
-@@ -6644,43 +5673,13 @@ changeUpdate localMsg local =
+@@ -6644,43 +5713,13 @@ changeUpdate localMsg local =
                      }
  
                  Server_SetDiscordGuildNotificationLevel guildId notificationLevel ->
@@ -1482,7 +1455,7 @@ index debd135c..54c9783f 100644
  
                  Server_NewSession sessionId session ->
                      { local | otherSessions = SeqDict.insert sessionId session local.otherSessions }
-@@ -6729,400 +5728,70 @@ changeUpdate localMsg local =
+@@ -6729,400 +5768,70 @@ changeUpdate localMsg local =
                      }
  
                  Server_TextEditor serverChange2 ->
@@ -1679,9 +1652,8 @@ index debd135c..54c9783f 100644
 -                        | localUser =
 -                            { localUser | discordUsers = LinkedAndOtherDiscordUsers.unlinkUser userId localUser.discordUsers }
 -                    }
-+                    local
- 
-                 Server_DiscordChannelCreated guildId channelId isForum channelName topic permissionOverwrites position parentId ->
+-
+-                Server_DiscordChannelCreated guildId channelId isForum channelName topic permissionOverwrites position parentId ->
 -                    { local
 -                        | discordGuilds =
 -                            SeqDict.updateIfExists
@@ -1729,9 +1701,8 @@ index debd135c..54c9783f 100644
 -                                )
 -                                local.discordGuilds
 -                    }
-+                    local
- 
-                 Server_DiscordDmChannelCreated channelId members ->
+-
+-                Server_DiscordDmChannelCreated channelId members ->
 -                    { local
 -                        | discordDmChannels =
 -                            SeqDict.update
@@ -1752,9 +1723,8 @@ index debd135c..54c9783f 100644
 -                                )
 -                                local.discordDmChannels
 -                    }
-+                    local
- 
-                 Server_DiscordDmChannelRecipientRemoved channelId removedUserId ->
+-
+-                Server_DiscordDmChannelRecipientRemoved channelId removedUserId ->
 -                    { local
 -                        | discordDmChannels =
 -                            SeqDict.update
@@ -1774,9 +1744,8 @@ index debd135c..54c9783f 100644
 -                                )
 -                                local.discordDmChannels
 -                    }
-+                    local
- 
-                 Server_DiscordNeedsAuthAgain userId ->
+-
+-                Server_DiscordNeedsAuthAgain userId ->
 -                    let
 -                        localUser =
 -                            local.localUser
@@ -1791,9 +1760,8 @@ index debd135c..54c9783f 100644
 -                                        localUser.discordUsers
 -                            }
 -                    }
-+                    local
- 
-                 Server_DiscordUserLoadingDataIsDone discordUserId result ->
+-
+-                Server_DiscordUserLoadingDataIsDone discordUserId result ->
 -                    let
 -                        localUser =
 -                            local.localUser
@@ -1818,10 +1786,13 @@ index debd135c..54c9783f 100644
 -                            in
 -                            if data.markEverythingAsViewed then
 -                                markDiscordDataAsViewed discordUserId local2
--
++                    local
+ 
 -                            else
 -                                local2
--
++                Server_DiscordChannelCreated guildId channelId isForum channelName topic permissionOverwrites position parentId ->
++                    local
+ 
 -                        Err time ->
 -                            { local
 -                                | localUser =
@@ -1833,10 +1804,14 @@ index debd135c..54c9783f 100644
 -                                                localUser.discordUsers
 -                                    }
 -                            }
--
++                Server_DiscordDmChannelCreated channelId members ->
++                    local
+ 
 -                Server_StartReloadingDiscordUser time discordUserId ->
 -                    startReloadingDiscordUser time discordUserId local
--
++                Server_DiscordDmChannelRecipientRemoved channelId removedUserId ->
++                    local
+ 
 -                Server_LoadingDiscordChannelChanged userIdToLoadWith maybeLoading ->
 -                    case local.adminData of
 -                        IsAdmin adminData ->
@@ -1847,12 +1822,15 @@ index debd135c..54c9783f 100644
 -                                            case maybeLoading of
 -                                                Just loading ->
 -                                                    SeqDict.insert userIdToLoadWith loading adminData.loadingDiscordChannels
--
++                Server_DiscordNeedsAuthAgain userId ->
++                    local
+ 
 -                                                Nothing ->
 -                                                    SeqDict.remove userIdToLoadWith adminData.loadingDiscordChannels
 -                                    }
 -                                        |> IsAdmin
 -                            }
++                Server_DiscordUserLoadingDataIsDone discordUserId result ->
 +                    local
  
 -                        IsAdminButDataNotLoaded ->
@@ -1907,7 +1885,7 @@ index debd135c..54c9783f 100644
  
                  Server_GotGuildMessageEmbed guildId channelId threadRouteWithMessage result ->
                      case LocalState.getGuildAndChannel { guildId = guildId, channelId = channelId } local of
-@@ -7183,430 +5852,115 @@ changeUpdate localMsg local =
+@@ -7183,391 +5892,97 @@ changeUpdate localMsg local =
                              local
  
                  Server_GotDiscordGuildMessageEmbed guildId channelId threadRouteWithMessage result ->
@@ -2329,53 +2307,8 @@ index debd135c..54c9783f 100644
 +                    local
  
                  Server_E2eeRequested id requestedBy ->
--                    LocalState.setDmE2ee id (DmChannel.E2eeRequestedBy requestedBy) local
-+                    local
- 
-                 Server_E2eeRequestCancelled id ->
--                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled Nothing) local
-+                    local
- 
-                 Server_E2eeRequestDeclined id declinedBy ->
--                    LocalState.setDmE2ee id (DmChannel.E2eeDeclinedBy declinedBy) local
-+                    local
- 
-                 Server_DisableE2ee disabledAt disabledBy id ->
--                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled (Just ( disabledBy, disabledAt ))) local
-+                    local
- 
-                 Server_SetPublicKey userId publicKey ->
--                    let
--                        localUser : LocalUser
--                        localUser =
--                            local.localUser
--                    in
--                    { local
--                        | localUser =
--                            { localUser
--                                | otherUsers =
--                                    SeqDict.updateIfExists
--                                        userId
--                                        (\otherUser -> { otherUser | publicKey = Just publicKey })
--                                        localUser.otherUsers
--                            }
--                    }
-+                    local
- 
-                 Server_E2eeAccepted id time ->
--                    LocalState.setDmE2ee
--                        id
--                        (DmChannel.E2eeEnabled
--                            { enabledAt = time
--                            , requestedBy = ( local.localUser.session.userId, local.localUser.session.sessionIdHash )
--                            }
--                        )
--                        local
-+                    local
- 
-                 Server_SendEncryptedMessage { senderId, sender, sentAt, id, fileHashes, content, threadRoute, repliedToData } ->
-                     handleServerSendDmMessage
-@@ -7636,27 +5990,7 @@ changeUpdate localMsg local =
+                     LocalState.setDmE2ee id (DmChannel.E2eeRequestedBy requestedBy) local
+@@ -7636,27 +6051,7 @@ changeUpdate localMsg local =
                          local
  
                  Server_DiscordAvatarsLoaded discordUserId discordUser ->
@@ -2404,7 +2337,7 @@ index debd135c..54c9783f 100644
  
  callStartedMessage : Time.Posix -> Id UserId -> Message ChannelMessageId (Id UserId) (Id ChannelId)
  callStartedMessage time startedBy =
-@@ -9585,7 +7919,7 @@ handlePressedArrowUpInEmptyInput model guildOrDmId threadRoute =
+@@ -9585,7 +7980,7 @@ handlePressedArrowUpInEmptyInput model guildOrDmId threadRoute =
  
                                                      EncryptedUserTextMessage_NoReply data ->
                                                          case
@@ -2413,7 +2346,7 @@ index debd135c..54c9783f 100644
                                                              , local.localUser.session.userId == data.createdBy
                                                              )
                                                          of
-@@ -10239,7 +8573,7 @@ fileDecryptedMessages decrypted loggedIn =
+@@ -10239,7 +8634,7 @@ fileDecryptedMessages decrypted loggedIn =
                                  | decryptedMessages =
                                      List.foldl
                                          (\( bytesHash, result ) dict -> SeqDict.insert bytesHash result dict)
@@ -2422,7 +2355,7 @@ index debd135c..54c9783f 100644
                                          decrypted
                              }
                      }
-@@ -10557,15 +8891,8 @@ loadedInitHelper startupData emojiData loginData loading =
+@@ -10557,15 +8952,8 @@ loadedInitHelper startupData emojiData loginData loading =
      )
  
  
@@ -2440,7 +2373,7 @@ index debd135c..54c9783f 100644
      { adminData =
          case loginData.adminData of
              IsAdminLoginData adminData ->
-@@ -10592,35 +8919,14 @@ loginDataToLocalState startupData decrypted peerToPeer encryptionBacklog emojiDa
+@@ -10592,35 +8980,14 @@ loginDataToLocalState startupData decrypted peerToPeer encryptionBacklog emojiDa
          , slackUsers = loginData.slackUsers
          , linkedSlackUsers = loginData.linkedSlackUsers
          , slackUsersNeedingAuth = loginData.slackUsersNeedingAuth

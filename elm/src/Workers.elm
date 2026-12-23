@@ -13,6 +13,7 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 
 -}
 
+import AesGcm
 import Bytes exposing (Bytes)
 import LargeData exposing (LargeData)
 import Lichess.Bot
@@ -32,6 +33,10 @@ type Job
     | DecodePicture Int (LargeData Bytes)
       -- A picture being saved (SavedPictures.elm), to decode and read what it says about itself.
     | StudyPicture (LargeData Bytes)
+      -- An encrypted picture (at-chat's end-to-end encrypted direct messages): AES-256-GCM
+      -- with this key, then decoded as DecodePicture does. (Named to come after SelfTest,
+      -- whose number host/protocol/examples.json holds.)
+    | UnlockPicture Int Bytes (LargeData Bytes)
       -- The computer's next move in a chess game. (Named to come last in the alphabet, as
       -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
     | WorkOutChessMove Lichess.Bot.Job
@@ -59,6 +64,14 @@ run job =
 
         StudyPicture body ->
             StudiedPicture (WebViewer.Picture.study (LargeData.get body))
+
+        UnlockPicture limit key body ->
+            case AesGcm.key key |> Maybe.andThen (\aes -> AesGcm.decrypt aes (LargeData.get body)) of
+                Just plain ->
+                    PictureDecoded (WebViewer.Picture.decode limit plain)
+
+                Nothing ->
+                    PictureDecoded (Err "This picture couldn't be decrypted.")
 
         WorkOutChessMove chess ->
             ChessMoved (Lichess.Bot.choose chess)

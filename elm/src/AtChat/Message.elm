@@ -43,6 +43,8 @@ module AtChat.Message exposing
     , seqDictCodec
     , threadRouteRepliedToMatches
     , threadRouteWithoutRepliedTo
+    , toDecrypted
+    , toEncrypted
     , toThreadRouteWithMaybeMessage
     , userJoined
     , userTextMessageFrontend
@@ -511,6 +513,71 @@ replyToMaybe repliedTo2 =
 
         RepliedToGame _ _ ->
             Nothing
+
+
+toDecrypted : MessageContent userId (Id ChannelId) -> Message messageId userId (Id ChannelId) -> Message messageId userId (Id ChannelId)
+toDecrypted content message =
+    case message of
+        EncryptedUserTextMessage data ->
+            UserTextMessage
+                { content = content
+                , createdAt = data.createdAt
+                , createdBy = data.createdBy
+                , reactions = data.reactions
+                , editedAt = data.editedAt
+                , repliedTo = data.repliedTo
+                , drawings = data.drawings
+                }
+
+        UserTextMessage _ ->
+            message
+
+        UserJoinedMessage _ _ _ _ ->
+            message
+
+        DeletedMessage _ ->
+            message
+
+        CallStarted _ ->
+            message
+
+        GameStarted _ ->
+            message
+
+
+toEncrypted :
+    SeqSet FileHash
+    -> EncryptedData (MessageContent userId (Id ChannelId))
+    -> Message messageId userId channelId
+    -> Message messageId userId channelId
+toEncrypted fileHashes encryptedData message =
+    case message of
+        UserTextMessage data ->
+            EncryptedUserTextMessage
+                { content = encryptedData
+                , fileHashes = fileHashes
+                , createdAt = data.createdAt
+                , createdBy = data.createdBy
+                , reactions = data.reactions
+                , editedAt = data.editedAt
+                , repliedTo = data.repliedTo
+                , drawings = data.drawings
+                }
+
+        EncryptedUserTextMessage _ ->
+            message
+
+        UserJoinedMessage _ _ _ _ ->
+            message
+
+        DeletedMessage _ ->
+            message
+
+        CallStarted _ ->
+            message
+
+        GameStarted _ ->
+            message
 
 
 type alias MessageContent userId channelId =

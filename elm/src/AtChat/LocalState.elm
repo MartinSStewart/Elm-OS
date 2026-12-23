@@ -95,6 +95,7 @@ module AtChat.LocalState exposing
     , removeReactionEmojiFrontend
     , removeReactionEmojiFrontendHelper
     , repliedToUserIdFrontend
+    , setDmE2ee
     , threadMentionName
     , threadName
     , updateChannel
@@ -121,7 +122,7 @@ import AtChat.Encryption as Encryption exposing (BytesHash, EncryptedData)
 import AtChat.FileStatus as FileStatus exposing (BackendFileData, FileHash, PeerToPeerId)
 import AtChat.Game as Game
 import AtChat.GuildName as GuildName exposing (GuildName)
-import AtChat.Id as Id exposing (AnyGuildOrDmId(..), ChannelId, ChannelMessageId, CustomEmojiId, GamePublicId, GuildId, GuildOrDmId(..), Id, InviteLinkId, StickerId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), ThreadRouteWithMessage(..), UserId, Viewing_ChannelId)
+import AtChat.Id as Id exposing (AnyGuildOrDmId(..), ChannelId, ChannelMessageId, CustomEmojiId, GamePublicId, GuildId, GuildOrDmId(..), Id, InviteLinkId, StickerId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), ThreadRouteWithMessage(..), UserId, Viewing_ChannelId, Viewing_DmId)
 import AtChat.IdArray as IdArray exposing (IdArray)
 import AtChat.List.Nonempty exposing (Nonempty)
 import AtChat.Log as Log exposing (Log)
@@ -339,6 +340,31 @@ type alias DiscordFrontendChannel =
     , permissionOverwrites : List Discord.Overwrite
     , position : Int
     , parentId : Maybe (Discord.Id Discord.ChannelId)
+    }
+
+
+setDmE2ee : Viewing_DmId -> DmChannel.E2eeStatus -> LocalState -> LocalState
+setDmE2ee { otherUserId } e2ee local =
+    let
+        emptyDmChannel : FrontendDmChannel
+        emptyDmChannel =
+            DmChannel.frontendInit
+    in
+    { local
+        | dmChannels =
+            SeqDict.update
+                otherUserId
+                (\maybeDmChannel ->
+                    (case maybeDmChannel of
+                        Just dmChannel ->
+                            { dmChannel | e2ee = e2ee }
+
+                        Nothing ->
+                            { emptyDmChannel | e2ee = e2ee }
+                    )
+                        |> Just
+                )
+                local.dmChannels
     }
 
 

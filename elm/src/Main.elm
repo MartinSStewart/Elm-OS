@@ -7456,8 +7456,16 @@ atChatRequest request =
         AtChat.FetchPicture number url ->
             httpGet (AtChatPictureRequest number) url
 
-        AtChat.DecodePicture number body ->
-            Async.run (asyncRequestIdToString (AtChatJob number)) (Workers.DecodePicture AtChat.picturePixels body)
+        AtChat.DecodePicture number maybeKey body ->
+            Async.run
+                (asyncRequestIdToString (AtChatJob number))
+                (case maybeKey of
+                    Just key ->
+                        Workers.UnlockPicture AtChat.picturePixels key body
+
+                    Nothing ->
+                        Workers.DecodePicture AtChat.picturePixels body
+                )
 
 
 {-| What the OS needs of an app: its name, the sizes its window can be, and a view that takes the

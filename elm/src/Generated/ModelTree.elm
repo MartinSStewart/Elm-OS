@@ -1012,7 +1012,7 @@ field_AtChat_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | ivCounter = x })) value.ivCounter
 
         21 ->
-            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "key", \() -> ModelTree.maybe ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | key = x1 })) value1.key ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pictureCounter = x })) value.pictureCounter
@@ -2097,6 +2097,18 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.PrivateKeyButton ->
             ModelTree.variant "PrivateKeyButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
+        AtChat.Types.AcceptE2eeButton ->
+            ModelTree.variant "AcceptE2eeButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.DeclineE2eeButton ->
+            ModelTree.variant "DeclineE2eeButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.CancelE2eeButton ->
+            ModelTree.variant "CancelE2eeButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.RequestE2eeButton ->
+            ModelTree.variant "RequestE2eeButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
 
 args_AtChat_Types_UiId put value i =
     case value of
@@ -2212,6 +2224,18 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.PrivateKeyButton ->
             ModelTree.noChild i
 
+        AtChat.Types.AcceptE2eeButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.DeclineE2eeButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.CancelE2eeButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.RequestE2eeButton ->
+            ModelTree.noChild i
+
 
 names_AtChat_Types_UiId =
     [ "EmailInput"
@@ -2233,6 +2257,10 @@ names_AtChat_Types_UiId =
     , "SearchInput"
     , "PrivateKeyInput"
     , "PrivateKeyButton"
+    , "AcceptE2eeButton"
+    , "DeclineE2eeButton"
+    , "CancelE2eeButton"
+    , "RequestE2eeButton"
     ]
 
 
@@ -2292,8 +2320,20 @@ choose_AtChat_Types_UiId put i =
         17 ->
             ModelTree.apply put AtChat.Types.PrivateKeyInput
 
-        _ ->
+        18 ->
             ModelTree.apply put AtChat.Types.PrivateKeyButton
+
+        19 ->
+            ModelTree.apply put AtChat.Types.AcceptE2eeButton
+
+        20 ->
+            ModelTree.apply put AtChat.Types.DeclineE2eeButton
+
+        21 ->
+            ModelTree.apply put AtChat.Types.CancelE2eeButton
+
+        _ ->
+            ModelTree.apply put AtChat.Types.RequestE2eeButton
 
 
 tree_AtChat_Url_Protocol put value =
@@ -15234,6 +15274,9 @@ tree_Workers_Job put value =
         Workers.StudyPicture _ ->
             ModelTree.variant "StudyPicture" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.UnlockPicture _ _ _ ->
+            ModelTree.variant "UnlockPicture" 3 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
         Workers.WorkOutChessMove _ ->
             ModelTree.variant "WorkOutChessMove" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
@@ -15256,6 +15299,17 @@ args_Workers_Job put value i =
 
         Workers.StudyPicture a0 ->
             ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.StudyPicture new))) a0
+
+        Workers.UnlockPicture a0 a1 a2 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Workers.UnlockPicture new a1 a2))) a0
+
+                1 ->
+                    ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.UnlockPicture a0 new a2))) a1
+
+                _ ->
+                    ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.UnlockPicture a0 a1 new))) a2
 
         Workers.WorkOutChessMove a0 ->
             tree_Lichess_Bot_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.WorkOutChessMove new))) a0

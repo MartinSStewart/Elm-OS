@@ -40,3 +40,8 @@ type UiId
       -- Where the private key of an encrypted direct message is typed, and its button.
     | PrivateKeyInput
     | PrivateKeyButton
+      -- An encryption request's buttons: accept or decline the other person's, cancel one's own.
+    | AcceptE2eeButton
+    | DeclineE2eeButton
+    | CancelE2eeButton
+    | RequestE2eeButton

@@ -4,12 +4,14 @@ module AtChat.FrontendExtra exposing
     , addReactionEmoji
     , addRepliedToData
     , changeUpdate
+    , decryptOldMessages
     , deleteMessage
     , discordDmMemberTyping
     , discordGuildMemberTyping
     , discordViewMessages
     , editEncryptedDmMessage
     , editMessage
+    , encryptOldMessages
     , frontendDmChannel
     , guildSendMessage
     , handleServerSendDmMessage
@@ -26,7 +28,7 @@ module AtChat.FrontendExtra exposing
     )
 
 import AtChat.Discord as Discord
-import AtChat.DmChannel as DmChannel exposing (FrontendDmChannel)
+import AtChat.DmChannel as DmChannel exposing (E2eeStatus(..), FrontendDmChannel)
 import AtChat.Effect.Time as Time
 import AtChat.Emoji as Emoji exposing (EmojiOrCustomEmoji)
 import AtChat.Encryption as Encryption exposing (EncryptedData)
@@ -1212,13 +1214,19 @@ changeUpdate localMsg local =
                     local
 
                 Local_RequestE2ee id ->
-                    local
+                    LocalState.setDmE2ee
+                        id
+                        (DmChannel.E2eeRequestedBy ( local.localUser.session.userId, local.localUser.session.sessionIdHash ))
+                        local
 
                 Local_DeclineE2eeRequestAsInitiator id ->
-                    local
+                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled Nothing) local
 
                 Local_DeclineE2eeRequest id ->
-                    local
+                    LocalState.setDmE2ee
+                        id
+                        (DmChannel.E2eeDeclinedBy local.localUser.session.userId)
+                        local
 
                 Local_SendEncryptedEditMessage createdAt { otherUserId } threadRoute fileHashes content ->
                     editEncryptedDmMessage
@@ -1264,7 +1272,26 @@ changeUpdate localMsg local =
                     }
 
                 Local_AcceptE2ee id time _ ->
-                    local
+                    case SeqDict.get id.otherUserId local.dmChannels of
+                        Just dmChannel ->
+                            case dmChannel.e2ee of
+                                E2eeRequestedBy requestedBy ->
+                                    LocalState.setDmE2ee
+                                        id
+                                        (DmChannel.E2eeEnabled { enabledAt = time, requestedBy = requestedBy })
+                                        local
+
+                                E2eeDisabled _ ->
+                                    local
+
+                                E2eeDeclinedBy _ ->
+                                    local
+
+                                E2eeEnabled _ ->
+                                    local
+
+                        Nothing ->
+                            local
 
                 Local_SetE2eeRisksAccepted isAccepted ->
                     local
@@ -1273,13 +1300,28 @@ changeUpdate localMsg local =
                     local
 
                 Local_EncryptOldMessages { otherUserId } messages ->
-                    local
+                    { local
+                        | dmChannels =
+                            SeqDict.updateIfExists
+                                otherUserId
+                                (encryptOldMessages messages)
+                                local.dmChannels
+                    }
 
                 Local_DisableE2ee _ _ ->
                     local
 
                 Local_DecryptOldMessages id time messages ->
-                    local
+                    LocalState.setDmE2ee
+                        id
+                        (DmChannel.E2eeDisabled (Just ( local.localUser.session.userId, time )))
+                        { local
+                            | dmChannels =
+                                SeqDict.updateIfExists
+                                    id.otherUserId
+                                    (decryptOldMessages messages)
+                                    local.dmChannels
+                        }
 
                 Local_SetPublicKey publicKey _ ->
                     local
@@ -1970,22 +2012,43 @@ changeUpdate localMsg local =
                     local
 
                 Server_E2eeRequested id requestedBy ->
-                    local
+                    LocalState.setDmE2ee id (DmChannel.E2eeRequestedBy requestedBy) local
 
                 Server_E2eeRequestCancelled id ->
-                    local
+                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled Nothing) local
 
                 Server_E2eeRequestDeclined id declinedBy ->
-                    local
+                    LocalState.setDmE2ee id (DmChannel.E2eeDeclinedBy declinedBy) local
 
                 Server_DisableE2ee disabledAt disabledBy id ->
-                    local
+                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled (Just ( disabledBy, disabledAt ))) local
 
                 Server_SetPublicKey userId publicKey ->
-                    local
+                    let
+                        localUser : LocalUser
+                        localUser =
+                            local.localUser
+                    in
+                    { local
+                        | localUser =
+                            { localUser
+                                | otherUsers =
+                                    SeqDict.updateIfExists
+                                        userId
+                                        (\otherUser -> { otherUser | publicKey = Just publicKey })
+                                        localUser.otherUsers
+                            }
+                    }
 
                 Server_E2eeAccepted id time ->
-                    local
+                    LocalState.setDmE2ee
+                        id
+                        (DmChannel.E2eeEnabled
+                            { enabledAt = time
+                            , requestedBy = ( local.localUser.session.userId, local.localUser.session.sessionIdHash )
+                            }
+                        )
+                        local
 
                 Server_SendEncryptedMessage { senderId, sender, sentAt, id, fileHashes, content, threadRoute, repliedToData } ->
                     handleServerSendDmMessage
@@ -2608,6 +2671,82 @@ editEncryptedDmMessage editedAt editedBy otherUserId threadRoute fileHashes cont
 
         Nothing ->
             local
+
+
+decryptOldMessages :
+    List ( ThreadRouteWithMessage, MessageContent (Id UserId) (Id ChannelId) )
+    -> FrontendDmChannel
+    -> FrontendDmChannel
+decryptOldMessages messages dmChannel =
+    List.foldl
+        (\( threadRoute, content ) channel ->
+            case threadRoute of
+                NoThreadWithMessage messageId ->
+                    { channel
+                        | messages =
+                            MessageArray.updateIfExists
+                                messageId
+                                (Message.toDecrypted content)
+                                channel.messages
+                    }
+
+                ViewThreadWithMessage threadId messageId ->
+                    { channel
+                        | threads =
+                            SeqDict.updateIfExists
+                                threadId
+                                (\thread ->
+                                    { thread
+                                        | messages =
+                                            MessageArray.updateIfExists
+                                                messageId
+                                                (Message.toDecrypted content)
+                                                thread.messages
+                                    }
+                                )
+                                channel.threads
+                    }
+        )
+        dmChannel
+        messages
+
+
+encryptOldMessages :
+    List ( ThreadRouteWithMessage, SeqSet FileHash, EncryptedData (MessageContent (Id UserId) (Id ChannelId)) )
+    -> FrontendDmChannel
+    -> FrontendDmChannel
+encryptOldMessages messages dmChannel =
+    List.foldl
+        (\( threadRoute, fileHashes, encryptedData ) channel ->
+            case threadRoute of
+                NoThreadWithMessage messageId ->
+                    { channel
+                        | messages =
+                            MessageArray.updateIfExists
+                                messageId
+                                (Message.toEncrypted fileHashes encryptedData)
+                                channel.messages
+                    }
+
+                ViewThreadWithMessage threadId messageId ->
+                    { channel
+                        | threads =
+                            SeqDict.updateIfExists
+                                threadId
+                                (\thread ->
+                                    { thread
+                                        | messages =
+                                            MessageArray.updateIfExists
+                                                messageId
+                                                (Message.toEncrypted fileHashes encryptedData)
+                                                thread.messages
+                                    }
+                                )
+                                channel.threads
+                    }
+        )
+        dmChannel
+        messages
 
 
 frontendDmChannel : Viewing_DmId -> LocalState -> FrontendDmChannel

@@ -148,7 +148,7 @@ type alias Model =
       ivCounter : Int
     , -- The attached pictures of the conversation that is open, and the servers' icons, by
       -- their addresses.
-      pictures : SeqDict String { number : Int, state : PictureState }
+      pictures : SeqDict String { number : Int, state : PictureState, key : Maybe Bytes }
     , pictureCounter : Int
     }
 
@@ -225,7 +225,8 @@ type alias Actions =
 -}
 type Request
     = FetchPicture Int String
-    | DecodePicture Int (LargeData Bytes)
+    | -- The key is an encrypted file's: the worker decrypts it first.
+      DecodePicture Int (Maybe Bytes) (LargeData Bytes)
 
 
 {-| How the conversation's viewport moves after a change. The model before the change is
@@ -745,6 +746,7 @@ updateFromBackend toFrontend model =
                       }
                     , hostAndScroll (scrollAfterResponse model localChange) []
                     )
+                        |> andThen (encryptOldMessages localChange)
 
                 CheckingLogin ->
                     ( model, NoOutMsg )
@@ -1889,6 +1891,121 @@ withE2ee ( model, outMsg ) =
             ( model, outMsg )
 
 
+{-| Once this account accepts encryption, the server hands back the conversation's messages
+written so far, for the website to encrypt and send back: this does the same.
+-}
+encryptOldMessages : AtChat.Protocol.LocalChange -> Model -> ( Model, OutMsg )
+encryptOldMessages localChange model =
+    case model.state of
+        LoggedIn data ->
+            case localChange of
+                AtChat.Protocol.Local_AcceptE2ee _ _ (AtChat.UserSession.FilledInByBackend conversations) ->
+                    let
+                        local : AtChat.LocalState.LocalState
+                        local =
+                            AtChat.Local.model data.local
+
+                        encryptConversation :
+                            ( AtChat.Id.Viewing_DmId, AtChat.Protocol.ChannelDataToEncrypt )
+                            -> ( Model, List Effect )
+                            -> ( Model, List Effect )
+                        encryptConversation ( dmId, conversation ) ( model1, effects ) =
+                            case dmKey local dmId.otherUserId model1 of
+                                Just key ->
+                                    let
+                                        messages : List ( AtChat.Id.ThreadRouteWithMessage, Content )
+                                        messages =
+                                            List.map (\( messageId, content ) -> ( AtChat.Id.NoThreadWithMessage messageId, content )) (SeqDict.toList conversation.channel)
+                                                ++ List.concatMap
+                                                    (\( threadId, thread ) ->
+                                                        List.map (\( messageId, content ) -> ( AtChat.Id.ViewThreadWithMessage threadId messageId, content )) (SeqDict.toList thread)
+                                                    )
+                                                    (SeqDict.toList conversation.threads)
+
+                                        ( encrypted, model2 ) =
+                                            List.foldl
+                                                (\( route, content ) ( list, model3 ) ->
+                                                    let
+                                                        ( iv, model4 ) =
+                                                            nextIv model3
+                                                    in
+                                                    ( ( route
+                                                      , fileHashes content
+                                                      , encryptWith key iv (AtChat.Serialize.encodeToBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec content)
+                                                      )
+                                                        :: list
+                                                    , model4
+                                                    )
+                                                )
+                                                ( [], model1 )
+                                                messages
+
+                                        ( model5, newEffects ) =
+                                            case model2.state of
+                                                LoggedIn data2 ->
+                                                    changeLocally (Time.millisToPosix model2.now) (AtChat.Protocol.Local_EncryptOldMessages dmId (List.reverse encrypted)) data2 model2
+
+                                                CheckingLogin ->
+                                                    ( model2, [] )
+
+                                                LoginForm _ ->
+                                                    ( model2, [] )
+                                    in
+                                    ( model5, effects ++ newEffects )
+
+                                Nothing ->
+                                    ( model1, effects )
+                    in
+                    SeqDict.toList conversations
+                        |> List.foldl encryptConversation ( model, [] )
+                        |> Tuple.mapSecond host
+
+                _ ->
+                    ( model, NoOutMsg )
+
+        CheckingLogin ->
+            ( model, NoOutMsg )
+
+        LoginForm _ ->
+            ( model, NoOutMsg )
+
+
+fileHashes : Content -> SeqSet AtChat.FileStatus.FileHash
+fileHashes content =
+    SeqDict.values content.attachedFiles
+        |> List.filterMap
+            (\attachment ->
+                case attachment of
+                    AtChat.FileStatus.Stored file ->
+                        Just file.fileHash
+
+                    AtChat.FileStatus.PeerToPeer _ ->
+                        Nothing
+            )
+        |> SeqSet.fromList
+
+
+{-| Accepting, declining or cancelling the open direct message's encryption request.
+-}
+e2eeChange : (AtChat.Id.Viewing_DmId -> AtChat.Protocol.LocalChange) -> Model -> ( Model, OutMsg )
+e2eeChange change model =
+    case model.state of
+        LoggedIn data ->
+            case opened data |> Maybe.andThen openDm of
+                Just otherUserId ->
+                    changeLocally (Time.millisToPosix model.now) (change { otherUserId = otherUserId }) data { model | privateKeyError = Nothing }
+                        |> Tuple.mapSecond host
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        CheckingLogin ->
+            ( model, NoOutMsg )
+
+        LoginForm _ ->
+            ( model, NoOutMsg )
+
+
 {-| 12 bytes no other message of this key has had: an HMAC of this app's counter under this
 connection's random id (GCM needs an IV used once, not a secret one).
 -}
@@ -2031,7 +2148,7 @@ picturePixels =
 file number, and the addresses of the files to open in the web viewer.
 -}
 type alias AttachedFile =
-    { fileId : Int, name : String, size : Int, pictureUrl : Maybe String, url : Maybe String }
+    { fileId : Int, name : String, size : Int, pictureUrl : Maybe String, pictureKey : Maybe Bytes, url : Maybe String }
 
 
 attachedFiles : AtChat.Message.Message messageId userId channelId -> List AttachedFile
@@ -2077,14 +2194,28 @@ attachedFiles message =
                                         , name = AtChat.FileName.toString file.fileName
                                         , size = file.fileSize
                                         , pictureUrl = picture
+                                        , pictureKey = Nothing
                                         , url = Just url
                                         }
 
-                                    AtChat.FileStatus.IsEncrypted _ _ ->
+                                    AtChat.FileStatus.IsEncrypted (AtChat.FileStatus.AesPrivateKey key) thumbnail ->
+                                        -- Its ciphertext, as at-chat's service worker fetches it: the
+                                        -- browser's thumbnail if it made one, else the whole file.
                                         { fileId = AtChat.Id.toInt fileId
                                         , name = AtChat.FileName.toString file.fileName
                                         , size = file.fileSize
-                                        , pictureUrl = Nothing
+                                        , pictureUrl =
+                                            if AtChat.FileStatus.contentTypeType file.contentType == AtChat.FileStatus.Image then
+                                                case thumbnail of
+                                                    AtChat.FileStatus.HasEncryptedThumbnail ->
+                                                        Just ("https://at-chat.app/file/t/" ++ AtChat.FileStatus.fileHashToString file.fileHash)
+
+                                                    AtChat.FileStatus.NoEncryptedThumbnail ->
+                                                        Just ("https://at-chat.app/file/136/" ++ AtChat.FileStatus.fileHashToString file.fileHash)
+
+                                            else
+                                                Nothing
+                                        , pictureKey = Just key
                                         , url = Nothing
                                         }
 
@@ -2093,6 +2224,7 @@ attachedFiles message =
                                 , name = AtChat.FileName.toString file.fileName
                                 , size = file.fileSize
                                 , pictureUrl = Nothing
+                                , pictureKey = Nothing
                                 , url = Nothing
                                 }
                     )
@@ -2101,19 +2233,24 @@ attachedFiles message =
             []
 
 
-wantedPictures : Model -> List String
+wantedPictures : Model -> List ( String, Maybe Bytes )
 wantedPictures model =
     case model.state of
         LoggedIn data ->
             let
-                fromConversation : Conversation messageId -> List String
+                pictures : AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId) -> List ( String, Maybe Bytes )
+                pictures message =
+                    attachedFiles (readable model.decrypted message)
+                        |> List.filterMap (\file -> Maybe.map (\url -> ( url, file.pictureKey )) file.pictureUrl)
+
+                fromConversation : Conversation messageId -> List ( String, Maybe Bytes )
                 fromConversation conversation =
                     AtChat.MessageArray.toList conversation.messages
-                        |> List.concatMap (\( _, message ) -> attachedFiles (readable model.decrypted message) |> List.filterMap .pictureUrl)
+                        |> List.concatMap (\( _, message ) -> pictures message)
 
-                icons : List String
+                icons : List ( String, Maybe Bytes )
                 icons =
-                    SeqDict.values (AtChat.Local.model data.local).guilds |> List.filterMap (\guild -> Maybe.map guildIconUrl guild.icon)
+                    SeqDict.values (AtChat.Local.model data.local).guilds |> List.filterMap (\guild -> Maybe.map (\icon -> ( guildIconUrl icon, Nothing )) guild.icon)
             in
             icons
                 ++ (case opened data of
@@ -2121,7 +2258,7 @@ wantedPictures model =
                             fromConversation conversation
 
                         Just (OpenThread _ root conversation) ->
-                            (Maybe.map (\{ message } -> attachedFiles message) root |> Maybe.withDefault [] |> List.filterMap .pictureUrl)
+                            (Maybe.map (\{ message } -> pictures message) root |> Maybe.withDefault [])
                                 ++ fromConversation conversation
 
                         Nothing ->
@@ -2140,25 +2277,28 @@ wantedPictures model =
 withPictures : ( Model, OutMsg ) -> ( Model, OutMsg )
 withPictures ( model, outMsg ) =
     let
-        wanted : List String
+        wanted : SeqDict String (Maybe Bytes)
         wanted =
-            wantedPictures model
+            SeqDict.fromList (wantedPictures model)
 
-        kept : SeqDict String { number : Int, state : PictureState }
+        kept : SeqDict String { number : Int, state : PictureState, key : Maybe Bytes }
         kept =
-            SeqDict.filter (\url _ -> List.member url wanted) model.pictures
+            SeqDict.filter (\url _ -> SeqDict.member url wanted) model.pictures
 
-        new : List String
+        new : List ( String, Maybe Bytes )
         new =
-            List.filter (\url -> not (SeqDict.member url kept)) wanted |> SeqSet.fromList |> SeqSet.toList
+            SeqDict.toList wanted |> List.filter (\( url, _ ) -> not (SeqDict.member url kept))
 
         numbered : List ( String, Int )
         numbered =
-            List.indexedMap (\index url -> ( url, model.pictureCounter + index )) new
+            List.indexedMap (\index ( url, _ ) -> ( url, model.pictureCounter + index )) new
     in
     ( { model
         | pictures =
-            List.foldl (\( url, number ) -> SeqDict.insert url { number = number, state = PictureLoading }) kept numbered
+            List.foldl
+                (\( url, number ) -> SeqDict.insert url { number = number, state = PictureLoading, key = SeqDict.get url wanted |> Maybe.andThen identity })
+                kept
+                numbered
         , pictureCounter = model.pictureCounter + List.length new
       }
     , case numbered of
@@ -2170,22 +2310,27 @@ withPictures ( model, outMsg ) =
     )
 
 
-pictureNumbered : Int -> Model -> Maybe String
+pictureNumbered : Int -> Model -> Maybe { number : Int, state : PictureState, key : Maybe Bytes }
 pictureNumbered number model =
-    SeqDict.toList model.pictures
-        |> List.filter (\( _, picture ) -> picture.number == number)
+    SeqDict.values model.pictures
+        |> List.filter (\picture -> picture.number == number)
         |> List.head
-        |> Maybe.map Tuple.first
 
 
 setPicture : Int -> PictureState -> Model -> Model
 setPicture number state model =
-    case pictureNumbered number model of
-        Just url ->
-            { model | pictures = SeqDict.insert url { number = number, state = state } model.pictures }
+    { model
+        | pictures =
+            SeqDict.map
+                (\_ picture ->
+                    if picture.number == number then
+                        { picture | state = state }
 
-        Nothing ->
-            model
+                    else
+                        picture
+                )
+                model.pictures
+    }
 
 
 {-| The answer to a `FetchPicture`.
@@ -2194,11 +2339,16 @@ gotPictureResponse : Int -> Result Effect.HttpError Effect.HttpResponse -> Model
 gotPictureResponse number result model =
     case result of
         Ok response ->
-            if response.status >= 200 && response.status < 300 && pictureNumbered number model /= Nothing then
-                ( model, Do { noActions | requests = [ DecodePicture number response.body ] } )
+            case pictureNumbered number model of
+                Just picture ->
+                    if response.status >= 200 && response.status < 300 then
+                        ( model, Do { noActions | requests = [ DecodePicture number picture.key response.body ] } )
 
-            else
-                ( setPicture number PictureFailed model, NoOutMsg )
+                    else
+                        ( setPicture number PictureFailed model, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
 
         Err _ ->
             ( setPicture number PictureFailed model, NoOutMsg )
@@ -2516,6 +2666,22 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.PrivateKeyInput ->
             ( model, NoOutMsg )
 
+        AtChat.Types.AcceptE2eeButton ->
+            if model.privateKey == Nothing then
+                ( { model | privateKeyError = Just "Enter your private key first." }, NoOutMsg )
+
+            else
+                e2eeChange (\dmId -> AtChat.Protocol.Local_AcceptE2ee dmId (Time.millisToPosix model.now) AtChat.UserSession.EmptyPlaceholder) model
+
+        AtChat.Types.DeclineE2eeButton ->
+            e2eeChange AtChat.Protocol.Local_DeclineE2eeRequest model
+
+        AtChat.Types.CancelE2eeButton ->
+            e2eeChange AtChat.Protocol.Local_DeclineE2eeRequestAsInitiator model
+
+        AtChat.Types.RequestE2eeButton ->
+            e2eeChange AtChat.Protocol.Local_RequestE2ee model
+
         AtChat.Types.PrivateKeyButton ->
             case model.state of
                 LoggedIn data ->
@@ -2621,6 +2787,18 @@ onTextInput event id text model =
             ( { model | privateKeyDraft = text }, NoOutMsg )
 
         AtChat.Types.PrivateKeyButton ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.AcceptE2eeButton ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.DeclineE2eeButton ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.CancelE2eeButton ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.RequestE2eeButton ->
             ( model, NoOutMsg )
 
         AtChat.Types.SubmitButton ->
@@ -3431,6 +3609,24 @@ e2eeLines width local open model =
         line color text =
             wrapped width color text
 
+        -- Only when both people have a key (the website's private key setting).
+        requestButton : List (Ui.Element UiId)
+        requestButton =
+            case Maybe.map2 Tuple.pair model.privateKey (open |> Maybe.andThen openDm |> Maybe.andThen (\otherUserId -> SeqDict.get otherUserId (AtChat.User.allUsers local.localUser)) |> Maybe.andThen .publicKey) of
+                Just _ ->
+                    Ui.button { id = UiId.AtChat AtChat.Types.RequestE2eeButton, pad = Ui.padXY 6 0 } (Ui.text "Ask to encrypt this conversation") :: error
+
+                Nothing ->
+                    []
+
+        keyBox : Ui.Element UiId
+        keyBox =
+            Ui.row
+                gap
+                [ Ui.textInput { id = UiId.AtChat AtChat.Types.PrivateKeyInput, style = privateKeyInputStyle, isValid = True }
+                , Ui.button { id = UiId.AtChat AtChat.Types.PrivateKeyButton, pad = Ui.padXY 6 0 } (Ui.text "Use key")
+                ]
+
         error : List (Ui.Element UiId)
         error =
             case model.privateKeyError of
@@ -3446,28 +3642,45 @@ e2eeLines width local open model =
                 Just (AtChat.DmChannel.E2eeEnabled _) ->
                     if model.privateKey == Nothing then
                         line Color.dimTextColor "This conversation is end-to-end encrypted. To read and write in it, enter your private key (the website shows it under encryption):"
-                            :: Ui.row
-                                gap
-                                [ Ui.textInput { id = UiId.AtChat AtChat.Types.PrivateKeyInput, style = privateKeyInputStyle, isValid = True }
-                                , Ui.button { id = UiId.AtChat AtChat.Types.PrivateKeyButton, pad = Ui.padXY 6 0 } (Ui.text "Use key")
-                                ]
+                            :: keyBox
                             :: error
 
                     else
                         error
 
                 Just (AtChat.DmChannel.E2eeRequestedBy ( userId, _ )) ->
-                    if userId == local.localUser.session.userId then
-                        [ line Color.dimTextColor ("Waiting for " ++ userName local otherUserId ++ " to accept end-to-end encryption.") ]
+                    -- In the conversation with oneself, one's own request is accepted as at-chat does.
+                    if userId == local.localUser.session.userId && otherUserId /= userId then
+                        line Color.dimTextColor ("Waiting for " ++ userName local otherUserId ++ " to accept end-to-end encryption.")
+                            :: Ui.button { id = UiId.AtChat AtChat.Types.CancelE2eeButton, pad = Ui.padXY 6 0 } (Ui.text "Cancel the request")
+                            :: error
 
                     else
-                        [ line Color.dimTextColor (userName local userId ++ " asked to turn on end-to-end encryption. Accept it on the website for now.") ]
+                        line Color.dimTextColor (userName local userId ++ " asked to turn on end-to-end encryption.")
+                            :: (if model.privateKey == Nothing then
+                                    [ line Color.dimTextColor "To accept, first enter your private key (the website shows it under encryption):"
+                                    , keyBox
+                                    ]
 
-                Just (AtChat.DmChannel.E2eeDeclinedBy _) ->
-                    []
+                                else
+                                    []
+                               )
+                            ++ Ui.row
+                                gap
+                                [ Ui.button { id = UiId.AtChat AtChat.Types.AcceptE2eeButton, pad = Ui.padXY 6 0 } (Ui.text "Accept")
+                                , Ui.button { id = UiId.AtChat AtChat.Types.DeclineE2eeButton, pad = Ui.padXY 6 0 } (Ui.text "Decline")
+                                ]
+                            :: error
+
+                Just (AtChat.DmChannel.E2eeDeclinedBy declinedBy) ->
+                    if declinedBy == local.localUser.session.userId then
+                        requestButton
+
+                    else
+                        [ line Color.dimTextColor (userName local declinedBy ++ " declined end-to-end encryption.") ]
 
                 Just (AtChat.DmChannel.E2eeDisabled _) ->
-                    []
+                    requestButton
 
                 Nothing ->
                     []
@@ -3600,7 +3813,7 @@ type alias MessageContext =
     , timeZone : AtChat.Effect.Time.Zone
     , local : AtChat.LocalState.LocalState
     , data : LoggedInData
-    , pictures : SeqDict String { number : Int, state : PictureState }
+    , pictures : SeqDict String { number : Int, state : PictureState, key : Maybe Bytes }
     , threads : SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) Int
     , inThread : Bool
     , decrypted : SeqDict Int (Maybe Content)
