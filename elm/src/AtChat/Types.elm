@@ -37,3 +37,6 @@ type UiId
     | ThreadListButton Int Int Int
       -- A thread in a direct message: the other person and its first message.
     | DmThreadListButton Int Int
+      -- Where the private key of an encrypted direct message is typed, and its button.
+    | PrivateKeyInput
+    | PrivateKeyButton

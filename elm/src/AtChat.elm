@@ -2,6 +2,7 @@ module AtChat exposing
     ( Actions
     , Composing(..)
     , Connection
+    , Content
     , LoggedInData
     , LoginStep
     , Model
@@ -22,6 +23,7 @@ module AtChat exposing
     , onSlide
     , onTextInput
     , picturePixels
+    , privateKeyInputStyle
     , searchInputStyle
     , sidebarWidthFor
     , socketId
@@ -45,13 +47,16 @@ script and cut down to what this needs). Those types must be the deployed versio
 
 -}
 
+import AesGcm
 import App
+import Array
 import AtChat.ChannelName
 import AtChat.CustomEmoji
 import AtChat.DmChannel
 import AtChat.Effect.Time
 import AtChat.EmailAddress
 import AtChat.Emoji
+import AtChat.Encryption
 import AtChat.FileName
 import AtChat.FileStatus
 import AtChat.FrontendExtra
@@ -66,6 +71,7 @@ import AtChat.NonemptySet
 import AtChat.PersonName
 import AtChat.Protocol
 import AtChat.RichText
+import AtChat.Serialize
 import AtChat.SetViewing
 import AtChat.String.Nonempty
 import AtChat.Thread
@@ -75,6 +81,7 @@ import AtChat.User
 import AtChat.UserAgent
 import AtChat.UserSession
 import AtChat.VisibleMessages
+import AtChat.X25519
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
@@ -82,6 +89,7 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Hex
+import Hkdf
 import Keyboard
 import LargeData exposing (LargeData)
 import Layout
@@ -124,6 +132,20 @@ type alias Model =
       lastTypingSent : Int
     , -- What the list of servers, channels and people is narrowed down to.
       search : String
+    , -- End-to-end encrypted direct messages: the private key as typed, and once it is this
+      -- account's, the key itself (base64, as the website shows it). Kept unencrypted, like the
+      -- Email app's password.
+      privateKeyDraft : String
+    , privateKey : Maybe String
+    , privateKeyError : Maybe String
+    , -- The AES key of each encrypted conversation, by the other person (HKDF of the X25519
+      -- shared secret), so the key agreement runs once.
+      dmKeys : SeqDict Int Bytes
+    , -- Encrypted messages decrypted, by Encryption.hash of their ciphertext; Nothing for one
+      -- that doesn't decrypt.
+      decrypted : SeqDict Int (Maybe Content)
+    , -- Counts the messages this app encrypted: each gets its own IV from it.
+      ivCounter : Int
     , -- The attached pictures of the conversation that is open, and the servers' icons, by
       -- their addresses.
       pictures : SeqDict String { number : Int, state : PictureState }
@@ -235,6 +257,12 @@ init =
     , showingSidebar = True
     , lastTypingSent = 0
     , search = ""
+    , privateKeyDraft = ""
+    , privateKey = Nothing
+    , privateKeyError = Nothing
+    , dmKeys = SeqDict.empty
+    , decrypted = SeqDict.empty
+    , ivCounter = 0
     , pictures = SeqDict.empty
     , pictureCounter = 0
     }
@@ -608,7 +636,7 @@ webSocketMessage data model =
             if version == appVersion then
                 case Bytes.Decode.decode WireCodecs.decodeAtChatToFrontend rest of
                     Just toFrontend ->
-                        updateFromBackend toFrontend model |> withPictures
+                        updateFromBackend toFrontend model |> withE2ee |> withPictures
 
                     Nothing ->
                         ( model, host [ Effect.Log "at-chat: couldn't read a message from the server" ] )
@@ -955,7 +983,7 @@ select guildOrDmId thread model =
                         { data | selected = Just guildOrDmId, thread = thread, selectedMessage = Nothing, composing = NewMessage }
                         { model | showingSidebar = False }
             in
-            ( model2, hostAndScroll ScrollToBottom effects ) |> withPictures
+            ( model2, hostAndScroll ScrollToBottom effects ) |> withE2ee |> withPictures
 
         CheckingLogin ->
             ( model, NoOutMsg )
@@ -992,6 +1020,12 @@ type alias ThreadRoot =
 
 type alias ChannelMessage =
     AtChat.Message.Message AtChat.Id.ChannelMessageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+
+
+{-| What an encrypted message decrypts to.
+-}
+type alias Content =
+    AtChat.Message.MessageContent (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
 
 
 type alias Typed =
@@ -1186,19 +1220,60 @@ sendDraft utcOffsetMinutes event model =
                         timeZone =
                             zone utcOffsetMinutes
 
-                        change : AtChat.Protocol.LocalChange
-                        change =
-                            case open of
-                                OpenChannel guildOrDmId conversation ->
-                                    composedChange time timeZone guildOrDmId text data.composing conversation
+                        local : AtChat.LocalState.LocalState
+                        local =
+                            AtChat.Local.model data.local
 
-                                OpenThread guildOrDmId _ conversation ->
-                                    composedChange time timeZone guildOrDmId text data.composing conversation
+                        -- In an encrypted direct message: Nothing without the key.
+                        encrypted : Maybe (Maybe ( AtChat.Protocol.LocalChange, Model ))
+                        encrypted =
+                            case openDm open of
+                                Just otherUserId ->
+                                    if isEncrypted local otherUserId then
+                                        Just
+                                            (dmKey local otherUserId model
+                                                |> Maybe.map
+                                                    (\key ->
+                                                        case open of
+                                                            OpenChannel _ conversation ->
+                                                                encryptedChange time timeZone local key otherUserId text data.composing conversation model
 
-                        ( model2, effects ) =
-                            changeLocally time change { data | composing = NewMessage } { model | draft = "" }
+                                                            OpenThread _ _ conversation ->
+                                                                encryptedChange time timeZone local key otherUserId text data.composing conversation model
+                                                    )
+                                            )
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+
+                        sendChange : AtChat.Protocol.LocalChange -> Model -> ( Model, OutMsg )
+                        sendChange change model1 =
+                            let
+                                ( model2, effects ) =
+                                    changeLocally time change { data | composing = NewMessage } { model1 | draft = "" }
+                            in
+                            ( model2, Do { noActions | effects = effects, setDraft = Just "", scroll = ScrollToBottom } ) |> withE2ee
                     in
-                    ( model2, Do { noActions | effects = effects, setDraft = Just "", scroll = ScrollToBottom } )
+                    case encrypted of
+                        Just (Just ( change, model1 )) ->
+                            sendChange change model1
+
+                        Just Nothing ->
+                            ( { model | privateKeyError = Just "Enter your private key to send in this encrypted conversation." }, NoOutMsg )
+
+                        Nothing ->
+                            sendChange
+                                (case open of
+                                    OpenChannel guildOrDmId conversation ->
+                                        composedChange time timeZone guildOrDmId text data.composing conversation
+
+                                    OpenThread guildOrDmId _ conversation ->
+                                        composedChange time timeZone guildOrDmId text data.composing conversation
+                                )
+                                model
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -1441,10 +1516,10 @@ startEditing utcOffsetMinutes id model =
                 text =
                     case opened data of
                         Just (OpenChannel _ conversation) ->
-                            messageText (zone utcOffsetMinutes) local id conversation
+                            messageText (zone utcOffsetMinutes) local model.decrypted id conversation
 
                         Just (OpenThread _ _ conversation) ->
-                            messageText (zone utcOffsetMinutes) local id conversation
+                            messageText (zone utcOffsetMinutes) local model.decrypted id conversation
 
                         Nothing ->
                             Nothing
@@ -1465,9 +1540,9 @@ startEditing utcOffsetMinutes id model =
             ( model, NoOutMsg )
 
 
-messageText : AtChat.Effect.Time.Zone -> AtChat.LocalState.LocalState -> Int -> Conversation messageId -> Maybe String
-messageText timeZone local id conversation =
-    case AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages of
+messageText : AtChat.Effect.Time.Zone -> AtChat.LocalState.LocalState -> SeqDict Int (Maybe Content) -> Int -> Conversation messageId -> Maybe String
+messageText timeZone local decrypted id conversation =
+    case AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages |> Maybe.map (readable decrypted) of
         Just (AtChat.Message.UserTextMessage message) ->
             Just
                 (AtChat.RichText.toString
@@ -1594,6 +1669,354 @@ sendCode toBackend model =
 
 
 
+-- END-TO-END ENCRYPTION
+
+
+{-| What at-chat's website feeds HKDF, with the X25519 shared secret (its encryption_to_js
+port, elm-pkg-js/stuff.js).
+-}
+e2eeInfo : Bytes
+e2eeInfo =
+    Bytes.Encode.encode (Bytes.Encode.string "at-chat dm e2ee v1")
+
+
+zeros : Int -> Bytes
+zeros count =
+    Bytes.Encode.encode (Bytes.Encode.sequence (List.repeat count (Bytes.Encode.unsignedInt8 0)))
+
+
+{-| The AES key of the conversation with someone: HKDF-SHA256 of the X25519 secret this
+account's private key and their public key share.
+-}
+deriveDmKey : String -> AtChat.X25519.PublicKey -> Maybe Bytes
+deriveDmKey privateKeyText otherPublicKey =
+    case AtChat.X25519.privateKeyFromString privateKeyText of
+        Ok privateKey ->
+            AtChat.X25519.sharedSecret privateKey otherPublicKey
+                |> Maybe.map (\secret -> Hkdf.sha256 { salt = zeros 32, info = e2eeInfo } (AtChat.X25519.sharedSecretToBytes secret))
+
+        Err _ ->
+            Nothing
+
+
+hashOf : AtChat.Encryption.EncryptedData a -> Int
+hashOf data =
+    case AtChat.Encryption.hash data of
+        AtChat.Encryption.BytesHash hash ->
+            hash
+
+
+decryptContent : Bytes -> AtChat.Encryption.EncryptedData Content -> Maybe Content
+decryptContent keyBytes (AtChat.Encryption.EncryptedData data) =
+    AesGcm.key keyBytes
+        |> Maybe.andThen (\key -> AesGcm.decrypt key data)
+        |> Maybe.andThen (\bytes -> AtChat.Serialize.decodeFromBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec bytes |> Result.toMaybe)
+
+
+{-| An encrypted message as the plain one it decrypts to, once it has been.
+-}
+readable :
+    SeqDict Int (Maybe Content)
+    -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+    -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+readable decrypted message =
+    case message of
+        AtChat.Message.EncryptedUserTextMessage data ->
+            case SeqDict.get (hashOf data.content) decrypted of
+                Just (Just content) ->
+                    AtChat.Message.UserTextMessage
+                        { createdAt = data.createdAt
+                        , createdBy = data.createdBy
+                        , content = content
+                        , reactions = data.reactions
+                        , editedAt = data.editedAt
+                        , repliedTo = data.repliedTo
+                        , drawings = data.drawings
+                        }
+
+                Just Nothing ->
+                    message
+
+                Nothing ->
+                    message
+
+        AtChat.Message.UserTextMessage _ ->
+            message
+
+        AtChat.Message.UserJoinedMessage _ _ _ _ ->
+            message
+
+        AtChat.Message.DeletedMessage _ ->
+            message
+
+        AtChat.Message.CallStarted _ ->
+            message
+
+        AtChat.Message.GameStarted _ ->
+            message
+
+
+encryptedContent : AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId -> Maybe (AtChat.Encryption.EncryptedData Content)
+encryptedContent message =
+    case message of
+        AtChat.Message.EncryptedUserTextMessage data ->
+            Just data.content
+
+        AtChat.Message.UserTextMessage _ ->
+            Nothing
+
+        AtChat.Message.UserJoinedMessage _ _ _ _ ->
+            Nothing
+
+        AtChat.Message.DeletedMessage _ ->
+            Nothing
+
+        AtChat.Message.CallStarted _ ->
+            Nothing
+
+        AtChat.Message.GameStarted _ ->
+            Nothing
+
+
+{-| The other person of an open direct message.
+-}
+openDm : Open -> Maybe (AtChat.Id.Id AtChat.Id.UserId)
+openDm open =
+    let
+        dm : AtChat.Id.GuildOrDmId -> Maybe (AtChat.Id.Id AtChat.Id.UserId)
+        dm guildOrDmId =
+            case guildOrDmId of
+                AtChat.Id.GuildOrDmId_Dm { otherUserId } ->
+                    Just otherUserId
+
+                AtChat.Id.GuildOrDmId_Guild _ ->
+                    Nothing
+    in
+    case open of
+        OpenChannel guildOrDmId _ ->
+            dm guildOrDmId
+
+        OpenThread guildOrDmId _ _ ->
+            dm guildOrDmId
+
+
+{-| Whether the open direct message is end-to-end encrypted.
+-}
+isEncrypted : AtChat.LocalState.LocalState -> AtChat.Id.Id AtChat.Id.UserId -> Bool
+isEncrypted local otherUserId =
+    case SeqDict.get otherUserId local.dmChannels |> Maybe.map .e2ee of
+        Just (AtChat.DmChannel.E2eeEnabled _) ->
+            True
+
+        Just (AtChat.DmChannel.E2eeDisabled _) ->
+            False
+
+        Just (AtChat.DmChannel.E2eeRequestedBy _) ->
+            False
+
+        Just (AtChat.DmChannel.E2eeDeclinedBy _) ->
+            False
+
+        Nothing ->
+            False
+
+
+{-| The open direct message's AES key: from dmKeys, or worked out now if the private key is
+known.
+-}
+dmKey : AtChat.LocalState.LocalState -> AtChat.Id.Id AtChat.Id.UserId -> Model -> Maybe Bytes
+dmKey local otherUserId model =
+    case SeqDict.get (AtChat.Id.toInt otherUserId) model.dmKeys of
+        Just key ->
+            Just key
+
+        Nothing ->
+            Maybe.map2 deriveDmKey
+                model.privateKey
+                (SeqDict.get otherUserId (AtChat.User.allUsers local.localUser) |> Maybe.andThen .publicKey)
+                |> Maybe.andThen identity
+
+
+{-| Decrypts the open conversation's encrypted messages that aren't yet, and keeps its key.
+-}
+withE2ee : ( Model, OutMsg ) -> ( Model, OutMsg )
+withE2ee ( model, outMsg ) =
+    case model.state of
+        LoggedIn data ->
+            let
+                local : AtChat.LocalState.LocalState
+                local =
+                    AtChat.Local.model data.local
+            in
+            case opened data |> Maybe.andThen (\open -> Maybe.map (Tuple.pair open) (openDm open)) of
+                Just ( open, otherUserId ) ->
+                    case dmKey local otherUserId model of
+                        Just key ->
+                            let
+                                encrypted : List (AtChat.Encryption.EncryptedData Content)
+                                encrypted =
+                                    (case open of
+                                        OpenChannel _ conversation ->
+                                            AtChat.MessageArray.toList conversation.messages |> List.filterMap (\( _, message ) -> encryptedContent message)
+
+                                        OpenThread _ root conversation ->
+                                            (Maybe.andThen (\rootData -> encryptedContent rootData.message) root |> Maybe.map List.singleton |> Maybe.withDefault [])
+                                                ++ (AtChat.MessageArray.toList conversation.messages |> List.filterMap (\( _, message ) -> encryptedContent message))
+                                    )
+                                        |> List.filter (\content -> not (SeqDict.member (hashOf content) model.decrypted))
+                            in
+                            ( { model
+                                | dmKeys = SeqDict.insert (AtChat.Id.toInt otherUserId) key model.dmKeys
+                                , decrypted =
+                                    List.foldl
+                                        (\content -> SeqDict.insert (hashOf content) (decryptContent key content))
+                                        model.decrypted
+                                        encrypted
+                              }
+                            , outMsg
+                            )
+
+                        Nothing ->
+                            ( model, outMsg )
+
+                Nothing ->
+                    ( model, outMsg )
+
+        CheckingLogin ->
+            ( model, outMsg )
+
+        LoginForm _ ->
+            ( model, outMsg )
+
+
+{-| 12 bytes no other message of this key has had: an HMAC of this app's counter under this
+connection's random id (GCM needs an IV used once, not a secret one).
+-}
+nextIv : Model -> ( Bytes, Model )
+nextIv model =
+    let
+        mac : Bytes
+        mac =
+            Hkdf.hmacSha256
+                (Bytes.Encode.encode (Bytes.Encode.string (Maybe.withDefault "" model.clientId)))
+                (Bytes.Encode.encode
+                    (Bytes.Encode.sequence
+                        [ Bytes.Encode.string (String.fromInt model.ivCounter ++ " " ++ String.fromInt model.now) ]
+                    )
+                )
+    in
+    ( Bytes.Decode.decode (Bytes.Decode.bytes 12) mac |> Maybe.withDefault (zeros 12)
+    , { model | ivCounter = model.ivCounter + 1 }
+    )
+
+
+encryptWith : Bytes -> Bytes -> Bytes -> AtChat.Encryption.EncryptedData a
+encryptWith keyBytes iv plainBytes =
+    case AesGcm.key keyBytes of
+        Just key ->
+            AtChat.Encryption.EncryptedData (AesGcm.encrypt key iv plainBytes)
+
+        Nothing ->
+            AtChat.Encryption.EncryptedData plainBytes
+
+
+{-| A new message, reply or edit in an encrypted direct message, the way the website sends
+one: the content encrypted with elm-serialize's codec, and a line for the push
+notification, encrypted too.
+-}
+encryptedChange :
+    Time.Posix
+    -> AtChat.Effect.Time.Zone
+    -> AtChat.LocalState.LocalState
+    -> Bytes
+    -> AtChat.Id.Id AtChat.Id.UserId
+    -> AtChat.String.Nonempty.NonemptyString
+    -> Composing
+    -> Conversation messageId
+    -> Model
+    -> ( AtChat.Protocol.LocalChange, Model )
+encryptedChange time timeZone local key otherUserId text composing conversation model =
+    let
+        richText : AtChat.List.Nonempty.Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+        richText =
+            AtChat.RichText.fromNonemptyString timeZone (AtChat.User.allUsers local.localUser) (channelNames local) text
+
+        editing : Maybe ( Int, AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId) )
+        editing =
+            case composing of
+                Editing id ->
+                    AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages |> Maybe.map (Tuple.pair id)
+
+                NewMessage ->
+                    Nothing
+
+                ReplyingTo _ ->
+                    Nothing
+
+                ConfirmingDelete _ ->
+                    Nothing
+
+        content : Content
+        content =
+            { content = richText
+            , embeds = Array.empty
+            , attachedFiles =
+                case Maybe.map (\( _, message ) -> readable model.decrypted message) editing of
+                    Just (AtChat.Message.UserTextMessage message) ->
+                        message.content.attachedFiles
+
+                    _ ->
+                        SeqDict.empty
+            }
+
+        ( iv, model2 ) =
+            nextIv model
+
+        ( notificationIv, model3 ) =
+            nextIv model2
+
+        encrypted : AtChat.Encryption.EncryptedData Content
+        encrypted =
+            encryptWith key iv (AtChat.Serialize.encodeToBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec content)
+
+        new : Maybe (AtChat.Id.Id messageId) -> AtChat.Protocol.LocalChange
+        new replyTo =
+            AtChat.Protocol.Local_SendEncryptedMessage
+                time
+                { otherUserId = otherUserId }
+                SeqSet.empty
+                encrypted
+                (encryptWith key notificationIv (Bytes.Encode.encode (Bytes.Encode.string (String.left 200 (plainText local (AtChat.List.Nonempty.toList richText))))))
+                (conversation.replyRoute replyTo)
+    in
+    ( case composing of
+        NewMessage ->
+            new Nothing
+
+        ReplyingTo id ->
+            new (Just (AtChat.Id.fromInt id))
+
+        ConfirmingDelete _ ->
+            new Nothing
+
+        Editing id ->
+            AtChat.Protocol.Local_SendEncryptedEditMessage
+                time
+                { otherUserId = otherUserId }
+                (conversation.route (AtChat.Id.fromInt id))
+                (case Maybe.map Tuple.second editing of
+                    Just (AtChat.Message.EncryptedUserTextMessage message) ->
+                        message.fileHashes
+
+                    _ ->
+                        SeqSet.empty
+                )
+                encrypted
+    , model3
+    )
+
+
+
 -- PICTURES
 
 
@@ -1686,7 +2109,7 @@ wantedPictures model =
                 fromConversation : Conversation messageId -> List String
                 fromConversation conversation =
                     AtChat.MessageArray.toList conversation.messages
-                        |> List.concatMap (\( _, message ) -> attachedFiles message |> List.filterMap .pictureUrl)
+                        |> List.concatMap (\( _, message ) -> attachedFiles (readable model.decrypted message) |> List.filterMap .pictureUrl)
 
                 icons : List String
                 icons =
@@ -2090,6 +2513,28 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.SearchInput ->
             ( model, NoOutMsg )
 
+        AtChat.Types.PrivateKeyInput ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.PrivateKeyButton ->
+            case model.state of
+                LoggedIn data ->
+                    case AtChat.User.privateKeyForAccount model.privateKeyDraft (AtChat.Local.model data.local).localUser.user of
+                        Ok _ ->
+                            withE2ee
+                                ( { model | privateKey = Just (String.trim model.privateKeyDraft), privateKeyDraft = "", privateKeyError = Nothing, dmKeys = SeqDict.empty }
+                                , NoOutMsg
+                                )
+
+                        Err error ->
+                            ( { model | privateKeyError = Just error }, NoOutMsg )
+
+                CheckingLogin ->
+                    ( model, NoOutMsg )
+
+                LoginForm _ ->
+                    ( model, NoOutMsg )
+
         AtChat.Types.SidebarViewport ->
             ( model, NoOutMsg )
 
@@ -2108,6 +2553,9 @@ onKey utcOffsetMinutes event press model =
     if press.key == Keyboard.Enter && not event.shift then
         if event.uiState.focus == Just (UiId.AtChat AtChat.Types.MessageInput) then
             sendDraft utcOffsetMinutes event model
+
+        else if event.uiState.focus == Just (UiId.AtChat AtChat.Types.PrivateKeyInput) then
+            onClick utcOffsetMinutes event AtChat.Types.PrivateKeyButton model
 
         else if
             List.member
@@ -2168,6 +2616,12 @@ onTextInput event id text model =
 
         AtChat.Types.SearchInput ->
             ( { model | search = text }, NoOutMsg )
+
+        AtChat.Types.PrivateKeyInput ->
+            ( { model | privateKeyDraft = text }, NoOutMsg )
+
+        AtChat.Types.PrivateKeyButton ->
+            ( model, NoOutMsg )
 
         AtChat.Types.SubmitButton ->
             ( model, NoOutMsg )
@@ -2925,13 +3379,15 @@ conversationView windowSize timeZone narrow data local model =
         composer =
             Ui.column
                 2
-                [ composingLine width local data open model
-                , Ui.row
-                    gap
-                    [ Ui.textInput { id = UiId.AtChat AtChat.Types.MessageInput, style = textInputStyle windowSize, isValid = True }
-                    , Ui.button { id = UiId.AtChat AtChat.Types.SendButton, pad = Ui.padXY 6 0 } (Ui.text "Send")
-                    ]
-                ]
+                (e2eeLines width local open model
+                    ++ [ composingLine width local data open model
+                       , Ui.row
+                            gap
+                            [ Ui.textInput { id = UiId.AtChat AtChat.Types.MessageInput, style = textInputStyle windowSize, isValid = True }
+                            , Ui.button { id = UiId.AtChat AtChat.Types.SendButton, pad = Ui.padXY 6 0 } (Ui.text "Send")
+                            ]
+                       ]
+                )
 
         messagesHeight : Int
         messagesHeight =
@@ -2946,6 +3402,7 @@ conversationView windowSize timeZone narrow data local model =
             , pictures = model.pictures
             , threads = threadCounts data
             , inThread = data.thread /= Nothing
+            , decrypted = model.decrypted
             }
 
         scrolling : Ui.Element UiId -> Ui.Element UiId
@@ -2963,6 +3420,67 @@ conversationView windowSize timeZone narrow data local model =
 
         Nothing ->
             Ui.column gap [ header, Ui.colorText Color.dimTextColor "Pick a channel or a person." ]
+
+
+{-| Above the box of a direct message: what its end-to-end encryption needs from the user.
+-}
+e2eeLines : Int -> AtChat.LocalState.LocalState -> Maybe Open -> Model -> List (Ui.Element UiId)
+e2eeLines width local open model =
+    let
+        line : Color -> String -> Ui.Element UiId
+        line color text =
+            wrapped width color text
+
+        error : List (Ui.Element UiId)
+        error =
+            case model.privateKeyError of
+                Just text ->
+                    [ line Color.errorColor text ]
+
+                Nothing ->
+                    []
+    in
+    case open |> Maybe.andThen openDm of
+        Just otherUserId ->
+            case SeqDict.get otherUserId local.dmChannels |> Maybe.map .e2ee of
+                Just (AtChat.DmChannel.E2eeEnabled _) ->
+                    if model.privateKey == Nothing then
+                        line Color.dimTextColor "This conversation is end-to-end encrypted. To read and write in it, enter your private key (the website shows it under encryption):"
+                            :: Ui.row
+                                gap
+                                [ Ui.textInput { id = UiId.AtChat AtChat.Types.PrivateKeyInput, style = privateKeyInputStyle, isValid = True }
+                                , Ui.button { id = UiId.AtChat AtChat.Types.PrivateKeyButton, pad = Ui.padXY 6 0 } (Ui.text "Use key")
+                                ]
+                            :: error
+
+                    else
+                        error
+
+                Just (AtChat.DmChannel.E2eeRequestedBy ( userId, _ )) ->
+                    if userId == local.localUser.session.userId then
+                        [ line Color.dimTextColor ("Waiting for " ++ userName local otherUserId ++ " to accept end-to-end encryption.") ]
+
+                    else
+                        [ line Color.dimTextColor (userName local userId ++ " asked to turn on end-to-end encryption. Accept it on the website for now.") ]
+
+                Just (AtChat.DmChannel.E2eeDeclinedBy _) ->
+                    []
+
+                Just (AtChat.DmChannel.E2eeDisabled _) ->
+                    []
+
+                Nothing ->
+                    []
+
+        Nothing ->
+            []
+
+
+{-| The private key box: masked, as it is a secret.
+-}
+privateKeyInputStyle : TextInput.Style
+privateKeyInputStyle =
+    { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 260, masked = True }
 
 
 {-| Over the message box: what it is doing (a reply, an edit), or who is typing.
@@ -3085,6 +3603,7 @@ type alias MessageContext =
     , pictures : SeqDict String { number : Int, state : PictureState }
     , threads : SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) Int
     , inThread : Bool
+    , decrypted : SeqDict Int (Maybe Content)
     }
 
 
@@ -3093,7 +3612,7 @@ messagesView context root conversation =
     let
         loaded : List ( AtChat.Id.Id messageId, AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId) )
         loaded =
-            AtChat.MessageArray.toList conversation.messages
+            AtChat.MessageArray.toList conversation.messages |> List.map (Tuple.mapSecond (readable context.decrypted))
 
         older : List (Ui.Element UiId)
         older =
@@ -3114,7 +3633,7 @@ messagesView context root conversation =
                 Just { message, repliedTo } ->
                     [ Ui.el
                         { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill }
-                        (messageBody context Nothing repliedTo message)
+                        (messageBody context Nothing (\replyId -> repliedTo replyId |> Maybe.map (readable context.decrypted)) (readable context.decrypted message))
                     ]
 
                 Nothing ->
@@ -3133,7 +3652,7 @@ messagesView context root conversation =
                             messageView
                                 context
                                 (AtChat.Id.toInt id)
-                                (\replyId -> AtChat.MessageArray.get replyId conversation.messages)
+                                (\replyId -> AtChat.MessageArray.get replyId conversation.messages |> Maybe.map (readable context.decrypted))
                                 message
                         )
                         loaded

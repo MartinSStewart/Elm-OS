@@ -17,12 +17,22 @@ module AtChat.Message exposing
     , addEmbed
     , addReactionEmoji
     , addReactionEmojiHelper
+    , contentAndEmbedsCodec
     , createdAt
+    , editAndEncryptUserTextMessage
+    , editEncryptedUserTextMessage
     , editUserTextMessage
+    , embedCodec
+    , embedDataCodec
+    , embedImageDataCodec
+    , embedImageFormatCodec
     , encryptedUserTextMessageFrontend
     , maxEmbeds
     , maxReactionEmojis
     , maybeToReply
+    , nonemptyCodec
+    , posixCodec
+    , quantityCodec
     , removeReactionEmoji
     , removeReactionEmojiHelper
     , repliedToMatch
@@ -30,6 +40,7 @@ module AtChat.Message exposing
     , repliedToMessage
     , repliedToMessageHelper
     , replyToMaybe
+    , seqDictCodec
     , threadRouteRepliedToMatches
     , threadRouteWithoutRepliedTo
     , toThreadRouteWithMaybeMessage
@@ -40,7 +51,7 @@ module AtChat.Message exposing
 import Array exposing (Array)
 import AtChat.Drawing as Drawing exposing (Drawing)
 import AtChat.Effect.Time as Time
-import AtChat.Embed as Embed exposing (Embed(..), EmbedData)
+import AtChat.Embed as Embed exposing (Embed(..), EmbedData, EmbedImageFormat(..))
 import AtChat.Emoji as Emoji exposing (EmojiOrCustomEmoji)
 import AtChat.Encryption as Encryption exposing (EncryptedData)
 import AtChat.FileStatus as FileStatus exposing (Attachment, FileHash, FileId)
@@ -49,7 +60,9 @@ import AtChat.List.Nonempty exposing (Nonempty)
 import AtChat.NonemptySet as NonemptySet exposing (NonemptySet)
 import AtChat.RichText as RichText exposing (RichText)
 import AtChat.SeqDictHelper as SeqDictHelper
+import AtChat.Serialize as Serialize
 import AtChat.Url as Url exposing (Url)
+import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 
@@ -186,6 +199,43 @@ userTextMessageFrontend createdAt2 createdBy content repliedTo2 attachedFiles =
 type ChangeAttachments
     = ChangeAttachments (SeqDict (Id FileId) Attachment)
     | DoNotChangeAttachments
+
+
+{-| An encrypted message is edited by putting the new ciphertext in place of the old. There
+is nothing to read out of what was there before, so unlike `editUserTextMessage` no embeds
+carry over: the browser works those out again from the text it just encrypted.
+-}
+editEncryptedUserTextMessage :
+    Time.Posix
+    -> SeqSet FileHash
+    -> EncryptedData (MessageContent userId (Id ChannelId))
+    -> EncryptedUserTextMessageData messageId userId
+    -> EncryptedUserTextMessageData messageId userId
+editEncryptedUserTextMessage time fileHashes newContent data =
+    { data | editedAt = Just time, content = newContent, fileHashes = fileHashes }
+
+
+{-| An edit made from a session that has the private key, to a message that is sitting in
+the conversation as plain text. That happens when the message was written from a session
+without the key, which can only write in plain text, so the edit is also what turns the
+message into an encrypted one.
+-}
+editAndEncryptUserTextMessage :
+    Time.Posix
+    -> SeqSet FileHash
+    -> EncryptedData (MessageContent userId (Id ChannelId))
+    -> UserTextMessageData messageId userId channelId
+    -> EncryptedUserTextMessageData messageId userId
+editAndEncryptUserTextMessage time fileHashes newContent data =
+    { createdAt = data.createdAt
+    , createdBy = data.createdBy
+    , content = newContent
+    , fileHashes = fileHashes
+    , reactions = data.reactions
+    , editedAt = Just time
+    , repliedTo = data.repliedTo
+    , drawings = data.drawings
+    }
 
 
 editUserTextMessage :
@@ -592,3 +642,82 @@ removeReactionEmojiHelper userId emoji reactions =
                     Nothing
         )
         reactions
+
+
+contentAndEmbedsCodec : Serialize.Codec String (MessageContent (Id UserId) (Id ChannelId))
+contentAndEmbedsCodec =
+    Serialize.record MessageContent
+        |> Serialize.field .content (nonemptyCodec (RichText.codec Id.codec Id.codec))
+        |> Serialize.field .embeds (Serialize.array embedCodec)
+        |> Serialize.field .attachedFiles (seqDictCodec Id.codec FileStatus.attachmentSerializeCodec)
+        |> Serialize.finishRecord
+
+
+seqDictCodec : Serialize.Codec e k -> Serialize.Codec e a -> Serialize.Codec e (SeqDict k a)
+seqDictCodec keyCodec valueCodec =
+    Serialize.map
+        SeqDict.fromList
+        SeqDict.toList
+        (Serialize.list (Serialize.tuple keyCodec valueCodec))
+
+
+nonemptyCodec : Serialize.Codec e a -> Serialize.Codec e (Nonempty a)
+nonemptyCodec a =
+    Serialize.customType
+        (\nonemptyEncoder value ->
+            case value of
+                AtChat.List.Nonempty.Nonempty argA argB ->
+                    nonemptyEncoder argA argB
+        )
+        |> Serialize.variant2 AtChat.List.Nonempty.Nonempty a (Serialize.list a)
+        |> Serialize.finishCustomType
+
+
+embedCodec : Serialize.Codec e Embed
+embedCodec =
+    Serialize.customType
+        (\embedLoadingEncoder embedLoadedEncoder value ->
+            case value of
+                Embed.EmbedLoading ->
+                    embedLoadingEncoder
+
+                Embed.EmbedLoaded argA ->
+                    embedLoadedEncoder argA
+        )
+        |> Serialize.variant0 Embed.EmbedLoading
+        |> Serialize.variant1 Embed.EmbedLoaded embedDataCodec
+        |> Serialize.finishCustomType
+
+
+embedDataCodec : Serialize.Codec e EmbedData
+embedDataCodec =
+    Serialize.record EmbedData
+        |> Serialize.field .title (Serialize.maybe Serialize.string)
+        |> Serialize.field .image (Serialize.maybe embedImageDataCodec)
+        |> Serialize.field .description (Serialize.maybe Serialize.string)
+        |> Serialize.field .createdAt (Serialize.maybe posixCodec)
+        |> Serialize.finishRecord
+
+
+embedImageDataCodec : Serialize.Codec e Embed.EmbedImageData
+embedImageDataCodec =
+    Serialize.record Embed.EmbedImageData
+        |> Serialize.field .url Serialize.string
+        |> Serialize.field .imageSize (Serialize.tuple quantityCodec quantityCodec)
+        |> Serialize.field .format (Serialize.maybe embedImageFormatCodec)
+        |> Serialize.finishRecord
+
+
+quantityCodec : Serialize.Codec e (Quantity Int units)
+quantityCodec =
+    Serialize.map Quantity.unsafe Quantity.unwrap Serialize.unsignedInt32
+
+
+embedImageFormatCodec : Serialize.Codec e EmbedImageFormat
+embedImageFormatCodec =
+    Serialize.enum Png [ Jpeg, Gif, WebP, Pnm, Tiff, Tga, Dds, Bmp, Ico, Hdr, OpenExr, Farbfeld, Avif, Qoi ]
+
+
+posixCodec : Serialize.Codec e Time.Posix
+posixCodec =
+    Serialize.map Time.millisToPosix Time.posixToMillis Serialize.int

@@ -1,6 +1,7 @@
 module AtChat.TimeInMinutes exposing
     ( DateAndTime
     , TimeInMinutes(..)
+    , codec
     , fromDateAndTime
     , minutesFromDateAndTime
     , minutesPerDay
@@ -11,6 +12,7 @@ module AtChat.TimeInMinutes exposing
     )
 
 import AtChat.Effect.Time as Time
+import AtChat.Serialize as Serialize
 import Date
 
 
@@ -98,3 +100,8 @@ rataDieEpoch =
 minutesPerDay : number
 minutesPerDay =
     1440
+
+
+codec : Serialize.Codec e TimeInMinutes
+codec =
+    Serialize.map TimeInMinutes (\(TimeInMinutes minutes) -> minutes) Serialize.int

@@ -11,7 +11,17 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 import AsciiCollab
 import AsciiCollab.Types
 import AtChat
+import AtChat.Embed
+import AtChat.FileName
+import AtChat.FileStatus
+import AtChat.Id
+import AtChat.List.Nonempty
+import AtChat.RichText
+import AtChat.SafeFloat
+import AtChat.String.Nonempty
+import AtChat.TimeInMinutes
 import AtChat.Types
+import AtChat.Url
 import Blogs
 import Blogs.Types
 import Bluesky.Api
@@ -928,8 +938,12 @@ args_AsciiCollab_Types_UserId put value i =
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.UserId new))) a0
 
 
+tree_AtChat_Content put value =
+    tree_AtChat_Message_MessageContent tree_AtChat_Id_Id tree_AtChat_Id_Id put value
+
+
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "pictures", "pictureCounter" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -980,6 +994,24 @@ field_AtChat_Model put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
         15 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKeyDraft = x })) value.privateKeyDraft
+
+        16 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKey = x })) value.privateKey
+
+        17 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKeyError = x })) value.privateKeyError
+
+        18 ->
+            ModelTree.seqDict ModelTree.int ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | dmKeys = x })) value.dmKeys
+
+        19 ->
+            ModelTree.seqDict ModelTree.int (ModelTree.maybe tree_AtChat_Content) (ModelTree.Put (\x -> ModelTree.apply put { value | decrypted = x })) value.decrypted
+
+        20 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | ivCounter = x })) value.ivCounter
+
+        21 ->
             ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         _ ->
@@ -1023,6 +1055,960 @@ choose_AtChat_PictureState put i =
 
         _ ->
             ModelTree.apply put AtChat.PictureFailed
+
+
+tree_AtChat_Coord_Coord put value =
+    ModelTree.tuple2 (ModelTree.quantity ModelTree.int) (ModelTree.quantity ModelTree.int) put value
+
+
+tree_AtChat_Effect_Time_Posix put value =
+    ModelTree.posix put value
+
+
+tree_AtChat_Embed_Embed put value =
+    case value of
+        AtChat.Embed.EmbedLoading ->
+            ModelTree.variant "EmbedLoading" 0 (args_AtChat_Embed_Embed put value) names_AtChat_Embed_Embed (choose_AtChat_Embed_Embed put)
+
+        AtChat.Embed.EmbedLoaded _ ->
+            ModelTree.variant "EmbedLoaded" 1 (args_AtChat_Embed_Embed put value) names_AtChat_Embed_Embed (choose_AtChat_Embed_Embed put)
+
+
+args_AtChat_Embed_Embed put value i =
+    case value of
+        AtChat.Embed.EmbedLoading ->
+            ModelTree.noChild i
+
+        AtChat.Embed.EmbedLoaded a0 ->
+            tree_AtChat_Embed_EmbedData (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Embed.EmbedLoaded new))) a0
+
+
+names_AtChat_Embed_Embed =
+    [ "EmbedLoading"
+    ]
+
+
+choose_AtChat_Embed_Embed put _ =
+    ModelTree.apply put AtChat.Embed.EmbedLoading
+
+
+tree_AtChat_Embed_EmbedData put value =
+    ModelTree.record [ "title", "image", "description", "createdAt" ] (field_AtChat_Embed_EmbedData put value)
+
+
+field_AtChat_Embed_EmbedData put value i =
+    case i of
+        0 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            ModelTree.maybe tree_AtChat_Embed_EmbedImageData (ModelTree.Put (\x -> ModelTree.apply put { value | image = x })) value.image
+
+        2 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | description = x })) value.description
+
+        _ ->
+            ModelTree.maybe tree_AtChat_Effect_Time_Posix (ModelTree.Put (\x -> ModelTree.apply put { value | createdAt = x })) value.createdAt
+
+
+tree_AtChat_Embed_EmbedImageData put value =
+    ModelTree.record [ "url", "imageSize", "format" ] (field_AtChat_Embed_EmbedImageData put value)
+
+
+field_AtChat_Embed_EmbedImageData put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        1 ->
+            tree_AtChat_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | imageSize = x })) value.imageSize
+
+        _ ->
+            ModelTree.maybe tree_AtChat_Embed_EmbedImageFormat (ModelTree.Put (\x -> ModelTree.apply put { value | format = x })) value.format
+
+
+tree_AtChat_Embed_EmbedImageFormat put value =
+    case value of
+        AtChat.Embed.Png ->
+            ModelTree.variant "Png" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Jpeg ->
+            ModelTree.variant "Jpeg" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Gif ->
+            ModelTree.variant "Gif" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.WebP ->
+            ModelTree.variant "WebP" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Pnm ->
+            ModelTree.variant "Pnm" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Tiff ->
+            ModelTree.variant "Tiff" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Tga ->
+            ModelTree.variant "Tga" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Dds ->
+            ModelTree.variant "Dds" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Bmp ->
+            ModelTree.variant "Bmp" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Ico ->
+            ModelTree.variant "Ico" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Hdr ->
+            ModelTree.variant "Hdr" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.OpenExr ->
+            ModelTree.variant "OpenExr" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Farbfeld ->
+            ModelTree.variant "Farbfeld" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Avif ->
+            ModelTree.variant "Avif" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+        AtChat.Embed.Qoi ->
+            ModelTree.variant "Qoi" 0 ModelTree.noChild names_AtChat_Embed_EmbedImageFormat (choose_AtChat_Embed_EmbedImageFormat put)
+
+
+names_AtChat_Embed_EmbedImageFormat =
+    [ "Png"
+    , "Jpeg"
+    , "Gif"
+    , "WebP"
+    , "Pnm"
+    , "Tiff"
+    , "Tga"
+    , "Dds"
+    , "Bmp"
+    , "Ico"
+    , "Hdr"
+    , "OpenExr"
+    , "Farbfeld"
+    , "Avif"
+    , "Qoi"
+    ]
+
+
+choose_AtChat_Embed_EmbedImageFormat put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.Embed.Png
+
+        1 ->
+            ModelTree.apply put AtChat.Embed.Jpeg
+
+        2 ->
+            ModelTree.apply put AtChat.Embed.Gif
+
+        3 ->
+            ModelTree.apply put AtChat.Embed.WebP
+
+        4 ->
+            ModelTree.apply put AtChat.Embed.Pnm
+
+        5 ->
+            ModelTree.apply put AtChat.Embed.Tiff
+
+        6 ->
+            ModelTree.apply put AtChat.Embed.Tga
+
+        7 ->
+            ModelTree.apply put AtChat.Embed.Dds
+
+        8 ->
+            ModelTree.apply put AtChat.Embed.Bmp
+
+        9 ->
+            ModelTree.apply put AtChat.Embed.Ico
+
+        10 ->
+            ModelTree.apply put AtChat.Embed.Hdr
+
+        11 ->
+            ModelTree.apply put AtChat.Embed.OpenExr
+
+        12 ->
+            ModelTree.apply put AtChat.Embed.Farbfeld
+
+        13 ->
+            ModelTree.apply put AtChat.Embed.Avif
+
+        _ ->
+            ModelTree.apply put AtChat.Embed.Qoi
+
+
+tree_AtChat_FileName_FileName put value =
+    case value of
+        AtChat.FileName.FileName _ ->
+            ModelTree.variant "FileName" 1 (args_AtChat_FileName_FileName put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_FileName_FileName put value i =
+    case value of
+        AtChat.FileName.FileName a0 ->
+            tree_AtChat_String_Nonempty_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileName.FileName new))) a0
+
+
+tree_AtChat_FileStatus_AesPrivateKey put value =
+    case value of
+        AtChat.FileStatus.AesPrivateKey _ ->
+            ModelTree.variant "AesPrivateKey" 1 (args_AtChat_FileStatus_AesPrivateKey put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_FileStatus_AesPrivateKey put value i =
+    case value of
+        AtChat.FileStatus.AesPrivateKey a0 ->
+            ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.AesPrivateKey new))) a0
+
+
+tree_AtChat_FileStatus_Attachment put value =
+    case value of
+        AtChat.FileStatus.Stored _ ->
+            ModelTree.variant "Stored" 1 (args_AtChat_FileStatus_Attachment put value) [] (ModelTree.unchanged put value)
+
+        AtChat.FileStatus.PeerToPeer _ ->
+            ModelTree.variant "PeerToPeer" 1 (args_AtChat_FileStatus_Attachment put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_FileStatus_Attachment put value i =
+    case value of
+        AtChat.FileStatus.Stored a0 ->
+            tree_AtChat_FileStatus_FileData (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.Stored new))) a0
+
+        AtChat.FileStatus.PeerToPeer a0 ->
+            tree_AtChat_FileStatus_PeerToPeerFile (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.PeerToPeer new))) a0
+
+
+tree_AtChat_FileStatus_ContentType put value =
+    case value of
+        AtChat.FileStatus.ContentType _ ->
+            ModelTree.variant "ContentType" 1 (args_AtChat_FileStatus_ContentType put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_FileStatus_ContentType put value i =
+    case value of
+        AtChat.FileStatus.ContentType a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.ContentType new))) a0
+
+
+tree_AtChat_FileStatus_EncryptedThumbnail put value =
+    case value of
+        AtChat.FileStatus.NoEncryptedThumbnail ->
+            ModelTree.variant "NoEncryptedThumbnail" 0 ModelTree.noChild names_AtChat_FileStatus_EncryptedThumbnail (choose_AtChat_FileStatus_EncryptedThumbnail put)
+
+        AtChat.FileStatus.HasEncryptedThumbnail ->
+            ModelTree.variant "HasEncryptedThumbnail" 0 ModelTree.noChild names_AtChat_FileStatus_EncryptedThumbnail (choose_AtChat_FileStatus_EncryptedThumbnail put)
+
+
+names_AtChat_FileStatus_EncryptedThumbnail =
+    [ "NoEncryptedThumbnail"
+    , "HasEncryptedThumbnail"
+    ]
+
+
+choose_AtChat_FileStatus_EncryptedThumbnail put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.FileStatus.NoEncryptedThumbnail
+
+        _ ->
+            ModelTree.apply put AtChat.FileStatus.HasEncryptedThumbnail
+
+
+tree_AtChat_FileStatus_ExposureTime put value =
+    ModelTree.record [ "numerator", "denominator" ] (field_AtChat_FileStatus_ExposureTime put value)
+
+
+field_AtChat_FileStatus_ExposureTime put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | numerator = x })) value.numerator
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | denominator = x })) value.denominator
+
+
+tree_AtChat_FileStatus_FileData put value =
+    ModelTree.record [ "fileName", "fileSize", "metadata", "contentType", "fileHash", "isEncrypted" ] (field_AtChat_FileStatus_FileData put value)
+
+
+field_AtChat_FileStatus_FileData put value i =
+    case i of
+        0 ->
+            tree_AtChat_FileName_FileName (ModelTree.Put (\x -> ModelTree.apply put { value | fileName = x })) value.fileName
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | fileSize = x })) value.fileSize
+
+        2 ->
+            ModelTree.maybe tree_AtChat_FileStatus_FileMetadata (ModelTree.Put (\x -> ModelTree.apply put { value | metadata = x })) value.metadata
+
+        3 ->
+            tree_AtChat_FileStatus_ContentType (ModelTree.Put (\x -> ModelTree.apply put { value | contentType = x })) value.contentType
+
+        4 ->
+            tree_AtChat_FileStatus_FileHash (ModelTree.Put (\x -> ModelTree.apply put { value | fileHash = x })) value.fileHash
+
+        _ ->
+            tree_AtChat_FileStatus_IsEncrypted (ModelTree.Put (\x -> ModelTree.apply put { value | isEncrypted = x })) value.isEncrypted
+
+
+tree_AtChat_FileStatus_FileHash put value =
+    case value of
+        AtChat.FileStatus.FileHash _ ->
+            ModelTree.variant "FileHash" 1 (args_AtChat_FileStatus_FileHash put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_FileStatus_FileHash put value i =
+    case value of
+        AtChat.FileStatus.FileHash a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.FileHash new))) a0
+
+
+tree_AtChat_FileStatus_FileMetadata put value =
+    case value of
+        AtChat.FileStatus.FileMetadata_Image _ ->
+            ModelTree.variant "FileMetadata_Image" 1 (args_AtChat_FileStatus_FileMetadata put value) [] (ModelTree.unchanged put value)
+
+        AtChat.FileStatus.FileMetadata_Video _ ->
+            ModelTree.variant "FileMetadata_Video" 1 (args_AtChat_FileStatus_FileMetadata put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_FileStatus_FileMetadata put value i =
+    case value of
+        AtChat.FileStatus.FileMetadata_Image a0 ->
+            tree_AtChat_FileStatus_ImageMetadata (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.FileMetadata_Image new))) a0
+
+        AtChat.FileStatus.FileMetadata_Video a0 ->
+            tree_AtChat_FileStatus_VideoMetadata (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.FileMetadata_Video new))) a0
+
+
+tree_AtChat_FileStatus_ImageMetadata put value =
+    ModelTree.record [ "imageSize", "orientation", "gpsLocation", "cameraOwner", "exposureTime", "fNumber", "focalLength", "isoSpeedRating", "make", "model", "software", "userComment" ] (field_AtChat_FileStatus_ImageMetadata put value)
+
+
+field_AtChat_FileStatus_ImageMetadata put value i =
+    case i of
+        0 ->
+            tree_AtChat_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | imageSize = x })) value.imageSize
+
+        1 ->
+            ModelTree.maybe tree_AtChat_FileStatus_Orientation (ModelTree.Put (\x -> ModelTree.apply put { value | orientation = x })) value.orientation
+
+        2 ->
+            ModelTree.maybe tree_AtChat_FileStatus_Location (ModelTree.Put (\x -> ModelTree.apply put { value | gpsLocation = x })) value.gpsLocation
+
+        3 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | cameraOwner = x })) value.cameraOwner
+
+        4 ->
+            ModelTree.maybe tree_AtChat_FileStatus_ExposureTime (ModelTree.Put (\x -> ModelTree.apply put { value | exposureTime = x })) value.exposureTime
+
+        5 ->
+            ModelTree.maybe tree_AtChat_SafeFloat_SafeFloat (ModelTree.Put (\x -> ModelTree.apply put { value | fNumber = x })) value.fNumber
+
+        6 ->
+            ModelTree.maybe tree_AtChat_SafeFloat_SafeFloat (ModelTree.Put (\x -> ModelTree.apply put { value | focalLength = x })) value.focalLength
+
+        7 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | isoSpeedRating = x })) value.isoSpeedRating
+
+        8 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | make = x })) value.make
+
+        9 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | model = x })) value.model
+
+        10 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | software = x })) value.software
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | userComment = x })) value.userComment
+
+
+tree_AtChat_FileStatus_IsEncrypted put value =
+    case value of
+        AtChat.FileStatus.IsNotEncrypted ->
+            ModelTree.variant "IsNotEncrypted" 0 (args_AtChat_FileStatus_IsEncrypted put value) names_AtChat_FileStatus_IsEncrypted (choose_AtChat_FileStatus_IsEncrypted put)
+
+        AtChat.FileStatus.IsEncrypted _ _ ->
+            ModelTree.variant "IsEncrypted" 2 (args_AtChat_FileStatus_IsEncrypted put value) names_AtChat_FileStatus_IsEncrypted (choose_AtChat_FileStatus_IsEncrypted put)
+
+
+args_AtChat_FileStatus_IsEncrypted put value i =
+    case value of
+        AtChat.FileStatus.IsNotEncrypted ->
+            ModelTree.noChild i
+
+        AtChat.FileStatus.IsEncrypted a0 a1 ->
+            case i of
+                0 ->
+                    tree_AtChat_FileStatus_AesPrivateKey (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.IsEncrypted new a1))) a0
+
+                _ ->
+                    tree_AtChat_FileStatus_EncryptedThumbnail (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.IsEncrypted a0 new))) a1
+
+
+names_AtChat_FileStatus_IsEncrypted =
+    [ "IsNotEncrypted"
+    ]
+
+
+choose_AtChat_FileStatus_IsEncrypted put _ =
+    ModelTree.apply put AtChat.FileStatus.IsNotEncrypted
+
+
+tree_AtChat_FileStatus_Location put value =
+    ModelTree.record [ "lat", "lon" ] (field_AtChat_FileStatus_Location put value)
+
+
+field_AtChat_FileStatus_Location put value i =
+    case i of
+        0 ->
+            tree_AtChat_SafeFloat_SafeFloat (ModelTree.Put (\x -> ModelTree.apply put { value | lat = x })) value.lat
+
+        _ ->
+            tree_AtChat_SafeFloat_SafeFloat (ModelTree.Put (\x -> ModelTree.apply put { value | lon = x })) value.lon
+
+
+tree_AtChat_FileStatus_Orientation put value =
+    case value of
+        AtChat.FileStatus.NoChange ->
+            ModelTree.variant "NoChange" 0 ModelTree.noChild names_AtChat_FileStatus_Orientation (choose_AtChat_FileStatus_Orientation put)
+
+        AtChat.FileStatus.Rotation90 ->
+            ModelTree.variant "Rotation90" 0 ModelTree.noChild names_AtChat_FileStatus_Orientation (choose_AtChat_FileStatus_Orientation put)
+
+        AtChat.FileStatus.Rotation180 ->
+            ModelTree.variant "Rotation180" 0 ModelTree.noChild names_AtChat_FileStatus_Orientation (choose_AtChat_FileStatus_Orientation put)
+
+        AtChat.FileStatus.Rotation270 ->
+            ModelTree.variant "Rotation270" 0 ModelTree.noChild names_AtChat_FileStatus_Orientation (choose_AtChat_FileStatus_Orientation put)
+
+        AtChat.FileStatus.Mirrored ->
+            ModelTree.variant "Mirrored" 0 ModelTree.noChild names_AtChat_FileStatus_Orientation (choose_AtChat_FileStatus_Orientation put)
+
+        AtChat.FileStatus.MirroredRotation90 ->
+            ModelTree.variant "MirroredRotation90" 0 ModelTree.noChild names_AtChat_FileStatus_Orientation (choose_AtChat_FileStatus_Orientation put)
+
+        AtChat.FileStatus.MirroredRotation180 ->
+            ModelTree.variant "MirroredRotation180" 0 ModelTree.noChild names_AtChat_FileStatus_Orientation (choose_AtChat_FileStatus_Orientation put)
+
+        AtChat.FileStatus.MirroredRotation270 ->
+            ModelTree.variant "MirroredRotation270" 0 ModelTree.noChild names_AtChat_FileStatus_Orientation (choose_AtChat_FileStatus_Orientation put)
+
+
+names_AtChat_FileStatus_Orientation =
+    [ "NoChange"
+    , "Rotation90"
+    , "Rotation180"
+    , "Rotation270"
+    , "Mirrored"
+    , "MirroredRotation90"
+    , "MirroredRotation180"
+    , "MirroredRotation270"
+    ]
+
+
+choose_AtChat_FileStatus_Orientation put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.FileStatus.NoChange
+
+        1 ->
+            ModelTree.apply put AtChat.FileStatus.Rotation90
+
+        2 ->
+            ModelTree.apply put AtChat.FileStatus.Rotation180
+
+        3 ->
+            ModelTree.apply put AtChat.FileStatus.Rotation270
+
+        4 ->
+            ModelTree.apply put AtChat.FileStatus.Mirrored
+
+        5 ->
+            ModelTree.apply put AtChat.FileStatus.MirroredRotation90
+
+        6 ->
+            ModelTree.apply put AtChat.FileStatus.MirroredRotation180
+
+        _ ->
+            ModelTree.apply put AtChat.FileStatus.MirroredRotation270
+
+
+tree_AtChat_FileStatus_PeerToPeerFile put value =
+    ModelTree.record [ "fileName", "fileSize", "contentType", "peerToPeerId" ] (field_AtChat_FileStatus_PeerToPeerFile put value)
+
+
+field_AtChat_FileStatus_PeerToPeerFile put value i =
+    case i of
+        0 ->
+            tree_AtChat_FileName_FileName (ModelTree.Put (\x -> ModelTree.apply put { value | fileName = x })) value.fileName
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | fileSize = x })) value.fileSize
+
+        2 ->
+            tree_AtChat_FileStatus_ContentType (ModelTree.Put (\x -> ModelTree.apply put { value | contentType = x })) value.contentType
+
+        _ ->
+            tree_AtChat_FileStatus_PeerToPeerId (ModelTree.Put (\x -> ModelTree.apply put { value | peerToPeerId = x })) value.peerToPeerId
+
+
+tree_AtChat_FileStatus_PeerToPeerId put value =
+    case value of
+        AtChat.FileStatus.PeerToPeerId _ ->
+            ModelTree.variant "PeerToPeerId" 1 (args_AtChat_FileStatus_PeerToPeerId put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_FileStatus_PeerToPeerId put value i =
+    case value of
+        AtChat.FileStatus.PeerToPeerId a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileStatus.PeerToPeerId new))) a0
+
+
+tree_AtChat_FileStatus_VideoMetadata put value =
+    ModelTree.record [ "videoSize", "createdAt", "orientation", "codec", "title", "gpsLocation", "duration" ] (field_AtChat_FileStatus_VideoMetadata put value)
+
+
+field_AtChat_FileStatus_VideoMetadata put value i =
+    case i of
+        0 ->
+            tree_AtChat_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | videoSize = x })) value.videoSize
+
+        1 ->
+            ModelTree.maybe tree_AtChat_Effect_Time_Posix (ModelTree.Put (\x -> ModelTree.apply put { value | createdAt = x })) value.createdAt
+
+        2 ->
+            tree_AtChat_FileStatus_Orientation (ModelTree.Put (\x -> ModelTree.apply put { value | orientation = x })) value.orientation
+
+        3 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | codec = x })) value.codec
+
+        4 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        5 ->
+            ModelTree.maybe tree_AtChat_FileStatus_Location (ModelTree.Put (\x -> ModelTree.apply put { value | gpsLocation = x })) value.gpsLocation
+
+        _ ->
+            ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | duration = x })) value.duration
+
+
+tree_AtChat_Id_Id put value =
+    case value of
+        AtChat.Id.Id _ ->
+            ModelTree.variant "Id" 1 (args_AtChat_Id_Id put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Id_Id put value i =
+    case value of
+        AtChat.Id.Id a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.Id new))) a0
+
+
+tree_AtChat_List_Nonempty_Nonempty tree_a put value =
+    case value of
+        AtChat.List.Nonempty.Nonempty _ _ ->
+            ModelTree.variant "Nonempty" 2 (args_AtChat_List_Nonempty_Nonempty tree_a put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_List_Nonempty_Nonempty tree_a put value i =
+    case value of
+        AtChat.List.Nonempty.Nonempty a0 a1 ->
+            case i of
+                0 ->
+                    tree_a (ModelTree.Put (\new -> ModelTree.apply put (AtChat.List.Nonempty.Nonempty new a1))) a0
+
+                _ ->
+                    ModelTree.list tree_a (ModelTree.Put (\new -> ModelTree.apply put (AtChat.List.Nonempty.Nonempty a0 new))) a1
+
+
+tree_AtChat_Message_MessageContent tree_userId tree_channelId put value =
+    ModelTree.record [ "content", "embeds", "attachedFiles" ] (field_AtChat_Message_MessageContent tree_userId tree_channelId put value)
+
+
+field_AtChat_Message_MessageContent tree_userId tree_channelId put value i =
+    case i of
+        0 ->
+            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\x -> ModelTree.apply put { value | content = x })) value.content
+
+        1 ->
+            ModelTree.array tree_AtChat_Embed_Embed (ModelTree.Put (\x -> ModelTree.apply put { value | embeds = x })) value.embeds
+
+        _ ->
+            ModelTree.seqDict tree_AtChat_Id_Id tree_AtChat_FileStatus_Attachment (ModelTree.Put (\x -> ModelTree.apply put { value | attachedFiles = x })) value.attachedFiles
+
+
+tree_AtChat_RichText_EscapedChar put value =
+    case value of
+        AtChat.RichText.EscapedSquareBracket ->
+            ModelTree.variant "EscapedSquareBracket" 0 ModelTree.noChild names_AtChat_RichText_EscapedChar (choose_AtChat_RichText_EscapedChar put)
+
+        AtChat.RichText.EscapedBackslash ->
+            ModelTree.variant "EscapedBackslash" 0 ModelTree.noChild names_AtChat_RichText_EscapedChar (choose_AtChat_RichText_EscapedChar put)
+
+        AtChat.RichText.EscapedBacktick ->
+            ModelTree.variant "EscapedBacktick" 0 ModelTree.noChild names_AtChat_RichText_EscapedChar (choose_AtChat_RichText_EscapedChar put)
+
+        AtChat.RichText.EscapedAtSymbol ->
+            ModelTree.variant "EscapedAtSymbol" 0 ModelTree.noChild names_AtChat_RichText_EscapedChar (choose_AtChat_RichText_EscapedChar put)
+
+        AtChat.RichText.EscapedBold ->
+            ModelTree.variant "EscapedBold" 0 ModelTree.noChild names_AtChat_RichText_EscapedChar (choose_AtChat_RichText_EscapedChar put)
+
+        AtChat.RichText.EscapedItalic ->
+            ModelTree.variant "EscapedItalic" 0 ModelTree.noChild names_AtChat_RichText_EscapedChar (choose_AtChat_RichText_EscapedChar put)
+
+        AtChat.RichText.EscapedStrikethrough ->
+            ModelTree.variant "EscapedStrikethrough" 0 ModelTree.noChild names_AtChat_RichText_EscapedChar (choose_AtChat_RichText_EscapedChar put)
+
+        AtChat.RichText.EscapedSpoilered ->
+            ModelTree.variant "EscapedSpoilered" 0 ModelTree.noChild names_AtChat_RichText_EscapedChar (choose_AtChat_RichText_EscapedChar put)
+
+
+names_AtChat_RichText_EscapedChar =
+    [ "EscapedSquareBracket"
+    , "EscapedBackslash"
+    , "EscapedBacktick"
+    , "EscapedAtSymbol"
+    , "EscapedBold"
+    , "EscapedItalic"
+    , "EscapedStrikethrough"
+    , "EscapedSpoilered"
+    ]
+
+
+choose_AtChat_RichText_EscapedChar put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.RichText.EscapedSquareBracket
+
+        1 ->
+            ModelTree.apply put AtChat.RichText.EscapedBackslash
+
+        2 ->
+            ModelTree.apply put AtChat.RichText.EscapedBacktick
+
+        3 ->
+            ModelTree.apply put AtChat.RichText.EscapedAtSymbol
+
+        4 ->
+            ModelTree.apply put AtChat.RichText.EscapedBold
+
+        5 ->
+            ModelTree.apply put AtChat.RichText.EscapedItalic
+
+        6 ->
+            ModelTree.apply put AtChat.RichText.EscapedStrikethrough
+
+        _ ->
+            ModelTree.apply put AtChat.RichText.EscapedSpoilered
+
+
+tree_AtChat_RichText_HasLeadingLineBreak put value =
+    case value of
+        AtChat.RichText.HasLeadingLineBreak ->
+            ModelTree.variant "HasLeadingLineBreak" 0 ModelTree.noChild names_AtChat_RichText_HasLeadingLineBreak (choose_AtChat_RichText_HasLeadingLineBreak put)
+
+        AtChat.RichText.NoLeadingLineBreak ->
+            ModelTree.variant "NoLeadingLineBreak" 0 ModelTree.noChild names_AtChat_RichText_HasLeadingLineBreak (choose_AtChat_RichText_HasLeadingLineBreak put)
+
+
+names_AtChat_RichText_HasLeadingLineBreak =
+    [ "HasLeadingLineBreak"
+    , "NoLeadingLineBreak"
+    ]
+
+
+choose_AtChat_RichText_HasLeadingLineBreak put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.RichText.HasLeadingLineBreak
+
+        _ ->
+            ModelTree.apply put AtChat.RichText.NoLeadingLineBreak
+
+
+tree_AtChat_RichText_HeadingLevel put value =
+    case value of
+        AtChat.RichText.H1 ->
+            ModelTree.variant "H1" 0 ModelTree.noChild names_AtChat_RichText_HeadingLevel (choose_AtChat_RichText_HeadingLevel put)
+
+        AtChat.RichText.H2 ->
+            ModelTree.variant "H2" 0 ModelTree.noChild names_AtChat_RichText_HeadingLevel (choose_AtChat_RichText_HeadingLevel put)
+
+        AtChat.RichText.H3 ->
+            ModelTree.variant "H3" 0 ModelTree.noChild names_AtChat_RichText_HeadingLevel (choose_AtChat_RichText_HeadingLevel put)
+
+        AtChat.RichText.Small ->
+            ModelTree.variant "Small" 0 ModelTree.noChild names_AtChat_RichText_HeadingLevel (choose_AtChat_RichText_HeadingLevel put)
+
+
+names_AtChat_RichText_HeadingLevel =
+    [ "H1"
+    , "H2"
+    , "H3"
+    , "Small"
+    ]
+
+
+choose_AtChat_RichText_HeadingLevel put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.RichText.H1
+
+        1 ->
+            ModelTree.apply put AtChat.RichText.H2
+
+        2 ->
+            ModelTree.apply put AtChat.RichText.H3
+
+        _ ->
+            ModelTree.apply put AtChat.RichText.Small
+
+
+tree_AtChat_RichText_Language put value =
+    case value of
+        AtChat.RichText.Language _ ->
+            ModelTree.variant "Language" 1 (args_AtChat_RichText_Language put value) names_AtChat_RichText_Language (choose_AtChat_RichText_Language put)
+
+        AtChat.RichText.NoLanguage ->
+            ModelTree.variant "NoLanguage" 0 (args_AtChat_RichText_Language put value) names_AtChat_RichText_Language (choose_AtChat_RichText_Language put)
+
+
+args_AtChat_RichText_Language put value i =
+    case value of
+        AtChat.RichText.Language a0 ->
+            tree_AtChat_String_Nonempty_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Language new))) a0
+
+        AtChat.RichText.NoLanguage ->
+            ModelTree.noChild i
+
+
+names_AtChat_RichText_Language =
+    [ "NoLanguage"
+    ]
+
+
+choose_AtChat_RichText_Language put _ =
+    ModelTree.apply put AtChat.RichText.NoLanguage
+
+
+tree_AtChat_RichText_RichText tree_userId tree_channelId put value =
+    case value of
+        AtChat.RichText.UserMention _ ->
+            ModelTree.variant "UserMention" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.ChannelMention _ _ ->
+            ModelTree.variant "ChannelMention" 2 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.NormalText _ _ ->
+            ModelTree.variant "NormalText" 2 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Bold _ ->
+            ModelTree.variant "Bold" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Italic _ ->
+            ModelTree.variant "Italic" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Underline _ ->
+            ModelTree.variant "Underline" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Strikethrough _ ->
+            ModelTree.variant "Strikethrough" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Spoiler _ ->
+            ModelTree.variant "Spoiler" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.BlockQuote _ _ ->
+            ModelTree.variant "BlockQuote" 2 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Heading _ _ _ ->
+            ModelTree.variant "Heading" 3 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Hyperlink _ ->
+            ModelTree.variant "Hyperlink" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.MarkdownLink _ _ ->
+            ModelTree.variant "MarkdownLink" 2 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.InlineCode _ _ ->
+            ModelTree.variant "InlineCode" 2 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.CodeBlock _ _ ->
+            ModelTree.variant "CodeBlock" 2 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.AttachedFile _ ->
+            ModelTree.variant "AttachedFile" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.EscapedChar _ ->
+            ModelTree.variant "EscapedChar" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Sticker _ ->
+            ModelTree.variant "Sticker" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.CustomEmoji _ ->
+            ModelTree.variant "CustomEmoji" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.BulletPoint _ _ ->
+            ModelTree.variant "BulletPoint" 2 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.RichText.Timestamp _ ->
+            ModelTree.variant "Timestamp" 1 (args_AtChat_RichText_RichText tree_userId tree_channelId put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_RichText_RichText tree_userId tree_channelId put value i =
+    case value of
+        AtChat.RichText.UserMention a0 ->
+            tree_userId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.UserMention new))) a0
+
+        AtChat.RichText.ChannelMention a0 a1 ->
+            case i of
+                0 ->
+                    tree_channelId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.ChannelMention new a1))) a0
+
+                _ ->
+                    ModelTree.maybe tree_AtChat_Id_Id (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.ChannelMention a0 new))) a1
+
+        AtChat.RichText.NormalText a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.char (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.NormalText new a1))) a0
+
+                _ ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.NormalText a0 new))) a1
+
+        AtChat.RichText.Bold a0 ->
+            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Bold new))) a0
+
+        AtChat.RichText.Italic a0 ->
+            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Italic new))) a0
+
+        AtChat.RichText.Underline a0 ->
+            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Underline new))) a0
+
+        AtChat.RichText.Strikethrough a0 ->
+            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Strikethrough new))) a0
+
+        AtChat.RichText.Spoiler a0 ->
+            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Spoiler new))) a0
+
+        AtChat.RichText.BlockQuote a0 a1 ->
+            case i of
+                0 ->
+                    tree_AtChat_RichText_HasLeadingLineBreak (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.BlockQuote new a1))) a0
+
+                _ ->
+                    ModelTree.list (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.BlockQuote a0 new))) a1
+
+        AtChat.RichText.Heading a0 a1 a2 ->
+            case i of
+                0 ->
+                    tree_AtChat_RichText_HeadingLevel (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Heading new a1 a2))) a0
+
+                1 ->
+                    tree_AtChat_RichText_HasLeadingLineBreak (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Heading a0 new a2))) a1
+
+                _ ->
+                    tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Heading a0 a1 new))) a2
+
+        AtChat.RichText.Hyperlink a0 ->
+            tree_AtChat_Url_Url (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Hyperlink new))) a0
+
+        AtChat.RichText.MarkdownLink a0 a1 ->
+            case i of
+                0 ->
+                    tree_AtChat_String_Nonempty_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.MarkdownLink new a1))) a0
+
+                _ ->
+                    tree_AtChat_Url_Url (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.MarkdownLink a0 new))) a1
+
+        AtChat.RichText.InlineCode a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.char (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.InlineCode new a1))) a0
+
+                _ ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.InlineCode a0 new))) a1
+
+        AtChat.RichText.CodeBlock a0 a1 ->
+            case i of
+                0 ->
+                    tree_AtChat_RichText_Language (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.CodeBlock new a1))) a0
+
+                _ ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.CodeBlock a0 new))) a1
+
+        AtChat.RichText.AttachedFile a0 ->
+            tree_AtChat_Id_Id (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.AttachedFile new))) a0
+
+        AtChat.RichText.EscapedChar a0 ->
+            tree_AtChat_RichText_EscapedChar (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.EscapedChar new))) a0
+
+        AtChat.RichText.Sticker a0 ->
+            tree_AtChat_Id_Id (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Sticker new))) a0
+
+        AtChat.RichText.CustomEmoji a0 ->
+            tree_AtChat_Id_Id (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.CustomEmoji new))) a0
+
+        AtChat.RichText.BulletPoint a0 a1 ->
+            case i of
+                0 ->
+                    tree_AtChat_RichText_HasLeadingLineBreak (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.BulletPoint new a1))) a0
+
+                _ ->
+                    tree_AtChat_List_Nonempty_Nonempty (ModelTree.list (tree_AtChat_RichText_RichText tree_userId tree_channelId)) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.BulletPoint a0 new))) a1
+
+        AtChat.RichText.Timestamp a0 ->
+            tree_AtChat_TimeInMinutes_TimeInMinutes (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Timestamp new))) a0
+
+
+tree_AtChat_SafeFloat_SafeFloat put value =
+    case value of
+        AtChat.SafeFloat.SafeFloat _ ->
+            ModelTree.variant "SafeFloat" 1 (args_AtChat_SafeFloat_SafeFloat put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_SafeFloat_SafeFloat put value i =
+    case value of
+        AtChat.SafeFloat.SafeFloat a0 ->
+            ModelTree.float (ModelTree.Put (\new -> ModelTree.apply put (AtChat.SafeFloat.SafeFloat new))) a0
+
+
+tree_AtChat_String_Nonempty_NonemptyString put value =
+    case value of
+        AtChat.String.Nonempty.NonemptyString _ _ ->
+            ModelTree.variant "NonemptyString" 2 (args_AtChat_String_Nonempty_NonemptyString put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_String_Nonempty_NonemptyString put value i =
+    case value of
+        AtChat.String.Nonempty.NonemptyString a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.char (ModelTree.Put (\new -> ModelTree.apply put (AtChat.String.Nonempty.NonemptyString new a1))) a0
+
+                _ ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.String.Nonempty.NonemptyString a0 new))) a1
+
+
+tree_AtChat_TimeInMinutes_TimeInMinutes put value =
+    case value of
+        AtChat.TimeInMinutes.TimeInMinutes _ ->
+            ModelTree.variant "TimeInMinutes" 1 (args_AtChat_TimeInMinutes_TimeInMinutes put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_TimeInMinutes_TimeInMinutes put value i =
+    case value of
+        AtChat.TimeInMinutes.TimeInMinutes a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.TimeInMinutes.TimeInMinutes new))) a0
 
 
 tree_AtChat_Types_UiId put value =
@@ -1104,6 +2090,12 @@ tree_AtChat_Types_UiId put value =
 
         AtChat.Types.DmThreadListButton _ _ ->
             ModelTree.variant "DmThreadListButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.PrivateKeyInput ->
+            ModelTree.variant "PrivateKeyInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.PrivateKeyButton ->
+            ModelTree.variant "PrivateKeyButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
 
 args_AtChat_Types_UiId put value i =
@@ -1214,6 +2206,12 @@ args_AtChat_Types_UiId put value i =
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.DmThreadListButton a0 new))) a1
 
+        AtChat.Types.PrivateKeyInput ->
+            ModelTree.noChild i
+
+        AtChat.Types.PrivateKeyButton ->
+            ModelTree.noChild i
+
 
 names_AtChat_Types_UiId =
     [ "EmailInput"
@@ -1233,6 +2231,8 @@ names_AtChat_Types_UiId =
     , "EditButton"
     , "DeleteButton"
     , "SearchInput"
+    , "PrivateKeyInput"
+    , "PrivateKeyButton"
     ]
 
 
@@ -1286,8 +2286,63 @@ choose_AtChat_Types_UiId put i =
         15 ->
             ModelTree.apply put AtChat.Types.DeleteButton
 
-        _ ->
+        16 ->
             ModelTree.apply put AtChat.Types.SearchInput
+
+        17 ->
+            ModelTree.apply put AtChat.Types.PrivateKeyInput
+
+        _ ->
+            ModelTree.apply put AtChat.Types.PrivateKeyButton
+
+
+tree_AtChat_Url_Protocol put value =
+    case value of
+        AtChat.Url.Http ->
+            ModelTree.variant "Http" 0 ModelTree.noChild names_AtChat_Url_Protocol (choose_AtChat_Url_Protocol put)
+
+        AtChat.Url.Https ->
+            ModelTree.variant "Https" 0 ModelTree.noChild names_AtChat_Url_Protocol (choose_AtChat_Url_Protocol put)
+
+
+names_AtChat_Url_Protocol =
+    [ "Http"
+    , "Https"
+    ]
+
+
+choose_AtChat_Url_Protocol put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.Url.Http
+
+        _ ->
+            ModelTree.apply put AtChat.Url.Https
+
+
+tree_AtChat_Url_Url put value =
+    ModelTree.record [ "protocol", "host", "port_", "path", "query", "fragment" ] (field_AtChat_Url_Url put value)
+
+
+field_AtChat_Url_Url put value i =
+    case i of
+        0 ->
+            tree_AtChat_Url_Protocol (ModelTree.Put (\x -> ModelTree.apply put { value | protocol = x })) value.protocol
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | host = x })) value.host
+
+        2 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | port_ = x })) value.port_
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | path = x })) value.path
+
+        4 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | query = x })) value.query
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | fragment = x })) value.fragment
 
 
 tree_Blogs_Blog put value =

@@ -66,6 +66,8 @@ module AtChat.LocalState exposing
     , dmMemberIsEditTypingFrontend
     , dmMemberIsTyping
     , editChannel
+    , editEncryptedMessageFrontendHelper
+    , editEncryptedMessageFrontendHelperNoThread
     , editGuildName
     , editMessageFrontendHelper
     , editMessageFrontendHelperNoThread
@@ -115,7 +117,7 @@ import AtChat.Effect.Time as Time
 import AtChat.Effect.Websocket as Websocket
 import AtChat.Embed as Embed exposing (EmbedData)
 import AtChat.Emoji as Emoji exposing (EmojiOrCustomEmoji)
-import AtChat.Encryption as Encryption exposing (BytesHash)
+import AtChat.Encryption as Encryption exposing (BytesHash, EncryptedData)
 import AtChat.FileStatus as FileStatus exposing (BackendFileData, FileHash, PeerToPeerId)
 import AtChat.Game as Game
 import AtChat.GuildName as GuildName exposing (GuildName)
@@ -1254,6 +1256,79 @@ editMessageFrontendHelperNoThread time editedBy newContent attachedFiles message
                         MessageArray.set
                             messageIndex
                             (UserTextMessage (Message.editUserTextMessage time newContent attachedFiles data))
+                            channel.messages
+                }
+                    |> Ok
+
+            else
+                Err ()
+
+        _ ->
+            Err ()
+
+
+editEncryptedMessageFrontendHelper :
+    Time.Posix
+    -> userId
+    -> SeqSet FileHash
+    -> EncryptedData (MessageContent userId (Id ChannelId))
+    -> ThreadRouteWithMessage
+    -> { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
+    -> Result () { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
+editEncryptedMessageFrontendHelper time editedBy fileHashes newContent threadRoute channel =
+    case threadRoute of
+        ViewThreadWithMessage threadMessageIndex messageId ->
+            case SeqDict.get threadMessageIndex channel.threads of
+                Just thread ->
+                    case editEncryptedMessageFrontendHelperNoThread time editedBy fileHashes newContent messageId thread of
+                        Ok thread2 ->
+                            Ok { channel | threads = SeqDict.insert threadMessageIndex thread2 channel.threads }
+
+                        Err () ->
+                            Err ()
+
+                Nothing ->
+                    Err ()
+
+        NoThreadWithMessage messageId ->
+            editEncryptedMessageFrontendHelperNoThread time editedBy fileHashes newContent messageId channel
+
+
+editEncryptedMessageFrontendHelperNoThread :
+    Time.Posix
+    -> userId
+    -> SeqSet FileHash
+    -> EncryptedData (MessageContent userId (Id ChannelId))
+    -> Id messageId
+    -> { b | messages : MessageArray messageId userId channelId }
+    -> Result () { b | messages : MessageArray messageId userId channelId }
+editEncryptedMessageFrontendHelperNoThread time editedBy fileHashes newContent messageIndex channel =
+    case MessageArray.get messageIndex channel.messages of
+        Just (EncryptedUserTextMessage data) ->
+            if data.createdBy == editedBy then
+                { channel
+                    | messages =
+                        MessageArray.set
+                            messageIndex
+                            (EncryptedUserTextMessage
+                                (Message.editEncryptedUserTextMessage time fileHashes newContent data)
+                            )
+                            channel.messages
+                }
+                    |> Ok
+
+            else
+                Err ()
+
+        Just (UserTextMessage data) ->
+            if data.createdBy == editedBy then
+                { channel
+                    | messages =
+                        MessageArray.set
+                            messageIndex
+                            (EncryptedUserTextMessage
+                                (Message.editAndEncryptUserTextMessage time fileHashes newContent data)
+                            )
                             channel.messages
                 }
                     |> Ok

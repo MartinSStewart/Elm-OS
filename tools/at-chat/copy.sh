@@ -38,8 +38,11 @@ VisibleMessages.PageBefore UserSession.PreviouslyLastViewedMessage
 LocalState.previouslyLastViewedThreadMessage
 FileStatus.contentTypeType FileStatus.contentTypeToInt FileStatus.fileHashToString
 FileStatus.hasThumbnailImage FileStatus.pngContent FileName.toString
-NonemptySet.toSeqSet NonemptyDict.toSeqDict Thread.frontendInit"
-HAND_WRITTEN="Types.elm EmailAddress.elm Effect/Time.elm"
+NonemptySet.toSeqSet NonemptyDict.toSeqDict Thread.frontendInit
+Message.contentAndEmbedsCodec Serialize.encodeToBytesWithoutVersion Serialize.decodeFromBytesWithoutVersion
+X25519.privateKeyFromString X25519.toPublicKey X25519.sharedSecret X25519.sharedSecretToBytes
+User.privateKeyForAccount"
+HAND_WRITTEN="Types.elm EmailAddress.elm Effect/Time.elm Serialize.elm"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 DEST=$HERE/../../elm/src/AtChat

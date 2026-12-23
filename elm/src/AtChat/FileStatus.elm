@@ -17,17 +17,38 @@ module AtChat.FileStatus exposing
     , Orientation(..)
     , PeerToPeerFile
     , PeerToPeerId(..)
+    , SerializedAttachment
+    , SerializedStorage(..)
     , VideoMetadata
+    , aesPrivateKeySerializeCodec
+    , attachmentSerializeCodec
     , contentType
+    , contentTypeSerializeCodec
     , contentTypeToInt
     , contentTypeType
     , contentTypes
+    , coordSerializeCodec
+    , durationSerializeCodec
+    , encryptedThumbnailSerializeCodec
+    , exposureTimeSerializeCodec
     , fileHash
+    , fileHashSerializeCodec
     , fileHashToString
+    , fileMetadataSerializeCodec
+    , fromSerializedAttachment
     , hasThumbnailImage
     , imageMaxHeight
+    , imageMetadataSerializeCodec
+    , locationSerializeCodec
+    , orientationSerializeCodec
+    , peerToPeerIdSerializeCodec
     , pngContent
+    , posixSerializeCodec
+    , quantitySerializeCodec
+    , serializedStorageCodec
+    , toSerializedAttachment
     , unknownContentType
+    , videoMetadataSerializeCodec
     )
 
 import AtChat.Coord as Coord exposing (Coord)
@@ -37,8 +58,10 @@ import AtChat.Effect.Time as Time
 import AtChat.FileName as FileName exposing (FileName)
 import AtChat.OneToOne as OneToOne exposing (OneToOne)
 import AtChat.SafeFloat as SafeFloat exposing (SafeFloat)
+import AtChat.Serialize as Serialize
 import Bytes exposing (Bytes)
 import Duration exposing (Duration)
+import Quantity exposing (Quantity)
 
 
 type alias FileData =
@@ -207,6 +230,289 @@ contentType a =
 unknownContentType : ContentType
 unknownContentType =
     ContentType 9999
+
+
+{-| Encrypted messages from before peer to peer files existed hold a stored file's fields and
+nothing else, and nobody but the two people in the conversation can re-encode them, so a peer
+to peer file is written in that same shape. The last field is what tells them apart: a stored
+file says there whether it is encrypted, and a peer to peer file uses a third option there to
+carry what only it has.
+-}
+attachmentSerializeCodec : Serialize.Codec String Attachment
+attachmentSerializeCodec =
+    Serialize.record SerializedAttachment
+        |> Serialize.field .fileName FileName.codec
+        |> Serialize.field .fileSize Serialize.unsignedInt32
+        |> Serialize.field .metadata (Serialize.maybe fileMetadataSerializeCodec)
+        |> Serialize.field .contentType contentTypeSerializeCodec
+        |> Serialize.field .fileHash fileHashSerializeCodec
+        |> Serialize.field .storage serializedStorageCodec
+        |> Serialize.finishRecord
+        |> Serialize.map fromSerializedAttachment toSerializedAttachment
+
+
+type alias SerializedAttachment =
+    { fileName : FileName
+    , fileSize : Int
+    , metadata : Maybe FileMetadata
+    , contentType : ContentType
+    , fileHash : FileHash
+    , storage : SerializedStorage
+    }
+
+
+type SerializedStorage
+    = SerializedNotEncrypted
+    | SerializedEncrypted AesPrivateKey EncryptedThumbnail
+    | SerializedPeerToPeer PeerToPeerId Int
+
+
+fromSerializedAttachment : SerializedAttachment -> Attachment
+fromSerializedAttachment serialized =
+    case serialized.storage of
+        SerializedNotEncrypted ->
+            Stored
+                { fileName = serialized.fileName
+                , fileSize = serialized.fileSize
+                , metadata = serialized.metadata
+                , contentType = serialized.contentType
+                , fileHash = serialized.fileHash
+                , isEncrypted = IsNotEncrypted
+                }
+
+        SerializedEncrypted key thumbnail ->
+            Stored
+                { fileName = serialized.fileName
+                , fileSize = serialized.fileSize
+                , metadata = serialized.metadata
+                , contentType = serialized.contentType
+                , fileHash = serialized.fileHash
+                , isEncrypted = IsEncrypted key thumbnail
+                }
+
+        SerializedPeerToPeer peerToPeerId fileSize ->
+            PeerToPeer
+                { fileName = serialized.fileName
+                , fileSize = fileSize
+                , contentType = serialized.contentType
+                , peerToPeerId = peerToPeerId
+                }
+
+
+toSerializedAttachment : Attachment -> SerializedAttachment
+toSerializedAttachment attachment =
+    case attachment of
+        Stored fileData ->
+            { fileName = fileData.fileName
+            , fileSize = fileData.fileSize
+            , metadata = fileData.metadata
+            , contentType = fileData.contentType
+            , fileHash = fileData.fileHash
+            , storage =
+                case fileData.isEncrypted of
+                    IsNotEncrypted ->
+                        SerializedNotEncrypted
+
+                    IsEncrypted key thumbnail ->
+                        SerializedEncrypted key thumbnail
+            }
+
+        PeerToPeer peerToPeer ->
+            { fileName = peerToPeer.fileName
+
+            -- Can be more than fits in 32 bits, so the real size is kept with the id.
+            , fileSize = 0
+            , metadata = Nothing
+            , contentType = peerToPeer.contentType
+            , fileHash = FileHash ""
+            , storage = SerializedPeerToPeer peerToPeer.peerToPeerId peerToPeer.fileSize
+            }
+
+
+serializedStorageCodec : Serialize.Codec e SerializedStorage
+serializedStorageCodec =
+    Serialize.customType
+        (\notEncryptedEncoder encryptedEncoder peerToPeerEncoder value ->
+            case value of
+                SerializedNotEncrypted ->
+                    notEncryptedEncoder
+
+                SerializedEncrypted argA argB ->
+                    encryptedEncoder argA argB
+
+                SerializedPeerToPeer argA argB ->
+                    peerToPeerEncoder argA argB
+        )
+        |> Serialize.variant0 SerializedNotEncrypted
+        |> Serialize.variant2 SerializedEncrypted aesPrivateKeySerializeCodec encryptedThumbnailSerializeCodec
+        |> Serialize.variant2 SerializedPeerToPeer peerToPeerIdSerializeCodec Serialize.int
+        |> Serialize.finishCustomType
+
+
+peerToPeerIdSerializeCodec : Serialize.Codec e PeerToPeerId
+peerToPeerIdSerializeCodec =
+    Serialize.map PeerToPeerId (\(PeerToPeerId a) -> a) Serialize.string
+
+
+fileHashSerializeCodec : Serialize.Codec e FileHash
+fileHashSerializeCodec =
+    Serialize.map FileHash (\(FileHash a) -> a) Serialize.string
+
+
+contentTypeSerializeCodec : Serialize.Codec e ContentType
+contentTypeSerializeCodec =
+    Serialize.map ContentType (\(ContentType a) -> a) Serialize.unsignedInt16
+
+
+encryptedThumbnailSerializeCodec : Serialize.Codec e EncryptedThumbnail
+encryptedThumbnailSerializeCodec =
+    Serialize.customType
+        (\noThumbnailEncoder hasThumbnailEncoder value ->
+            case value of
+                NoEncryptedThumbnail ->
+                    noThumbnailEncoder
+
+                HasEncryptedThumbnail ->
+                    hasThumbnailEncoder
+        )
+        |> Serialize.variant0 NoEncryptedThumbnail
+        |> Serialize.variant0 HasEncryptedThumbnail
+        |> Serialize.finishCustomType
+
+
+aesPrivateKeySerializeCodec : Serialize.Codec e AesPrivateKey
+aesPrivateKeySerializeCodec =
+    Serialize.map AesPrivateKey (\(AesPrivateKey a) -> a) Serialize.bytes
+
+
+fileMetadataSerializeCodec : Serialize.Codec String FileMetadata
+fileMetadataSerializeCodec =
+    Serialize.customType
+        (\imageEncoder videoEncoder value ->
+            case value of
+                FileMetadata_Image argA ->
+                    imageEncoder argA
+
+                FileMetadata_Video argA ->
+                    videoEncoder argA
+        )
+        |> Serialize.variant1 FileMetadata_Image imageMetadataSerializeCodec
+        |> Serialize.variant1 FileMetadata_Video videoMetadataSerializeCodec
+        |> Serialize.finishCustomType
+
+
+imageMetadataSerializeCodec : Serialize.Codec String ImageMetadata
+imageMetadataSerializeCodec =
+    Serialize.record ImageMetadata
+        |> Serialize.field .imageSize coordSerializeCodec
+        |> Serialize.field .orientation (Serialize.maybe orientationSerializeCodec)
+        |> Serialize.field .gpsLocation (Serialize.maybe locationSerializeCodec)
+        |> Serialize.field .cameraOwner (Serialize.maybe Serialize.string)
+        |> Serialize.field .exposureTime (Serialize.maybe exposureTimeSerializeCodec)
+        |> Serialize.field .fNumber (Serialize.maybe SafeFloat.serializeCodec)
+        |> Serialize.field .focalLength (Serialize.maybe SafeFloat.serializeCodec)
+        |> Serialize.field .isoSpeedRating (Serialize.maybe Serialize.int)
+        |> Serialize.field .make (Serialize.maybe Serialize.string)
+        |> Serialize.field .model (Serialize.maybe Serialize.string)
+        |> Serialize.field .software (Serialize.maybe Serialize.string)
+        |> Serialize.field .userComment (Serialize.maybe Serialize.string)
+        |> Serialize.finishRecord
+
+
+videoMetadataSerializeCodec : Serialize.Codec String VideoMetadata
+videoMetadataSerializeCodec =
+    Serialize.record VideoMetadata
+        |> Serialize.field .videoSize coordSerializeCodec
+        |> Serialize.field .createdAt (Serialize.maybe posixSerializeCodec)
+        |> Serialize.field .orientation orientationSerializeCodec
+        |> Serialize.field .codec (Serialize.maybe Serialize.string)
+        |> Serialize.field .title (Serialize.maybe Serialize.string)
+        |> Serialize.field .gpsLocation (Serialize.maybe locationSerializeCodec)
+        |> Serialize.field .duration (Serialize.maybe durationSerializeCodec)
+        |> Serialize.finishRecord
+
+
+durationSerializeCodec : Serialize.Codec e Duration
+durationSerializeCodec =
+    Serialize.map Duration.milliseconds Duration.inMilliseconds Serialize.float
+
+
+orientationSerializeCodec : Serialize.Codec e Orientation
+orientationSerializeCodec =
+    Serialize.customType
+        (\noChangeEncoder r90Encoder r180Encoder r270Encoder mirroredEncoder mr90Encoder mr180Encoder mr270Encoder value ->
+            case value of
+                NoChange ->
+                    noChangeEncoder
+
+                Rotation90 ->
+                    r90Encoder
+
+                Rotation180 ->
+                    r180Encoder
+
+                Rotation270 ->
+                    r270Encoder
+
+                Mirrored ->
+                    mirroredEncoder
+
+                MirroredRotation90 ->
+                    mr90Encoder
+
+                MirroredRotation180 ->
+                    mr180Encoder
+
+                MirroredRotation270 ->
+                    mr270Encoder
+        )
+        |> Serialize.variant0 NoChange
+        |> Serialize.variant0 Rotation90
+        |> Serialize.variant0 Rotation180
+        |> Serialize.variant0 Rotation270
+        |> Serialize.variant0 Mirrored
+        |> Serialize.variant0 MirroredRotation90
+        |> Serialize.variant0 MirroredRotation180
+        |> Serialize.variant0 MirroredRotation270
+        |> Serialize.finishCustomType
+
+
+locationSerializeCodec : Serialize.Codec String Location
+locationSerializeCodec =
+    Serialize.record Location
+        |> Serialize.field .lat SafeFloat.serializeCodec
+        |> Serialize.field .lon SafeFloat.serializeCodec
+        |> Serialize.finishRecord
+
+
+exposureTimeSerializeCodec : Serialize.Codec e ExposureTime
+exposureTimeSerializeCodec =
+    Serialize.record ExposureTime
+        |> Serialize.field .numerator Serialize.int
+        |> Serialize.field .denominator Serialize.int
+        |> Serialize.finishRecord
+
+
+coordSerializeCodec : Serialize.Codec e (Coord units)
+coordSerializeCodec =
+    Serialize.tuple (quantitySerializeCodec Serialize.int) (quantitySerializeCodec Serialize.int)
+
+
+quantitySerializeCodec : Serialize.Codec e number -> Serialize.Codec e (Quantity number units)
+quantitySerializeCodec number =
+    Serialize.customType
+        (\quantityEncoder value ->
+            case value of
+                Quantity.Quantity argA ->
+                    quantityEncoder argA
+        )
+        |> Serialize.variant1 Quantity.Quantity number
+        |> Serialize.finishCustomType
+
+
+posixSerializeCodec : Serialize.Codec e Time.Posix
+posixSerializeCodec =
+    Serialize.map Time.millisToPosix Time.posixToMillis Serialize.int
 
 
 type alias ImageMetadata =

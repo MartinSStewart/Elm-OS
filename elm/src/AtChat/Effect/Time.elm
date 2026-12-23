@@ -4,6 +4,7 @@ module AtChat.Effect.Time exposing
     , Posix
     , Zone(..)
     , millisToPosix
+    , posixToMillis
     , toDay
     , toHour
     , toMinute
@@ -92,3 +93,8 @@ toHour zone time =
 toMinute : Zone -> Posix -> Int
 toMinute zone time =
     Time.toMinute Time.utc (shifted zone time)
+
+
+posixToMillis : Posix -> Int
+posixToMillis =
+    Time.posixToMillis

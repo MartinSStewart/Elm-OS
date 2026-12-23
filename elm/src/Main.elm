@@ -4659,6 +4659,9 @@ dragSelect focus mouse position model =
         UiId.AtChat AtChat.Types.NameInput ->
             dragSelectSingleLine AtChat.formInputStyle focus mouse position model
 
+        UiId.AtChat AtChat.Types.PrivateKeyInput ->
+            dragSelectSingleLine AtChat.privateKeyInputStyle focus mouse position model
+
         UiId.AtChat _ ->
             model
 

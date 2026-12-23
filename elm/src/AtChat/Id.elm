@@ -28,6 +28,7 @@ module AtChat.Id exposing
     , Viewing_DmThreadId
     , Viewing_SlackChannelId
     , Viewing_SlackDmId
+    , codec
     , fromInt
     , nextId
     , threadRouteWithJustMessage
@@ -39,6 +40,7 @@ module AtChat.Id exposing
 
 import AtChat.Discord as Discord
 import AtChat.List.Extra
+import AtChat.Serialize as Serialize
 import AtChat.Slack as Slack
 import SeqDict exposing (SeqDict)
 
@@ -253,3 +255,8 @@ toInt (Id int) =
 toString : Id a -> String
 toString (Id a) =
     String.fromInt a
+
+
+codec : Serialize.Codec e (Id a)
+codec =
+    Serialize.map Id toInt Serialize.int

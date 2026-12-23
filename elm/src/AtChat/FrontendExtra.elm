@@ -1,5 +1,6 @@
 module AtChat.FrontendExtra exposing
-    ( addMessageSender
+    ( addEncryptedDmMessage
+    , addMessageSender
     , addReactionEmoji
     , addRepliedToData
     , changeUpdate
@@ -7,6 +8,7 @@ module AtChat.FrontendExtra exposing
     , discordDmMemberTyping
     , discordGuildMemberTyping
     , discordViewMessages
+    , editEncryptedDmMessage
     , editMessage
     , frontendDmChannel
     , guildSendMessage
@@ -27,14 +29,15 @@ import AtChat.Discord as Discord
 import AtChat.DmChannel as DmChannel exposing (FrontendDmChannel)
 import AtChat.Effect.Time as Time
 import AtChat.Emoji as Emoji exposing (EmojiOrCustomEmoji)
-import AtChat.FileStatus as FileStatus exposing (Attachment, FileId)
+import AtChat.Encryption as Encryption exposing (EncryptedData)
+import AtChat.FileStatus as FileStatus exposing (Attachment, FileHash, FileId)
 import AtChat.Game as Game
 import AtChat.Id as Id exposing (AnyGuildOrDmId(..), ChannelId, ChannelMessageId, DiscordGuildOrDmId(..), GuildId, GuildOrDmId(..), Id, SlackGuildOrDmId(..), StickerId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), ThreadRouteWithMessage(..), UserId, Viewing_DmId)
 import AtChat.LinkedAndOtherDiscordUsers as LinkedAndOtherDiscordUsers
 import AtChat.List.Nonempty exposing (Nonempty)
 import AtChat.LocalState as LocalState exposing (AdminData, AdminStatus(..), DiscordFrontendGuild, FrontendChannel, FrontendGuild, LocalState, SlackFrontendDmChannel, SlackFrontendWorkspace)
 import AtChat.MembersAndOwner as MembersAndOwner
-import AtChat.Message as Message exposing (ChangeAttachments(..), Message(..), ThreadRouteWithRepliedTo(..))
+import AtChat.Message as Message exposing (ChangeAttachments(..), Message(..), MessageContent, ThreadRouteWithRepliedTo(..))
 import AtChat.MessageArray as MessageArray exposing (MessageArray)
 import AtChat.OneToOne as OneToOne
 import AtChat.Pages.Admin exposing (InitAdminData)
@@ -49,7 +52,7 @@ import AtChat.User as User exposing (FrontendCurrentUser, FrontendUser, LocalUse
 import AtChat.UserAgent as UserAgent
 import AtChat.UserSession as UserSession exposing (ToBeFilledInByBackend(..), UserSession)
 import SeqDict exposing (SeqDict)
-import SeqSet
+import SeqSet exposing (SeqSet)
 
 
 {-| The messages out of what the backend fills in when a Discord channel or thread is
@@ -1218,10 +1221,47 @@ changeUpdate localMsg local =
                     local
 
                 Local_SendEncryptedEditMessage createdAt { otherUserId } threadRoute fileHashes content ->
-                    local
+                    editEncryptedDmMessage
+                        createdAt
+                        local.localUser.session.userId
+                        otherUserId
+                        threadRoute
+                        fileHashes
+                        content
+                        local
 
                 Local_SendEncryptedMessage createdAt { otherUserId } fileHashes content _ threadRouteWithRepliedTo ->
-                    local
+                    let
+                        localUser : LocalUser
+                        localUser =
+                            local.localUser
+
+                        local2 : LocalState
+                        local2 =
+                            addEncryptedDmMessage
+                                createdAt
+                                localUser.session.userId
+                                otherUserId
+                                fileHashes
+                                content
+                                threadRouteWithRepliedTo
+                                local
+
+                        ( currentlyViewing2, user2 ) =
+                            LocalState.ownMessageIsReadFrontend
+                                (GuildOrDmId (GuildOrDmId_Dm { otherUserId = otherUserId }))
+                                (latestMessageThreadRoute
+                                    (Message.threadRouteWithoutRepliedTo threadRouteWithRepliedTo)
+                                    (SeqDict.get otherUserId local2.dmChannels
+                                        |> Maybe.withDefault DmChannel.frontendInit
+                                    )
+                                )
+                                ( localUser.currentlyViewing, localUser.user )
+                    in
+                    { local2
+                        | localUser =
+                            { localUser | currentlyViewing = currentlyViewing2, user = user2 }
+                    }
 
                 Local_AcceptE2ee id time _ ->
                     local
@@ -1965,7 +2005,14 @@ changeUpdate localMsg local =
                         local
 
                 Server_SendEncryptedEditMessage editedAt editedBy id threadRoute fileHashes content ->
-                    local
+                    editEncryptedDmMessage
+                        editedAt
+                        editedBy
+                        id.otherUserId
+                        threadRoute
+                        fileHashes
+                        content
+                        local
 
                 Server_DiscordAvatarsLoaded discordUserId discordUser ->
                     local
@@ -2472,6 +2519,95 @@ deleteMessage guildOrDmId threadRoute local =
                         (LocalState.deleteMessageFrontendHelper threadRoute)
                         local.slackDmChannels
             }
+
+
+addEncryptedDmMessage :
+    Time.Posix
+    -> Id UserId
+    -> Id UserId
+    -> SeqSet FileHash
+    -> EncryptedData (MessageContent (Id UserId) (Id ChannelId))
+    -> ThreadRouteWithRepliedTo
+    -> LocalState
+    -> LocalState
+addEncryptedDmMessage createdAt createdBy otherUserId fileHashes contentAndEmbeds threadRouteWithRepliedTo local =
+    let
+        dmChannel : FrontendDmChannel
+        dmChannel =
+            SeqDict.get otherUserId local.dmChannels
+                |> Maybe.withDefault DmChannel.frontendInit
+                |> (\a -> { a | lastTypedAt = SeqDict.remove createdBy a.lastTypedAt })
+    in
+    { local
+        | dmChannels =
+            SeqDict.insert
+                otherUserId
+                (case threadRouteWithRepliedTo of
+                    ViewThreadWithRepliedTo threadId maybeReplyTo ->
+                        LocalState.createThreadMessageFrontend
+                            threadId
+                            (Message.encryptedUserTextMessageFrontend
+                                createdAt
+                                createdBy
+                                fileHashes
+                                contentAndEmbeds
+                                (Message.maybeToReply maybeReplyTo)
+                            )
+                            dmChannel
+
+                    NoThreadWithRepliedTo repliedTo ->
+                        LocalState.createChannelMessageFrontend
+                            (Message.encryptedUserTextMessageFrontend
+                                createdAt
+                                createdBy
+                                fileHashes
+                                contentAndEmbeds
+                                repliedTo
+                            )
+                            dmChannel
+                )
+                local.dmChannels
+    }
+
+
+{-| Puts new ciphertext in place of a message's old ciphertext. An edit nobody is allowed
+to make leaves the conversation as it was, the same way the server refuses it.
+-}
+editEncryptedDmMessage :
+    Time.Posix
+    -> Id UserId
+    -> Id UserId
+    -> ThreadRouteWithMessage
+    -> SeqSet FileHash
+    -> EncryptedData (MessageContent (Id UserId) (Id ChannelId))
+    -> LocalState
+    -> LocalState
+editEncryptedDmMessage editedAt editedBy otherUserId threadRoute fileHashes content local =
+    case SeqDict.get otherUserId local.dmChannels of
+        Just dmChannel ->
+            case
+                LocalState.editEncryptedMessageFrontendHelper
+                    editedAt
+                    editedBy
+                    fileHashes
+                    content
+                    threadRoute
+                    dmChannel
+            of
+                Ok dmChannel2 ->
+                    { local
+                        | dmChannels =
+                            SeqDict.insert
+                                otherUserId
+                                { dmChannel2 | lastTypedAt = LocalState.dmForgetEditTyping editedBy threadRoute dmChannel2.lastTypedAt }
+                                local.dmChannels
+                    }
+
+                Err () ->
+                    local
+
+        Nothing ->
+            local
 
 
 frontendDmChannel : Viewing_DmId -> LocalState -> FrontendDmChannel
