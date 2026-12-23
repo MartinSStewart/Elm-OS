@@ -46,6 +46,7 @@ The result is the environment of names captured where the tree says
 import Array exposing (Array)
 import Compiler.Core.Annotation as A
 import Compiler.Core.Name as Name exposing (Name)
+import Compiler.Elm.ModuleName as ModuleName
 import Compiler.IR.Canonical as Can
 import Compiler.IR.Typed.TypeVars as Vars exposing (Content, Descriptor, Mark, Variable)
 import Compiler.Reporting.Doc as Doc
@@ -71,21 +72,32 @@ import Extra.Utils as Utils
 -- ====== Solver Entry Point ======
 
 
-{-| Solves `constraint` and returns either every type error found, newest
-first, or the annotation of each name in the environment saved at
-`CSaveTheEnvironment`.
+{-| Solves `constraint`, and returns the type of each name in scope at its
+`CSaveTheEnvironment`, or the errors.
 
-Names bound by a `let` are not in that environment unless the saved point is
-inside the `let`. With no `CSaveTheEnvironment` in the tree the annotations are
-empty.
-
+A type alias without arguments, such as `Model`, always means the same type, so its variable is
+made once and shared by all its uses (`sharedAlias`): stock Elm makes a new copy of the whole type
+for every use, which takes most of the time of a module that passes a big record around. An
+error marks the variables it is about as erroneous, which would then hide other errors about
+the alias, so with an error it is all solved again without sharing.
 -}
 run : Constraint -> IO (Result (NE.Nonempty Error.Error) (Dict Name.Name (Can.Annotation Name)))
-run constraint =
+run constraint state =
+    case runUnshared constraint { state | aliases = Just Dict.empty } of
+        ( solved, Ok annotations ) ->
+            ( solved, Ok annotations )
+
+        ( _, Err _ ) ->
+            runUnshared constraint state
+
+
+runUnshared : Constraint -> IO (Result (NE.Nonempty Error.Error) (Dict Name.Name (Can.Annotation Name)))
+runUnshared constraint =
     MVector.replicate 8 []
         |> IO.andThen
             (\pools ->
-                solve Dict.empty Type.outermostRank pools emptyState constraint
+                -- One further in than the shared aliases, so that Unify.declared can tell them apart.
+                solve Dict.empty (Type.outermostRank + 1) pools emptyState constraint
                     |> IO.andThen
                         (\(State env _ errors) ->
                             case errors of
@@ -752,6 +764,15 @@ typeToVar rank pools tipe =
             typeToVar rank pools
     in
     case tipe of
+        Type.AliasN home name [] aliasType ->
+            sharedAlias rank
+                home
+                name
+                (\aliasRank ->
+                    typeToVar aliasRank pools aliasType
+                        |> IO.andThen (\aliasVar -> register aliasRank pools (Vars.Alias home name [] aliasVar))
+                )
+
         Type.VarN v ->
             IO.pure v
 
@@ -815,6 +836,32 @@ typeToVar rank pools tipe =
                                             )
                                 )
                     )
+
+
+{-| The variable of a type alias without arguments: the one made for its first use, when
+aliases are shared, or a new one at `rank`.
+
+There is nothing in it to generalize, so a shared one has the outermost rank, from which a `let`
+further in neither copies nor walks it.
+
+-}
+sharedAlias : Int -> ModuleName.Canonical -> Name -> (Int -> IO Variable) -> IO Variable
+sharedAlias rank (ModuleName.Canonical package module_) name make state =
+    case state.aliases of
+        Just aliases ->
+            case Dict.get ( package, module_, name ) aliases of
+                Just variable ->
+                    ( state, variable )
+
+                Nothing ->
+                    let
+                        ( made, variable ) =
+                            make Type.outermostRank state
+                    in
+                    ( { made | aliases = Maybe.map (Dict.insert ( package, module_, name ) variable) made.aliases }, variable )
+
+        Nothing ->
+            make rank state
 
 
 {-| Returns a new variable with `content` at `rank`, added to that rank's pool.
@@ -957,6 +1004,24 @@ srcTypeToVar rank pools flexVars srcType =
                                             )
                                 )
                     )
+
+        Can.TAlias home name [] aliasType ->
+            sharedAlias rank
+                home
+                name
+                (\aliasRank ->
+                    srcTypeToVar aliasRank
+                        pools
+                        Dict.empty
+                        (case aliasType of
+                            Can.Holey tipe ->
+                                tipe
+
+                            Can.Filled tipe ->
+                                tipe
+                        )
+                        |> IO.andThen (\aliasVar -> register aliasRank pools (Vars.Alias home name [] aliasVar))
+                )
 
         Can.TAlias home name args aliasType ->
             IO.traverseList (IO.traverseTuple go) args

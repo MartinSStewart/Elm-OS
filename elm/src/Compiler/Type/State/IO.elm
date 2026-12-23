@@ -105,6 +105,7 @@ emptyState =
     , ioRefsMVector = Array.empty
     , names = emptyNameState
     , nodeIds = emptyNodeIds
+    , aliases = Nothing
     }
 
 
@@ -130,12 +131,16 @@ back the point store from before it.
 as the solver's pools of variables by rank. A reference to a vector is its
 position in this array.
 
+`aliases` holds the variable of each type alias without arguments that the solver has met, by
+package, module and name, when it shares them (`Compiler.Type.Solve.run`).
+
 -}
 type alias State =
     { ioRefsPoint : Array PointCell
     , ioRefsMVector : Array (Array (List Variable))
     , names : NameState
     , nodeIds : NodeIdState
+    , aliases : Maybe (CoreDict.Dict ( ( String, String ), String, String ) Variable)
     }
 
 

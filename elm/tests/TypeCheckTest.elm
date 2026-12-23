@@ -1,13 +1,17 @@
-module TypeCheckTest exposing (beforeBuild, codeRules, saving, suite)
+module TypeCheckTest exposing (beforeBuild, codeRules, saving, sharedAliases, suite)
 
 import Code
 import Code.Types
+import Compiler.Checker
+import Compiler.IR.Canonical
+import Compiler.Parse.Module
 import Dict
 import Effect
 import Expect
 import SeqDict
 import Test exposing (Test)
 import TypeCheck
+import TypeCheck.Packages
 import TypeCheckWorker
 
 
@@ -252,5 +256,63 @@ beforeBuild =
             (\_ ->
                 failure [ ( "A", "module A exposing (a)\n\n\na : Int\na =\n    \"\"\n" ), ( "B", "module B exposing (b)\n\nimport A\n\n\nb =\n    A.a\n" ) ]
                     |> Expect.equal (Just [ "-- TYPE MISMATCH -- A, line 6" ])
+            )
+        ]
+
+
+{-| All uses of a type alias share its type while a module is checked (Compiler.Type.Solve.run).
+-}
+sharedAliases : Test
+sharedAliases =
+    let
+        check : List String -> Compiler.Checker.Result
+        check lines =
+            Compiler.Checker.check Compiler.Parse.Module.Application
+                (Compiler.Checker.packageName "author" "project")
+                TypeCheck.Packages.interfaces
+                (String.join "\n" ([ "module A exposing (..)", "", "type alias Place =", "    { line : Int }", "", "type alias Model =", "    { places : List Place }", "" ] ++ lines ++ [ "" ]))
+    in
+    Test.describe "type aliases, shared by all their uses"
+        [ Test.test "every error about one is found, not just the first"
+            (\() ->
+                (check
+                    [ "a : Model -> Model"
+                    , "a model ="
+                    , "    { model | places = 1 }"
+                    , ""
+                    , "b : Model"
+                    , "b ="
+                    , "    \"\""
+                    , ""
+                    , "c : Model -> Int"
+                    , "c model ="
+                    , "    model"
+                    ]
+                ).problems
+                    |> List.map .title
+                    |> Expect.equal [ "TYPE MISMATCH", "TYPE MISMATCH", "TYPE MISMATCH" ]
+            )
+        , Test.test "one keeps the names of the aliases in it, where a record written out is put"
+            (\() ->
+                (check
+                    [ "a : Model -> Model"
+                    , "a model ="
+                    , "    { model | places = [ { line = 1 } ] }"
+                    , ""
+                    , "b model ="
+                    , "    List.head (a model).places"
+                    ]
+                ).annotations
+                    |> Dict.get "b"
+                    |> Maybe.map
+                        (\(Compiler.IR.Canonical.Forall _ tipe) ->
+                            case tipe of
+                                Compiler.IR.Canonical.TLambda _ _ (Compiler.IR.Canonical.TType _ name [ Compiler.IR.Canonical.TAlias _ alias _ _ ]) ->
+                                    ( name, alias )
+
+                                _ ->
+                                    ( "", "" )
+                        )
+                    |> Expect.equal (Just ( "Maybe", "Place" ))
             )
         ]
