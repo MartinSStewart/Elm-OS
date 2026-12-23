@@ -1,15 +1,15 @@
-module Lichess.History exposing (Browsing, History, Play, at, currentSpan, plays, show, shownMoves, step, view)
+module Chess.History exposing (Browsing, History, Play, at, currentSpan, plays, show, shownMoves, step, view)
 
 {-| The moves of a game, listed beside the board, and going back through them to see how the
 board was. The game itself goes on meanwhile.
 -}
 
 import Array
+import Chess.Board
+import Chess.Rules
+import Chess.Types
 import Color
 import Coord
-import Lichess.Board
-import Lichess.Chess
-import Lichess.Types
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -19,13 +19,13 @@ import Units
 after it.
 -}
 type alias Play =
-    { name : String, uci : String, after : Lichess.Chess.Position }
+    { name : String, uci : String, after : Chess.Rules.Position }
 
 
 {-| `plays` has the first move first.
 -}
 type alias History =
-    { id : String, start : Lichess.Chess.Position, plays : List Play }
+    { id : String, start : Chess.Rules.Position, plays : List Play }
 
 
 {-| The board is shown as it was after this many moves of the game with this id.
@@ -36,7 +36,7 @@ type alias Browsing =
 
 {-| The moves (UCI) of a game from a position.
 -}
-plays : Lichess.Chess.Position -> List String -> List Play
+plays : Chess.Rules.Position -> List String -> List Play
 plays position moves =
     case moves of
         [] ->
@@ -45,9 +45,9 @@ plays position moves =
         uci :: rest ->
             let
                 after =
-                    Lichess.Chess.applyUci uci position
+                    Chess.Rules.applyUci uci position
             in
-            { name = Lichess.Chess.moveName uci position, uci = uci, after = after } :: plays after rest
+            { name = Chess.Rules.moveName uci position, uci = uci, after = after } :: plays after rest
 
 
 {-| After how many moves the board is shown, Nothing for how the game stands now.
@@ -84,7 +84,7 @@ step by browsing history =
 
 {-| The position after this many moves, and the last of them.
 -}
-at : Int -> History -> { position : Lichess.Chess.Position, lastMove : Maybe String }
+at : Int -> History -> { position : Chess.Rules.Position, lastMove : Maybe String }
 at moves history =
     case List.head (List.drop (moves - 1) (List.take moves history.plays)) of
         Just play ->
@@ -117,7 +117,7 @@ view { height, browsing } history =
                 Just name ->
                     [ ( Coord.xy x 0
                       , Ui.selectableButton
-                            { id = UiId.Lichess (Lichess.Types.ShowMove (index + 1)), pad = Ui.padXY 4 1 }
+                            { id = UiId.Chess (Chess.Types.ShowMove (index + 1)), pad = Ui.padXY 4 1 }
                             (index + 1 == current)
                             (Ui.text name)
                       )
@@ -141,17 +141,17 @@ view { height, browsing } history =
     else
         Ui.column 6
             [ Ui.inFront
-                (( Coord.xy Lichess.Board.panelWidth (contentHeight history), Ui.empty )
+                (( Coord.xy Chess.Board.panelWidth (contentHeight history), Ui.empty )
                     :: List.map rowView (List.range 0 (rowCount history - 1))
                 )
                 |> Ui.viewport
-                    { id = UiId.Lichess Lichess.Types.MovesViewport
+                    { id = UiId.Chess Chess.Types.MovesViewport
                     , viewportHeight = Units.ui (viewportHeight height history)
                     }
             , case shown of
                 Just _ ->
                     Ui.button
-                        { id = UiId.Lichess (Lichess.Types.ShowMove count), pad = Ui.padXY 6 1 }
+                        { id = UiId.Chess (Chess.Types.ShowMove count), pad = Ui.padXY 6 1 }
                         (Ui.text "Back to now")
 
                 Nothing ->
@@ -197,10 +197,10 @@ rowCount history =
 skipped : History -> Int
 skipped history =
     case history.start.turn of
-        Lichess.Chess.White ->
+        Chess.Rules.White ->
             0
 
-        Lichess.Chess.Black ->
+        Chess.Rules.Black ->
             1
 
 

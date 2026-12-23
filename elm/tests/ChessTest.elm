@@ -1,23 +1,23 @@
-module LichessTest exposing (suite)
+module ChessTest exposing (suite)
 
-{-| The Lichess app: the rules of chess it knows, reading Lichess's streamed responses and
+{-| The Chess app: the rules of chess it knows, reading Lichess's streamed responses and
 JSON, and what it asks of the host as a game is found and played.
 -}
 
 import Bytes.Encode
+import Chess
+import Chess.Api
+import Chess.Board
+import Chess.Bot
+import Chess.Computer
+import Chess.Rules
+import Chess.Sounds
+import Chess.Stream
+import Chess.Types
 import Coord
 import Effect exposing (Effect)
 import Expect
 import Keyboard
-import Lichess
-import Lichess.Api
-import Lichess.Board
-import Lichess.Bot
-import Lichess.Chess
-import Lichess.Computer
-import Lichess.Sounds
-import Lichess.Stream
-import Lichess.Types
 import Test exposing (Test)
 import TestEvent
 import Workers
@@ -25,7 +25,7 @@ import Workers
 
 suite : Test
 suite =
-    Test.describe "Lichess"
+    Test.describe "Chess"
         [ chess
         , stream
         , api
@@ -41,16 +41,16 @@ suite =
 
 {-| Every move from a position, promotions counted once.
 -}
-allMoves : Lichess.Chess.Position -> List ( Int, Int )
+allMoves : Chess.Rules.Position -> List ( Int, Int )
 allMoves position =
     List.concatMap
-        (\from -> List.map (Tuple.pair from) (Lichess.Chess.legalFrom from position))
+        (\from -> List.map (Tuple.pair from) (Chess.Rules.legalFrom from position))
         (List.range 0 63)
 
 
 {-| How many ways a game can go for `depth` moves.
 -}
-count : Int -> Lichess.Chess.Position -> Int
+count : Int -> Chess.Rules.Position -> Int
 count depth position =
     if depth <= 0 then
         1
@@ -60,8 +60,8 @@ count depth position =
             (\( from, to ) total ->
                 total
                     + count (depth - 1)
-                        (Lichess.Chess.applyUci
-                            (Lichess.Chess.toUci { from = from, to = to, promotion = Nothing })
+                        (Chess.Rules.applyUci
+                            (Chess.Rules.toUci { from = from, to = to, promotion = Nothing })
                             position
                         )
             )
@@ -69,24 +69,24 @@ count depth position =
             (allMoves position)
 
 
-targets : String -> Lichess.Chess.Position -> List String
+targets : String -> Chess.Rules.Position -> List String
 targets square position =
-    case Lichess.Chess.squareFromName square of
+    case Chess.Rules.squareFromName square of
         Just from ->
-            List.sort (List.map Lichess.Chess.squareName (Lichess.Chess.legalFrom from position))
+            List.sort (List.map Chess.Rules.squareName (Chess.Rules.legalFrom from position))
 
         Nothing ->
             []
 
 
-fromFen : String -> Lichess.Chess.Position
+fromFen : String -> Chess.Rules.Position
 fromFen fen =
-    Lichess.Chess.fromFen fen |> Maybe.withDefault Lichess.Chess.start
+    Chess.Rules.fromFen fen |> Maybe.withDefault Chess.Rules.start
 
 
 {-| The position on a board whose sides wrap round.
 -}
-wrapping : String -> Lichess.Chess.Position
+wrapping : String -> Chess.Rules.Position
 wrapping fen =
     let
         position =
@@ -95,20 +95,20 @@ wrapping fen =
     { position | wraps = True }
 
 
-after : String -> Lichess.Chess.Position
+after : String -> Chess.Rules.Position
 after moves =
-    List.foldl Lichess.Chess.applyUci Lichess.Chess.start (String.words moves)
+    List.foldl Chess.Rules.applyUci Chess.Rules.start (String.words moves)
 
 
-pieceOn : String -> Lichess.Chess.Position -> Maybe Lichess.Chess.Piece
+pieceOn : String -> Chess.Rules.Position -> Maybe Chess.Rules.Piece
 pieceOn square position =
-    Lichess.Chess.squareFromName square
-        |> Maybe.andThen (\i -> Lichess.Chess.pieceAt i position)
+    Chess.Rules.squareFromName square
+        |> Maybe.andThen (\i -> Chess.Rules.pieceAt i position)
 
 
-white : Lichess.Chess.PieceKind -> Maybe Lichess.Chess.Piece
+white : Chess.Rules.PieceKind -> Maybe Chess.Rules.Piece
 white kind =
-    Just { side = Lichess.Chess.White, kind = kind }
+    Just { side = Chess.Rules.White, kind = kind }
 
 
 chess : Test
@@ -116,7 +116,7 @@ chess =
     Test.describe "the rules"
         [ Test.test "the games of the first three moves"
             (\_ ->
-                Expect.equal [ 20, 400, 8902 ] (List.map (\depth -> count depth Lichess.Chess.start) [ 1, 2, 3 ])
+                Expect.equal [ 20, 400, 8902 ] (List.map (\depth -> count depth Chess.Rules.start) [ 1, 2, 3 ])
             )
         , Test.test "castling, checks and pins (a well known test position)"
             (\_ ->
@@ -140,8 +140,8 @@ chess =
                         ( pieceOn "g1" position, pieceOn "f1" position, pieceOn "h1" position )
                 in
                 Expect.equal
-                    [ ( white Lichess.Chess.King, white Lichess.Chess.Rook, Nothing )
-                    , ( white Lichess.Chess.King, white Lichess.Chess.Rook, Nothing )
+                    [ ( white Chess.Rules.King, white Chess.Rules.Rook, Nothing )
+                    , ( white Chess.Rules.King, white Chess.Rules.Rook, Nothing )
                     ]
                     [ check (after (opening ++ "e1g1")), check (after (opening ++ "e1h1")) ]
             )
@@ -152,7 +152,7 @@ chess =
                         after "e2e4 a7a6 e4e5 d7d5"
                 in
                 Expect.equal ( [ "d6", "e6" ], Nothing )
-                    ( targets "e5" before, pieceOn "d5" (Lichess.Chess.applyUci "e5d6" before) )
+                    ( targets "e5" before, pieceOn "d5" (Chess.Rules.applyUci "e5d6" before) )
             )
         , Test.test "with sides that wrap, pieces go round, but not back to where they were"
             (\_ ->
@@ -174,8 +174,8 @@ chess =
                         "8/8/8/8/1k1P3R/8/8/4K3 b - - 0 1"
                 in
                 Expect.equal ( False, True )
-                    ( Lichess.Chess.inCheck Lichess.Chess.Black (fromFen fen)
-                    , Lichess.Chess.inCheck Lichess.Chess.Black (wrapping fen)
+                    ( Chess.Rules.inCheck Chess.Rules.Black (fromFen fen)
+                    , Chess.Rules.inCheck Chess.Rules.Black (wrapping fen)
                     )
             )
         , Test.test "the usual start with sides that wrap: plays on"
@@ -187,21 +187,21 @@ chess =
                         wrapping "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
                 in
                 Expect.equal ( Nothing, 20, 392 )
-                    ( Lichess.Chess.ending [ wrapped ], count 1 wrapped, count 2 wrapped )
+                    ( Chess.Rules.ending [ wrapped ], count 1 wrapped, count 2 wrapped )
             )
         , Test.test "moves are named as they are usually written down"
             (\_ ->
                 Expect.equal
                     [ "Nf3", "exd5", "O-O", "O-O-O", "Qh4#", "Rad1", "R1e2", "exd8=Q+", "exd6" ]
-                    [ Lichess.Chess.moveName "g1f3" Lichess.Chess.start
-                    , Lichess.Chess.moveName "e4d5" (after "e2e4 d7d5")
-                    , Lichess.Chess.moveName "e1g1" (fromFen "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1")
-                    , Lichess.Chess.moveName "e1c1" (fromFen "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1")
-                    , Lichess.Chess.moveName "d8h4" (after "f2f3 e7e5 g2g4")
-                    , Lichess.Chess.moveName "a1d1" (fromFen "4k3/8/8/8/8/8/4K3/R6R w - - 0 1")
-                    , Lichess.Chess.moveName "e1e2" (fromFen "7k/8/8/4R3/8/8/8/K3R3 w - - 0 1")
-                    , Lichess.Chess.moveName "e7d8q" (fromFen "3r3k/4P3/8/8/8/8/8/K7 w - - 0 1")
-                    , Lichess.Chess.moveName "e5d6" (after "e2e4 a7a6 e4e5 d7d5")
+                    [ Chess.Rules.moveName "g1f3" Chess.Rules.start
+                    , Chess.Rules.moveName "e4d5" (after "e2e4 d7d5")
+                    , Chess.Rules.moveName "e1g1" (fromFen "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1")
+                    , Chess.Rules.moveName "e1c1" (fromFen "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1")
+                    , Chess.Rules.moveName "d8h4" (after "f2f3 e7e5 g2g4")
+                    , Chess.Rules.moveName "a1d1" (fromFen "4k3/8/8/8/8/8/4K3/R6R w - - 0 1")
+                    , Chess.Rules.moveName "e1e2" (fromFen "7k/8/8/4R3/8/8/8/K3R3 w - - 0 1")
+                    , Chess.Rules.moveName "e7d8q" (fromFen "3r3k/4P3/8/8/8/8/8/K7 w - - 0 1")
+                    , Chess.Rules.moveName "e5d6" (after "e2e4 a7a6 e4e5 d7d5")
                     ]
             )
         , Test.test "the pieces a side is ahead by"
@@ -211,13 +211,13 @@ chess =
                         fromFen "rn2k3/pppp4/8/8/8/8/PPP5/R2QK3 w - - 0 1"
                 in
                 Expect.equal
-                    [ { more = [ Lichess.Chess.Queen ], worth = 5 }
-                    , { more = [ Lichess.Chess.Knight, Lichess.Chess.Pawn ], worth = -5 }
+                    [ { more = [ Chess.Rules.Queen ], worth = 5 }
+                    , { more = [ Chess.Rules.Knight, Chess.Rules.Pawn ], worth = -5 }
                     , { more = [], worth = 0 }
                     ]
-                    [ Lichess.Chess.materialLead Lichess.Chess.White position
-                    , Lichess.Chess.materialLead Lichess.Chess.Black position
-                    , Lichess.Chess.materialLead Lichess.Chess.White Lichess.Chess.start
+                    [ Chess.Rules.materialLead Chess.Rules.White position
+                    , Chess.Rules.materialLead Chess.Rules.Black position
+                    , Chess.Rules.materialLead Chess.Rules.White Chess.Rules.start
                     ]
             )
         , Test.test "what gives check, and the way it does, also round the side"
@@ -226,8 +226,8 @@ chess =
                     named =
                         Maybe.map
                             (\{ king, attackers } ->
-                                ( Lichess.Chess.squareName king
-                                , List.map (\{ from, through } -> ( Lichess.Chess.squareName from, List.map Lichess.Chess.squareName through )) attackers
+                                ( Chess.Rules.squareName king
+                                , List.map (\{ from, through } -> ( Chess.Rules.squareName from, List.map Chess.Rules.squareName through )) attackers
                                 )
                             )
                 in
@@ -236,9 +236,9 @@ chess =
                     , Just ( "b4", [ ( "h4", [ "a4" ] ) ] )
                     , Just ( "e8", [ ( "e1", [ "e2", "e3", "e4", "e5", "e6", "e7" ] ), ( "f6", [] ) ] )
                     ]
-                    [ named (Lichess.Chess.checks (fromFen "8/8/8/8/1k1P3R/8/8/4K3 b - - 0 1"))
-                    , named (Lichess.Chess.checks (wrapping "8/8/8/8/1k1P3R/8/8/4K3 b - - 0 1"))
-                    , named (Lichess.Chess.checks (fromFen "4k3/8/5N2/8/8/8/8/4R2K b - - 0 1"))
+                    [ named (Chess.Rules.checks (fromFen "8/8/8/8/1k1P3R/8/8/4K3 b - - 0 1"))
+                    , named (Chess.Rules.checks (wrapping "8/8/8/8/1k1P3R/8/8/4K3 b - - 0 1"))
+                    , named (Chess.Rules.checks (fromFen "4k3/8/5N2/8/8/8/8/4R2K b - - 0 1"))
                     ]
             )
         , Test.test "premoves go as if nothing were in the way"
@@ -247,10 +247,10 @@ chess =
                     [ [ "d3", "e3", "e4", "f3" ], [ "a3", "c3", "d2" ], [ "c1", "d1", "d2", "e2", "f1", "f2", "g1" ], [] ]
                     (List.map
                         (\name ->
-                            Lichess.Chess.squareFromName name
-                                |> Maybe.map (\square -> Lichess.Chess.premovesFrom Lichess.Chess.White square Lichess.Chess.start)
+                            Chess.Rules.squareFromName name
+                                |> Maybe.map (\square -> Chess.Rules.premovesFrom Chess.Rules.White square Chess.Rules.start)
                                 |> Maybe.withDefault []
-                                |> List.map Lichess.Chess.squareName
+                                |> List.map Chess.Rules.squareName
                                 |> List.sort
                         )
                         [ "e2", "b1", "e1", "e7" ]
@@ -258,8 +258,8 @@ chess =
             )
         , Test.test "promotion"
             (\_ ->
-                Expect.equal (white Lichess.Chess.Knight)
-                    (pieceOn "a8" (Lichess.Chess.applyUci "a7a8n" (fromFen "8/P7/8/8/8/8/8/k1K5 w - - 0 1")))
+                Expect.equal (white Chess.Rules.Knight)
+                    (pieceOn "a8" (Chess.Rules.applyUci "a7a8n" (fromFen "8/P7/8/8/8/8/8/k1K5 w - - 0 1")))
             )
         ]
 
@@ -301,11 +301,11 @@ feedAll pieces =
                 (\piece ( soFar, got ) ->
                     let
                         ( next, more ) =
-                            Lichess.Stream.feed piece soFar
+                            Chess.Stream.feed piece soFar
                     in
                     ( next, got ++ more )
                 )
-                ( Lichess.Stream.init, [] )
+                ( Chess.Stream.init, [] )
                 pieces
     in
     ( finished.status, lines )
@@ -337,12 +337,12 @@ stream =
             (\_ ->
                 let
                     ( finished, _ ) =
-                        Lichess.Stream.feed
+                        Chess.Stream.feed
                             "HTTP/1.1 401 Unauthorized\u{000D}\nContent-Length: 25\u{000D}\n\u{000D}\n{\"error\":\"No such token\"}"
-                            Lichess.Stream.init
+                            Chess.Stream.init
                 in
                 Expect.equal ( Just 401, Just "No such token" )
-                    ( finished.status, Lichess.Stream.finish finished |> Maybe.andThen Lichess.Api.errorText )
+                    ( finished.status, Chess.Stream.finish finished |> Maybe.andThen Chess.Api.errorText )
             )
         , Test.test "the request for a seek"
             (\_ ->
@@ -359,7 +359,7 @@ stream =
                     , "time=10&increment=0"
                     ]
                     (String.split "\u{000D}\n"
-                        (Lichess.Stream.request
+                        (Chess.Stream.request
                             { method = "POST", path = "/api/board/seek", token = "abc", body = Just "time=10&increment=0" }
                         )
                     )
@@ -400,17 +400,17 @@ api =
             (\_ ->
                 Expect.equal
                     (Just
-                        (Lichess.Api.GameStart
+                        (Chess.Api.GameStart
                             { id = "iCy8DD3K", opponent = "Aaron", isMyTurn = False, speed = "rapid" }
                         )
                     )
-                    (Lichess.Api.event gameStartLine)
+                    (Chess.Api.event gameStartLine)
             )
         , Test.test "a challenge"
             (\_ ->
                 Expect.equal
                     (Just
-                        (Lichess.Api.ChallengeCame
+                        (Chess.Api.ChallengeCame
                             { id = "cMB4MrbB"
                             , challengerId = "adriana"
                             , challenger = "Adriana"
@@ -422,12 +422,12 @@ api =
                             }
                         )
                     )
-                    (Lichess.Api.event challengeLine)
+                    (Chess.Api.event challengeLine)
             )
         , Test.test "the game's first line"
             (\_ ->
-                case Lichess.Api.gameEvent gameFullLine of
-                    Just (Lichess.Api.Full full) ->
+                case Chess.Api.gameEvent gameFullLine of
+                    Just (Chess.Api.Full full) ->
                         Expect.equal ( "Me", "e2e4", "startpos" ) ( full.black.name, full.state.moves, full.initialFen )
 
                     _ ->
@@ -435,7 +435,7 @@ api =
             )
         , Test.test "the end of a challenge"
             (\_ ->
-                Expect.equal (Lichess.Api.WaitingDone "declined") (Lichess.Api.waitingEvent "{\"done\":\"declined\"}")
+                Expect.equal (Chess.Api.WaitingDone "declined") (Chess.Api.waitingEvent "{\"done\":\"declined\"}")
             )
         ]
 
@@ -484,42 +484,42 @@ line text =
     head "200 OK" ++ chunk (text ++ "\n")
 
 
-receive : String -> String -> Lichess.Model -> ( Lichess.Model, List Effect )
+receive : String -> String -> Chess.Model -> ( Chess.Model, List Effect )
 receive id text model =
-    Lichess.tlsData 1000 id (Bytes.Encode.encode (bytesOf text)) model
+    Chess.tlsData 1000 id (Bytes.Encode.encode (bytesOf text)) model
 
 
-loggedIn : Lichess.Model
+loggedIn : Chess.Model
 loggedIn =
     let
         init =
-            Lichess.init
+            Chess.init
     in
     { init | token = "abc", account = Just { id = "me", username = "Me" } }
 
 
-squareId : String -> Lichess.Types.UiId
+squareId : String -> Chess.Types.UiId
 squareId name =
-    Lichess.Types.Square (Lichess.Chess.squareFromName name |> Maybe.withDefault -1)
+    Chess.Types.Square (Chess.Rules.squareFromName name |> Maybe.withDefault -1)
 
 
-click : Lichess.Types.UiId -> Lichess.Model -> ( Lichess.Model, List Effect )
+click : Chess.Types.UiId -> Chess.Model -> ( Chess.Model, List Effect )
 click id model =
     let
         ( next, outMsg ) =
-            Lichess.onClick TestEvent.event id model
+            Chess.onClick TestEvent.event id model
     in
     case outMsg of
-        Lichess.Host effects ->
+        Chess.Host effects ->
             ( next, effects )
 
-        Lichess.ClearTokenBox effects ->
+        Chess.ClearTokenBox effects ->
             ( next, effects )
 
-        Lichess.NoOutMsg ->
+        Chess.NoOutMsg ->
             ( next, [] )
 
-        Lichess.TakeFocus ->
+        Chess.TakeFocus ->
             ( next, [] )
 
 
@@ -529,15 +529,15 @@ playing =
         [ Test.test "nothing connects while the window is closed or logged out"
             (\_ ->
                 Expect.equal ( [], [] )
-                    ( opened (Tuple.second (Lichess.tick False 1000 loggedIn))
-                    , opened (Tuple.second (Lichess.tick True 1000 Lichess.init))
+                    ( opened (Tuple.second (Chess.tick False 1000 loggedIn))
+                    , opened (Tuple.second (Chess.tick True 1000 Chess.init))
                     )
             )
         , Test.test "the game that starts is followed, and a move is sent"
             (\_ ->
                 let
                     ( listening, effects ) =
-                        Lichess.tick True 1000 loggedIn
+                        Chess.tick True 1000 loggedIn
 
                     eventsId =
                         List.head (opened effects) |> Maybe.withDefault ""
@@ -566,7 +566,7 @@ playing =
             (\_ ->
                 let
                     ( listening, effects ) =
-                        Lichess.tick True 1000 loggedIn
+                        Chess.tick True 1000 loggedIn
 
                     ( found, gameEffects ) =
                         receive (Maybe.withDefault "" (List.head (opened effects))) (line gameStartLine) listening
@@ -602,7 +602,7 @@ playing =
             (\_ ->
                 let
                     ( listening, effects ) =
-                        Lichess.tick True 1000 loggedIn
+                        Chess.tick True 1000 loggedIn
 
                     ( found, gameEffects ) =
                         receive (Maybe.withDefault "" (List.head (opened effects))) (line gameStartLine) listening
@@ -626,10 +626,10 @@ playing =
                         List.map .sound (Maybe.withDefault [] (Maybe.map .sounds model.game))
                 in
                 Expect.equal
-                    [ [ Lichess.Sounds.Started ]
-                    , [ Lichess.Sounds.Moved, Lichess.Sounds.Started ]
-                    , [ Lichess.Sounds.Moved, Lichess.Sounds.Started ]
-                    , [ Lichess.Sounds.Moved, Lichess.Sounds.Moved, Lichess.Sounds.Started ]
+                    [ [ Chess.Sounds.Started ]
+                    , [ Chess.Sounds.Moved, Chess.Sounds.Started ]
+                    , [ Chess.Sounds.Moved, Chess.Sounds.Started ]
+                    , [ Chess.Sounds.Moved, Chess.Sounds.Moved, Chess.Sounds.Started ]
                     ]
                     (List.map sounds [ game, moved, toldBack, answered ])
             )
@@ -637,10 +637,10 @@ playing =
             (\_ ->
                 let
                     ( listening, effects ) =
-                        Lichess.tick True 1000 loggedIn
+                        Chess.tick True 1000 loggedIn
 
                     ( _, more ) =
-                        Lichess.tick True 60000 listening
+                        Chess.tick True 60000 listening
                 in
                 Expect.equal ( 1, 1, [ Effect.TlsClose (Maybe.withDefault "" (List.head (opened effects))) ] )
                     ( List.length (opened effects)
@@ -652,7 +652,7 @@ playing =
             (\_ ->
                 let
                     failed =
-                        Lichess.httpResponse "move" (Err Effect.Timeout) loggedIn |> Tuple.first
+                        Chess.httpResponse "move" (Err Effect.Timeout) loggedIn |> Tuple.first
                 in
                 Expect.equal True (failed.error /= Nothing)
             )
@@ -663,30 +663,30 @@ playing =
 -- THE COMPUTER
 
 
-levels : List Lichess.Bot.Level
+levels : List Chess.Bot.Level
 levels =
-    [ Lichess.Bot.Beginner, Lichess.Bot.Easy, Lichess.Bot.Medium, Lichess.Bot.Hard ]
+    [ Chess.Bot.Beginner, Chess.Bot.Easy, Chess.Bot.Medium, Chess.Bot.Hard ]
 
 
-botMove : Lichess.Bot.Level -> Int -> String -> Maybe String
+botMove : Chess.Bot.Level -> Int -> String -> Maybe String
 botMove level seed moves =
-    Maybe.map Lichess.Chess.toUci (Lichess.Bot.choose { level = level, seed = seed, moves = String.words moves, wraps = False })
+    Maybe.map Chess.Rules.toUci (Chess.Bot.choose { level = level, seed = seed, moves = String.words moves, wraps = False })
 
 
 {-| The positions of a game, the last one first.
 -}
-positionsOf : String -> List Lichess.Chess.Position
+positionsOf : String -> List Chess.Rules.Position
 positionsOf moves =
     List.foldl
         (\uci positions ->
             case positions of
                 position :: _ ->
-                    Lichess.Chess.applyUci uci position :: positions
+                    Chess.Rules.applyUci uci position :: positions
 
                 [] ->
                     []
         )
-        [ Lichess.Chess.start ]
+        [ Chess.Rules.start ]
         (String.words moves)
 
 
@@ -711,19 +711,19 @@ bot =
         , Test.test "takes a queen left hanging"
             (\_ ->
                 -- After 1 e4 e5 2 Qh5 Nf6 3 Qxf7+?? the king can take the queen.
-                Expect.equal (Just "e8f7") (botMove Lichess.Bot.Medium 3 "e2e4 e7e5 d1h5 g8f6 h5f7")
+                Expect.equal (Just "e8f7") (botMove Chess.Bot.Medium 3 "e2e4 e7e5 d1h5 g8f6 h5f7")
             )
         , Test.test "checkmate, stalemate, repetition and bare kings"
             (\_ ->
                 Expect.equal
-                    [ Just Lichess.Chess.Checkmate
-                    , Just Lichess.Chess.Stalemate
-                    , Just Lichess.Chess.Repetition
+                    [ Just Chess.Rules.Checkmate
+                    , Just Chess.Rules.Stalemate
+                    , Just Chess.Rules.Repetition
                     , Nothing
-                    , Just Lichess.Chess.InsufficientMaterial
+                    , Just Chess.Rules.InsufficientMaterial
                     , Nothing
                     ]
-                    (List.map Lichess.Chess.ending
+                    (List.map Chess.Rules.ending
                         [ positionsOf "f2f3 e7e5 g2g4 d8h4"
                         , [ fromFen "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1" ]
                         , positionsOf "g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1 f6g8"
@@ -738,26 +738,26 @@ bot =
 
 {-| A game as white, after choosing this clock.
 -}
-computerGame : String -> Lichess.Model
+computerGame : String -> Chess.Model
 computerGame minutes =
-    List.foldl (\id model -> Tuple.first (click (Lichess.Types.Computer id) model))
-        (Lichess.onTextInput TestEvent.event (Lichess.Types.Computer Lichess.Types.MinutesBox) minutes Lichess.init
+    List.foldl (\id model -> Tuple.first (click (Chess.Types.Computer id) model))
+        (Chess.onTextInput TestEvent.event (Chess.Types.Computer Chess.Types.MinutesBox) minutes Chess.init
             |> Tuple.first
         )
-        [ Lichess.Types.SetUp
-        , Lichess.Types.ChooseSide (Just Lichess.Chess.White)
-        , Lichess.Types.StartGame
+        [ Chess.Types.SetUp
+        , Chess.Types.ChooseSide (Just Chess.Rules.White)
+        , Chess.Types.StartGame
         ]
 
 
 {-| Runs the jobs asked for, as a worker would.
 -}
-answer : ( Lichess.Model, List Effect ) -> Lichess.Model
+answer : ( Chess.Model, List Effect ) -> Chess.Model
 answer asked =
     Tuple.first (answerWithEffects asked)
 
 
-answerWithEffects : ( Lichess.Model, List Effect ) -> ( Lichess.Model, List Effect )
+answerWithEffects : ( Chess.Model, List Effect ) -> ( Chess.Model, List Effect )
 answerWithEffects ( model, effects ) =
     List.foldl
         (\effect soFar ->
@@ -765,7 +765,7 @@ answerWithEffects ( model, effects ) =
                 Effect.Async { id, job } ->
                     case Workers.run job of
                         Workers.ChessMoved move ->
-                            ( Lichess.computerMoved (String.replace "async_" "" id) move (Tuple.first soFar), [] )
+                            ( Chess.computerMoved (String.replace "async_" "" id) move (Tuple.first soFar), [] )
 
                         _ ->
                             soFar
@@ -777,25 +777,25 @@ answerWithEffects ( model, effects ) =
         effects
         |> (\( found, _ ) ->
                 -- The computer takes half a second at least.
-                Lichess.tick False 500 (Tuple.first (Lichess.tick False 0 found))
+                Chess.tick False 500 (Tuple.first (Chess.tick False 0 found))
            )
 
 
 {-| Clicks these squares in turn, giving the last click's effects.
 -}
-clicks : List String -> Lichess.Model -> ( Lichess.Model, List Effect )
+clicks : List String -> Chess.Model -> ( Chess.Model, List Effect )
 clicks names model =
     List.foldl (\name ( soFar, _ ) -> click (squareId name) soFar) ( model, [] ) names
 
 
-gameOf : Lichess.Model -> Maybe Lichess.Computer.Game
+gameOf : Chess.Model -> Maybe Chess.Computer.Game
 gameOf model =
     model.computer.game
 
 
 {-| The same, on a board with two files of its copies on each side.
 -}
-dragBeside : Int -> Int -> Lichess.Board.Drag
+dragBeside : Int -> Int -> Chess.Board.Drag
 dragBeside x y =
     let
         drag =
@@ -806,14 +806,14 @@ dragBeside x y =
 
 {-| The mouse holding a piece at this point of a board with squares of 48.
 -}
-dragAt : Int -> Int -> Lichess.Board.Drag
+dragAt : Int -> Int -> Chess.Board.Drag
 dragAt x y =
     { from = 0, again = False, start = Coord.origin, at = Coord.xy x y, moved = True, layout = { squareSize = 48, copies = 0 } }
 
 
-key : Keyboard.Key -> Lichess.Model -> Lichess.Model
+key : Keyboard.Key -> Chess.Model -> Chess.Model
 key pressed model =
-    Tuple.first (Lichess.onKey TestEvent.event { key = pressed, repeat = False } model)
+    Tuple.first (Chess.onKey TestEvent.event { key = pressed, repeat = False } model)
 
 
 computer : Test
@@ -828,7 +828,7 @@ computer =
                     played =
                         answer (click (squareId "e4") picked)
                 in
-                Expect.equal (Just ( 2, Lichess.Chess.White, Nothing ))
+                Expect.equal (Just ( 2, Chess.Rules.White, Nothing ))
                     (Maybe.map (\game -> ( List.length game.moves, game.position.turn, game.thinking )) (gameOf played))
             )
         , Test.test "a premove is played once the computer has moved, if it is legal"
@@ -870,7 +870,7 @@ computer =
                             (\effect model ->
                                 case effect of
                                     Effect.Async { id } ->
-                                        Lichess.computerMoved (String.replace "async_" "" id)
+                                        Chess.computerMoved (String.replace "async_" "" id)
                                             (Just { from = 52, to = 36, promotion = Nothing })
                                             model
 
@@ -881,7 +881,7 @@ computer =
                             job
 
                     movesAt times =
-                        List.foldl (\now model -> Tuple.first (Lichess.tick True now model)) found times
+                        List.foldl (\now model -> Tuple.first (Chess.tick True now model)) found times
                             |> gameOf
                             |> Maybe.map (\game -> List.length game.moves)
                 in
@@ -894,7 +894,7 @@ computer =
                     |> Tuple.first
                     |> gameOf
                     |> Maybe.map (\game -> List.map .sound game.sounds)
-                    |> Expect.equal (Just [ Lichess.Sounds.Moved, Lichess.Sounds.Started ])
+                    |> Expect.equal (Just [ Chess.Sounds.Moved, Chess.Sounds.Started ])
             )
         , Test.test "the arrows go back and forth through the moves, and a click on the board back to now"
             (\_ ->
@@ -919,7 +919,7 @@ computer =
                     , shown (key Keyboard.ArrowRight start)
                     , shown (key Keyboard.ArrowRight back)
                     , shown (Tuple.first (click (squareId "d2") start))
-                    , shown (Tuple.first (click (Lichess.Types.ShowMove 1) played))
+                    , shown (Tuple.first (click (Chess.Types.ShowMove 1) played))
                     ]
             )
         , Test.test "a piece picked up while the computer thinks stays picked up"
@@ -931,7 +931,7 @@ computer =
                     ( picked, _ ) =
                         clicks [ "g1" ] asked
                 in
-                Expect.equal (Just (Lichess.Chess.squareFromName "g1"))
+                Expect.equal (Just (Chess.Rules.squareFromName "g1"))
                     (Maybe.map .selected (gameOf (answer ( picked, job ))))
             )
         , Test.test "a piece is dragged, and put back where it can't go"
@@ -944,15 +944,15 @@ computer =
                     drag name across up model =
                         let
                             square =
-                                Lichess.Chess.squareFromName name |> Maybe.withDefault -1
+                                Chess.Rules.squareFromName name |> Maybe.withDefault -1
                         in
                         Tuple.first (click (squareId name) model)
-                            |> Lichess.mouseDown { before = model, square = square, copy = 0, within = Coord.xy 24 24, windowSize = Coord.xy 1920 1080 }
-                            |> Lichess.dragBy (Coord.xy (across * 125) (up * -125))
-                            |> Lichess.mouseUp 0
+                            |> Chess.mouseDown { before = model, square = square, copy = 0, within = Coord.xy 24 24, windowSize = Coord.xy 1920 1080 }
+                            |> Chess.dragBy (Coord.xy (across * 125) (up * -125))
+                            |> Chess.mouseUp 0
 
                     summary ( model, effects ) =
-                        ( Maybe.map (\game -> ( List.reverse game.moves, Maybe.map Lichess.Chess.squareName game.selected )) (gameOf model)
+                        ( Maybe.map (\game -> ( List.reverse game.moves, Maybe.map Chess.Rules.squareName game.selected )) (gameOf model)
                         , List.length effects
                         , model.drag
                         )
@@ -981,16 +981,16 @@ computer =
         , Test.test "the board's squares are found from either side"
             (\_ ->
                 Expect.equal [ Just "a8", Just "h1", Just "h1", Just "a8", Nothing, Just "h8", Just "a8", Nothing ]
-                    (List.map (Maybe.map Lichess.Chess.squareName)
-                        [ Lichess.Board.squareUnder Lichess.Chess.White (dragAt 0 0)
-                        , Lichess.Board.squareUnder Lichess.Chess.White (dragAt 383 383)
-                        , Lichess.Board.squareUnder Lichess.Chess.Black (dragAt 0 0)
-                        , Lichess.Board.squareUnder Lichess.Chess.Black (dragAt 383 383)
-                        , Lichess.Board.squareUnder Lichess.Chess.White (dragAt 384 10)
+                    (List.map (Maybe.map Chess.Rules.squareName)
+                        [ Chess.Board.squareUnder Chess.Rules.White (dragAt 0 0)
+                        , Chess.Board.squareUnder Chess.Rules.White (dragAt 383 383)
+                        , Chess.Board.squareUnder Chess.Rules.Black (dragAt 0 0)
+                        , Chess.Board.squareUnder Chess.Rules.Black (dragAt 383 383)
+                        , Chess.Board.squareUnder Chess.Rules.White (dragAt 384 10)
                         , -- On the copies.
-                          Lichess.Board.squareUnder Lichess.Chess.White (dragBeside -1 10)
-                        , Lichess.Board.squareUnder Lichess.Chess.White (dragBeside 384 10)
-                        , Lichess.Board.squareUnder Lichess.Chess.White (dragBeside -97 10)
+                          Chess.Board.squareUnder Chess.Rules.White (dragBeside -1 10)
+                        , Chess.Board.squareUnder Chess.Rules.White (dragBeside 384 10)
+                        , Chess.Board.squareUnder Chess.Rules.White (dragBeside -97 10)
                         ]
                     )
             )
@@ -999,7 +999,7 @@ computer =
                 let
                     ticks shown from count_ model =
                         List.foldl
-                            (\i soFar -> Tuple.first (Lichess.tick shown (from + i * 1000) soFar))
+                            (\i soFar -> Tuple.first (Chess.tick shown (from + i * 1000) soFar))
                             model
                             (List.range 1 count_)
 
@@ -1010,7 +1010,7 @@ computer =
                         Maybe.andThen .result (gameOf model)
                 in
                 Expect.equal
-                    [ Nothing, Nothing, Just { winner = Just Lichess.Chess.Black, why = "on time" } ]
+                    [ Nothing, Nothing, Just { winner = Just Chess.Rules.Black, why = "on time" } ]
                     [ result hidden, result (ticks True 100000 29 hidden), result (ticks True 100000 30 hidden) ]
             )
         , Test.test "no game starts with a clock that can't be read"

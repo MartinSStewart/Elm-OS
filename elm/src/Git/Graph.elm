@@ -1,4 +1,4 @@
-module History.Graph exposing (Row, laneCount, layout, order)
+module Git.Graph exposing (Row, laneCount, layout, order)
 
 {-| The commit graph's layout, as a git GUI draws it: commits newest first, each in a
 lane (a column) with lines down to its parents, branching off and merging back between
@@ -13,7 +13,7 @@ waiting for that parent, which the line then joins.
 -}
 
 import Dict exposing (Dict)
-import History.Types
+import Git.Types
 
 
 {-| One commit's row of the graph. Lines are between this row's top and bottom:
@@ -21,7 +21,7 @@ import History.Types
 to the bottom, and `through` ones pass by, straight down.
 -}
 type alias Row =
-    { commit : History.Types.Commit
+    { commit : Git.Types.Commit
     , lane : Int
     , incoming : List Int
     , through : List Int
@@ -46,7 +46,7 @@ laneCount rows =
 
 {-| The rows for these commits, in the order `order` puts them.
 -}
-layout : List History.Types.Commit -> List Row
+layout : List Git.Types.Commit -> List Row
 layout commits =
     assign [] (order commits)
 
@@ -54,10 +54,10 @@ layout commits =
 {-| Newest first, with every commit before its parents (so a line always goes down),
 and no commit twice.
 -}
-order : List History.Types.Commit -> List History.Types.Commit
+order : List Git.Types.Commit -> List Git.Types.Commit
 order commits =
     let
-        byId : Dict String History.Types.Commit
+        byId : Dict String Git.Types.Commit
         byId =
             Dict.fromList (List.map (\commit -> ( commit.sha, commit )) commits)
 
@@ -83,7 +83,7 @@ order commits =
     topological byId childCounts (Dict.values byId |> List.filter (\commit -> Dict.get commit.sha childCounts == Just 0)) []
 
 
-topological : Dict String History.Types.Commit -> Dict String Int -> List History.Types.Commit -> List History.Types.Commit -> List History.Types.Commit
+topological : Dict String Git.Types.Commit -> Dict String Int -> List Git.Types.Commit -> List Git.Types.Commit -> List Git.Types.Commit
 topological byId counts ready done =
     case List.sortBy (\commit -> negate commit.time) ready of
         [] ->
@@ -114,7 +114,7 @@ topological byId counts ready done =
             topological byId counts2 (others ++ newlyReady) (next :: done)
 
 
-assign : List (Maybe String) -> List History.Types.Commit -> List Row
+assign : List (Maybe String) -> List Git.Types.Commit -> List Row
 assign lanes commits =
     case commits of
         [] ->

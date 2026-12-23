@@ -1,11 +1,11 @@
-module Lichess.Types exposing (ComputerId(..), UiId(..))
+module Chess.Types exposing (ComputerId(..), UiId(..))
 
-{-| The ids of the Lichess app's elements: here rather than in Lichess.elm, as UiId.elm
+{-| The ids of the Chess app's elements: here rather than in Chess.elm, as UiId.elm
 imports them and can't import a module that imports it.
 -}
 
-import Lichess.Bot
-import Lichess.Chess
+import Chess.Bot
+import Chess.Rules
 
 
 type UiId
@@ -27,9 +27,9 @@ type UiId
       -- The same square in the copy of the board on the left (-1) or right (1), where the sides
       -- wrap round.
     | SquareCopy Int Int
-    | Promote Lichess.Chess.PieceKind
+    | Promote Chess.Rules.PieceKind
     | CancelPromotion
-      -- Shows the board as it was after this many moves (Lichess.History).
+      -- Shows the board as it was after this many moves (Chess.History).
     | ShowMove Int
       -- The list of moves.
     | MovesViewport
@@ -45,14 +45,14 @@ type UiId
     | Computer ComputerId
 
 
-{-| The parts of the game against the computer (Lichess.Computer) that the games on Lichess
+{-| The parts of the game against the computer (Chess.Computer) that the games on Lichess
 don't have.
 -}
 type ComputerId
     = SetUp
-    | ChooseLevel Lichess.Bot.Level
+    | ChooseLevel Chess.Bot.Level
       -- Nothing is either, at random.
-    | ChooseSide (Maybe Lichess.Chess.Side)
+    | ChooseSide (Maybe Chess.Rules.Side)
     | MinutesBox
     | IncrementBox
     | ToggleWraps

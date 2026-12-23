@@ -1,6 +1,6 @@
-module History.Types exposing (Checkout, Commit, Context, Detail(..), FileChange, Head, Model, UiId(..), init)
+module Git.Types exposing (Checkout, Commit, Context, Detail(..), FileChange, Head, Model, UiId(..), init)
 
-{-| The History app's ids and commits: here rather than in History.elm, as UiId.elm
+{-| The Git app's ids and commits: here rather than in Git.elm, as UiId.elm
 imports them and can't import a module that imports it.
 -}
 
@@ -57,7 +57,7 @@ type alias Model =
       generation : Int
 
     -- The branches of the refresh that haven't answered yet, by their place in the list, and
-    -- the older commits asked for since (History.olderCommits, not a branch).
+    -- the older commits asked for since (Git.olderCommits, not a branch).
     , waiting : List ( Int, String )
 
     -- Where each branch was at its last answer.
@@ -138,7 +138,7 @@ init =
 
 
 {-| What the app shows besides its own Model: the commit the running build is ("" if it
-wasn't made from a commit, History.uncommittedSha if it is a build made here with changes
+wasn't made from a commit, Git.uncommittedSha if it is a build made here with changes
 no commit has), the commit the Code app's next commit goes on top of
 ("" if none), the modules it has saved but not committed (their names and texts), its
 stashes, and the time.

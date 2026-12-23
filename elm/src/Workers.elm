@@ -15,9 +15,9 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 
 import AesGcm
 import Bytes exposing (Bytes)
+import Chess.Bot
+import Chess.Rules
 import LargeData exposing (LargeData)
-import Lichess.Bot
-import Lichess.Chess
 import TypeCheck.Run
 import WebViewer.Picture
 
@@ -41,7 +41,7 @@ type Job
     | UnlockPicture Int Bytes (LargeData Bytes)
       -- The computer's next move in a chess game. (Named to come last in the alphabet, as
       -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
-    | WorkOutChessMove Lichess.Bot.Job
+    | WorkOutChessMove Chess.Bot.Job
 
 
 type Answer
@@ -50,7 +50,7 @@ type Answer
     | TypeCheckedRules TypeCheck.Run.RulesChecked
     | PictureDecoded (Result String WebViewer.Picture.Picture)
     | StudiedPicture (Result String WebViewer.Picture.Studied)
-    | ChessMoved (Maybe Lichess.Chess.Move)
+    | ChessMoved (Maybe Chess.Rules.Move)
 
 
 run : Job -> Answer
@@ -80,4 +80,4 @@ run job =
                     PictureDecoded (Err "This picture couldn't be decrypted.")
 
         WorkOutChessMove chess ->
-            ChessMoved (Lichess.Bot.choose chess)
+            ChessMoved (Chess.Bot.choose chess)

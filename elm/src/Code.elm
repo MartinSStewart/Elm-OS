@@ -111,7 +111,7 @@ import Drawing
 import Effect exposing (Effect)
 import Formatter
 import Generated.PackageInterfaces
-import History.Diff
+import Git.Diff
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
@@ -1721,7 +1721,7 @@ conflictsLeft =
     "Some modules still have conflicts from applying a stash (lines between <<<<<<< and >>>>>>>). Choose what to keep in each, and remove the markers, first."
 
 
-{-| The commit the running program is, for the History app: Nothing when it was made here
+{-| The commit the running program is, for the Git app: Nothing when it was made here
 from changes no commit has. Once those are committed here, it is that commit (the code is
 the same).
 -}
@@ -2270,7 +2270,7 @@ reloadOpen ( model, uiState ) =
             ( model, uiState )
 
 
-{-| The History app's "Go to this commit" fetched commit `sha`'s modules (`files`, by path
+{-| The Git app's "Go to this commit" fetched commit `sha`'s modules (`files`, by path
 under elm/src): like `git checkout`, the changes go in a stash on the commit they were
 made on, and the modules are that commit's exactly, the open one too. Build and run makes
 it; with other Model types than the running build's, the build first asks for a migration
@@ -2301,7 +2301,7 @@ checkoutCommit sha files uiState model =
                             ++ String.left 7 sha
                             ++ " now, exactly as it was committed."
                             ++ (if List.length stashed.stashes > List.length model.stashes then
-                                    " Your changes are in a stash on " ++ shortCommit model.head.commit ++ ": the History app shows it, to apply or delete."
+                                    " Your changes are in a stash on " ++ shortCommit model.head.commit ++ ": the Git app shows it, to apply or delete."
 
                                 else
                                     ""
@@ -2388,7 +2388,7 @@ applyStash id uiState model =
                                            )
                                         ++ ", in "
                                         ++ String.join ", " conflicted
-                                        ++ ". Each has both versions, the code as it is now between <<<<<<< Updated upstream and =======, the stash's from there to >>>>>>> Stashed changes. Keep what you want and remove the markers. The stash stays in the History app until you delete it."
+                                        ++ ". Each has both versions, the code as it is now between <<<<<<< Updated upstream and =======, the stash's from there to >>>>>>> Stashed changes. Keep what you want and remove the markers. The stash stays in the Git app until you delete it."
                                     )
                                 )
                   }
@@ -2417,7 +2417,7 @@ stashBaseCommit id model =
 
 
 {-| Applies the stash with this id, with the text of its commit's modules (`files`, by
-path under elm/src, as the History app fetched them) as its base.
+path under elm/src, as the Git app fetched them) as its base.
 -}
 applyStashOn : Int -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
 applyStashOn id files uiState model =
@@ -2469,20 +2469,20 @@ mergeModule texts =
 
                             Nothing ->
                                 -- Made on both sides: only their lines in common are a base.
-                                History.Diff.lineOps (String.lines ours) (String.lines theirs)
+                                Git.Diff.lineOps (String.lines ours) (String.lines theirs)
                                     |> List.filterMap
                                         (\op ->
                                             case op of
-                                                History.Diff.Same line ->
+                                                Git.Diff.Same line ->
                                                     Just line
 
-                                                History.Diff.Removed _ ->
+                                                Git.Diff.Removed _ ->
                                                     Nothing
 
-                                                History.Diff.Added _ ->
+                                                Git.Diff.Added _ ->
                                                     Nothing
 
-                                                History.Diff.Skipped ->
+                                                Git.Diff.Skipped ->
                                                     Nothing
                                         )
                                     |> String.join "\n"
@@ -5282,7 +5282,7 @@ commitChanges width saved removed headFiles =
                              else
                                 "modified"
                             )
-                            (String.join "\n" (History.Diff.diff (Maybe.withDefault "" before) text))
+                            (String.join "\n" (Git.Diff.diff (Maybe.withDefault "" before) text))
                 )
          )
             ++ (List.sort removed
@@ -5290,7 +5290,7 @@ commitChanges width saved removed headFiles =
                         (\name ->
                             case SeqDict.get name headFiles of
                                 Just before ->
-                                    DiffView.file name "removed" (String.join "\n" (History.Diff.diff before ""))
+                                    DiffView.file name "removed" (String.join "\n" (Git.Diff.diff before ""))
 
                                 Nothing ->
                                     []

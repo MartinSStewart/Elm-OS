@@ -1,6 +1,6 @@
-module Map.Api exposing (Place, decodePlaces, placeName, searchUrl, tileUrl, userAgent)
+module WorldMap.Api exposing (Place, decodePlaces, placeName, searchUrl, tileUrl, userAgent)
 
-{-| The two free servers the Map app asks, neither of which needs a key.
+{-| The two free servers the World map app asks, neither of which needs a key.
 
 Map pictures are OpenStreetMap's standard tiles. Their policy
 (<https://operations.osmfoundation.org/policies/tiles/>): credit OpenStreetMap on the map,

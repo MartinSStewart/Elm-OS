@@ -1,4 +1,4 @@
-module Lichess.Bot exposing (Job, Level(..), choose)
+module Chess.Bot exposing (Job, Level(..), choose)
 
 {-| The computer opponent: looks a few moves ahead for the move that leaves it best off
 if the other side plays well (negamax with alpha-beta pruning). How far ahead depends on the
@@ -8,8 +8,8 @@ It takes up to a second or so, so it runs in a worker (Workers.WorkOutChessMove)
 
 -}
 
+import Chess.Rules
 import Dict
-import Lichess.Chess
 
 
 type Level
@@ -25,7 +25,7 @@ type alias Job =
       seed : Int
     , -- The game so far, in UCI.
       moves : List String
-    , -- Whether the sides of the board wrap round (Lichess.Chess.Position).
+    , -- Whether the sides of the board wrap round (Chess.Rules.Position).
       wraps : Bool
     }
 
@@ -52,15 +52,15 @@ settings level =
 
 {-| The move to play, or Nothing if there is none (the game is over).
 -}
-choose : Job -> Maybe Lichess.Chess.Move
+choose : Job -> Maybe Chess.Rules.Move
 choose { level, seed, moves, wraps } =
     let
         start =
-            Lichess.Chess.start
+            Chess.Rules.start
 
         positions =
             List.foldl
-                (\uci ( position, earlier ) -> ( Lichess.Chess.applyUci uci position, position :: earlier ))
+                (\uci ( position, earlier ) -> ( Chess.Rules.applyUci uci position, position :: earlier ))
                 ( { start | wraps = wraps }, [] )
                 moves
 
@@ -79,7 +79,7 @@ choose { level, seed, moves, wraps } =
             modBy (2 * noise + 1) (modBy 10007 (mixed * mixed + 4513)) - noise
 
         consider move best =
-            case Lichess.Chess.play move current of
+            case Chess.Rules.play move current of
                 Nothing ->
                     best
 
@@ -87,7 +87,7 @@ choose { level, seed, moves, wraps } =
                     let
                         score =
                             misjudged move
-                                + (if List.any (Lichess.Chess.samePosition next) before then
+                                + (if List.any (Chess.Rules.samePosition next) before then
                                     -- On the way to a draw by repetition.
                                     0
 
@@ -101,7 +101,7 @@ choose { level, seed, moves, wraps } =
                     else
                         best
     in
-    List.foldl consider { move = Nothing, score = -infinity } (ordered current (Lichess.Chess.candidates current))
+    List.foldl consider { move = Nothing, score = -infinity } (ordered current (Chess.Rules.candidates current))
         |> .move
 
 
@@ -118,7 +118,7 @@ mateScore =
 {-| How good the position is for the side to move, looking `depth` moves ahead. Only exact
 between `alpha` and `beta`: outside them it is enough to know it is outside.
 -}
-search : Bool -> Int -> Int -> Int -> Lichess.Chess.Position -> Int
+search : Bool -> Int -> Int -> Int -> Chess.Rules.Position -> Int
 search followCaptures depth alpha beta position =
     if depth <= 0 then
         if followCaptures then
@@ -128,12 +128,12 @@ search followCaptures depth alpha beta position =
             evaluate position
 
     else
-        case tryMoves followCaptures depth alpha beta position (ordered position (Lichess.Chess.candidates position)) Nothing of
+        case tryMoves followCaptures depth alpha beta position (ordered position (Chess.Rules.candidates position)) Nothing of
             Just score ->
                 score
 
             Nothing ->
-                if Lichess.Chess.inCheck position.turn position then
+                if Chess.Rules.inCheck position.turn position then
                     -- Checkmate, better for the other side the sooner it is.
                     -(mateScore + depth)
 
@@ -143,14 +143,14 @@ search followCaptures depth alpha beta position =
 
 {-| The best score of these moves, or Nothing if none is legal.
 -}
-tryMoves : Bool -> Int -> Int -> Int -> Lichess.Chess.Position -> List Lichess.Chess.Move -> Maybe Int -> Maybe Int
+tryMoves : Bool -> Int -> Int -> Int -> Chess.Rules.Position -> List Chess.Rules.Move -> Maybe Int -> Maybe Int
 tryMoves followCaptures depth alpha beta position moves best =
     case moves of
         [] ->
             best
 
         move :: rest ->
-            case Lichess.Chess.play move position of
+            case Chess.Rules.play move position of
                 Nothing ->
                     tryMoves followCaptures depth alpha beta position rest best
 
@@ -171,7 +171,7 @@ tryMoves followCaptures depth alpha beta position moves best =
 
 {-| How good the position is once the captures are over: the side to move takes, or stops.
 -}
-settle : Int -> Int -> Lichess.Chess.Position -> Int
+settle : Int -> Int -> Chess.Rules.Position -> Int
 settle alpha beta position =
     let
         still =
@@ -184,18 +184,18 @@ settle alpha beta position =
         settleMoves (max alpha still)
             beta
             position
-            (ordered position (List.filter (\move -> gain position move > 0) (Lichess.Chess.candidates position)))
+            (ordered position (List.filter (\move -> gain position move > 0) (Chess.Rules.candidates position)))
             still
 
 
-settleMoves : Int -> Int -> Lichess.Chess.Position -> List Lichess.Chess.Move -> Int -> Int
+settleMoves : Int -> Int -> Chess.Rules.Position -> List Chess.Rules.Move -> Int -> Int
 settleMoves alpha beta position moves best =
     case moves of
         [] ->
             best
 
         move :: rest ->
-            case Lichess.Chess.play move position of
+            case Chess.Rules.play move position of
                 Nothing ->
                     settleMoves alpha beta position rest best
 
@@ -214,7 +214,7 @@ settleMoves alpha beta position moves best =
 {-| The likely best moves first, which is what lets the search skip most of the others:
 taking a big piece with a small one, and promoting.
 -}
-ordered : Lichess.Chess.Position -> List Lichess.Chess.Move -> List Lichess.Chess.Move
+ordered : Chess.Rules.Position -> List Chess.Rules.Move -> List Chess.Rules.Move
 ordered position moves =
     List.map (\move -> ( -(gain position move), move )) moves
         |> List.sortBy Tuple.first
@@ -223,13 +223,13 @@ ordered position moves =
 
 {-| 0 for a move that takes nothing.
 -}
-gain : Lichess.Chess.Position -> Lichess.Chess.Move -> Int
+gain : Chess.Rules.Position -> Chess.Rules.Move -> Int
 gain position move =
     let
         taken =
-            case Lichess.Chess.pieceAt move.to position of
+            case Chess.Rules.pieceAt move.to position of
                 Just victim ->
-                    case Lichess.Chess.pieceAt move.from position of
+                    case Chess.Rules.pieceAt move.from position of
                         Just attacker ->
                             10 * value victim.kind - value attacker.kind // 10
 
@@ -251,32 +251,32 @@ gain position move =
 -- JUDGING A POSITION
 
 
-value : Lichess.Chess.PieceKind -> Int
+value : Chess.Rules.PieceKind -> Int
 value kind =
     case kind of
-        Lichess.Chess.Pawn ->
+        Chess.Rules.Pawn ->
             100
 
-        Lichess.Chess.Knight ->
+        Chess.Rules.Knight ->
             320
 
-        Lichess.Chess.Bishop ->
+        Chess.Rules.Bishop ->
             330
 
-        Lichess.Chess.Rook ->
+        Chess.Rules.Rook ->
             500
 
-        Lichess.Chess.Queen ->
+        Chess.Rules.Queen ->
             900
 
-        Lichess.Chess.King ->
+        Chess.Rules.King ->
             0
 
 
 {-| How much better off the side to move is, in hundredths of a pawn: the pieces, and how
 well they stand.
 -}
-evaluate : Lichess.Chess.Position -> Int
+evaluate : Chess.Rules.Position -> Int
 evaluate position =
     let
         -- Few pieces left: the kings come out to help.
@@ -299,7 +299,7 @@ evaluate position =
         position.pieces
 
 
-placement : { endgame : Bool, wraps : Bool } -> Lichess.Chess.Side -> Lichess.Chess.PieceKind -> Int -> Int
+placement : { endgame : Bool, wraps : Bool } -> Chess.Rules.Side -> Chess.Rules.PieceKind -> Int -> Int
 placement { endgame, wraps } side kind square =
     let
         file =
@@ -308,10 +308,10 @@ placement { endgame, wraps } side kind square =
         -- 0 is the side's own first rank.
         rank =
             case side of
-                Lichess.Chess.White ->
+                Chess.Rules.White ->
                     square // 8
 
-                Lichess.Chess.Black ->
+                Chess.Rules.Black ->
                     7 - square // 8
 
         -- 0 for the four squares in the middle, up to 6 for the corners. No file is further
@@ -329,7 +329,7 @@ placement { endgame, wraps } side kind square =
             file == 3 || file == 4
     in
     case kind of
-        Lichess.Chess.Pawn ->
+        Chess.Rules.Pawn ->
             (if endgame then
                 rank * rank * 3
 
@@ -346,10 +346,10 @@ placement { endgame, wraps } side kind square =
                     0
                   )
 
-        Lichess.Chess.Knight ->
+        Chess.Rules.Knight ->
             20 - fromMiddle * 10
 
-        Lichess.Chess.Bishop ->
+        Chess.Rules.Bishop ->
             (10 - fromMiddle * 4)
                 - (if rank == 0 then
                     10
@@ -358,7 +358,7 @@ placement { endgame, wraps } side kind square =
                     0
                   )
 
-        Lichess.Chess.Rook ->
+        Chess.Rules.Rook ->
             if rank == 6 then
                 20
 
@@ -368,10 +368,10 @@ placement { endgame, wraps } side kind square =
             else
                 0
 
-        Lichess.Chess.Queen ->
+        Chess.Rules.Queen ->
             5 - fromMiddle * 2
 
-        Lichess.Chess.King ->
+        Chess.Rules.King ->
             if endgame then
                 30 - fromMiddle * 10
 

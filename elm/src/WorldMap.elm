@@ -1,4 +1,4 @@
-module Map exposing
+module WorldMap exposing
     ( Effect(..)
     , Marker
     , Model
@@ -31,7 +31,7 @@ module Map exposing
     , windowSizes
     )
 
-{-| The Map app: OpenStreetMap's map, which drags and zooms, and a search for places
+{-| The World map app: OpenStreetMap's map, which drags and zooms, and a search for places
 (Map/Api.elm has the servers and what they ask of those who use them).
 
 The place looked at is kept as `x` and `y`, fractions of the way across the world's Web
@@ -53,8 +53,6 @@ import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
 import Layout
-import Map.Api
-import Map.Types
 import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
 import Sprite
@@ -63,6 +61,8 @@ import Ui
 import UiId exposing (UiId)
 import Units
 import WebViewer.Picture
+import WorldMap.Api
+import WorldMap.Types
 
 
 {-| What the app remembers, also after a restart.
@@ -92,7 +92,7 @@ type alias Model =
 copy of it to show there.
 -}
 type alias Marker =
-    { place : Map.Api.Place
+    { place : WorldMap.Api.Place
     , picture : Maybe (LargeData WebViewer.Picture.Picture)
     }
 
@@ -120,7 +120,7 @@ type TileState
 type Search
     = NoSearch
     | Searching Int String
-    | Found String (List Map.Api.Place)
+    | Found String (List WorldMap.Api.Place)
     | SearchFailed String
 
 
@@ -129,7 +129,7 @@ type RequestId
     | SearchRequest Int
 
 
-{-| What Main does for the app: fetch an address (saying who asks, `Map.Api.userAgent`), or
+{-| What Main does for the app: fetch an address (saying who asks, `WorldMap.Api.userAgent`), or
 decode a tile in a worker.
 -}
 type Effect
@@ -352,7 +352,7 @@ scrolledBy windowSize mouse ctrl ( dx, dy ) pinch model =
 -- EVENTS (see App.Handlers)
 
 
-onAppOpen : App.Event Map.Types.UiId -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event WorldMap.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( { model
         | dragging = False
@@ -363,31 +363,31 @@ onAppOpen _ model =
     )
 
 
-onAppClose : App.Event Map.Types.UiId -> Model -> ( Model, OutMsg )
+onAppClose : App.Event WorldMap.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | dragging = False }, NoOutMsg )
 
 
-onClick : App.Event Map.Types.UiId -> Map.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event WorldMap.Types.UiId -> WorldMap.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
-        Map.Types.SearchInput ->
+        WorldMap.Types.SearchInput ->
             ( model, NoOutMsg )
 
-        Map.Types.SearchButton ->
+        WorldMap.Types.SearchButton ->
             search model
 
-        Map.Types.ZoomInButton ->
+        WorldMap.Types.ZoomInButton ->
             ( zoomByCentre 1 model, NoOutMsg )
 
-        Map.Types.ZoomOutButton ->
+        WorldMap.Types.ZoomOutButton ->
             ( zoomByCentre -1 model, NoOutMsg )
 
-        Map.Types.Canvas ->
+        WorldMap.Types.Canvas ->
             -- Main starts a drag (`startDrag`) on the mouse button going down.
             ( model, NoOutMsg )
 
-        Map.Types.ResultButton index ->
+        WorldMap.Types.ResultButton index ->
             case model.search of
                 Found _ places ->
                     case Array.get index (Array.fromList places) of
@@ -406,16 +406,16 @@ onClick _ id model =
                 SearchFailed _ ->
                     ( model, NoOutMsg )
 
-        Map.Types.ResultsCloseButton ->
+        WorldMap.Types.ResultsCloseButton ->
             ( { model | search = NoSearch }, NoOutMsg )
 
 
-onKey : App.Event Map.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event WorldMap.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     let
         typing : Bool
         typing =
-            event.focus == Just Map.Types.SearchInput
+            event.focus == Just WorldMap.Types.SearchInput
 
         pan : Float -> Float -> ( Model, OutMsg )
         pan dx dy =
@@ -460,33 +460,33 @@ onKey event press model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event Map.Types.UiId -> Map.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event WorldMap.Types.UiId -> WorldMap.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event Map.Types.UiId -> Map.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event WorldMap.Types.UiId -> WorldMap.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     case id of
-        Map.Types.SearchInput ->
+        WorldMap.Types.SearchInput ->
             ( { model | typed = text }, NoOutMsg )
 
-        Map.Types.SearchButton ->
+        WorldMap.Types.SearchButton ->
             ( model, NoOutMsg )
 
-        Map.Types.ZoomInButton ->
+        WorldMap.Types.ZoomInButton ->
             ( model, NoOutMsg )
 
-        Map.Types.ZoomOutButton ->
+        WorldMap.Types.ZoomOutButton ->
             ( model, NoOutMsg )
 
-        Map.Types.Canvas ->
+        WorldMap.Types.Canvas ->
             ( model, NoOutMsg )
 
-        Map.Types.ResultButton _ ->
+        WorldMap.Types.ResultButton _ ->
             ( model, NoOutMsg )
 
-        Map.Types.ResultsCloseButton ->
+        WorldMap.Types.ResultsCloseButton ->
             ( model, NoOutMsg )
 
 
@@ -504,7 +504,7 @@ search model =
         ask : ( Model, OutMsg )
         ask =
             ( { model | search = Searching model.searches query, searches = model.searches + 1 }
-            , Requests [ Fetch (SearchRequest model.searches) (Map.Api.searchUrl (unproject model.x model.y) query) ]
+            , Requests [ Fetch (SearchRequest model.searches) (WorldMap.Api.searchUrl (unproject model.x model.y) query) ]
             )
     in
     if query == "" then
@@ -536,7 +536,7 @@ search model =
 
 {-| Goes to a place, zoomed so its area fits (in a window of a middling size).
 -}
-showPlace : Map.Api.Place -> Model -> Model
+showPlace : WorldMap.Api.Place -> Model -> Model
 showPlace place model =
     let
         ( x, y ) =
@@ -569,7 +569,7 @@ showPlace place model =
 showPicture : { name : String, lat : Float, lon : Float, picture : LargeData WebViewer.Picture.Picture } -> Model -> Model
 showPicture { name, lat, lon, picture } model =
     let
-        place : Map.Api.Place
+        place : WorldMap.Api.Place
         place =
             { name = name, detail = "", lat = lat, lon = lon, area = Nothing }
 
@@ -631,7 +631,7 @@ searchAnswer query result =
     case result of
         Ok response ->
             if response.status >= 200 && response.status < 300 then
-                case Json.Decode.decodeString Map.Api.decodePlaces (Effect.bodyToString response.body |> Maybe.withDefault "") of
+                case Json.Decode.decodeString WorldMap.Api.decodePlaces (Effect.bodyToString response.body |> Maybe.withDefault "") of
                     Ok places ->
                         Found query places
 
@@ -797,7 +797,7 @@ fetchTiles now windowSize model =
                         ask
                         |> dropOldTiles visible
               }
-            , List.map (\id -> Fetch (TileRequest id.zoom id.x id.y) (Map.Api.tileUrl id.zoom id.x id.y)) ask
+            , List.map (\id -> Fetch (TileRequest id.zoom id.x id.y) (WorldMap.Api.tileUrl id.zoom id.x id.y)) ask
             )
 
 
@@ -861,16 +861,16 @@ textInputStyle =
 header : Ui.Element UiId
 header =
     let
-        button : Map.Types.UiId -> String -> Ui.Element UiId
+        button : WorldMap.Types.UiId -> String -> Ui.Element UiId
         button id label =
-            Ui.button { id = UiId.Map id, pad = Ui.padXY 6 2 } (Ui.text label)
+            Ui.button { id = UiId.WorldMap id, pad = Ui.padXY 6 2 } (Ui.text label)
     in
     Ui.row
         6
-        [ Ui.textInput { id = UiId.Map Map.Types.SearchInput, style = textInputStyle, isValid = True }
-        , button Map.Types.SearchButton "Search"
-        , button Map.Types.ZoomInButton "+"
-        , button Map.Types.ZoomOutButton "-"
+        [ Ui.textInput { id = UiId.WorldMap WorldMap.Types.SearchInput, style = textInputStyle, isValid = True }
+        , button WorldMap.Types.SearchButton "Search"
+        , button WorldMap.Types.ZoomInButton "+"
+        , button WorldMap.Types.ZoomOutButton "-"
         ]
 
 
@@ -959,23 +959,23 @@ statusText model =
                 Nothing ->
                     case model.marker of
                         Just { place } ->
-                            Map.Api.placeName place
+                            WorldMap.Api.placeName place
 
                         Nothing ->
                             ""
 
 
-results : Coord Units.UiPixels -> List Map.Api.Place -> Ui.Element UiId
+results : Coord Units.UiPixels -> List WorldMap.Api.Place -> Ui.Element UiId
 results canvas places =
     Ui.column2
         4
         (List.indexedMap
             (\index place ->
-                Ui.button2 { id = UiId.Map (Map.Types.ResultButton index), pad = Ui.padXY 6 3 }
-                    (Ui.ellipsisText2 { color = Color.textColor, font = App.sans } (Map.Api.placeName place))
+                Ui.button2 { id = UiId.WorldMap (WorldMap.Types.ResultButton index), pad = Ui.padXY 6 3 }
+                    (Ui.ellipsisText2 { color = Color.textColor, font = App.sans } (WorldMap.Api.placeName place))
             )
             places
-            ++ [ Ui.button2 { id = UiId.Map Map.Types.ResultsCloseButton, pad = Ui.padXY 6 3 } (Ui.text2 "Back to the map") ]
+            ++ [ Ui.button2 { id = UiId.WorldMap WorldMap.Types.ResultsCloseButton, pad = Ui.padXY 6 3 } (Ui.text2 "Back to the map") ]
         )
         { width = Just (Coord.xRaw canvas), height = Just (Coord.yRaw canvas) }
 
@@ -1040,7 +1040,7 @@ mapView canvas model =
                 Nothing ->
                     []
     in
-    Ui.elWithId (UiId.Map Map.Types.Canvas)
+    Ui.elWithId (UiId.WorldMap WorldMap.Types.Canvas)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (Ui.triangles
             { size = canvas

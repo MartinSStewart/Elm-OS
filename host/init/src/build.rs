@@ -116,7 +116,7 @@ struct Request {
 const LOCAL_MIGRATION: &str = "Evergreen/Migrate/Local.elm";
 
 /// The commit the sources say they were made from: the full hash in their BuildInfo.elm
-/// (which the Code app writes: the running build's commit, or the one the History app's
+/// (which the Code app writes: the running build's commit, or the one the Git app's
 /// "Go to this commit" fetched), if it names one.
 fn built_from(modules: &[(String, String)]) -> Option<String> {
     let (_, text) = modules.iter().find(|(p, _)| p == "BuildInfo.elm")?;

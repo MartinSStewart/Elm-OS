@@ -1,4 +1,4 @@
-module Lichess.Api exposing
+module Chess.Api exposing
     ( Account
     , Challenge
     , Event(..)

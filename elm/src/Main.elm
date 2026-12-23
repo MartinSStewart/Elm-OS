@@ -35,6 +35,10 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Calculator
 import Calculator.Types
+import Chess
+import Chess.Board
+import Chess.Computer
+import Chess.Types
 import Clock
 import Code
 import Code.GitHub
@@ -56,10 +60,10 @@ import Email.Types
 import GameBoy
 import GameBoy.Types
 import Generated.ModelTree
+import Git
+import Git.Types
 import HackerNews
 import HackerNews.Types
-import History
-import History.Types
 import HostMessage
 import ImageCache exposing (ImageCache)
 import Install
@@ -69,13 +73,6 @@ import Json.Encode
 import Keyboard
 import LargeData
 import Layout
-import Lichess
-import Lichess.Board
-import Lichess.Computer
-import Lichess.Types
-import Map
-import Map.Api
-import Map.Types
 import MediaViewer
 import MediaViewer.Types
 import MidiViewer
@@ -135,6 +132,9 @@ import WebViewer.Types
 import Wikipedia
 import Wikipedia.Types
 import Workers
+import WorldMap
+import WorldMap.Api
+import WorldMap.Types
 
 
 
@@ -178,7 +178,7 @@ type Input
     | WebSocketOpened String (List ( String, String ))
     | WebSocketMessage String Bytes
     | WebSocketClosed String String
-      -- TLS connections (Effect.TlsOpen), the email and Lichess apps'.
+      -- TLS connections (Effect.TlsOpen), the email and Chess apps'.
     | TlsOpened String
     | TlsData String Bytes
     | TlsClosed String String
@@ -570,7 +570,7 @@ type alias Model =
     , uiSourceMap : Maybe { display : Int, sources : List Ui.Source }
     , mediaViewer : MediaViewer.Model
     , install : Install.Model
-    , history : History.Types.Model
+    , git : Git.Types.Model
     , modelViewer : ModelViewer.Model
     , midiViewer : MidiViewer.Model
     , screenCapture : Maybe ScreenCapture
@@ -608,12 +608,12 @@ type alias Model =
     -- How the data disk is (the host says): low on space, or not written to.
     , storage : HostMessage.StorageState
     , showAppList : Bool
-    , lichess : Lichess.Model
+    , chess : Chess.Model
     , bluesky : Bluesky.Model
     , blogs : Blogs.Model
     , reddit : Reddit.Model
     , gameBoy : GameBoy.Model
-    , map : Map.Model
+    , worldMap : WorldMap.Model
     , wikipedia : Wikipedia.Model
     , music : Music.Model
     , spreadsheet : Spreadsheet.Model
@@ -659,15 +659,15 @@ allApps =
     , UiId.CodeApp
     , UiId.MediaViewerApp
     , UiId.InstallApp
-    , UiId.HistoryApp
+    , UiId.GitApp
     , UiId.ModelViewerApp
     , UiId.MidiViewerApp
-    , UiId.LichessApp
+    , UiId.ChessApp
     , UiId.BlueskyApp
     , UiId.BlogsApp
     , UiId.RedditApp
     , UiId.GameBoyApp
-    , UiId.MapApp
+    , UiId.WorldMapApp
     , UiId.WikipediaApp
     , UiId.MusicApp
     , UiId.SpreadsheetApp
@@ -751,7 +751,7 @@ init =
     , uiSourceMap = Nothing
     , mediaViewer = MediaViewer.init
     , install = Install.init
-    , history = History.Types.init
+    , git = Git.Types.init
     , modelViewer = ModelViewer.init
     , midiViewer = MidiViewer.init
     , screenCapture = Nothing
@@ -766,12 +766,12 @@ init =
     , memoryLow = False
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     , showAppList = True
-    , lichess = Lichess.init
+    , chess = Chess.init
     , bluesky = Bluesky.init
     , blogs = Blogs.init
     , reddit = Reddit.init
     , gameBoy = GameBoy.init
-    , map = Map.init
+    , worldMap = WorldMap.init
     , wikipedia = Wikipedia.init
     , music = Music.init
     , spreadsheet = Spreadsheet.init
@@ -802,7 +802,7 @@ update msg model =
             updateHelp msg model
 
         ( withTiles, mapEffects ) =
-            fetchMapTiles handled
+            fetchWorldMapTiles handled
 
         updated =
             scrollToChessMove model withTiles
@@ -885,8 +885,8 @@ updateHelp msg model =
                 ( email, emailEffects ) =
                     Email.tick (Time.posixToMillis time) model.email
 
-                ( lichess, lichessEffects ) =
-                    Lichess.tick (appIsOpen UiId.LichessApp model) (Time.posixToMillis time) model.lichess
+                ( chess, chessEffects ) =
+                    Chess.tick (appIsOpen UiId.ChessApp model) (Time.posixToMillis time) model.chess
 
                 ( synced, syncthingEffects ) =
                     Syncthing.tick { diskLow = model.storage.low } (Time.posixToMillis time) model.syncthing
@@ -902,7 +902,7 @@ updateHelp msg model =
                 , asciiCollab = asciiCollab
                 , atChat = atChat
                 , email = email
-                , lichess = lichess
+                , chess = chess
                 , startupSound = StartupSound.at time model.startupSound
                 , testSoundAt =
                     case model.testSoundAt of
@@ -922,7 +922,7 @@ updateHelp msg model =
                 ++ asciiEffects
                 ++ atChatEffects
                 ++ emailEffects
-                ++ lichessEffects
+                ++ chessEffects
                 ++ syncthingEffects
                 ++ weatherEffects
                 ++ (case Code.awaitedCommit model.code of
@@ -1331,10 +1331,10 @@ step event unnoted =
                         Err error ->
                             got (Err error) [ asyncBug id error ]
 
-                Just (MapJob tile) ->
+                Just (WorldMapJob tile) ->
                     case result of
                         Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | map = Map.gotTile tile decoded model.map }, [] )
+                            ( { model | worldMap = WorldMap.gotTile tile decoded model.worldMap }, [] )
 
                         Ok (Workers.SelfTestDone _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
@@ -1352,7 +1352,7 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Err error ->
-                            ( { model | map = Map.gotTile tile (Err error) model.map }, [ asyncBug id error ] )
+                            ( { model | worldMap = WorldMap.gotTile tile (Err error) model.worldMap }, [ asyncBug id error ] )
 
                 Just (AtChatJob number) ->
                     case result of
@@ -1438,7 +1438,7 @@ step event unnoted =
                 Just (ChessJob job) ->
                     case result of
                         Ok (Workers.ChessMoved move) ->
-                            ( { model | lichess = Lichess.computerMoved job move model.lichess }, [] )
+                            ( { model | chess = Chess.computerMoved job move model.chess }, [] )
 
                         Ok (Workers.SelfTestDone _) ->
                             ( model, [ asyncBug id "the answer wasn't a chess move" ] )
@@ -1663,12 +1663,12 @@ step event unnoted =
                         Nothing ->
                             Quantity.zero
 
-                ( lichess, lichessEffects ) =
-                    if appIsOpen UiId.LichessApp model then
-                        Lichess.onFrame (Time.posixToMillis posix) model.lichess
+                ( chess, chessEffects ) =
+                    if appIsOpen UiId.ChessApp model then
+                        Chess.onFrame (Time.posixToMillis posix) model.chess
 
                     else
-                        ( model.lichess, [] )
+                        ( model.chess, [] )
 
                 next =
                     { model
@@ -1694,7 +1694,7 @@ step event unnoted =
 
                             else
                                 model.gameBoy
-                        , lichess = lichess
+                        , chess = chess
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
@@ -1709,10 +1709,10 @@ step event unnoted =
                             else
                                 ( { next | code = code }, [] )
                     in
-                    ( captureFrame shown, lichessEffects ++ buildEffects ++ openEffects )
+                    ( captureFrame shown, chessEffects ++ buildEffects ++ openEffects )
 
                 Nothing ->
-                    ( captureFrame next, lichessEffects )
+                    ( captureFrame next, chessEffects )
 
         HttpResponse id result ->
             case stringToHttpRequestId id of
@@ -1797,9 +1797,9 @@ step event unnoted =
                             , []
                             )
 
-                        LichessRequest tag ->
-                            Lichess.httpResponse tag result model.lichess
-                                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess })
+                        ChessRequest tag ->
+                            Chess.httpResponse tag result model.chess
+                                |> Tuple.mapFirst (\chess -> { model | chess = chess })
 
                         HackerNewsRequest request2 ->
                             ( { model | hackerNews = HackerNews.gotHttpRequest request2 result model.hackerNews }
@@ -1830,16 +1830,16 @@ step event unnoted =
                             , List.map redditEffect effects
                             )
 
-                        MapRequest request ->
+                        WorldMapRequest request ->
                             let
-                                ( map, effects ) =
-                                    Map.gotHttpRequest
+                                ( worldMap, effects ) =
+                                    WorldMap.gotHttpRequest
                                         (model.time |> Maybe.map Time.posixToMillis |> Maybe.withDefault 0)
                                         request
                                         result
-                                        model.map
+                                        model.worldMap
                             in
-                            ( { model | map = map }, List.map mapEffect effects )
+                            ( { model | worldMap = worldMap }, List.map worldMapEffect effects )
 
                         BlueskyRequest request ->
                             let
@@ -1937,30 +1937,30 @@ step event unnoted =
                                     []
                             )
 
-                        HistoryDetailRequest sha ->
-                            ( { model | history = History.gotDetail sha result model.history }, [] )
+                        GitDetailRequest sha ->
+                            ( { model | git = Git.gotDetail sha result model.git }, [] )
 
-                        HistoryBaseRequest generation i ->
-                            ( { model | history = History.gotBase generation i result model.history }, [] )
+                        GitBaseRequest generation i ->
+                            ( { model | git = Git.gotBase generation i result model.git }, [] )
 
-                        HistoryTreeRequest generation ->
+                        GitTreeRequest generation ->
                             let
-                                ( history, historyEffects ) =
-                                    History.gotCheckoutTree generation result model.history
+                                ( git, gitEffects ) =
+                                    Git.gotCheckoutTree generation result model.git
                             in
-                            takeCheckout { model | history = history }
-                                |> Tuple.mapSecond (\checkoutEffects -> historyEffects ++ checkoutEffects)
+                            takeCheckout { model | git = git }
+                                |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
 
-                        HistoryFileRequest generation i ->
+                        GitFileRequest generation i ->
                             let
-                                ( history, historyEffects ) =
-                                    History.gotCheckoutFile generation i result model.history
+                                ( git, gitEffects ) =
+                                    Git.gotCheckoutFile generation i result model.git
                             in
-                            takeCheckout { model | history = history }
-                                |> Tuple.mapSecond (\checkoutEffects -> historyEffects ++ checkoutEffects)
+                            takeCheckout { model | git = git }
+                                |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
 
-                        HistoryRequest generation i ->
-                            ( { model | history = History.gotResponse generation i result model.history }, [] )
+                        GitRequest generation i ->
+                            ( { model | git = Git.gotResponse generation i result model.git }, [] )
 
                 Nothing ->
                     ( model, [] )
@@ -2079,8 +2079,8 @@ step event unnoted =
                         , []
                         )
 
-                    ( UiId.Map Map.Types.Canvas, _ ) :: _ ->
-                        ( { model | map = Map.startDrag model.map, uiState = Ui.setFocus Nothing model.uiState }, [] )
+                    ( UiId.WorldMap WorldMap.Types.Canvas, _ ) :: _ ->
+                        ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
 
                     ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
                         ( { model
@@ -2103,10 +2103,10 @@ step event unnoted =
                         , []
                         )
 
-                    ( UiId.Lichess (Lichess.Types.Square square), { relativePositionToUi } ) :: _ ->
+                    ( UiId.Chess (Chess.Types.Square square), { relativePositionToUi } ) :: _ ->
                         pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
 
-                    ( UiId.Lichess (Lichess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
+                    ( UiId.Chess (Chess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
                         pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
 
                     ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
@@ -2290,8 +2290,8 @@ step event unnoted =
 
         Button 0 False ->
             let
-                ( lichess, lichessEffects ) =
-                    Lichess.mouseUp (timeMillis model) model.lichess
+                ( chess, chessEffects ) =
+                    Chess.mouseUp (timeMillis model) model.chess
 
                 ( model2, asciiEffects ) =
                     releaseAsciiCollab AsciiCollab.mouseUp
@@ -2302,16 +2302,16 @@ step event unnoted =
                             , mediaViewer = MediaViewer.stopDragging model.mediaViewer
                             , pictureZoom = PictureZoom.release model.pictureZoom
                             , paint = Paint.endStroke model.paint
-                            , map = Map.endDrag model.map
+                            , worldMap = WorldMap.endDrag model.worldMap
                             , vectorEditor =
                                 VectorEditor.mouseUp
                                     (appUiSize UiId.VectorEditorApp model)
                                     { ctrl = model.ctrl, shift = model.shift }
                                     model.vectorEditor
-                            , lichess = lichess
+                            , chess = chess
                         }
             in
-            ( model2, lichessEffects ++ asciiEffects )
+            ( model2, chessEffects ++ asciiEffects )
 
         Button 1 True ->
             if model.showAppList then
@@ -2625,29 +2625,29 @@ step event unnoted =
             webSocketInput (WebSocketClosed id reason) model
 
         TlsOpened id ->
-            Lichess.tlsOpened id model.lichess
-                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess, email = Email.tlsOpened id model.email })
+            Chess.tlsOpened id model.chess
+                |> Tuple.mapFirst (\chess -> { model | chess = chess, email = Email.tlsOpened id model.email })
 
         TlsData id data ->
             let
                 ( email, emailEffects ) =
                     Email.tlsData id data model.email
 
-                ( lichess, lichessEffects ) =
-                    Lichess.tlsData (timeMillis model) id data model.lichess
+                ( chess, chessEffects ) =
+                    Chess.tlsData (timeMillis model) id data model.chess
 
                 ( model2, syncthingEffects ) =
                     Syncthing.tlsData (timeMillis model) id data model.syncthing
-                        |> syncthingActions { model | email = email, lichess = lichess }
+                        |> syncthingActions { model | email = email, chess = chess }
             in
-            ( model2, emailEffects ++ lichessEffects ++ syncthingEffects )
+            ( model2, emailEffects ++ chessEffects ++ syncthingEffects )
 
         TlsClosed id reason ->
-            Lichess.tlsClosed (timeMillis model) id reason model.lichess
+            Chess.tlsClosed (timeMillis model) id reason model.chess
                 |> Tuple.mapFirst
-                    (\lichess ->
+                    (\chess ->
                         { model
-                            | lichess = lichess
+                            | chess = chess
                             , email = Email.tlsClosed id reason model.email
                             , syncthing = Syncthing.tlsClosed (timeMillis model) id reason model.syncthing
                         }
@@ -2857,8 +2857,8 @@ click model id =
         UiId.Install appId ->
             elementApp (installApp model) Clicked appId model
 
-        UiId.History appId ->
-            elementApp (historyApp model) Clicked appId model
+        UiId.Git appId ->
+            elementApp (gitApp model) Clicked appId model
 
         UiId.ModelViewer appId ->
             elementApp (modelViewerApp model) Clicked appId model
@@ -2869,8 +2869,8 @@ click model id =
         UiId.MediaViewer appId ->
             elementApp (mediaViewerApp model) Clicked appId model
 
-        UiId.Lichess appId ->
-            elementApp (lichessApp model) Clicked appId model
+        UiId.Chess appId ->
+            elementApp (chessApp model) Clicked appId model
 
         UiId.Bluesky appId ->
             elementApp (blueskyApp model) Clicked appId model
@@ -2884,8 +2884,8 @@ click model id =
         UiId.GameBoy appId ->
             elementApp (gameBoyApp model) Clicked appId model
 
-        UiId.Map appId ->
-            elementApp (mapApp model) Clicked appId model
+        UiId.WorldMap appId ->
+            elementApp (worldMapApp model) Clicked appId model
 
         UiId.Wikipedia appId ->
             elementApp (wikipediaApp model) Clicked appId model
@@ -3059,8 +3059,8 @@ elementChanged elementEvent id model =
         UiId.Install appId ->
             elementApp (installApp model) elementEvent appId model
 
-        UiId.History appId ->
-            elementApp (historyApp model) elementEvent appId model
+        UiId.Git appId ->
+            elementApp (gitApp model) elementEvent appId model
 
         UiId.ModelViewer appId ->
             elementApp (modelViewerApp model) elementEvent appId model
@@ -3071,8 +3071,8 @@ elementChanged elementEvent id model =
         UiId.MediaViewer appId ->
             elementApp (mediaViewerApp model) elementEvent appId model
 
-        UiId.Lichess appId ->
-            elementApp (lichessApp model) elementEvent appId model
+        UiId.Chess appId ->
+            elementApp (chessApp model) elementEvent appId model
 
         UiId.Bluesky appId ->
             elementApp (blueskyApp model) elementEvent appId model
@@ -3086,8 +3086,8 @@ elementChanged elementEvent id model =
         UiId.GameBoy appId ->
             elementApp (gameBoyApp model) elementEvent appId model
 
-        UiId.Map appId ->
-            elementApp (mapApp model) elementEvent appId model
+        UiId.WorldMap appId ->
+            elementApp (worldMapApp model) elementEvent appId model
 
         UiId.Wikipedia appId ->
             elementApp (wikipediaApp model) elementEvent appId model
@@ -3360,8 +3360,8 @@ appOf id =
         UiId.Install _ ->
             Just UiId.InstallApp
 
-        UiId.History _ ->
-            Just UiId.HistoryApp
+        UiId.Git _ ->
+            Just UiId.GitApp
 
         UiId.ModelViewer _ ->
             Just UiId.ModelViewerApp
@@ -3372,8 +3372,8 @@ appOf id =
         UiId.VectorEditor _ ->
             Just UiId.VectorEditorApp
 
-        UiId.Lichess _ ->
-            Just UiId.LichessApp
+        UiId.Chess _ ->
+            Just UiId.ChessApp
 
         UiId.Bluesky _ ->
             Just UiId.BlueskyApp
@@ -3387,8 +3387,8 @@ appOf id =
         UiId.GameBoy _ ->
             Just UiId.GameBoyApp
 
-        UiId.Map _ ->
-            Just UiId.MapApp
+        UiId.WorldMap _ ->
+            Just UiId.WorldMapApp
 
         UiId.Wikipedia _ ->
             Just UiId.WikipediaApp
@@ -3637,36 +3637,36 @@ redditEffect effect =
             Effect.ReadFiles { id = Reddit.cookieFilesId, paths = paths }
 
 
-mapEffect : Map.Effect -> Effect
-mapEffect effect =
+worldMapEffect : WorldMap.Effect -> Effect
+worldMapEffect effect =
     case effect of
-        Map.Fetch request url ->
+        WorldMap.Fetch request url ->
             Effect.Http
-                { id = httpRequestIdToString (MapRequest request)
+                { id = httpRequestIdToString (WorldMapRequest request)
                 , method = "GET"
                 , url = url
-                , headers = [ ( "User-Agent", Map.Api.userAgent ) ]
+                , headers = [ ( "User-Agent", WorldMap.Api.userAgent ) ]
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
                 , maxBytes = Nothing
                 }
 
-        Map.Decode request body ->
-            Async.run (asyncRequestIdToString (MapJob request)) (Workers.DecodePicture 256 body)
+        WorldMap.Decode request body ->
+            Async.run (asyncRequestIdToString (WorldMapJob request)) (Workers.DecodePicture 256 body)
 
 
-{-| While the Map app is open, asks for the tiles in sight after whatever just happened
+{-| While the World map app is open, asks for the tiles in sight after whatever just happened
 moved, resized or filled in the map.
 -}
-fetchMapTiles : Model -> ( Model, List Effect )
-fetchMapTiles model =
-    case ( SeqDict.member UiId.MapApp model.appDisplays, model.time ) of
+fetchWorldMapTiles : Model -> ( Model, List Effect )
+fetchWorldMapTiles model =
+    case ( SeqDict.member UiId.WorldMapApp model.appDisplays, model.time ) of
         ( True, Just time ) ->
             let
-                ( map, effects ) =
-                    Map.fetchTiles (Time.posixToMillis time) (appUiSize UiId.MapApp model) model.map
+                ( worldMap, effects ) =
+                    WorldMap.fetchTiles (Time.posixToMillis time) (appUiSize UiId.WorldMapApp model) model.worldMap
             in
-            ( { model | map = map }, List.map mapEffect effects )
+            ( { model | worldMap = worldMap }, List.map worldMapEffect effects )
 
         ( True, Nothing ) ->
             ( model, [] )
@@ -3836,17 +3836,17 @@ dragSelectEmail focus mouse position model =
             model
 
 
-{-| What the History app shows besides its own Model.
+{-| What the Git app shows besides its own Model.
 -}
-historyContext : Model -> History.Types.Context
-historyContext model =
+gitContext : Model -> Git.Types.Context
+gitContext model =
     { running =
         case Code.runningCommit model.code of
             Just commit ->
                 commit
 
             Nothing ->
-                History.uncommittedSha
+                Git.uncommittedSha
     , base = model.code.head.commit
     , uncommitted = Code.uncommittedChanges model.code
     , stashes = model.code.stashes
@@ -3854,22 +3854,22 @@ historyContext model =
     }
 
 
-{-| What the History app needs to ask GitHub for the branches.
+{-| What the Git app needs to ask GitHub for the branches.
 -}
-historyRequest : Model -> History.Request
-historyRequest model =
-    { branches = historyBranches model
+gitRequest : Model -> Git.Request
+gitRequest model =
+    { branches = gitBranches model
     , token = Code.githubToken model.uiState
     , base = model.code.head.commit
     , uncommitted = Code.uncommittedModules model.code
     }
 
 
-{-| The branches the History app lists besides the usual ones: the one the Code app pushed
+{-| The branches the Git app lists besides the usual ones: the one the Code app pushed
 its edits to.
 -}
-historyBranches : Model -> List String
-historyBranches model =
+gitBranches : Model -> List String
+gitBranches model =
     [ model.code.head.branch ]
 
 
@@ -3882,8 +3882,8 @@ type AsyncRequestId
     | TypeCheckJob String
       -- A picture the web viewer fetched, to decode.
     | WebViewerJob WebViewer.RequestId
-      -- A tile the Map app fetched, to decode.
-    | MapJob Map.RequestId
+      -- A tile the World map app fetched, to decode.
+    | WorldMapJob WorldMap.RequestId
       -- A picture the Bluesky app fetched, to decode.
     | BlueskyJob Bluesky.RequestId
     | AtChatJob Int
@@ -3891,7 +3891,7 @@ type AsyncRequestId
     | RedditJob Reddit.RequestId
       -- A game's picture in the Game Boy app, to decode.
     | GameBoyJob GameBoy.RequestId
-      -- The computer's move in the Lichess app (Lichess.Computer's id for it).
+      -- The computer's move in the Chess app (Chess.Computer's id for it).
     | ChessJob String
       -- A picture in a blog post, to decode.
     | BlogsJob Blogs.RequestId
@@ -3916,8 +3916,8 @@ asyncRequestIdToString request =
         WebViewerJob picture ->
             "async_webviewer_" ++ WebViewer.requestIdToString picture
 
-        MapJob tile ->
-            "async_map_" ++ Map.requestIdToString tile
+        WorldMapJob tile ->
+            "async_worldMap_" ++ WorldMap.requestIdToString tile
 
         BlueskyJob picture ->
             "async_bluesky_" ++ Bluesky.requestIdToString picture
@@ -3966,8 +3966,8 @@ stringToAsyncRequestId string =
         "async" :: "webviewer" :: rest ->
             WebViewer.stringToRequestId rest |> Maybe.map WebViewerJob
 
-        "async" :: "map" :: rest ->
-            Map.stringToRequestId rest |> Maybe.map MapJob
+        "async" :: "worldMap" :: rest ->
+            WorldMap.stringToRequestId rest |> Maybe.map WorldMapJob
 
         "async" :: "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyJob
@@ -4040,7 +4040,7 @@ type HttpRequestId
     | WebViewerRequest WebViewer.RequestId
     | BlueskyRequest Bluesky.RequestId
     | AtChatPictureRequest Int
-    | MapRequest Map.RequestId
+    | WorldMapRequest WorldMap.RequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
     | WikipediaRequest Wikipedia.RequestId
@@ -4055,16 +4055,16 @@ type HttpRequestId
     | CodeRequest Int
       -- Whether the deployed builds have the commit the Code app pushed (Code.GitHub.containsCheck).
     | CodeDeployedCheck
-      -- What a commit changed (History.detailRequestId), and the texts of the changed modules
+      -- What a commit changed (Git.detailRequestId), and the texts of the changed modules
       -- in the commit the uncommitted changes are on top of.
-    | HistoryDetailRequest String
-    | HistoryBaseRequest Int Int
-    | HistoryTreeRequest Int
-    | HistoryFileRequest Int Int
-      -- The History app's commits: which refresh, and which branch of it.
-    | HistoryRequest Int Int
-      -- The Lichess app's (Lichess.httpResponse), by its tag.
-    | LichessRequest String
+    | GitDetailRequest String
+    | GitBaseRequest Int Int
+    | GitTreeRequest Int
+    | GitFileRequest Int Int
+      -- The Git app's commits: which refresh, and which branch of it.
+    | GitRequest Int Int
+      -- The Chess app's (Chess.httpResponse), by its tag.
+    | ChessRequest String
 
 
 httpRequestIdToString : HttpRequestId -> String
@@ -4085,8 +4085,8 @@ httpRequestIdToString request =
         WebViewerRequest request2 ->
             "webviewer_" ++ WebViewer.requestIdToString request2
 
-        MapRequest request2 ->
-            "map_" ++ Map.requestIdToString request2
+        WorldMapRequest request2 ->
+            "worldMap_" ++ WorldMap.requestIdToString request2
 
         BlueskyRequest request2 ->
             "bluesky_" ++ Bluesky.requestIdToString request2
@@ -4124,23 +4124,23 @@ httpRequestIdToString request =
         CodeDeployedCheck ->
             Code.GitHub.containsCheckId
 
-        HistoryDetailRequest sha ->
-            History.detailRequestId sha
+        GitDetailRequest sha ->
+            Git.detailRequestId sha
 
-        HistoryBaseRequest generation i ->
-            History.baseRequestId generation i
+        GitBaseRequest generation i ->
+            Git.baseRequestId generation i
 
-        HistoryTreeRequest generation ->
-            History.checkoutTreeRequestId generation
+        GitTreeRequest generation ->
+            Git.checkoutTreeRequestId generation
 
-        HistoryFileRequest generation i ->
-            History.checkoutFileRequestId generation i
+        GitFileRequest generation i ->
+            Git.checkoutFileRequestId generation i
 
-        HistoryRequest generation i ->
-            History.requestId generation i
+        GitRequest generation i ->
+            Git.requestId generation i
 
-        LichessRequest tag ->
-            "lichess_" ++ tag
+        ChessRequest tag ->
+            "chess_" ++ tag
 
 
 stringToHttpRequestId : String -> Maybe HttpRequestId
@@ -4167,8 +4167,8 @@ stringToHttpRequestId string =
         [ "atchat", "picture", number ] ->
             String.toInt number |> Maybe.map AtChatPictureRequest
 
-        "map" :: rest ->
-            Map.stringToRequestId rest |> Maybe.map MapRequest
+        "worldMap" :: rest ->
+            WorldMap.stringToRequestId rest |> Maybe.map WorldMapRequest
 
         "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditRequest
@@ -4200,34 +4200,34 @@ stringToHttpRequestId string =
         [ "codecheck" ] ->
             Just CodeDeployedCheck
 
-        [ "lichess", tag ] ->
-            Just (LichessRequest tag)
+        [ "chess", tag ] ->
+            Just (ChessRequest tag)
 
-        [ "historydetail", sha ] ->
-            Just (HistoryDetailRequest sha)
+        [ "gitdetail", sha ] ->
+            Just (GitDetailRequest sha)
 
-        [ "historybase", generation, i ] ->
-            Maybe.map2 HistoryBaseRequest (String.toInt generation) (String.toInt i)
+        [ "gitbase", generation, i ] ->
+            Maybe.map2 GitBaseRequest (String.toInt generation) (String.toInt i)
 
-        [ "historytree", generation ] ->
-            Maybe.map HistoryTreeRequest (String.toInt generation)
+        [ "gittree", generation ] ->
+            Maybe.map GitTreeRequest (String.toInt generation)
 
-        [ "historyfile", generation, i ] ->
-            Maybe.map2 HistoryFileRequest (String.toInt generation) (String.toInt i)
+        [ "gitfile", generation, i ] ->
+            Maybe.map2 GitFileRequest (String.toInt generation) (String.toInt i)
 
-        [ "history", generation, i ] ->
-            Maybe.map2 HistoryRequest (String.toInt generation) (String.toInt i)
+        [ "git", generation, i ] ->
+            Maybe.map2 GitRequest (String.toInt generation) (String.toInt i)
 
         _ ->
             Nothing
 
 
-{-| Once the History app has all of a commit's modules (its "Go to this commit"), the Code
+{-| Once the Git app has all of a commit's modules (its "Go to this commit"), the Code
 app takes them as its edits, to build with Build and run.
 -}
 takeCheckout : Model -> ( Model, List Effect )
 takeCheckout model =
-    case History.checkedOut model.history of
+    case Git.checkedOut model.git of
         Just { sha, files, forStash } ->
             let
                 ( checkedOut, uiState ) =
@@ -4243,7 +4243,7 @@ takeCheckout model =
             in
             ensureOpen UiId.CodeApp
                 { model
-                    | history = History.clearCheckout model.history
+                    | git = Git.clearCheckout model.git
                     , code = code
                     , uiState = Code.reloadShown uiState code
                 }
@@ -4652,7 +4652,7 @@ dragSelect focus mouse position model =
         UiId.Install _ ->
             model
 
-        UiId.History _ ->
+        UiId.Git _ ->
             model
 
         UiId.ModelViewer _ ->
@@ -4667,19 +4667,19 @@ dragSelect focus mouse position model =
         UiId.MidiViewer _ ->
             model
 
-        UiId.Lichess Lichess.Types.TokenBox ->
-            dragSelectSingleLine Lichess.tokenStyle focus mouse position model
+        UiId.Chess Chess.Types.TokenBox ->
+            dragSelectSingleLine Chess.tokenStyle focus mouse position model
 
-        UiId.Lichess Lichess.Types.ChallengeBox ->
-            dragSelectSingleLine Lichess.challengeStyle focus mouse position model
+        UiId.Chess Chess.Types.ChallengeBox ->
+            dragSelectSingleLine Chess.challengeStyle focus mouse position model
 
-        UiId.Lichess (Lichess.Types.Computer Lichess.Types.MinutesBox) ->
-            dragSelectSingleLine Lichess.Computer.numberStyle focus mouse position model
+        UiId.Chess (Chess.Types.Computer Chess.Types.MinutesBox) ->
+            dragSelectSingleLine Chess.Computer.numberStyle focus mouse position model
 
-        UiId.Lichess (Lichess.Types.Computer Lichess.Types.IncrementBox) ->
-            dragSelectSingleLine Lichess.Computer.numberStyle focus mouse position model
+        UiId.Chess (Chess.Types.Computer Chess.Types.IncrementBox) ->
+            dragSelectSingleLine Chess.Computer.numberStyle focus mouse position model
 
-        UiId.Lichess _ ->
+        UiId.Chess _ ->
             model
 
         UiId.Bluesky Bluesky.Types.HandleInput ->
@@ -4715,10 +4715,10 @@ dragSelect focus mouse position model =
         UiId.GameBoy _ ->
             model
 
-        UiId.Map Map.Types.SearchInput ->
-            dragSelectSingleLine Map.textInputStyle focus mouse position model
+        UiId.WorldMap WorldMap.Types.SearchInput ->
+            dragSelectSingleLine WorldMap.textInputStyle focus mouse position model
 
-        UiId.Map _ ->
+        UiId.WorldMap _ ->
             model
 
         UiId.Wikipedia Wikipedia.Types.SearchInput ->
@@ -5313,9 +5313,9 @@ wheelTurned clicks model =
                     )
 
                 Nothing ->
-                    case canvasIn (UiId.Map Map.Types.Canvas) hovered model of
+                    case canvasIn (UiId.WorldMap WorldMap.Types.Canvas) hovered model of
                         Just mouse ->
-                            ( { model | map = Map.wheel (appUiSize UiId.MapApp model) mouse clicks model.map }, [] )
+                            ( { model | worldMap = WorldMap.wheel (appUiSize UiId.WorldMapApp model) mouse clicks model.worldMap }, [] )
 
                         Nothing ->
                             scrollUnderMouse hovered (Scroll.WheelClicks clicks) model
@@ -5363,17 +5363,17 @@ touchpadScrolled across pixels pinch model =
                     )
 
                 Nothing ->
-                    case canvasIn (UiId.Map Map.Types.Canvas) hovered model of
+                    case canvasIn (UiId.WorldMap WorldMap.Types.Canvas) hovered model of
                         Just mouse ->
                             ( { model
-                                | map =
-                                    Map.scrolledBy
-                                        (appUiSize UiId.MapApp model)
+                                | worldMap =
+                                    WorldMap.scrolledBy
+                                        (appUiSize UiId.WorldMapApp model)
                                         mouse
                                         model.ctrl
                                         ( across, pixels )
                                         pinch
-                                        model.map
+                                        model.worldMap
                               }
                             , []
                             )
@@ -5452,24 +5452,24 @@ paintStroke before after =
                 after
 
 
-{-| The mouse pressed a square of the chess board (`copy` is as in Lichess.Types.SquareCopy).
+{-| The mouse pressed a square of the chess board (`copy` is as in Chess.Types.SquareCopy).
 -}
 pressChessSquare : { square : Int, copy : Int, within : Coord Units.UiPixels } -> Model -> ( Model, List Effect )
 pressChessSquare { square, copy, within } model =
     let
         ( clicked, effects ) =
-            click { model | uiState = Ui.setFocus Nothing model.uiState } (UiId.Lichess (Lichess.Types.Square square))
+            click { model | uiState = Ui.setFocus Nothing model.uiState } (UiId.Chess (Chess.Types.Square square))
     in
     ( { clicked
-        | lichess =
-            Lichess.mouseDown
-                { before = model.lichess
+        | chess =
+            Chess.mouseDown
+                { before = model.chess
                 , square = square
                 , copy = copy
-                , windowSize = appUiSize UiId.LichessApp model
+                , windowSize = appUiSize UiId.ChessApp model
                 , within = within
                 }
-                clicked.lichess
+                clicked.chess
       }
     , effects
     )
@@ -5481,12 +5481,12 @@ list of moves scrolls to it.
 scrollToChessMove : Model -> Model -> Model
 scrollToChessMove before after =
     if
-        appIsOpen UiId.LichessApp after
-            && (not (appIsOpen UiId.LichessApp before) || Lichess.shownMove before.lichess /= Lichess.shownMove after.lichess)
+        appIsOpen UiId.ChessApp after
+            && (not (appIsOpen UiId.ChessApp before) || Chess.shownMove before.chess /= Chess.shownMove after.chess)
     then
-        case Lichess.shownMoveSpan (chessScreen after) (appUiSize UiId.LichessApp after) after.time after.lichess of
+        case Chess.shownMoveSpan (chessScreen after) (appUiSize UiId.ChessApp after) after.time after.chess of
             Just span ->
-                { after | uiState = Ui.scrollToShow (UiId.Lichess Lichess.Types.MovesViewport) span after.uiState }
+                { after | uiState = Ui.scrollToShow (UiId.Chess Chess.Types.MovesViewport) span after.uiState }
 
             Nothing ->
                 after
@@ -5495,9 +5495,9 @@ scrollToChessMove before after =
         after
 
 
-chessScreen : Model -> Lichess.Board.Screen
+chessScreen : Model -> Chess.Board.Screen
 chessScreen model =
-    { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.LichessApp model) }
+    { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.ChessApp model) }
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: moves the chess piece it
@@ -5505,18 +5505,18 @@ holds.
 -}
 dragChessPiece : Model -> Model -> Model
 dragChessPiece before after =
-    case after.lichess.drag of
+    case after.chess.drag of
         Just _ ->
             let
                 display : Display
                 display =
-                    displayOf UiId.LichessApp after
+                    displayOf UiId.ChessApp after
             in
             { after
-                | lichess =
-                    Lichess.dragBy
+                | chess =
+                    Chess.dragBy
                         (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
-                        after.lichess
+                        after.chess
             }
 
         Nothing ->
@@ -5654,13 +5654,13 @@ dragged follows it.
 -}
 dragMap : Model -> Model -> Model
 dragMap before after =
-    if after.map.dragging then
+    if after.worldMap.dragging then
         let
             display : Display
             display =
-                displayOf UiId.MapApp after
+                displayOf UiId.WorldMapApp after
         in
-        { after | map = Map.dragBy (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)) after.map }
+        { after | worldMap = WorldMap.dragBy (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)) after.worldMap }
 
     else
         after
@@ -6175,8 +6175,8 @@ signalApp signal app model =
         UiId.InstallApp ->
             runSignal (installApp model) signal model
 
-        UiId.HistoryApp ->
-            runSignal (historyApp model) signal model
+        UiId.GitApp ->
+            runSignal (gitApp model) signal model
 
         UiId.ModelViewerApp ->
             runSignal (modelViewerApp model) signal model
@@ -6193,8 +6193,8 @@ signalApp signal app model =
         UiId.WeatherApp ->
             runSignal (weatherApp model) signal model
 
-        UiId.LichessApp ->
-            runSignal (lichessApp model) signal model
+        UiId.ChessApp ->
+            runSignal (chessApp model) signal model
 
         UiId.BlueskyApp ->
             runSignal (blueskyApp model) signal model
@@ -6208,8 +6208,8 @@ signalApp signal app model =
         UiId.GameBoyApp ->
             runSignal (gameBoyApp model) signal model
 
-        UiId.MapApp ->
-            runSignal (mapApp model) signal model
+        UiId.WorldMapApp ->
+            runSignal (worldMapApp model) signal model
 
         UiId.WikipediaApp ->
             runSignal (wikipediaApp model) signal model
@@ -6973,12 +6973,12 @@ mediaViewerApp model =
                 MediaViewer.ShowOnMap saved { lat, lon } ->
                     let
                         ( withMap, effects ) =
-                            ensureOpen UiId.MapApp
+                            ensureOpen UiId.WorldMapApp
                                 { model2
-                                    | map =
-                                        Map.showPicture
+                                    | worldMap =
+                                        WorldMap.showPicture
                                             { name = saved.name, lat = lat, lon = lon, picture = saved.preview }
-                                            model2.map
+                                            model2.worldMap
                                 }
                     in
                     case withMap.mediaViewer.selected of
@@ -7047,55 +7047,55 @@ installApp _ =
     }
 
 
-historyApp : Model -> AppWiring History.Types.Model History.Types.UiId History.OutMsg
-historyApp model =
-    { app = UiId.HistoryApp
+gitApp : Model -> AppWiring Git.Types.Model Git.Types.UiId Git.OutMsg
+gitApp model =
+    { app = UiId.GitApp
     , ownId =
         \uiId ->
             case uiId of
-                UiId.History appId ->
+                UiId.Git appId ->
                     Just appId
 
                 _ ->
                     Nothing
-    , get = .history
-    , set = \history model2 -> { model2 | history = history }
-    , noOutMsg = History.NoOutMsg
+    , get = .git
+    , set = \git model2 -> { model2 | git = git }
+    , noOutMsg = Git.NoOutMsg
     , perform =
         \outMsg model2 ->
             case outMsg of
-                History.NoOutMsg ->
+                Git.NoOutMsg ->
                     ( model2, [] )
 
-                History.Changed uiState effects ->
-                    ( changeUiState UiId.HistoryApp uiState model2, effects )
+                Git.Changed uiState effects ->
+                    ( changeUiState UiId.GitApp uiState model2, effects )
 
-                History.ApplyStash id uiState ->
+                Git.ApplyStash id uiState ->
                     case Code.stashBaseCommit id model2.code of
                         Just commit ->
                             -- A stash from before stashes: its commit's text comes first.
                             let
-                                ( history, effects ) =
-                                    History.startCheckout (Code.githubToken uiState) (Just id) commit model2.history
+                                ( git, effects ) =
+                                    Git.startCheckout (Code.githubToken uiState) (Just id) commit model2.git
                             in
-                            ( changeUiState UiId.HistoryApp uiState { model2 | history = history }, effects )
+                            ( changeUiState UiId.GitApp uiState { model2 | git = git }, effects )
 
                         Nothing ->
                             let
                                 ( code, codeUiState ) =
                                     Code.applyStash id uiState model2.code
                             in
-                            ensureOpen UiId.CodeApp (changeUiState UiId.HistoryApp codeUiState { model2 | code = code })
+                            ensureOpen UiId.CodeApp (changeUiState UiId.GitApp codeUiState { model2 | code = code })
 
-                History.DropStash id uiState ->
-                    ( changeUiState UiId.HistoryApp uiState { model2 | code = Code.dropStash id model2.code }, [] )
+                Git.DropStash id uiState ->
+                    ( changeUiState UiId.GitApp uiState { model2 | code = Code.dropStash id model2.code }, [] )
     , handlers =
-        { onAppOpen = History.onAppOpen (historyRequest model)
-        , onAppClose = History.onAppClose
-        , onClick = History.onClick (historyRequest model)
-        , onKey = History.onKey (historyRequest model)
-        , onSlide = History.onSlide
-        , onTextInput = History.onTextInput
+        { onAppOpen = Git.onAppOpen (gitRequest model)
+        , onAppClose = Git.onAppClose
+        , onClick = Git.onClick (gitRequest model)
+        , onKey = Git.onKey (gitRequest model)
+        , onSlide = Git.onSlide
+        , onTextInput = Git.onTextInput
         }
     }
 
@@ -7191,46 +7191,46 @@ midiViewerApp _ =
     }
 
 
-lichessApp : Model -> AppWiring Lichess.Model Lichess.Types.UiId Lichess.OutMsg
-lichessApp _ =
-    { app = UiId.LichessApp
+chessApp : Model -> AppWiring Chess.Model Chess.Types.UiId Chess.OutMsg
+chessApp _ =
+    { app = UiId.ChessApp
     , ownId =
         \uiId ->
             case uiId of
-                UiId.Lichess appId ->
+                UiId.Chess appId ->
                     Just appId
 
                 _ ->
                     Nothing
-    , get = .lichess
-    , set = \lichess model -> { model | lichess = lichess }
-    , noOutMsg = Lichess.NoOutMsg
+    , get = .chess
+    , set = \chess model -> { model | chess = chess }
+    , noOutMsg = Chess.NoOutMsg
     , perform =
         \outMsg model ->
             case outMsg of
-                Lichess.NoOutMsg ->
+                Chess.NoOutMsg ->
                     ( model, [] )
 
-                Lichess.Host effects ->
+                Chess.Host effects ->
                     ( model, effects )
 
-                Lichess.TakeFocus ->
-                    focusOn (Just (UiId.Lichess Lichess.Types.Panel)) model
+                Chess.TakeFocus ->
+                    focusOn (Just (UiId.Chess Chess.Types.Panel)) model
 
-                Lichess.ClearTokenBox effects ->
+                Chess.ClearTokenBox effects ->
                     ( { model
                         | uiState =
-                            Ui.updateElement (UiId.Lichess Lichess.Types.TokenBox) (\_ -> Nothing) model.uiState
+                            Ui.updateElement (UiId.Chess Chess.Types.TokenBox) (\_ -> Nothing) model.uiState
                       }
                     , effects
                     )
     , handlers =
-        { onAppOpen = Lichess.onAppOpen
-        , onAppClose = Lichess.onAppClose
-        , onClick = Lichess.onClick
-        , onKey = Lichess.onKey
-        , onSlide = Lichess.onSlide
-        , onTextInput = Lichess.onTextInput
+        { onAppOpen = Chess.onAppOpen
+        , onAppClose = Chess.onAppClose
+        , onClick = Chess.onClick
+        , onKey = Chess.onKey
+        , onSlide = Chess.onSlide
+        , onTextInput = Chess.onTextInput
         }
     }
 
@@ -7387,35 +7387,35 @@ gameBoyApp _ =
     }
 
 
-mapApp : Model -> AppWiring Map.Model Map.Types.UiId Map.OutMsg
-mapApp _ =
-    { app = UiId.MapApp
+worldMapApp : Model -> AppWiring WorldMap.Model WorldMap.Types.UiId WorldMap.OutMsg
+worldMapApp _ =
+    { app = UiId.WorldMapApp
     , ownId =
         \uiId ->
             case uiId of
-                UiId.Map appId ->
+                UiId.WorldMap appId ->
                     Just appId
 
                 _ ->
                     Nothing
-    , get = .map
-    , set = \map model -> { model | map = map }
-    , noOutMsg = Map.NoOutMsg
+    , get = .worldMap
+    , set = \worldMap model -> { model | worldMap = worldMap }
+    , noOutMsg = WorldMap.NoOutMsg
     , perform =
         \outMsg model ->
             case outMsg of
-                Map.NoOutMsg ->
+                WorldMap.NoOutMsg ->
                     ( model, [] )
 
-                Map.Requests effects ->
-                    ( model, List.map mapEffect effects )
+                WorldMap.Requests effects ->
+                    ( model, List.map worldMapEffect effects )
     , handlers =
-        { onAppOpen = Map.onAppOpen
-        , onAppClose = Map.onAppClose
-        , onClick = Map.onClick
-        , onKey = Map.onKey
-        , onSlide = Map.onSlide
-        , onTextInput = Map.onTextInput
+        { onAppOpen = WorldMap.onAppOpen
+        , onAppClose = WorldMap.onAppClose
+        , onClick = WorldMap.onClick
+        , onKey = WorldMap.onKey
+        , onSlide = WorldMap.onSlide
+        , onTextInput = WorldMap.onTextInput
         }
     }
 
@@ -8076,10 +8076,10 @@ appConfig app model =
             , sizes = MidiViewer.windowSizes
             }
 
-        UiId.HistoryApp ->
-            { name = "History"
-            , view = History.view model.lazyCache (historyContext model) model.history
-            , sizes = History.windowSizes
+        UiId.GitApp ->
+            { name = "Git"
+            , view = Git.view model.lazyCache (gitContext model) model.git
+            , sizes = Git.windowSizes
             }
 
         UiId.MediaViewerApp ->
@@ -8097,10 +8097,10 @@ appConfig app model =
             , sizes = MediaViewer.windowSizes
             }
 
-        UiId.LichessApp ->
-            { name = "Lichess"
-            , view = \size -> Lichess.view (chessScreen model) size model.time model.lichess
-            , sizes = Lichess.windowSizes
+        UiId.ChessApp ->
+            { name = "Chess"
+            , view = \size -> Chess.view (chessScreen model) size model.time model.chess
+            , sizes = Chess.windowSizes
             }
 
         UiId.BlueskyApp ->
@@ -8127,10 +8127,10 @@ appConfig app model =
             , sizes = GameBoy.windowSizes
             }
 
-        UiId.MapApp ->
-            { name = "Map"
-            , view = \size -> Map.view size model.map
-            , sizes = Map.windowSizes
+        UiId.WorldMapApp ->
+            { name = "World map"
+            , view = \size -> WorldMap.view size model.worldMap
+            , sizes = WorldMap.windowSizes
             }
 
         UiId.WikipediaApp ->
@@ -8360,8 +8360,8 @@ audio model =
                 Audio.silence
         , StartupSound.audio model.startupSound
         , MidiViewer.audio model.time model.midiViewer
-        , if appIsOpen UiId.LichessApp model then
-            Lichess.audio model.lichess
+        , if appIsOpen UiId.ChessApp model then
+            Chess.audio model.chess
 
           else
             Audio.silence
@@ -8500,7 +8500,7 @@ testFacts model uis =
                         Json.Encode.null
         )
     , json "install" (Install.testFact model.install)
-    , json "history" (History.testFact model.history)
+    , json "git" (Git.testFact model.git)
     , json "midi" (MidiViewer.testFact model.midiViewer)
     , json "wifi"
         (Json.Encode.object

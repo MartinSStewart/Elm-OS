@@ -1,17 +1,17 @@
-module Lichess.Sounds exposing (Model, Sound(..), audio, forgetEnded, init, ofMove, play)
+module Chess.Sounds exposing (Model, Sound(..), audio, forgetEnded, init, ofMove, play)
 
-{-| The Lichess app's sounds: a knock for a move, two for a capture, and notes for a check
+{-| The Chess app's sounds: a knock for a move, two for a capture, and notes for a check
 and for a game's start and end.
 
-Whatever changes a game (Lichess.elm, Lichess.Computer) starts its sound with `play`.
+Whatever changes a game (Chess.elm, Chess.Computer) starts its sound with `play`.
 
 There are no recordings: each is worked out here (`source`) from sine waves that die away.
 
 -}
 
 import Audio exposing (Audio)
+import Chess.Rules
 import Duration exposing (Duration)
-import Lichess.Chess
 import Quantity
 import Time
 
@@ -37,15 +37,15 @@ init =
 
 {-| The sound of a move that gave the position `after`.
 -}
-ofMove : { before : Lichess.Chess.Position, after : Lichess.Chess.Position, isOver : Bool } -> Sound
+ofMove : { before : Chess.Rules.Position, after : Chess.Rules.Position, isOver : Bool } -> Sound
 ofMove { before, after, isOver } =
     if isOver then
         Ended
 
-    else if Lichess.Chess.inCheck after.turn after then
+    else if Chess.Rules.inCheck after.turn after then
         Checked
 
-    else if Lichess.Chess.pieceCount after < Lichess.Chess.pieceCount before then
+    else if Chess.Rules.pieceCount after < Chess.Rules.pieceCount before then
         Captured
 
     else

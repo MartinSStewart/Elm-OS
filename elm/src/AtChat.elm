@@ -3182,7 +3182,7 @@ sidebarView windowSize width data model local =
                     , inFront = []
                     , style =
                         if isSelected then
-                            Ui.FillOnly Color.historySelectedRowColor
+                            Ui.FillOnly Color.gitSelectedRowColor
 
                         else
                             Ui.NoBorderOrFill
@@ -4111,7 +4111,7 @@ messageBody context number lookUp message =
                         , inFront = []
                         , style =
                             if context.data.selectedMessage == Just number2 then
-                                Ui.FillOnly Color.historySelectedRowColor
+                                Ui.FillOnly Color.gitSelectedRowColor
 
                             else
                                 Ui.NoBorderOrFill
@@ -4145,7 +4145,7 @@ messageBody context number lookUp message =
                                             , inFront = []
                                             , style =
                                                 if mine then
-                                                    Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.historySelectedRowColor }
+                                                    Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.gitSelectedRowColor }
 
                                                 else
                                                     Ui.BorderOnly { borderWidth = 1, borderColor = Color.outlineColor }

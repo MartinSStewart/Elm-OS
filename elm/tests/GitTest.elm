@@ -1,38 +1,38 @@
-module HistoryTest exposing (suite)
+module GitTest exposing (suite)
 
 import Expect
-import History
-import History.Graph
-import History.Types
+import Git
+import Git.Graph
+import Git.Types
 import SeqDict exposing (SeqDict)
 import Test exposing (Test)
 
 
-commit : String -> List String -> Int -> History.Types.Commit
+commit : String -> List String -> Int -> Git.Types.Commit
 commit sha parents time =
     { sha = sha, parents = parents, subject = sha, description = "", author = "", time = time }
 
 
-rowOf : String -> List History.Graph.Row -> Maybe History.Graph.Row
+rowOf : String -> List Git.Graph.Row -> Maybe Git.Graph.Row
 rowOf sha rows =
     List.filter (\row -> row.commit.sha == sha) rows |> List.head
 
 
 suite : Test
 suite =
-    Test.describe "History"
+    Test.describe "Git"
         [ Test.test "a straight line stays in one lane"
             (\_ ->
-                History.Graph.layout [ commit "c" [ "b" ] 3, commit "a" [] 1, commit "b" [ "a" ] 2 ]
+                Git.Graph.layout [ commit "c" [ "b" ] 3, commit "a" [] 1, commit "b" [ "a" ] 2 ]
                     |> List.map (\row -> ( row.commit.sha, row.lane ))
                     |> Expect.equal [ ( "c", 0 ), ( "b", 0 ), ( "a", 0 ) ]
             )
         , Test.test "a merge branches off, and the branch joins back at its parent"
             (\_ ->
                 let
-                    rows : List History.Graph.Row
+                    rows : List Git.Graph.Row
                     rows =
-                        History.Graph.layout
+                        Git.Graph.layout
                             [ commit "m" [ "a2", "b1" ] 5
                             , commit "a2" [ "a1" ] 4
                             , commit "b1" [ "a1" ] 3
@@ -51,38 +51,38 @@ suite =
             )
         , Test.test "parents come after their children even when their times are newer"
             (\_ ->
-                History.Graph.order [ commit "a" [] 9, commit "b" [ "a" ] 1 ]
+                Git.Graph.order [ commit "a" [] 9, commit "b" [ "a" ] 1 ]
                     |> List.map .sha
                     |> Expect.equal [ "b", "a" ]
             )
         , Test.test "a commit listed twice is drawn once"
             (\_ ->
-                History.Graph.layout [ commit "a" [] 1, commit "a" [] 1 ]
+                Git.Graph.layout [ commit "a" [] 1, commit "a" [] 1 ]
                     |> List.length
                     |> Expect.equal 1
             )
         , Test.test "a parent that isn't known leaves its line running"
             (\_ ->
-                History.Graph.layout [ commit "a" [ "gone" ] 1 ]
+                Git.Graph.layout [ commit "a" [ "gone" ] 1 ]
                     |> List.map .outgoing
                     |> Expect.equal [ [ 0 ] ]
             )
         , Test.test "lanes counts the widest row"
             (\_ ->
-                History.Graph.layout [ commit "m" [ "a", "b" ] 3, commit "b" [] 2, commit "a" [] 1 ]
-                    |> History.Graph.laneCount
+                Git.Graph.layout [ commit "m" [ "a", "b" ] 3, commit "b" [] 2, commit "a" [] 1 ]
+                    |> Git.Graph.laneCount
                     |> Expect.equal 2
             )
         , Test.test "parseTime reads GitHub's times"
             (\_ ->
                 Expect.equal
                     [ Just 0, Just 1764165273 ]
-                    [ History.parseTime "1970-01-01T00:00:00Z", History.parseTime "2025-11-26T13:54:33Z" ]
+                    [ Git.parseTime "1970-01-01T00:00:00Z", Git.parseTime "2025-11-26T13:54:33Z" ]
             )
         , Test.test "standing says how the running version compares with a branch, or that it can't tell"
             (\_ ->
                 let
-                    commits : SeqDict String History.Types.Commit
+                    commits : SeqDict String Git.Types.Commit
                     commits =
                         [ commit "new" [ "mid" ] 9
                         , commit "mid" [ "gone" ] 8
@@ -95,7 +95,7 @@ suite =
 
                     standing : String -> String -> String
                     standing running head =
-                        History.standing commits running { name = "main", sha = head }
+                        Git.standing commits running { name = "main", sha = head }
                 in
                 Expect.equal
                     [ "main: this is the newest"
@@ -117,11 +117,11 @@ suite =
             (\_ ->
                 Expect.equal
                     [ "just now", "5 minutes ago", "1 hour ago", "2 days ago", "3 months ago" ]
-                    [ History.relativeTime 100 90
-                    , History.relativeTime 1000 700
-                    , History.relativeTime 4000 0
-                    , History.relativeTime (2 * 86400 + 5) 0
-                    , History.relativeTime (95 * 86400) 0
+                    [ Git.relativeTime 100 90
+                    , Git.relativeTime 1000 700
+                    , Git.relativeTime 4000 0
+                    , Git.relativeTime (2 * 86400 + 5) 0
+                    , Git.relativeTime (95 * 86400) 0
                     ]
             )
         ]

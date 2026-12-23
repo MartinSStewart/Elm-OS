@@ -1,22 +1,22 @@
-module MapTest exposing (suite)
+module WorldMapTest exposing (suite)
 
 import Coord
 import Expect
 import Json.Decode
-import Map
-import Map.Api
 import SeqDict
 import Test exposing (Test)
+import WorldMap
+import WorldMap.Api
 
 
 suite : Test
 suite =
-    Test.describe "Map"
+    Test.describe "WorldMap"
         [ Test.test "a search's text is percent encoded as UTF-8"
             (\_ ->
                 Expect.equal
                     "https://photon.komoot.io/api/?limit=8&q=Caf%C3%A9%20%26%20co&lat=1.5&lon=2"
-                    (Map.Api.searchUrl { lat = 1.5, lon = 2 } "Café & co")
+                    (WorldMap.Api.searchUrl { lat = 1.5, lon = 2 } "Café & co")
             )
         , Test.test "reads Photon's answer"
             (\_ ->
@@ -30,7 +30,7 @@ suite =
                           }
                         ]
                     )
-                    (Json.Decode.decodeString Map.Api.decodePlaces
+                    (Json.Decode.decodeString WorldMap.Api.decodePlaces
                         """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Eiffel Tower Park","city":"Paris","county":"Henry","state":"Tennessee","country":"United States","extent":[-88.5,36.5,-88,36]},"geometry":{"type":"Point","coordinates":[-88.25,36.25]}}]}"""
                     )
             )
@@ -38,10 +38,10 @@ suite =
             (\_ ->
                 let
                     ( model, effects ) =
-                        Map.fetchTiles 1000 (Coord.xy 900 700) Map.init
+                        WorldMap.fetchTiles 1000 (Coord.xy 900 700) WorldMap.init
 
                     ( _, more ) =
-                        Map.fetchTiles 1001 (Coord.xy 900 700) model
+                        WorldMap.fetchTiles 1001 (Coord.xy 900 700) model
                 in
                 Expect.equal
                     ( 2, 0, 2 )

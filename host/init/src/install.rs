@@ -1025,7 +1025,7 @@ fn disk_build_choice(current: Option<&str>, manifest: Option<&str>, stick: &Stic
     }
     if types_changed {
         Err(format!(
-            "The Elm OS on that disk runs {name}, a build made on that computer whose Model's types were changed there. This stick's Elm program can't read that Model, and its host can't run that build, so updating would start Elm OS there afresh. To update it: start Elm OS from that disk, go back to a commit from dev or main (History app, \"Go to this commit\", then fill in the migration the Code app asks for and Build and run), and update again."
+            "The Elm OS on that disk runs {name}, a build made on that computer whose Model's types were changed there. This stick's Elm program can't read that Model, and its host can't run that build, so updating would start Elm OS there afresh. To update it: start Elm OS from that disk, go back to a commit from dev or main (Git app, \"Go to this commit\", then fill in the migration the Code app asks for and Build and run), and update again."
         ))
     } else {
         Err(format!(

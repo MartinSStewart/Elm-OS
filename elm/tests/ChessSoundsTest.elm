@@ -1,20 +1,20 @@
-module LichessSoundsTest exposing (suite)
+module ChessSoundsTest exposing (suite)
 
+import Chess.Rules
+import Chess.Sounds
 import Expect
-import Lichess.Chess
-import Lichess.Sounds
 import Test exposing (Test)
 
 
 {-| The sound of the last of these moves.
 -}
-heard : { isOver : Bool } -> List String -> Lichess.Sounds.Sound
+heard : { isOver : Bool } -> List String -> Chess.Sounds.Sound
 heard { isOver } moves =
     let
         position played =
-            List.foldl Lichess.Chess.applyUci Lichess.Chess.start played
+            List.foldl Chess.Rules.applyUci Chess.Rules.start played
     in
-    Lichess.Sounds.ofMove
+    Chess.Sounds.ofMove
         { before = position (List.take (List.length moves - 1) moves), after = position moves, isOver = isOver }
 
 
@@ -27,11 +27,11 @@ at ms =
 
 suite : Test
 suite =
-    Test.describe "Lichess.Sounds"
+    Test.describe "Chess.Sounds"
         [ Test.test "each kind of move has its sound"
             (\_ ->
                 Expect.equal
-                    [ Lichess.Sounds.Moved, Lichess.Sounds.Captured, Lichess.Sounds.Checked, Lichess.Sounds.Ended ]
+                    [ Chess.Sounds.Moved, Chess.Sounds.Captured, Chess.Sounds.Checked, Chess.Sounds.Ended ]
                     [ heard { isOver = False } [ "e2e4" ]
                     , heard { isOver = False } [ "e2e4", "d7d5", "e4d5" ]
                     , heard { isOver = False } [ "e2e4", "d7d5", "f1b5" ]
@@ -40,19 +40,19 @@ suite =
             )
         , Test.test "a sound waits for the one before it"
             (\_ ->
-                Lichess.Sounds.init
-                    |> Lichess.Sounds.play (at 0) Lichess.Sounds.Moved
-                    |> Lichess.Sounds.play (at 0) Lichess.Sounds.Captured
+                Chess.Sounds.init
+                    |> Chess.Sounds.play (at 0) Chess.Sounds.Moved
+                    |> Chess.Sounds.play (at 0) Chess.Sounds.Captured
                     |> List.map .sound
-                    |> Expect.equal [ Lichess.Sounds.Captured, Lichess.Sounds.Moved ]
+                    |> Expect.equal [ Chess.Sounds.Captured, Chess.Sounds.Moved ]
             )
         , Test.test "a sound is dropped once it has ended, or when the clock is set back"
             (\_ ->
                 let
                     started =
-                        Lichess.Sounds.play (at 0) Lichess.Sounds.Started Lichess.Sounds.init
+                        Chess.Sounds.play (at 0) Chess.Sounds.Started Chess.Sounds.init
                 in
                 Expect.equal [ 1, 0, 0 ]
-                    (List.map (\ms -> List.length (Lichess.Sounds.forgetEnded (at ms) started)) [ 500, 2000, -60000 ])
+                    (List.map (\ms -> List.length (Chess.Sounds.forgetEnded (at ms) started)) [ 500, 2000, -60000 ])
             )
         ]

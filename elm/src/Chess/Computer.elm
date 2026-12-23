@@ -1,4 +1,4 @@
-module Lichess.Computer exposing
+module Chess.Computer exposing
     ( Clock
     , Game
     , Model
@@ -25,21 +25,21 @@ module Lichess.Computer exposing
 {-| A chess game against the computer, played here: Lichess has no part in it, so it needs
 no account or network, and any time control works.
 
-The computer's moves come from Lichess.Bot, in a worker (Workers.WorkOutChessMove). Each is asked
+The computer's moves come from Chess.Bot, in a worker (Workers.WorkOutChessMove). Each is asked
 for with an id of its own, so an answer to an older game or position is recognised.
 
 -}
 
 import App
 import Async
+import Chess.Board
+import Chess.Bot
+import Chess.History
+import Chess.Rules
+import Chess.Sounds
+import Chess.Types
 import Color
 import Effect exposing (Effect)
-import Lichess.Board
-import Lichess.Bot
-import Lichess.Chess
-import Lichess.History
-import Lichess.Sounds
-import Lichess.Types
 import TextInput
 import Ui
 import UiId exposing (UiId)
@@ -48,12 +48,12 @@ import Workers
 
 
 type alias Model =
-    { level : Lichess.Bot.Level
+    { level : Chess.Bot.Level
     , -- Which side the player asks for, Nothing for either.
-      side : Maybe Lichess.Chess.Side
+      side : Maybe Chess.Rules.Side
     , minutesTyped : String
     , incrementTyped : String
-    , -- Whether the sides of the board wrap round (Lichess.Chess.Position).
+    , -- Whether the sides of the board wrap round (Chess.Rules.Position).
       wraps : Bool
     , -- Whether the choices for a new game are shown, when there is no game.
       settingUp : Bool
@@ -64,27 +64,27 @@ type alias Model =
 
 
 type alias Game =
-    { level : Lichess.Bot.Level
+    { level : Chess.Bot.Level
     , -- The player's.
-      side : Lichess.Chess.Side
+      side : Chess.Rules.Side
     , seed : Int
     , -- In UCI, the last one first.
       moves : List String
     , -- The same moves as the list beside the board has them.
       moveNames : List String
-    , position : Lichess.Chess.Position
+    , position : Chess.Rules.Position
     , -- The positions before it, the last one first.
-      earlier : List Lichess.Chess.Position
+      earlier : List Chess.Rules.Position
     , -- Nothing when playing without a clock.
       clock : Maybe Clock
     , thinking : Maybe Thinking
     , selected : Maybe Int
     , promoting : Maybe { from : Int, to : Int }
     , -- The player's next move, chosen while the computer is thinking.
-      premove : Maybe Lichess.Chess.Move
+      premove : Maybe Chess.Rules.Move
     , result : Maybe Outcome
     , confirmResign : Bool
-    , sounds : Lichess.Sounds.Model
+    , sounds : Chess.Sounds.Model
     }
 
 
@@ -95,7 +95,7 @@ type alias Thinking =
     , -- The first tick since it was asked for (ms).
       since : Maybe Int
     , -- Found, and waiting for `thinkingMs` to pass.
-      found : Maybe Lichess.Chess.Move
+      found : Maybe Chess.Rules.Move
     }
 
 
@@ -120,12 +120,12 @@ type alias Clock =
 {-| `winner` is Nothing for a draw.
 -}
 type alias Outcome =
-    { winner : Maybe Lichess.Chess.Side, why : String }
+    { winner : Maybe Chess.Rules.Side, why : String }
 
 
 init : Model
 init =
-    { level = Lichess.Bot.Easy
+    { level = Chess.Bot.Easy
     , side = Nothing
     , minutesTyped = ""
     , incrementTyped = ""
@@ -143,7 +143,7 @@ gameId game =
 
 {-| The moves of the game, for going back through them.
 -}
-history : Model -> Maybe Lichess.History.History
+history : Model -> Maybe Chess.History.History
 history model =
     Maybe.map
         (\game ->
@@ -177,7 +177,7 @@ start now model =
         ( Ok minutes_, Ok increment_ ) ->
             let
                 usual =
-                    Lichess.Chess.start
+                    Chess.Rules.start
 
                 side =
                     case model.side of
@@ -186,10 +186,10 @@ start now model =
 
                         Nothing ->
                             if modBy 2 (now // 7) == 0 then
-                                Lichess.Chess.White
+                                Chess.Rules.White
 
                             else
-                                Lichess.Chess.Black
+                                Chess.Rules.Black
             in
             computerToMove
                 { model
@@ -218,7 +218,7 @@ start now model =
                             , premove = Nothing
                             , result = Nothing
                             , confirmResign = False
-                            , sounds = Lichess.Sounds.play now Lichess.Sounds.Started Lichess.Sounds.init
+                            , sounds = Chess.Sounds.play now Chess.Sounds.Started Chess.Sounds.init
                             }
                 }
 
@@ -255,12 +255,12 @@ computerToMove model =
 {-| The hardest level takes a few seconds for some moves, so with little time left the
 computer plays quicker ones.
 -}
-levelInTime : Game -> Lichess.Bot.Level
+levelInTime : Game -> Chess.Bot.Level
 levelInTime game =
     case game.clock of
         Just clock ->
-            if game.level == Lichess.Bot.Hard && timeLeft game.position.turn clock < 30000 then
-                Lichess.Bot.Medium
+            if game.level == Chess.Bot.Hard && timeLeft game.position.turn clock < 30000 then
+                Chess.Bot.Medium
 
             else
                 game.level
@@ -269,29 +269,29 @@ levelInTime game =
             game.level
 
 
-timeLeft : Lichess.Chess.Side -> Clock -> Int
+timeLeft : Chess.Rules.Side -> Clock -> Int
 timeLeft side clock =
     case side of
-        Lichess.Chess.White ->
+        Chess.Rules.White ->
             clock.white
 
-        Lichess.Chess.Black ->
+        Chess.Rules.Black ->
             clock.black
 
 
-addTime : Lichess.Chess.Side -> Int -> Clock -> Clock
+addTime : Chess.Rules.Side -> Int -> Clock -> Clock
 addTime side ms clock =
     case side of
-        Lichess.Chess.White ->
+        Chess.Rules.White ->
             { clock | white = max 0 (clock.white + ms) }
 
-        Lichess.Chess.Black ->
+        Chess.Rules.Black ->
             { clock | black = max 0 (clock.black + ms) }
 
 
 {-| The computer's move, if it is the one being waited for. `tick` plays it.
 -}
-answered : String -> Maybe Lichess.Chess.Move -> Model -> Model
+answered : String -> Maybe Chess.Rules.Move -> Model -> Model
 answered id move model =
     case Maybe.andThen .thinking model.game of
         Just thinking ->
@@ -345,40 +345,40 @@ playFound now model =
             ( model, [] )
 
 
-moved : Int -> Lichess.Chess.Move -> Game -> Game
+moved : Int -> Chess.Rules.Move -> Game -> Game
 moved now move game =
     let
         uci =
-            Lichess.Chess.toUci move
+            Chess.Rules.toUci move
 
         position =
-            Lichess.Chess.applyUci uci game.position
+            Chess.Rules.applyUci uci game.position
 
         earlier =
             game.position :: game.earlier
 
         stillThere square =
-            Lichess.Board.stillThere game.position position square
+            Chess.Board.stillThere game.position position square
 
         result =
-            Maybe.map (endingResult game.position.turn) (Lichess.Chess.ending (position :: earlier))
+            Maybe.map (endingResult game.position.turn) (Chess.Rules.ending (position :: earlier))
     in
     { game
         | moves = uci :: game.moves
-        , moveNames = Lichess.Chess.moveName uci game.position :: game.moveNames
+        , moveNames = Chess.Rules.moveName uci game.position :: game.moveNames
         , position = position
         , earlier = earlier
         , clock = Maybe.map (\clock -> addTime game.position.turn clock.increment clock) game.clock
         , thinking = Nothing
         , -- The player may be choosing a premove when the computer moves.
-          selected = Lichess.Board.keepIf stillThere game.selected
-        , promoting = Lichess.Board.keepIf (\{ from } -> stillThere from) game.promoting
+          selected = Chess.Board.keepIf stillThere game.selected
+        , promoting = Chess.Board.keepIf (\{ from } -> stillThere from) game.promoting
         , premove = Nothing
         , confirmResign = False
         , result = result
         , sounds =
-            Lichess.Sounds.play now
-                (Lichess.Sounds.ofMove { before = game.position, after = position, isOver = result /= Nothing })
+            Chess.Sounds.play now
+                (Chess.Sounds.ofMove { before = game.position, after = position, isOver = result /= Nothing })
                 game.sounds
     }
 
@@ -387,27 +387,27 @@ moved now move game =
 -}
 ended : Int -> Outcome -> Game -> Game
 ended now outcome game =
-    { game | result = Just outcome, sounds = Lichess.Sounds.play now Lichess.Sounds.Ended game.sounds }
+    { game | result = Just outcome, sounds = Chess.Sounds.play now Chess.Sounds.Ended game.sounds }
 
 
 {-| How a game ended, after a move by `mover`.
 -}
-endingResult : Lichess.Chess.Side -> Lichess.Chess.Ending -> Outcome
+endingResult : Chess.Rules.Side -> Chess.Rules.Ending -> Outcome
 endingResult mover ending =
     case ending of
-        Lichess.Chess.Checkmate ->
+        Chess.Rules.Checkmate ->
             { winner = Just mover, why = "by checkmate" }
 
-        Lichess.Chess.Stalemate ->
+        Chess.Rules.Stalemate ->
             { winner = Nothing, why = "by stalemate" }
 
-        Lichess.Chess.Repetition ->
+        Chess.Rules.Repetition ->
             { winner = Nothing, why = "by repetition" }
 
-        Lichess.Chess.FiftyMoves ->
+        Chess.Rules.FiftyMoves ->
             { winner = Nothing, why = "by the fifty-move rule" }
 
-        Lichess.Chess.InsufficientMaterial ->
+        Chess.Rules.InsufficientMaterial ->
             { winner = Nothing, why = "as neither can checkmate" }
 
 
@@ -450,8 +450,8 @@ countDown shown now model =
                                 (if timeLeft turn counted > 0 then
                                     goesOn
 
-                                 else if Lichess.Chess.canMate (Lichess.Chess.other turn) game.position then
-                                    ended now { winner = Just (Lichess.Chess.other turn), why = "on time" } goesOn
+                                 else if Chess.Rules.canMate (Chess.Rules.other turn) game.position then
+                                    ended now { winner = Just (Chess.Rules.other turn), why = "on time" } goesOn
 
                                  else
                                     ended now { winner = Nothing, why = "on time, as the other can't checkmate" } goesOn
@@ -467,19 +467,19 @@ countDown shown now model =
 
 pressSquare : Int -> Int -> Model -> ( Model, List Effect )
 pressSquare now square model =
-    onBoard now (\held -> Lichess.Board.press held square) model
+    onBoard now (\held -> Chess.Board.press held square) model
 
 
 {-| Lets go of the piece picked up: Nothing is beside the board.
 -}
 dropPiece : Int -> Maybe Int -> Model -> ( Model, List Effect )
 dropPiece now target model =
-    onBoard now (\held -> Lichess.Board.drop held target) model
+    onBoard now (\held -> Chess.Board.drop held target) model
 
 
 onBoard :
     Int
-    -> ({ selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Lichess.Board.Press)
+    -> ({ selected : Maybe Int, position : Chess.Rules.Position, side : Chess.Rules.Side } -> Chess.Board.Press)
     -> Model
     -> ( Model, List Effect )
 onBoard now toPress model =
@@ -490,13 +490,13 @@ onBoard now toPress model =
 
             else
                 case toPress { selected = game.selected, position = game.position, side = game.side } of
-                    Lichess.Board.Hold selected ->
+                    Chess.Board.Hold selected ->
                         ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }, [] )
 
-                    Lichess.Board.AskPromotion promoting ->
+                    Chess.Board.AskPromotion promoting ->
                         ( { model | game = Just { game | promoting = Just promoting } }, [] )
 
-                    Lichess.Board.Play move ->
+                    Chess.Board.Play move ->
                         choose now move game model
 
         Nothing ->
@@ -506,7 +506,7 @@ onBoard now toPress model =
 {-| The player's move: played if it is their turn (and it is legal, which a premove may not
 be), or else kept as a premove.
 -}
-choose : Int -> Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
+choose : Int -> Chess.Rules.Move -> Game -> Model -> ( Model, List Effect )
 choose now move game model =
     let
         putBack =
@@ -518,14 +518,14 @@ choose now move game model =
     else if game.position.turn /= game.side then
         ( { model | game = Just { putBack | premove = Just move } }, [] )
 
-    else if Lichess.Chess.isLegal move game.position then
+    else if Chess.Rules.isLegal move game.position then
         computerToMove { model | game = Just (moved now move putBack) }
 
     else
         ( { model | game = Just putBack }, [] )
 
 
-promote : Int -> Lichess.Chess.PieceKind -> Model -> ( Model, List Effect )
+promote : Int -> Chess.Rules.PieceKind -> Model -> ( Model, List Effect )
 promote now kind model =
     case model.game of
         Just game ->
@@ -545,31 +545,31 @@ cancelPromotion model =
     { model | game = Maybe.map (\game -> { game | promoting = Nothing, selected = Nothing }) model.game }
 
 
-onClick : Int -> Lichess.Types.ComputerId -> Model -> ( Model, List Effect )
+onClick : Int -> Chess.Types.ComputerId -> Model -> ( Model, List Effect )
 onClick now id model =
     case id of
-        Lichess.Types.SetUp ->
+        Chess.Types.SetUp ->
             ( { model | settingUp = True }, [] )
 
-        Lichess.Types.ChooseLevel level ->
+        Chess.Types.ChooseLevel level ->
             ( { model | level = level }, [] )
 
-        Lichess.Types.ChooseSide side ->
+        Chess.Types.ChooseSide side ->
             ( { model | side = side }, [] )
 
-        Lichess.Types.MinutesBox ->
+        Chess.Types.MinutesBox ->
             ( model, [] )
 
-        Lichess.Types.IncrementBox ->
+        Chess.Types.IncrementBox ->
             ( model, [] )
 
-        Lichess.Types.ToggleWraps ->
+        Chess.Types.ToggleWraps ->
             ( { model | wraps = not model.wraps }, [] )
 
-        Lichess.Types.StartGame ->
+        Chess.Types.StartGame ->
             start now model
 
-        Lichess.Types.ResignGame ->
+        Chess.Types.ResignGame ->
             case model.game of
                 Just game ->
                     ( { model
@@ -577,7 +577,7 @@ onClick now id model =
                             Just
                                 (if game.confirmResign then
                                     ended now
-                                        { winner = Just (Lichess.Chess.other game.side), why = "by resignation" }
+                                        { winner = Just (Chess.Rules.other game.side), why = "by resignation" }
                                         { game | confirmResign = False, selected = Nothing, promoting = Nothing, premove = Nothing }
 
                                  else
@@ -590,16 +590,16 @@ onClick now id model =
                 Nothing ->
                     ( model, [] )
 
-        Lichess.Types.CancelResignGame ->
+        Chess.Types.CancelResignGame ->
             ( { model | game = Maybe.map (\game -> { game | confirmResign = False }) model.game }, [] )
 
-        Lichess.Types.TakeBack ->
+        Chess.Types.TakeBack ->
             ( { model | game = Maybe.map takeBack model.game }, [] )
 
-        Lichess.Types.NewGame ->
+        Chess.Types.NewGame ->
             ( { model | game = Nothing, settingUp = True }, [] )
 
-        Lichess.Types.LeaveGame ->
+        Chess.Types.LeaveGame ->
             ( { model | game = Nothing, settingUp = False }, [] )
 
 
@@ -663,13 +663,13 @@ takeBack game =
             game
 
 
-onTextInput : Lichess.Types.ComputerId -> String -> Model -> Model
+onTextInput : Chess.Types.ComputerId -> String -> Model -> Model
 onTextInput id text model =
     case id of
-        Lichess.Types.MinutesBox ->
+        Chess.Types.MinutesBox ->
             { model | minutesTyped = text }
 
-        Lichess.Types.IncrementBox ->
+        Chess.Types.IncrementBox ->
             { model | incrementTyped = text }
 
         _ ->
@@ -731,15 +731,15 @@ numberStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 60, masked = False }
 
 
-button : Lichess.Types.ComputerId -> String -> Ui.Element UiId
+button : Chess.Types.ComputerId -> String -> Ui.Element UiId
 button id label =
-    Lichess.Board.button (Lichess.Types.Computer id) label
+    Chess.Board.button (Chess.Types.Computer id) label
 
 
 {-| The panel beside the board, while there is a game or one is being set up. `browsed` is an
 earlier position that the board shows.
 -}
-view : Lichess.Board.Screen -> Maybe Lichess.Chess.Position -> Model -> Maybe (Ui.Element UiId)
+view : Chess.Board.Screen -> Maybe Chess.Rules.Position -> Model -> Maybe (Ui.Element UiId)
 view screen browsed model =
     case model.game of
         Just game ->
@@ -757,63 +757,63 @@ setupView : Model -> Ui.Element UiId
 setupView model =
     let
         choice id isChosen label =
-            Ui.selectableButton { id = UiId.Lichess (Lichess.Types.Computer id), pad = Ui.padXY 6 3 } isChosen (Ui.text label)
+            Ui.selectableButton { id = UiId.Chess (Chess.Types.Computer id), pad = Ui.padXY 6 3 } isChosen (Ui.text label)
 
         level value =
-            choice (Lichess.Types.ChooseLevel value) (model.level == value) (levelName value)
+            choice (Chess.Types.ChooseLevel value) (model.level == value) (levelName value)
 
         side value label =
-            choice (Lichess.Types.ChooseSide value) (model.side == value) label
+            choice (Chess.Types.ChooseSide value) (model.side == value) label
 
         numberBox id isValid =
-            Ui.textInput { id = UiId.Lichess (Lichess.Types.Computer id), style = numberStyle, isValid = isValid }
+            Ui.textInput { id = UiId.Chess (Chess.Types.Computer id), style = numberStyle, isValid = isValid }
     in
     Ui.column 6
         [ Ui.text "Play the computer"
-        , Ui.row 4 (List.map level [ Lichess.Bot.Beginner, Lichess.Bot.Easy ])
-        , Ui.row 4 (List.map level [ Lichess.Bot.Medium, Lichess.Bot.Hard ])
-        , Lichess.Board.paragraph Color.dimTextColor "You play"
+        , Ui.row 4 (List.map level [ Chess.Bot.Beginner, Chess.Bot.Easy ])
+        , Ui.row 4 (List.map level [ Chess.Bot.Medium, Chess.Bot.Hard ])
+        , Chess.Board.paragraph Color.dimTextColor "You play"
         , Ui.row 4
             [ side Nothing "Either"
-            , side (Just Lichess.Chess.White) "White"
-            , side (Just Lichess.Chess.Black) "Black"
+            , side (Just Chess.Rules.White) "White"
+            , side (Just Chess.Rules.Black) "Black"
             ]
-        , Lichess.Board.paragraph Color.dimTextColor "Minutes each (empty for no clock)"
-        , numberBox Lichess.Types.MinutesBox (minutes model /= Err ())
-        , Lichess.Board.paragraph Color.dimTextColor "Extra seconds for each move"
-        , numberBox Lichess.Types.IncrementBox (increment model /= Err ())
-        , Ui.checkbox { id = UiId.Lichess (Lichess.Types.Computer Lichess.Types.ToggleWraps), pad = Ui.padXY 6 3, isChecked = model.wraps } (Ui.text "Wrap around the sides")
+        , Chess.Board.paragraph Color.dimTextColor "Minutes each (empty for no clock)"
+        , numberBox Chess.Types.MinutesBox (minutes model /= Err ())
+        , Chess.Board.paragraph Color.dimTextColor "Extra seconds for each move"
+        , numberBox Chess.Types.IncrementBox (increment model /= Err ())
+        , Ui.checkbox { id = UiId.Chess (Chess.Types.Computer Chess.Types.ToggleWraps), pad = Ui.padXY 6 3, isChecked = model.wraps } (Ui.text "Wrap around the sides")
         , Ui.row 6
-            [ button Lichess.Types.StartGame "Start"
-            , button Lichess.Types.LeaveGame "Back"
+            [ button Chess.Types.StartGame "Start"
+            , button Chess.Types.LeaveGame "Back"
             ]
         ]
 
 
-levelName : Lichess.Bot.Level -> String
+levelName : Chess.Bot.Level -> String
 levelName level =
     case level of
-        Lichess.Bot.Beginner ->
+        Chess.Bot.Beginner ->
             "Beginner"
 
-        Lichess.Bot.Easy ->
+        Chess.Bot.Easy ->
             "Easy"
 
-        Lichess.Bot.Medium ->
+        Chess.Bot.Medium ->
             "Medium"
 
-        Lichess.Bot.Hard ->
+        Chess.Bot.Hard ->
             "Hard"
 
 
-gameView : Lichess.Board.Screen -> Lichess.Chess.Position -> Game -> Ui.Element UiId
+gameView : Chess.Board.Screen -> Chess.Rules.Position -> Game -> Ui.Element UiId
 gameView screen shown game =
     let
         clockView side =
             case game.clock of
                 Just clock ->
                     -- Rounded up, so it shows 0:00 only once the time is out.
-                    Ui.bigText (Lichess.Board.clockText (timeLeft side clock + 999))
+                    Ui.bigText (Chess.Board.clockText (timeLeft side clock + 999))
 
                 Nothing ->
                     Ui.empty
@@ -821,7 +821,7 @@ gameView screen shown game =
         takeBackButton =
             case takeBackCount game of
                 Just _ ->
-                    button Lichess.Types.TakeBack "Take back"
+                    button Chess.Types.TakeBack "Take back"
 
                 Nothing ->
                     Ui.empty
@@ -833,42 +833,42 @@ gameView screen shown game =
 
           else
             Ui.empty
-        , Lichess.Board.materialView screen (Lichess.Chess.other game.side) shown
-        , clockView (Lichess.Chess.other game.side)
+        , Chess.Board.materialView screen (Chess.Rules.other game.side) shown
+        , clockView (Chess.Rules.other game.side)
         , Ui.text ("You (" ++ sideName game.side ++ ")")
-        , Lichess.Board.materialView screen game.side shown
+        , Chess.Board.materialView screen game.side shown
         , clockView game.side
-        , Lichess.Board.paragraph Color.textColor (statusText game)
+        , Chess.Board.paragraph Color.textColor (statusText game)
         , if game.result /= Nothing then
             Ui.column 6
                 [ Ui.row 6
-                    [ button Lichess.Types.NewGame "New game"
-                    , button Lichess.Types.LeaveGame "Back"
+                    [ button Chess.Types.NewGame "New game"
+                    , button Chess.Types.LeaveGame "Back"
                     ]
                 , takeBackButton
                 ]
 
           else if game.confirmResign then
             Ui.row 6
-                [ button Lichess.Types.ResignGame "Yes, resign"
-                , button Lichess.Types.CancelResignGame "No"
+                [ button Chess.Types.ResignGame "Yes, resign"
+                , button Chess.Types.CancelResignGame "No"
                 ]
 
           else
             Ui.row 6
-                [ button Lichess.Types.ResignGame "Resign"
+                [ button Chess.Types.ResignGame "Resign"
                 , takeBackButton
                 ]
         ]
 
 
-sideName : Lichess.Chess.Side -> String
+sideName : Chess.Rules.Side -> String
 sideName side =
     case side of
-        Lichess.Chess.White ->
+        Chess.Rules.White ->
             "White"
 
-        Lichess.Chess.Black ->
+        Chess.Rules.Black ->
             "Black"
 
 
@@ -889,12 +889,12 @@ statusText game =
 
         Nothing ->
             if game.premove /= Nothing then
-                Lichess.Board.premoveText
+                Chess.Board.premoveText
 
             else if game.position.turn /= game.side then
                 "Thinking..."
 
-            else if Lichess.Chess.inCheck game.side game.position then
+            else if Chess.Rules.inCheck game.side game.position then
                 "Your turn: you are in check"
 
             else
@@ -903,14 +903,14 @@ statusText game =
 
 {-| The side at the bottom of the board.
 -}
-sideShown : Model -> Lichess.Chess.Side
+sideShown : Model -> Chess.Rules.Side
 sideShown model =
     case model.game of
         Just game ->
             game.side
 
         Nothing ->
-            Maybe.withDefault Lichess.Chess.White model.side
+            Maybe.withDefault Chess.Rules.White model.side
 
 
 {-| Whether the board has sides that wrap round.
@@ -927,11 +927,11 @@ wrapsShown model =
 
 {-| The game's board, or the start of one.
 -}
-boardView : Lichess.Board.Screen -> Lichess.Board.Layout -> Maybe Lichess.Board.Drag -> Model -> Ui.Element UiId
+boardView : Chess.Board.Screen -> Chess.Board.Layout -> Maybe Chess.Board.Drag -> Model -> Ui.Element UiId
 boardView screen layout drag model =
     case model.game of
         Just game ->
-            Lichess.Board.view screen
+            Chess.Board.view screen
                 { position = game.position
                 , side = game.side
                 , selected = game.selected
@@ -945,9 +945,9 @@ boardView screen layout drag model =
         Nothing ->
             let
                 usual =
-                    Lichess.Chess.start
+                    Chess.Rules.start
             in
-            Lichess.Board.view screen
+            Chess.Board.view screen
                 { position = { usual | wraps = model.wraps }
                 , side = sideShown model
                 , selected = Nothing

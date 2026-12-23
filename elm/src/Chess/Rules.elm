@@ -1,4 +1,4 @@
-module Lichess.Chess exposing
+module Chess.Rules exposing
     ( Castling
     , Ending(..)
     , Move

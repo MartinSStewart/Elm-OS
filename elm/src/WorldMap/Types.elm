@@ -1,6 +1,6 @@
-module Map.Types exposing (UiId(..))
+module WorldMap.Types exposing (UiId(..))
 
-{-| The ids of the Map app's elements: here rather than in Map.elm, as UiId.elm
+{-| The ids of the World map app's elements: here rather than in WorldMap.elm, as UiId.elm
 imports them and can't import a module that imports it.
 -}
 

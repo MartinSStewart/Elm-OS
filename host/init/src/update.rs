@@ -376,7 +376,7 @@ fn cannot_read(
         Some(false) if !ours.local => Some("it can't read this build's Model, whose types no version has: not switching".into()),
         // A build from CI: its types are its version's.
         None if !ours.local => None,
-        _ => Some("it can't read this build's Model, whose types were changed on this computer. Go back with the History app instead: pick a commit and \"Go to this commit\", then Build and run, which makes a migration to its types.".into()),
+        _ => Some("it can't read this build's Model, whose types were changed on this computer. Go back with the Git app instead: pick a commit and \"Go to this commit\", then Build and run, which makes a migration to its types.".into()),
     })
 }
 

@@ -41,10 +41,10 @@ module Color exposing
     , focusedUiColor
     , fromInt
     , gameBoyShade
+    , gitLaneColor
+    , gitRunningRowColor
+    , gitSelectedRowColor
     , highlightColor
-    , historyLaneColor
-    , historyRunningRowColor
-    , historySelectedRowColor
     , lineNumberColor
     , linkColor
     , midiChannelColor
@@ -436,11 +436,11 @@ codeExposedVariantsColor =
     rgb255 255 120 80
 
 
-{-| The History app's lines and tags: lane `n` of the commit graph, going round a few
+{-| The Git app's lines and tags: lane `n` of the commit graph, going round a few
 colours so neighbouring lanes differ.
 -}
-historyLaneColor : Int -> Color
-historyLaneColor n =
+gitLaneColor : Int -> Color
+gitLaneColor n =
     case modBy 6 n of
         0 ->
             rgb255 90 175 235
@@ -461,17 +461,17 @@ historyLaneColor n =
             rgb255 165 135 240
 
 
-{-| The row of the commit Elm OS is running, in the History app.
+{-| The row of the commit Elm OS is running, in the Git app.
 -}
-historyRunningRowColor : Color
-historyRunningRowColor =
+gitRunningRowColor : Color
+gitRunningRowColor =
     rgb255 52 66 86
 
 
-{-| The row clicked in the History app, whose changes show under the graph.
+{-| The row clicked in the Git app, whose changes show under the graph.
 -}
-historySelectedRowColor : Color
-historySelectedRowColor =
+gitSelectedRowColor : Color
+gitSelectedRowColor =
     rgb255 66 84 110
 
 
@@ -645,7 +645,7 @@ midiStartPointColor =
     rgb255 240 190 60
 
 
-{-| The Lichess app's board: its dark and light squares.
+{-| The Chess app's board: its dark and light squares.
 -}
 chessDarkColor : Color
 chessDarkColor =

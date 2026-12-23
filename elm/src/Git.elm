@@ -1,4 +1,4 @@
-module History exposing
+module Git exposing
     ( OutMsg(..)
     , Request
     , baseRequestId
@@ -29,7 +29,7 @@ module History exposing
     , windowSizes
     )
 
-{-| The History app: Elm OS's commits drawn as a graph, like a git GUI does, to see which
+{-| The Git app: Elm OS's commits drawn as a graph, like a git GUI does, to see which
 version this computer runs and whether newer ones are waiting.
 
 The computer has no git history, only the commit its build was made from
@@ -39,7 +39,7 @@ and published, which computers follow, see host/init/src/update.rs) and `dev`, a
 branch the Code app pushed its edits to, if any. The edits it has saved but not pushed
 are drawn as a commit on top, "Uncommitted changes".
 
-History.Graph lays the commits out in lanes.
+Git.Graph lays the commits out in lanes.
 
 -}
 
@@ -51,9 +51,9 @@ import Date
 import DiffView
 import Duration
 import Effect exposing (Effect)
-import History.Diff
-import History.Graph
-import History.Types
+import Git.Diff
+import Git.Graph
+import Git.Types
 import Json.Decode
 import Json.Encode
 import Keyboard
@@ -93,10 +93,10 @@ HttpRequestId.
 -}
 requestId : Int -> Int -> String
 requestId generation i =
-    "history_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
+    "git_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
 
 
-{-| What the History app asks of the OS.
+{-| What the Git app asks of the OS.
 -}
 type OutMsg
     = NoOutMsg
@@ -111,24 +111,24 @@ type OutMsg
 {-| The elements' state as the Ui module has it, for the functions that change it. Main keeps its own
 `mouseStill`, and its focus if that is elsewhere (Main.changeUiState).
 -}
-uiModel : App.Event History.Types.UiId -> Ui.Model UiId
+uiModel : App.Event Git.Types.UiId -> Ui.Model UiId
 uiModel event =
-    { focus = Maybe.map UiId.History event.focus, uiState = event.uiState, mouseStill = Ui.init.mouseStill }
+    { focus = Maybe.map UiId.Git event.focus, uiState = event.uiState, mouseStill = Ui.init.mouseStill }
 
 
 {-| The window opened: ask for the branches again.
 -}
-onAppOpen : Request -> App.Event History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onAppOpen : Request -> App.Event Git.Types.UiId -> Git.Types.Model -> ( Git.Types.Model, OutMsg )
 onAppOpen request event model =
     refresh request model |> Tuple.mapSecond (Changed (uiModel event))
 
 
-onAppClose : App.Event History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onAppClose : App.Event Git.Types.UiId -> Git.Types.Model -> ( Git.Types.Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : Request -> App.Event History.Types.UiId -> History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onClick : Request -> App.Event Git.Types.UiId -> Git.Types.UiId -> Git.Types.Model -> ( Git.Types.Model, OutMsg )
 onClick request event id model =
     case stashAction id of
         Just action ->
@@ -144,34 +144,34 @@ onClick request event id model =
 
 {-| What a click on a stash's buttons asks the Code app for.
 -}
-stashAction : History.Types.UiId -> Maybe (Ui.Model UiId -> OutMsg)
+stashAction : Git.Types.UiId -> Maybe (Ui.Model UiId -> OutMsg)
 stashAction id =
     case id of
-        History.Types.ApplyStashButton stash ->
+        Git.Types.ApplyStashButton stash ->
             Just (ApplyStash stash)
 
-        History.Types.DropStashButton stash ->
+        Git.Types.DropStashButton stash ->
             Just (DropStash stash)
 
-        History.Types.RefreshButton ->
+        Git.Types.RefreshButton ->
             Nothing
 
-        History.Types.PullButton ->
+        Git.Types.PullButton ->
             Nothing
 
-        History.Types.ListViewport ->
+        Git.Types.ListViewport ->
             Nothing
 
-        History.Types.RowButton _ ->
+        Git.Types.RowButton _ ->
             Nothing
 
-        History.Types.CheckoutButton _ ->
+        Git.Types.CheckoutButton _ ->
             Nothing
 
-        History.Types.DetailViewport ->
+        Git.Types.DetailViewport ->
             Nothing
 
-        History.Types.OlderButton ->
+        Git.Types.OlderButton ->
             Nothing
 
 
@@ -179,7 +179,7 @@ stashAction id =
 Holding a key down goes no further: each commit is a request to GitHub, which allows only 60
 an hour without a token.
 -}
-onKey : Request -> App.Event History.Types.UiId -> App.KeyPress -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onKey : Request -> App.Event Git.Types.UiId -> App.KeyPress -> Git.Types.Model -> ( Git.Types.Model, OutMsg )
 onKey request event press model =
     let
         shas : List String
@@ -190,7 +190,7 @@ onKey request event press model =
              else
                 [ uncommittedSha ]
             )
-                ++ List.map .sha (History.Graph.order (SeqDict.values model.commits))
+                ++ List.map .sha (Git.Graph.order (SeqDict.values model.commits))
 
         at : Maybe Int
         at =
@@ -203,7 +203,7 @@ onKey request event press model =
                 )
                 model.selected
 
-        goTo : Int -> ( History.Types.Model, OutMsg )
+        goTo : Int -> ( Git.Types.Model, OutMsg )
         goTo row =
             case List.drop row shas of
                 sha :: _ ->
@@ -215,7 +215,7 @@ onKey request event press model =
                     , Changed
                         (detailFromTop model selected (uiModel event)
                             |> Ui.scrollViewportTo
-                                (UiId.History History.Types.ListViewport)
+                                (UiId.Git Git.Types.ListViewport)
                                 ((row - rowsAboveSelected) * rowHeight)
                         )
                         effects
@@ -252,59 +252,59 @@ rowsAboveSelected =
 {-| Another commit's changes show from their top, not from where the last one's were
 scrolled to.
 -}
-detailFromTop : History.Types.Model -> History.Types.Model -> Ui.Model UiId -> Ui.Model UiId
+detailFromTop : Git.Types.Model -> Git.Types.Model -> Ui.Model UiId -> Ui.Model UiId
 detailFromTop before after uiState =
     if before.selected == after.selected then
         uiState
 
     else
-        Ui.scrollViewportTo (UiId.History History.Types.DetailViewport) 0 uiState
+        Ui.scrollViewportTo (UiId.Git Git.Types.DetailViewport) 0 uiState
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event History.Types.UiId -> History.Types.UiId -> Float -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onSlide : App.Event Git.Types.UiId -> Git.Types.UiId -> Float -> Git.Types.Model -> ( Git.Types.Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event History.Types.UiId -> History.Types.UiId -> String -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onTextInput : App.Event Git.Types.UiId -> Git.Types.UiId -> String -> Git.Types.Model -> ( Git.Types.Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
 
-click : History.Types.UiId -> Request -> History.Types.Model -> ( History.Types.Model, List Effect )
+click : Git.Types.UiId -> Request -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 click id request model =
     case id of
-        History.Types.PullButton ->
+        Git.Types.PullButton ->
             let
                 ( model2, effects ) =
                     refresh request model
             in
             ( { model2 | asked = True }, Effect.FollowDeployed :: effects )
 
-        History.Types.RefreshButton ->
+        Git.Types.RefreshButton ->
             refresh request model
 
-        History.Types.OlderButton ->
+        Git.Types.OlderButton ->
             loadOlder request.token model
 
-        History.Types.ListViewport ->
+        Git.Types.ListViewport ->
             ( model, [] )
 
-        History.Types.DetailViewport ->
+        Git.Types.DetailViewport ->
             ( model, [] )
 
-        History.Types.CheckoutButton sha ->
+        Git.Types.CheckoutButton sha ->
             startCheckout request.token Nothing sha model
 
-        History.Types.ApplyStashButton _ ->
+        Git.Types.ApplyStashButton _ ->
             ( model, [] )
 
-        History.Types.DropStashButton _ ->
+        Git.Types.DropStashButton _ ->
             ( model, [] )
 
-        History.Types.RowButton sha ->
+        Git.Types.RowButton sha ->
             if model.selected == Just sha then
                 ( { model | selected = Nothing }, [] )
 
@@ -315,7 +315,7 @@ click id request model =
 {-| Shows what a commit (or the uncommitted changes) changed, asking GitHub for it if it isn't
 known.
 -}
-select : Request -> String -> History.Types.Model -> ( History.Types.Model, List Effect )
+select : Request -> String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 select request sha model =
     if model.selected == Just sha then
         ( model, [] )
@@ -328,13 +328,13 @@ select request sha model =
 
     else
         case SeqDict.get sha model.details of
-            Just (History.Types.DetailFiles _) ->
+            Just (Git.Types.DetailFiles _) ->
                 ( { model | selected = Just sha }, [] )
 
-            Just History.Types.DetailLoading ->
+            Just Git.Types.DetailLoading ->
                 ( { model | selected = Just sha }, [] )
 
-            Just (History.Types.DetailFailed _) ->
+            Just (Git.Types.DetailFailed _) ->
                 fetchDetail request.token sha { model | selected = Just sha }
 
             Nothing ->
@@ -358,12 +358,12 @@ type alias Request =
 {-| Asks GitHub for the newest commits of each branch. What is shown stays until the
 answers come.
 -}
-refresh : Request -> History.Types.Model -> ( History.Types.Model, List Effect )
+refresh : Request -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 refresh request model =
     refreshWith request.branches request.token model
 
 
-refreshWith : List String -> String -> History.Types.Model -> ( History.Types.Model, List Effect )
+refreshWith : List String -> String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 refreshWith branches token model =
     let
         allBranches : List String
@@ -426,7 +426,7 @@ olderCommits =
 {-| The commits that aren't known but that a known one is on top of, those under the newest
 ones first: where the list stops.
 -}
-missingParents : SeqDict String History.Types.Commit -> List String
+missingParents : SeqDict String Git.Types.Commit -> List String
 missingParents commits =
     SeqDict.values commits
         |> List.sortBy (\commit -> negate commit.time)
@@ -447,7 +447,7 @@ missingParents commits =
 {-| Asks GitHub for the commits before the oldest known ones, for up to three of the lines
 that stop.
 -}
-loadOlder : String -> History.Types.Model -> ( History.Types.Model, List Effect )
+loadOlder : String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 loadOlder token model =
     if List.isEmpty model.waiting then
         let
@@ -487,12 +487,12 @@ githubHeaders token =
 -}
 detailRequestId : String -> String
 detailRequestId sha =
-    "historydetail_" ++ sha
+    "gitdetail_" ++ sha
 
 
-fetchDetail : String -> String -> History.Types.Model -> ( History.Types.Model, List Effect )
+fetchDetail : String -> String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 fetchDetail token sha model =
-    ( { model | details = SeqDict.insert sha History.Types.DetailLoading model.details }
+    ( { model | details = SeqDict.insert sha Git.Types.DetailLoading model.details }
     , [ Effect.Http
             { id = detailRequestId sha
             , method = "GET"
@@ -508,27 +508,27 @@ fetchDetail token sha model =
 
 {-| GitHub's answer for what commit `sha` changed.
 -}
-gotDetail : String -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> History.Types.Model
+gotDetail : String -> Result Effect.HttpError Effect.HttpResponse -> Git.Types.Model -> Git.Types.Model
 gotDetail sha result model =
     { model
         | details =
             SeqDict.insert sha
                 (case answerWith decodeFiles result of
                     Ok files ->
-                        History.Types.DetailFiles files
+                        Git.Types.DetailFiles files
 
                     Err why ->
-                        History.Types.DetailFailed why
+                        Git.Types.DetailFailed why
                 )
                 model.details
     }
 
 
-decodeFiles : Json.Decode.Decoder (List History.Types.FileChange)
+decodeFiles : Json.Decode.Decoder (List Git.Types.FileChange)
 decodeFiles =
     Json.Decode.field "files"
         (Json.Decode.list
-            (Json.Decode.map3 History.Types.FileChange
+            (Json.Decode.map3 Git.Types.FileChange
                 (Json.Decode.field "filename" Json.Decode.string)
                 (Json.Decode.field "status" Json.Decode.string)
                 (Json.Decode.oneOf [ Json.Decode.field "patch" Json.Decode.string, Json.Decode.succeed "" ])
@@ -548,12 +548,12 @@ of asking, `i`th of the modules.
 -}
 baseRequestId : Int -> Int -> String
 baseRequestId generation i =
-    "historybase_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
+    "gitbase_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
 
 
 {-| Asks GitHub's file server for the changed modules as the base commit has them.
 -}
-fetchBases : Request -> History.Types.Model -> ( History.Types.Model, List Effect )
+fetchBases : Request -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 fetchBases request model =
     let
         generation : Int
@@ -599,7 +599,7 @@ fetchBases request model =
 
 {-| The file server's answer for the module in place `i` of round `generation`.
 -}
-gotBase : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> History.Types.Model
+gotBase : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Git.Types.Model -> Git.Types.Model
 gotBase generation i result model =
     if generation /= model.baseGeneration then
         model
@@ -608,7 +608,7 @@ gotBase generation i result model =
         case List.filter (\( j, _ ) -> j == i) model.baseWaiting of
             ( _, name ) :: _ ->
                 let
-                    model2 : History.Types.Model
+                    model2 : Git.Types.Model
                     model2 =
                         { model | baseWaiting = List.filter (\( j, _ ) -> j /= i) model.baseWaiting }
                 in
@@ -648,17 +648,17 @@ checkoutBatch =
 
 checkoutTreeRequestId : Int -> String
 checkoutTreeRequestId generation =
-    "historytree_" ++ String.fromInt generation
+    "gittree_" ++ String.fromInt generation
 
 
 checkoutFileRequestId : Int -> Int -> String
 checkoutFileRequestId generation i =
-    "historyfile_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
+    "gitfile_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
 
 
 {-| Asks GitHub for the list of commit `sha`'s files, to fetch its modules.
 -}
-startCheckout : String -> Maybe Int -> String -> History.Types.Model -> ( History.Types.Model, List Effect )
+startCheckout : String -> Maybe Int -> String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 startCheckout token forStash sha model =
     let
         generation : Int
@@ -685,7 +685,7 @@ startCheckout token forStash sha model =
 
 {-| GitHub's list of the commit's files: its modules are asked for, a few at a time.
 -}
-gotCheckoutTree : Int -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> ( History.Types.Model, List Effect )
+gotCheckoutTree : Int -> Result Effect.HttpError Effect.HttpResponse -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 gotCheckoutTree generation result model =
     case model.checkout of
         Just checkout ->
@@ -741,7 +741,7 @@ gotCheckoutTree generation result model =
             ( model, [] )
 
 
-askFiles : History.Types.Checkout -> History.Types.Model -> ( History.Types.Model, List Effect )
+askFiles : Git.Types.Checkout -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 askFiles checkout model =
     let
         room : Int
@@ -773,7 +773,7 @@ askFiles checkout model =
 
 {-| The file server's answer for file `i` of the commit being fetched.
 -}
-gotCheckoutFile : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> ( History.Types.Model, List Effect )
+gotCheckoutFile : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 gotCheckoutFile generation i result model =
     case model.checkout of
         Just checkout ->
@@ -784,11 +784,11 @@ gotCheckoutFile generation i result model =
             of
                 ( True, ( _, path ) :: _ ) ->
                     let
-                        rest : History.Types.Checkout
+                        rest : Git.Types.Checkout
                         rest =
                             { checkout | waiting = List.filter (\( j, _ ) -> j /= i) checkout.waiting }
 
-                        failed : String -> ( History.Types.Model, List Effect )
+                        failed : String -> ( Git.Types.Model, List Effect )
                         failed why =
                             ( { model
                                 | checkout = Just { rest | error = Just ("Couldn't fetch " ++ path ++ ": " ++ why) }
@@ -822,7 +822,7 @@ gotCheckoutFile generation i result model =
 {-| A commit's modules, once all have come: its hash, and each module's path under
 elm/src and its text.
 -}
-checkedOut : History.Types.Model -> Maybe { sha : String, files : SeqDict String String, forStash : Maybe Int }
+checkedOut : Git.Types.Model -> Maybe { sha : String, files : SeqDict String String, forStash : Maybe Int }
 checkedOut model =
     case model.checkout of
         Just checkout ->
@@ -842,7 +842,7 @@ checkedOut model =
             Nothing
 
 
-clearCheckout : History.Types.Model -> History.Types.Model
+clearCheckout : Git.Types.Model -> Git.Types.Model
 clearCheckout model =
     { model | checkout = Nothing }
 
@@ -850,7 +850,7 @@ clearCheckout model =
 {-| GitHub's answer to request `i` of refresh `generation`. Answers to an older refresh
 change nothing.
 -}
-gotResponse : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> History.Types.Model
+gotResponse : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Git.Types.Model -> Git.Types.Model
 gotResponse generation i result model =
     if generation /= model.generation then
         model
@@ -859,7 +859,7 @@ gotResponse generation i result model =
         case List.filter (\( j, _ ) -> j == i) model.waiting of
             ( _, branch ) :: _ ->
                 let
-                    model2 : History.Types.Model
+                    model2 : Git.Types.Model
                     model2 =
                         { model | waiting = List.filter (\( j, _ ) -> j /= i) model.waiting }
                 in
@@ -897,7 +897,7 @@ gotResponse generation i result model =
                 model
 
 
-answer : Result Effect.HttpError Effect.HttpResponse -> Result String (List History.Types.Commit)
+answer : Result Effect.HttpError Effect.HttpResponse -> Result String (List Git.Types.Commit)
 answer =
     answerWith decodeCommits
 
@@ -929,7 +929,7 @@ answerWith decoder result =
             Err (Effect.httpErrorToString error)
 
 
-decodeCommits : Json.Decode.Decoder (List History.Types.Commit)
+decodeCommits : Json.Decode.Decoder (List Git.Types.Commit)
 decodeCommits =
     Json.Decode.list
         (Json.Decode.map5
@@ -1038,12 +1038,12 @@ relativeTime now then_ =
 
 {-| The hashes of a commit and everything before it, among the commits known.
 -}
-ancestors : SeqDict String History.Types.Commit -> String -> Set String
+ancestors : SeqDict String Git.Types.Commit -> String -> Set String
 ancestors commits start =
     collect commits [ start ] Set.empty
 
 
-collect : SeqDict String History.Types.Commit -> List String -> Set String -> Set String
+collect : SeqDict String Git.Types.Commit -> List String -> Set String -> Set String
 collect commits todo seen =
     case todo of
         [] ->
@@ -1066,7 +1066,7 @@ collect commits todo seen =
 known commits before some commit), is before that commit too: one of them has a parent that
 isn't known, and isn't older than `sha`.
 -}
-mayBeBefore : SeqDict String History.Types.Commit -> Set String -> String -> Bool
+mayBeBefore : SeqDict String Git.Types.Commit -> Set String -> String -> Bool
 mayBeBefore commits found sha =
     let
         time : Int
@@ -1090,7 +1090,7 @@ mayBeBefore commits found sha =
 
 {-| Where the running version stands against a branch.
 -}
-standing : SeqDict String History.Types.Commit -> String -> History.Types.Head -> String
+standing : SeqDict String Git.Types.Commit -> String -> Git.Types.Head -> String
 standing commits running head =
     let
         fromHead : Set String
@@ -1139,7 +1139,7 @@ short sha =
     String.left 7 sha
 
 
-summary : History.Types.Context -> History.Types.Model -> List ( String, Color )
+summary : Git.Types.Context -> Git.Types.Model -> List ( String, Color )
 summary context model =
     let
         nowSeconds : Maybe Int
@@ -1268,10 +1268,10 @@ windowSizes =
     Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
-view : Ui.LazyCache UiId -> History.Types.Context -> History.Types.Model -> Coord Units.UiPixels -> Ui.Element UiId
+view : Ui.LazyCache UiId -> Git.Types.Context -> Git.Types.Model -> Coord Units.UiPixels -> Ui.Element UiId
 view lazyCache context model size =
     App.smallWindow2
-        { title = "Git History" }
+        { title = "Git" }
         (body lazyCache context model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
@@ -1281,7 +1281,7 @@ small =
     Ui.padXY 6 3
 
 
-body : Ui.LazyCache UiId -> History.Types.Context -> History.Types.Model -> Ui.TargetSize -> Ui.Element UiId
+body : Ui.LazyCache UiId -> Git.Types.Context -> Git.Types.Model -> Ui.TargetSize -> Ui.Element UiId
 body lazyCache context model =
     let
         list : Ui.TargetSize -> Ui.Element UiId
@@ -1290,7 +1290,7 @@ body lazyCache context model =
                 Ui.text2 "No commits yet."
 
             else
-                Ui.viewport2 (UiId.History History.Types.ListViewport) (graph context model)
+                Ui.viewport2 (UiId.Git Git.Types.ListViewport) (graph context model)
     in
     Ui.columnFromTop
         8
@@ -1302,7 +1302,7 @@ body lazyCache context model =
                     (\( text, color ) -> Ui.ellipsisText2 { color = color, font = App.sans } text)
                     (summary context model)
                 )
-             , Ui.button2 { id = UiId.History History.Types.PullButton, pad = small } (Ui.text2 "Pull latest")
+             , Ui.button2 { id = UiId.Git Git.Types.PullButton, pad = small } (Ui.text2 "Pull latest")
              ]
                 ++ (case model.selected of
                         Just sha ->
@@ -1313,10 +1313,10 @@ body lazyCache context model =
                                 case stashOf context sha of
                                     Just stash ->
                                         [ Ui.button2
-                                            { id = UiId.History (History.Types.ApplyStashButton stash.id), pad = small }
+                                            { id = UiId.Git (Git.Types.ApplyStashButton stash.id), pad = small }
                                             (Ui.text2 "Apply stash")
                                         , Ui.button2
-                                            { id = UiId.History (History.Types.DropStashButton stash.id), pad = small }
+                                            { id = UiId.Git (Git.Types.DropStashButton stash.id), pad = small }
                                             (Ui.text2 "Delete stash")
                                         ]
 
@@ -1326,14 +1326,14 @@ body lazyCache context model =
 
                                         else
                                             [ Ui.button2
-                                                { id = UiId.History (History.Types.CheckoutButton sha), pad = small }
+                                                { id = UiId.Git (Git.Types.CheckoutButton sha), pad = small }
                                                 (Ui.text2 "Go to this commit")
                                             ]
 
                         Nothing ->
                             []
                    )
-                ++ [ Ui.button2 { id = UiId.History History.Types.RefreshButton, pad = small } (Ui.text2 "Refresh") ]
+                ++ [ Ui.button2 { id = UiId.Git Git.Types.RefreshButton, pad = small } (Ui.text2 "Refresh") ]
             )
         , case model.selected of
             Just sha ->
@@ -1344,7 +1344,7 @@ body lazyCache context model =
                         [ \listTarget ->
                             list { listTarget | height = Maybe.map (\height -> (height - 8) // 2) target.height }
                         , Ui.viewport2
-                            (UiId.History History.Types.DetailViewport)
+                            (UiId.Git Git.Types.DetailViewport)
                             (\targetSize ->
                                 Ui.lazy6
                                     lazyCache
@@ -1384,15 +1384,15 @@ isStashSha sha =
     String.startsWith "stash-" sha
 
 
-stashOf : History.Types.Context -> String -> Maybe Code.Types.Stash
+stashOf : Git.Types.Context -> String -> Maybe Code.Types.Stash
 stashOf context sha =
     List.filter (\stash -> stashSha stash.id == sha) context.stashes |> List.head
 
 
-graph : History.Types.Context -> History.Types.Model -> Ui.TargetSize -> Ui.Element UiId
+graph : Git.Types.Context -> Git.Types.Model -> Ui.TargetSize -> Ui.Element UiId
 graph context model target =
     let
-        uncommitted : List History.Types.Commit
+        uncommitted : List Git.Types.Commit
         uncommitted =
             if List.isEmpty context.uncommitted then
                 []
@@ -1416,7 +1416,7 @@ graph context model target =
                 ]
 
         -- Each stash just above its commit (or at the top, when that isn't loaded).
-        stashes : List History.Types.Commit
+        stashes : List Git.Types.Commit
         stashes =
             List.indexedMap
                 (\i stash ->
@@ -1441,13 +1441,13 @@ graph context model target =
                 )
                 context.stashes
 
-        rows : List History.Graph.Row
+        rows : List Git.Graph.Row
         rows =
-            History.Graph.layout (uncommitted ++ stashes ++ SeqDict.values model.commits)
+            Git.Graph.layout (uncommitted ++ stashes ++ SeqDict.values model.commits)
 
         lanes : Int
         lanes =
-            History.Graph.laneCount rows
+            Git.Graph.laneCount rows
 
         nowSeconds : Maybe Int
         nowSeconds =
@@ -1458,7 +1458,7 @@ graph context model target =
             ++ (if List.isEmpty model.waiting && not (List.isEmpty (missingParents model.commits)) then
                     [ \_ ->
                         Ui.el { pad = Ui.padXY 4 6, style = Ui.NoBorderOrFill }
-                            (Ui.button { id = UiId.History History.Types.OlderButton, pad = small } (Ui.text "Load older commits"))
+                            (Ui.button { id = UiId.Git Git.Types.OlderButton, pad = small } (Ui.text "Load older commits"))
                     ]
 
                 else
@@ -1488,10 +1488,10 @@ timeWidth =
     120
 
 
-rowView : History.Types.Context -> History.Types.Model -> Maybe Int -> Int -> History.Graph.Row -> Ui.TargetSize -> Ui.Element UiId
+rowView : Git.Types.Context -> Git.Types.Model -> Maybe Int -> Int -> Git.Graph.Row -> Ui.TargetSize -> Ui.Element UiId
 rowView context model nowSeconds lanes row =
     let
-        commit : History.Types.Commit
+        commit : Git.Types.Commit
         commit =
             row.commit
 
@@ -1508,14 +1508,14 @@ rowView context model nowSeconds lanes row =
             Ui.el { pad = { top = textTop, bottom = 0, left = 0, right = 0 }, style = Ui.NoBorderOrFill }
     in
     \rowTarget ->
-        Ui.elWithId (UiId.History (History.Types.RowButton commit.sha))
+        Ui.elWithId (UiId.Git (Git.Types.RowButton commit.sha))
             { pad = Ui.noPadding
             , style =
                 if model.selected == Just commit.sha then
-                    Ui.FillOnly Color.historySelectedRowColor
+                    Ui.FillOnly Color.gitSelectedRowColor
 
                 else if isRunning then
-                    Ui.FillOnly Color.historyRunningRowColor
+                    Ui.FillOnly Color.gitRunningRowColor
 
                 else
                     Ui.NoBorderOrFill
@@ -1546,7 +1546,7 @@ rowView context model nowSeconds lanes row =
 {-| The branch names at a commit, and "running" and "uncommitted". The branch names are cut
 short when they don't all fit in `refsWidth`, so the graph beside them stays in its column.
 -}
-tags : History.Types.Context -> History.Types.Model -> History.Graph.Row -> Ui.Element UiId
+tags : Git.Types.Context -> Git.Types.Model -> Git.Graph.Row -> Ui.Element UiId
 tags context model row =
     let
         sha : String
@@ -1555,7 +1555,7 @@ tags context model row =
 
         laneColor : Color
         laneColor =
-            Color.historyLaneColor row.lane
+            Color.gitLaneColor row.lane
 
         tag : Color -> String -> Ui.Element UiId
         tag color name =
@@ -1619,7 +1619,7 @@ tags context model row =
 
 {-| The subject, and the rest of the message dimmer after it, cut to fit.
 -}
-messageCell : History.Types.Commit -> Ui.TargetSize -> Ui.Element UiId
+messageCell : Git.Types.Commit -> Ui.TargetSize -> Ui.Element UiId
 messageCell commit target =
     let
         width : Int
@@ -1652,7 +1652,7 @@ messageCell commit target =
 
 {-| This row's piece of the graph: lines through, into and out of the commit, and its dot.
 -}
-graphCell : Int -> History.Graph.Row -> Ui.Element UiId
+graphCell : Int -> Git.Graph.Row -> Ui.Element UiId
 graphCell lanes row =
     let
         x : Int -> Float
@@ -1673,7 +1673,7 @@ graphCell lanes row =
 
         dot : List (Sprite.Triangle Units.UiPixels)
         dot =
-            Sprite.circle (Color.historyLaneColor row.lane) 1 ( x row.lane, middle ) 5
+            Sprite.circle (Color.gitLaneColor row.lane) 1 ( x row.lane, middle ) 5
                 ++ (if isUncommitted || List.length row.commit.parents > 1 then
                         -- A hole: nothing was committed, or this commit merges lines.
                         Sprite.circle Color.fillColor 1 ( x row.lane, middle ) 2.5
@@ -1686,13 +1686,13 @@ graphCell lanes row =
         { size = Coord.xy (lanes * laneWidth) rowHeight
         , triangles =
             List.concatMap
-                (\through -> segment (Color.historyLaneColor through) ( x through, 0 ) ( x through, height ))
+                (\through -> segment (Color.gitLaneColor through) ( x through, 0 ) ( x through, height ))
                 row.through
                 ++ List.concatMap
-                    (\from -> segment (Color.historyLaneColor from) ( x from, 0 ) ( x row.lane, middle ))
+                    (\from -> segment (Color.gitLaneColor from) ( x from, 0 ) ( x row.lane, middle ))
                     row.incoming
                 ++ List.concatMap
-                    (\to -> segment (Color.historyLaneColor to) ( x row.lane, middle ) ( x to, height ))
+                    (\to -> segment (Color.gitLaneColor to) ( x row.lane, middle ) ( x to, height ))
                     row.outgoing
                 ++ dot
         }
@@ -1733,7 +1733,7 @@ segment color ( startX, startY ) ( endX, endY ) =
         ]
 
 
-testFact : History.Types.Model -> Json.Encode.Value
+testFact : Git.Types.Model -> Json.Encode.Value
 testFact model =
     Json.Encode.object
         [ ( "commits", Json.Encode.int (SeqDict.size model.commits) )
@@ -1748,10 +1748,10 @@ testFact model =
 
 
 detailView :
-    History.Types.Context
+    Git.Types.Context
     -> SeqDict String (Maybe String)
-    -> SeqDict String History.Types.Commit
-    -> SeqDict String History.Types.Detail
+    -> SeqDict String Git.Types.Commit
+    -> SeqDict String Git.Types.Detail
     -> String
     -> Ui.TargetSize
     -> Ui.Element UiId
@@ -1785,15 +1785,15 @@ detailView context bases commits details sha target =
                         (\( name, text ) ->
                             case SeqDict.get name stash.base of
                                 Just before ->
-                                    DiffView.file name "modified" (String.join "\n" (History.Diff.diff before text))
+                                    DiffView.file name "modified" (String.join "\n" (Git.Diff.diff before text))
 
                                 Nothing ->
-                                    DiffView.file name "added" (String.join "\n" (History.Diff.diff "" text))
+                                    DiffView.file name "added" (String.join "\n" (Git.Diff.diff "" text))
                         )
                         (SeqDict.toList stash.saved)
                     ++ List.concatMap
                         (\name ->
-                            DiffView.file name "removed" (String.join "\n" (History.Diff.diff (Maybe.withDefault "" (SeqDict.get name stash.base)) ""))
+                            DiffView.file name "removed" (String.join "\n" (Git.Diff.diff (Maybe.withDefault "" (SeqDict.get name stash.base)) ""))
                         )
                         stash.removed
 
@@ -1804,10 +1804,10 @@ detailView context bases commits details sha target =
 
 
 detailRows :
-    History.Types.Context
+    Git.Types.Context
     -> SeqDict String (Maybe String)
-    -> SeqDict String History.Types.Commit
-    -> SeqDict String History.Types.Detail
+    -> SeqDict String Git.Types.Commit
+    -> SeqDict String Git.Types.Detail
     -> String
     -> List (Ui.TargetSize -> Ui.Element UiId)
 detailRows context bases commits details sha =
@@ -1833,10 +1833,10 @@ detailRows context bases commits details sha =
                         (\( name, text ) ->
                             case SeqDict.get name bases of
                                 Just (Just before) ->
-                                    DiffView.file name "modified" (String.join "\n" (History.Diff.diff before text))
+                                    DiffView.file name "modified" (String.join "\n" (Git.Diff.diff before text))
 
                                 Just Nothing ->
-                                    DiffView.file name "added" (String.join "\n" (History.Diff.diff "" text))
+                                    DiffView.file name "added" (String.join "\n" (Git.Diff.diff "" text))
 
                                 Nothing ->
                                     [ DiffView.fileHeading name "loading…" "" ]
@@ -1846,7 +1846,7 @@ detailRows context bases commits details sha =
 
     else
         case ( SeqDict.get sha commits, SeqDict.get sha details ) of
-            ( Just commit, Just (History.Types.DetailFiles files) ) ->
+            ( Just commit, Just (Git.Types.DetailFiles files) ) ->
                 commitHeading context.now commit files
                     ++ (if List.isEmpty files then
                             [ DiffView.row ( Color.dimTextColor, "No file changed." ) ]
@@ -1868,13 +1868,13 @@ detailRows context bases commits details sha =
                                 files
                        )
 
-            ( _, Just (History.Types.DetailFailed why) ) ->
+            ( _, Just (Git.Types.DetailFailed why) ) ->
                 [ DiffView.row ( Color.errorColor, "Couldn't load the changes: " ++ why ) ]
 
-            ( _, Just History.Types.DetailLoading ) ->
+            ( _, Just Git.Types.DetailLoading ) ->
                 [ DiffView.row ( Color.dimTextColor, "Loading the changes…" ) ]
 
-            ( _, Just (History.Types.DetailFiles _) ) ->
+            ( _, Just (Git.Types.DetailFiles _) ) ->
                 []
 
             ( _, Nothing ) ->
@@ -1883,7 +1883,7 @@ detailRows context bases commits details sha =
 
 {-| A commit's whole message, who made it and when, and how much it changes.
 -}
-commitHeading : Maybe Time.Posix -> History.Types.Commit -> List History.Types.FileChange -> List (Ui.TargetSize -> Ui.Element UiId)
+commitHeading : Maybe Time.Posix -> Git.Types.Commit -> List Git.Types.FileChange -> List (Ui.TargetSize -> Ui.Element UiId)
 commitHeading now commit files =
     let
         ( added, removed ) =

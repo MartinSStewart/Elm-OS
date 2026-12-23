@@ -1,4 +1,4 @@
-module Lichess.Stream exposing
+module Chess.Stream exposing
     ( Stream
     , feed
     , finish

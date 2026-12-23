@@ -1,4 +1,4 @@
-module Lichess.Board exposing
+module Chess.Board exposing
     ( Drag
     , Layout
     , Press(..)
@@ -22,17 +22,17 @@ module Lichess.Board exposing
     )
 
 {-| The chess board, and the parts that the panel beside it is made of, for games on
-Lichess (Lichess.elm) and against the computer (Lichess.Computer).
+Lichess (Chess.elm) and against the computer (Chess.Computer).
 -}
 
 import App
 import Assets.Drawings
+import Chess.Rules
+import Chess.Types
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict
 import Drawing
-import Lichess.Chess
-import Lichess.Types
 import Sprite
 import Ui
 import UiId exposing (UiId)
@@ -113,14 +113,14 @@ type Press
     | AskPromotion { from : Int, to : Int }
       -- Now if it is the player's turn, or else as a premove: once the other side has moved, if
       -- it is legal then.
-    | Play Lichess.Chess.Move
+    | Play Chess.Rules.Move
 
 
-press : { selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Int -> Press
+press : { selected : Maybe Int, position : Chess.Rules.Position, side : Chess.Rules.Side } -> Int -> Press
 press { selected, position, side } square =
     let
         holdOrPutBack =
-            if Maybe.map .side (Lichess.Chess.pieceAt square position) == Just side then
+            if Maybe.map .side (Chess.Rules.pieceAt square position) == Just side then
                 Hold (Just square)
 
             else
@@ -131,7 +131,7 @@ press { selected, position, side } square =
             if not (List.member square (targetsFrom side from position)) then
                 holdOrPutBack
 
-            else if Lichess.Chess.isPromotion from square position then
+            else if Chess.Rules.isPromotion from square position then
                 AskPromotion { from = from, to = square }
 
             else
@@ -144,7 +144,7 @@ press { selected, position, side } square =
 {-| What letting go of the piece picked up does, over a square or beside the board: moves it
 there, or puts it back if it can't go there.
 -}
-drop : { selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Maybe Int -> Press
+drop : { selected : Maybe Int, position : Chess.Rules.Position, side : Chess.Rules.Side } -> Maybe Int -> Press
 drop held target =
     case ( held.selected, target ) of
         ( Just _, Just square ) ->
@@ -164,20 +164,20 @@ drop held target =
 
 {-| Where the player (`side`) may put the piece on a square, now or as a premove.
 -}
-targetsFrom : Lichess.Chess.Side -> Int -> Lichess.Chess.Position -> List Int
+targetsFrom : Chess.Rules.Side -> Int -> Chess.Rules.Position -> List Int
 targetsFrom side from position =
     if position.turn == side then
-        Lichess.Chess.legalFrom from position
+        Chess.Rules.legalFrom from position
 
     else
-        Lichess.Chess.premovesFrom side from position
+        Chess.Rules.premovesFrom side from position
 
 
 {-| Whether the piece on a square is the same after a move, so it can stay picked up.
 -}
-stillThere : Lichess.Chess.Position -> Lichess.Chess.Position -> Int -> Bool
+stillThere : Chess.Rules.Position -> Chess.Rules.Position -> Int -> Bool
 stillThere before after square =
-    Lichess.Chess.pieceAt square before == Lichess.Chess.pieceAt square after
+    Chess.Rules.pieceAt square before == Chess.Rules.pieceAt square after
 
 
 keepIf : (a -> Bool) -> Maybe a -> Maybe a
@@ -218,7 +218,7 @@ type alias Drag =
 the copy of the board on the left or right.
 -}
 grab :
-    { side : Lichess.Chess.Side, square : Int, copy : Int, again : Bool, within : Coord Units.UiPixels, layout : Layout }
+    { side : Chess.Rules.Side, square : Int, copy : Int, again : Bool, within : Coord Units.UiPixels, layout : Layout }
     -> Drag
 grab { side, square, copy, again, within, layout } =
     let
@@ -245,7 +245,7 @@ moveBy by drag =
 
 {-| The square the mouse is over, Nothing beside the board.
 -}
-squareUnder : Lichess.Chess.Side -> Drag -> Maybe Int
+squareUnder : Chess.Rules.Side -> Drag -> Maybe Int
 squareUnder side drag =
     let
         layout =
@@ -267,13 +267,13 @@ squareUnder side drag =
 {-| From a square to its place on the board as shown, counted in rows from the top left, and
 back.
 -}
-turned : Lichess.Chess.Side -> Int -> Int
+turned : Chess.Rules.Side -> Int -> Int
 turned side n =
     case side of
-        Lichess.Chess.White ->
+        Chess.Rules.White ->
             (7 - n // 8) * 8 + modBy 8 n
 
-        Lichess.Chess.Black ->
+        Chess.Rules.Black ->
             n // 8 * 8 + 7 - modBy 8 n
 
 
@@ -288,9 +288,9 @@ paragraph color string =
         [ { text = string, color = color, font = App.sans, decorations = [], link = Nothing } ]
 
 
-button : Lichess.Types.UiId -> String -> Ui.Element UiId
+button : Chess.Types.UiId -> String -> Ui.Element UiId
 button id label =
-    Ui.button { id = UiId.Lichess id, pad = Ui.padXY 8 3 } (Ui.text label)
+    Ui.button { id = UiId.Chess id, pad = Ui.padXY 8 3 } (Ui.text label)
 
 
 {-| Instead of whose turn it is, when a premove is chosen. Clicking the board drops it.
@@ -332,11 +332,11 @@ faded copies of the board are on its left and right.
 view :
     Screen
     ->
-        { position : Lichess.Chess.Position
-        , side : Lichess.Chess.Side
+        { position : Chess.Rules.Position
+        , side : Chess.Rules.Side
         , selected : Maybe Int
         , lastMove : Maybe String
-        , premove : Maybe Lichess.Chess.Move
+        , premove : Maybe Chess.Rules.Move
         , promoting : Maybe { from : Int, to : Int }
         , drag : Maybe Drag
         , layout : Layout
@@ -368,13 +368,13 @@ view screen { position, side, selected, lastMove, premove, promoting, drag, layo
                         Nothing
 
                     else if square == to then
-                        Lichess.Chess.pieceAt from position
+                        Chess.Rules.pieceAt from position
 
                     else
-                        Lichess.Chess.pieceAt square position
+                        Chess.Rules.pieceAt square position
 
                 Nothing ->
-                    Lichess.Chess.pieceAt square position
+                    Chess.Rules.pieceAt square position
 
         drawingAt square =
             List.filter (\( piece, _ ) -> Just piece == standsOn square) drawings
@@ -404,7 +404,7 @@ view screen { position, side, selected, lastMove, premove, promoting, drag, layo
             Maybe.withDefault [] (Maybe.map (\{ from, to } -> [ from, to ]) premove)
 
         ( inCheck, checkedThrough ) =
-            case Lichess.Chess.checks position of
+            case Chess.Rules.checks position of
                 Just { king, attackers } ->
                     ( king :: List.map .from attackers, List.concatMap .through attackers )
 
@@ -419,10 +419,10 @@ view screen { position, side, selected, lastMove, premove, promoting, drag, layo
 
         ( ranks, files ) =
             case side of
-                Lichess.Chess.White ->
+                Chess.Rules.White ->
                     ( downwards, upwards )
 
-                Lichess.Chess.Black ->
+                Chess.Rules.Black ->
                     ( upwards, downwards )
 
         columns =
@@ -483,7 +483,7 @@ view screen { position, side, selected, lastMove, premove, promoting, drag, layo
 
         fileLabel column file =
             ( Coord.xy (labelRoom + (copies + column) * squareSize + (squareSize - 10) // 2) (8 * squareSize)
-            , Ui.colorText Color.dimTextColor (String.left 1 (Lichess.Chess.squareName file))
+            , Ui.colorText Color.dimTextColor (String.left 1 (Chess.Rules.squareName file))
             )
 
         squares =
@@ -517,7 +517,7 @@ view screen { position, side, selected, lastMove, premove, promoting, drag, layo
 {-| The pieces a pawn can become, in a row under the square it reaches, and where on the board
 that is. Clicking the board instead puts the pawn back.
 -}
-promotionView : Screen -> Layout -> Lichess.Chess.Side -> Int -> ( Coord Units.UiPixels, Ui.Element UiId )
+promotionView : Screen -> Layout -> Chess.Rules.Side -> Int -> ( Coord Units.UiPixels, Ui.Element UiId )
 promotionView screen { squareSize, copies } side square =
     let
         place =
@@ -531,7 +531,7 @@ promotionView screen { squareSize, copies } side square =
             Sprite.rectangle Color.chessLightMarkedColor { topLeft = Coord.origin, bottomRight = area } Coord.origin area
 
         choice kind =
-            Ui.button { id = UiId.Lichess (Lichess.Types.Promote kind), pad = Ui.padXY 2 2 }
+            Ui.button { id = UiId.Chess (Chess.Types.Promote kind), pad = Ui.padXY 2 2 }
                 (Ui.inFront
                     [ ( Coord.origin, Ui.triangles { size = area, triangles = background } )
                     , ( Coord.origin, pieceView screen squareSize { side = side, kind = kind } )
@@ -539,7 +539,7 @@ promotionView screen { squareSize, copies } side square =
                 )
 
         choices =
-            Ui.row 0 (List.map choice [ Lichess.Chess.Queen, Lichess.Chess.Knight, Lichess.Chess.Rook, Lichess.Chess.Bishop ])
+            Ui.row 0 (List.map choice [ Chess.Rules.Queen, Chess.Rules.Knight, Chess.Rules.Rook, Chess.Rules.Bishop ])
 
         width =
             Coord.xRaw (Ui.size choices)
@@ -576,7 +576,7 @@ draggedView { squareSize, copies } piece at =
 -}
 uciSquares : String -> List Int
 uciSquares uci =
-    List.filterMap Lichess.Chess.squareFromName [ String.slice 0 2 uci, String.slice 2 4 uci ]
+    List.filterMap Chess.Rules.squareFromName [ String.slice 0 2 uci, String.slice 2 4 uci ]
 
 
 type Mark
@@ -633,14 +633,14 @@ squareView { square, copy, squareSize, piece, mark, dot } =
 
         ( id, fade ) =
             if copy == 0 then
-                ( Lichess.Types.Square square, [] )
+                ( Chess.Types.Square square, [] )
 
             else
-                ( Lichess.Types.SquareCopy square copy
+                ( Chess.Types.SquareCopy square copy
                 , Sprite.rectangle Color.chessFadeColor { topLeft = Coord.origin, bottomRight = area } Coord.origin area
                 )
     in
-    Ui.elWithId (UiId.Lichess id)
+    Ui.elWithId (UiId.Chess id)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (Ui.inFront
             [ ( Coord.origin, Ui.triangles { size = area, triangles = background } )
@@ -653,11 +653,11 @@ squareView { square, copy, squareSize, piece, mark, dot } =
 {-| The pieces a side has more of, small, and how much it is ahead in pawns, as Lichess shows it
 beside each player. Always as high, so what is below it stays where it is.
 -}
-materialView : Screen -> Lichess.Chess.Side -> Lichess.Chess.Position -> Ui.Element UiId
+materialView : Screen -> Chess.Rules.Side -> Chess.Rules.Position -> Ui.Element UiId
 materialView screen side position =
     let
         { more, worth } =
-            Lichess.Chess.materialLead side position
+            Chess.Rules.materialLead side position
 
         smallPiece index kind =
             ( Coord.xy (index * 15) 0, Ui.lazy4 screen.lazyCache drawingView screen.uiScale 24 Color.dimTextColor kind )
@@ -673,17 +673,17 @@ materialView screen side position =
         ]
 
 
-pieceView : Screen -> Int -> Lichess.Chess.Piece -> Ui.Element UiId
+pieceView : Screen -> Int -> Chess.Rules.Piece -> Ui.Element UiId
 pieceView screen squareSize { side, kind } =
     Ui.lazy4 screen.lazyCache
         drawingView
         screen.uiScale
         squareSize
         (case side of
-            Lichess.Chess.White ->
+            Chess.Rules.White ->
                 Color.chessWhitePieceColor
 
-            Lichess.Chess.Black ->
+            Chess.Rules.Black ->
                 Color.chessBlackPieceColor
         )
         kind
@@ -691,25 +691,25 @@ pieceView screen squareSize { side, kind } =
 
 {-| A piece this wide and high, filled with a colour.
 -}
-drawingView : Units.UiScale -> Int -> Color -> Lichess.Chess.PieceKind -> Ui.Element UiId
+drawingView : Units.UiScale -> Int -> Color -> Chess.Rules.PieceKind -> Ui.Element UiId
 drawingView uiScale width color kind =
     Drawing.smooth { width = width, tint = color, uiScale = uiScale }
         (case kind of
-            Lichess.Chess.Pawn ->
+            Chess.Rules.Pawn ->
                 Assets.Drawings.sprite_Chess_pawn
 
-            Lichess.Chess.Knight ->
+            Chess.Rules.Knight ->
                 Assets.Drawings.sprite_Chess_knight
 
-            Lichess.Chess.Bishop ->
+            Chess.Rules.Bishop ->
                 Assets.Drawings.sprite_Chess_bishop
 
-            Lichess.Chess.Rook ->
+            Chess.Rules.Rook ->
                 Assets.Drawings.sprite_Chess_rook
 
-            Lichess.Chess.Queen ->
+            Chess.Rules.Queen ->
                 Assets.Drawings.sprite_Chess_queen
 
-            Lichess.Chess.King ->
+            Chess.Rules.King ->
                 Assets.Drawings.sprite_Chess_king
         )

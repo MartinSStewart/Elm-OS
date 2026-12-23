@@ -1,4 +1,4 @@
-module History.Diff exposing (Op(..), changedLines, diff, lineOps)
+module Git.Diff exposing (Op(..), changedLines, diff, lineOps)
 
 {-| A line diff of two texts, written like the body of a unified diff: every line starts
 with " " (in both), "-" (only in the first) or "+" (only in the second), and "@@" lines

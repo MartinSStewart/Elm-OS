@@ -5,7 +5,7 @@ import CodeEditor.Document
 import ElmSyntax
 import Expect
 import Fuzz
-import History.Diff
+import Git.Diff
 import Keyboard
 import Sprite
 import Test exposing (Test)
@@ -382,12 +382,12 @@ editing =
             )
         , Test.test "changed lines: added, changed and removed"
             (\_ ->
-                History.Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
+                Git.Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
                     |> Expect.equal [ 1, 3, 4 ]
             )
         , Test.test "changed lines: a removed line marks the one after it"
             (\_ ->
-                History.Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
+                Git.Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
                     |> Expect.equal [ 1 ]
             )
         , Test.test "changed lines: two edits far apart in a long file stay small"
@@ -407,7 +407,7 @@ editing =
                             )
                             before
                 in
-                History.Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
+                Git.Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
             )
         , Test.test "Down keeps the column through a short line"
             (\_ ->

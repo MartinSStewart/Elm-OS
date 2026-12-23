@@ -11,7 +11,6 @@ import Hex
 import Image
 import LargeData exposing (LargeData)
 import Length
-import Map
 import PictureInfo
 import PictureZoom
 import SavedPictures
@@ -21,6 +20,7 @@ import Ui
 import UiId exposing (UiId)
 import Units
 import WebViewer.Picture
+import WorldMap
 
 
 suite : Test
@@ -244,9 +244,9 @@ suite =
                 case WebViewer.Picture.study (bytes cameraJpeg) of
                     Ok studied ->
                         let
-                            map : Map.Model
+                            map : WorldMap.Model
                             map =
-                                Map.showPicture { name = "a", lat = 0, lon = 90, picture = LargeData.set studied.preview } Map.init
+                                WorldMap.showPicture { name = "a", lat = 0, lon = 90, picture = LargeData.set studied.preview } WorldMap.init
                         in
                         Expect.equal ( ( 0.75, 0.5 ), 16, Just "a" ) ( ( map.x, map.y ), map.zoom, Maybe.map (\marker -> marker.place.name) map.marker )
 

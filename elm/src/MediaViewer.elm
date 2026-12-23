@@ -35,7 +35,7 @@ screen showing it. From 2 up they are sampled by the nearest pixel, so they show
 blocks they are; below that, they are blended (`Sprite.Linear`).
 
 A saved picture (SavedPictures.elm) shows with what its file says about itself beside it, and if that
-includes where it was taken, a button that shows the place in the Map app.
+includes where it was taken, a button that shows the place in the World map app.
 
 A texture is a quad showing all of it, as it is now, one of its pixels to a pixel of the picture.
 
@@ -269,7 +269,7 @@ type OutMsg
     = NoOutMsg
     | -- Drop the item at this place in Main's list.
       DeleteItem Int
-    | -- Show this picture in the Map app, where it was taken.
+    | -- Show this picture in the World map app, where it was taken.
       ShowOnMap SavedPictures.SavedPicture PictureInfo.Location
     | -- The list of previews scrolls to show this part of it (UI pixels).
       ShowInList { top : Int, bottom : Int, height : Int }

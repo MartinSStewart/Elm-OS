@@ -19,7 +19,7 @@ those instead of the markers (the Code app joins clashing import lists, see Code
 
 -}
 
-import History.Diff
+import Git.Diff
 
 
 type alias Merged =
@@ -75,24 +75,24 @@ merge resolve texts =
             ( lines, conflicts ) =
                 mergeHunks resolve
                     baseLines
-                    (hunks (History.Diff.lineOps baseLines (String.lines texts.ours)))
-                    (hunks (History.Diff.lineOps baseLines (String.lines texts.theirs)))
+                    (hunks (Git.Diff.lineOps baseLines (String.lines texts.ours)))
+                    (hunks (Git.Diff.lineOps baseLines (String.lines texts.theirs)))
         in
         { text = String.join "\n" lines, conflicts = conflicts }
 
 
 {-| The stretches of the base the operations change, in order.
 -}
-hunks : List History.Diff.Op -> List Hunk
+hunks : List Git.Diff.Op -> List Hunk
 hunks ops =
     let
-        step : History.Diff.Op -> { at : Int, open : Maybe Hunk, done : List Hunk } -> { at : Int, open : Maybe Hunk, done : List Hunk }
+        step : Git.Diff.Op -> { at : Int, open : Maybe Hunk, done : List Hunk } -> { at : Int, open : Maybe Hunk, done : List Hunk }
         step op state =
             case op of
-                History.Diff.Same _ ->
+                Git.Diff.Same _ ->
                     { at = state.at + 1, open = Nothing, done = close state }
 
-                History.Diff.Removed _ ->
+                Git.Diff.Removed _ ->
                     let
                         hunk : Hunk
                         hunk =
@@ -100,7 +100,7 @@ hunks ops =
                     in
                     { state | at = state.at + 1, open = Just { hunk | end = state.at + 1 } }
 
-                History.Diff.Added line ->
+                Git.Diff.Added line ->
                     let
                         hunk : Hunk
                         hunk =
@@ -108,7 +108,7 @@ hunks ops =
                     in
                     { state | open = Just { hunk | lines = line :: hunk.lines } }
 
-                History.Diff.Skipped ->
+                Git.Diff.Skipped ->
                     state
 
         close : { at : Int, open : Maybe Hunk, done : List Hunk } -> List Hunk
