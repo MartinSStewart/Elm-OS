@@ -1,4 +1,4 @@
-module MsgHistory exposing (Entry, MsgHistory, clear, empty, entries, find, isRecording, record, setRecording, snapshotSaved)
+module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, record, setRecording, snapshotSaved, trim)
 
 {-| The msgs the program got lately, each with the Model from just before it, for the Replay
 app. Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
@@ -100,11 +100,16 @@ record new ((MsgHistory history) as unchanged) =
         unchanged
 
 
-{-| Forgets every msg, to give back the memory.
+{-| Forgets all but the newest 100 msgs, to give back the memory.
 -}
-clear : MsgHistory -> MsgHistory
-clear (MsgHistory history) =
-    MsgHistory { history | recent = [], recentCount = 0, recentSince = Nothing, older = [] }
+trim : MsgHistory -> MsgHistory
+trim (MsgHistory history) =
+    let
+        newest : List Entry
+        newest =
+            List.take 100 (history.recent ++ List.take 100 history.older)
+    in
+    MsgHistory { history | recent = newest, recentCount = List.length newest, older = [] }
 
 
 setRecording : Bool -> MsgHistory -> MsgHistory

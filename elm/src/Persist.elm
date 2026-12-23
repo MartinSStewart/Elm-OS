@@ -282,9 +282,9 @@ collectBeforeSound before msg ( process, cmd ) =
 
 
 {-| All the garbage, once when memory runs low: `update` has let go of what it could by then.
-eco itself looks for garbage in what has lived for a while only once the program has made several
-times as much as it had in use, so a program that does little after a busy time keeps gigabytes
-of it for hours.
+Those between frames (`collectBetweenFrames`) only free what was made lately. eco looks through
+what has lived longer once about 70% of its heap was added since it last did, so after a busy time
+a program that does little can keep gigabytes of garbage for hours.
 -}
 collectWhenLow : Config model msg -> Process model msg -> ( Process model msg, Cmd (Msg msg) ) -> ( Process model msg, Cmd (Msg msg) )
 collectWhenLow config before ( process, cmd ) =

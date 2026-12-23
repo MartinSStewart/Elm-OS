@@ -98,6 +98,17 @@ suite =
                     |> (\numbers -> ( List.minimum numbers |> Maybe.map (\oldest -> oldest >= 80 && oldest <= 140), List.maximum numbers ))
                     |> Expect.equal ( Just True, Just 200 )
             )
+        , Test.test "trimming keeps the newest 100, also just after the older ones were set apart"
+            (\_ ->
+                List.foldl
+                    (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                    MsgHistory.empty
+                    (List.range 1 5010)
+                    |> MsgHistory.trim
+                    |> MsgHistory.entries
+                    |> List.map .number
+                    |> Expect.equal (List.reverse (List.range 4911 5010))
+            )
         , Test.test "nothing is kept while it doesn't record"
             (\_ ->
                 MsgHistory.empty
