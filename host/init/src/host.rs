@@ -42,6 +42,8 @@ use common::raster;
 
 use crate::{elm, error_screen, http, net, persist, sleep};
 
+/// How long the boot times wait for sound to be ready after the first frame, in seconds.
+const SOUND_READY_WITHIN: f64 = 1.0;
 /// Elm draws only when asked.
 ///
 /// On the GPU we ask when the renderer reports a page flip, so frames follow the
@@ -92,8 +94,10 @@ struct Host {
     gpu_progress_at: f64,
     stats: Stats,
     inputs: Inputs,
-    /// When the first Elm program started, until its first frame is on screen.
+    /// When the first Elm program started, until it is sent the boot times.
     elm_started_at: Option<f64>,
+    /// When its first frame was on screen.
+    first_frame_at: Option<f64>,
     /// The Elm program the effects being run came from (elm::answer).
     program: u64,
     /// The image texture (common/src/images.rs), as Elm wrote it: the CPU renderer
@@ -378,11 +382,36 @@ impl Host {
         acks.len() as u32
     }
 
-    /// For the boot time: call when a frame is on screen.
+    /// For the boot times: call when a frame is on screen. Elm plays the startup sound as
+    /// soon as it gets them, so they wait for the sound card and the audio process, which
+    /// usually are ready before the first frame, but not for long.
     fn frame_shown(&mut self) {
-        if let Some(t) = self.elm_started_at.take() {
-            send_boot_times(t);
+        let Some(elm_at) = self.elm_started_at else { return };
+        let init = crate::init_started_at();
+        let frame = match self.first_frame_at {
+            Some(t) => t,
+            None => {
+                let t = now();
+                log!("boot", "first frame {t:.2} s after the kernel started (/init {init:.2} s, Elm {elm_at:.2} s)");
+                self.first_frame_at = Some(t);
+                t
+            }
+        };
+        let sound = crate::audio::ready();
+        if !sound && now() - frame < SOUND_READY_WITHIN {
+            return;
         }
+        self.elm_started_at = None;
+        if sound {
+            log!("boot", "sound was ready {:.0} ms after the first frame", (now() - frame) * 1000.0);
+        } else {
+            log!("boot", "sound wasn't ready {SOUND_READY_WITHIN} s after the first frame");
+        }
+        // For the debug overlay, in milliseconds since the kernel started (the monotonic
+        // clock's zero): when /init started, when Elm took its first message, and when
+        // the first frame was on screen.
+        let ms = |s: f64| (s * 1000.0).round();
+        elm::send(&ToElm::Boot { init_ms: ms(init), elm_ms: ms(elm_at), frame_ms: ms(frame) });
     }
 
     /// After a scene went to the renderer.
@@ -468,6 +497,7 @@ impl Host {
                     self.program = program;
                     if self.elm_started_at.is_none() && program == 1 {
                         self.elm_started_at = Some(now());
+                        crate::audio::warm_up(elm::build());
                     }
                     // Whatever the last program was asked for, the new one draws
                     // next. elm.rs has already queued what it needs to know first.
@@ -641,16 +671,6 @@ fn display(o: &common::drm::Output) -> Display {
     }
 }
 
-/// For the debug overlay's boot time, in milliseconds since the kernel started (the
-/// monotonic clock's zero): when /init started, when Elm took its first message, and
-/// now, when the first frame is on screen.
-fn send_boot_times(elm_at: f64) {
-    let (init, frame) = (crate::init_started_at(), now());
-    log!("boot", "first frame {frame:.2} s after the kernel started (/init {init:.2} s, Elm {elm_at:.2} s)");
-    let ms = |s: f64| (s * 1000.0).round();
-    elm::send(&ToElm::Boot { init_ms: ms(init), elm_ms: ms(elm_at), frame_ms: ms(frame) });
-}
-
 /// For Elm's about page: the kernel, the CPU, and which commit this is.
 fn send_system() {
     // SAFETY: uname fills in the struct.
@@ -721,6 +741,7 @@ pub fn run() -> ! {
         stats: Stats::default(),
         inputs: Inputs::new(&Area::single(640, 480)),
         elm_started_at: None,
+        first_frame_at: None,
         program: 0,
         images: Texture::Images.empty(),
         atlas: Texture::Atlas.empty(),
