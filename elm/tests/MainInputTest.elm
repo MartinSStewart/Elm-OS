@@ -3,6 +3,7 @@ module MainInputTest exposing (suite)
 {-| Which app the mouse and the keys reach (Main.update).
 -}
 
+import Code
 import Coord
 import Editor.Types
 import Expect
@@ -101,6 +102,30 @@ rightClick x y model showAppList =
         |> SeqDict.keys
 
 
+{-| Whether pressing Shift twice shows the Code app's search over its modules, with the focus
+nowhere (as after the Modules button is pressed) and the list of modules asked for or not.
+-}
+doubleShiftSearches : Bool -> Bool
+doubleShiftSearches showModules =
+    let
+        opened : Main.Model
+        opened =
+            withApps [ UiId.CodeApp, UiId.PaintApp ]
+
+        code : Code.Model
+        code =
+            opened.code
+
+        -- Left Shift, down and up, twice.
+        pressed : Main.Model
+        pressed =
+            send
+                (List.map (\down -> HostMessage.Key 42 down False) [ True, False, True, False ])
+                { opened | code = { code | showModules = showModules } }
+    in
+    pressed.code.moduleSearch /= Nothing
+
+
 suite : Test
 suite =
     Test.describe "Which app input reaches"
@@ -110,6 +135,10 @@ suite =
             (\_ -> wheelZoomsPaint True |> Expect.equal False)
         , Test.test "keys reach the text box with the focus"
             (\_ -> typedInEditor [] |> Expect.equal "a")
+        , Test.test "a double Shift searches the list of modules shown over the code"
+            (\_ -> doubleShiftSearches True |> Expect.equal True)
+        , Test.test "a double Shift with the focus and the mouse elsewhere doesn't search"
+            (\_ -> doubleShiftSearches False |> Expect.equal False)
         , Test.test "keys don't reach an app there was no room for"
             (\_ ->
                 typedInEditor [ UiId.CodeApp, UiId.PaintApp, UiId.HackerNewsApp, UiId.WebViewerApp, UiId.VectorEditorApp ]

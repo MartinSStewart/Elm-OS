@@ -3,6 +3,8 @@ module CodeEditor.Document exposing
     , Document
     , Line
     , Row
+    , Search
+    , SearchOptions
     , allMatches
     , builtDeclarations
     , declarations
@@ -24,6 +26,7 @@ module CodeEditor.Document exposing
     , rowInLine
     , rows
     , search
+    , searchOptions
     , slice
     , toString
     , withColumns
@@ -61,13 +64,32 @@ type alias Document =
     , length : Int
     , lineCount : Int
 
-    -- What is being searched for, as key makes it (lower case), or "".
-    , needle : String
+    -- What is being searched for.
+    , search : Search
     , columns : Int
 
     -- The top-level declarations, parsed (CodeEditor.Declarations).
     , declarations : CodeEditor.Declarations.Declarations
     }
+
+
+{-| How a search compares: by default it ignores case and finds the text anywhere,
+also inside a longer word.
+-}
+type alias SearchOptions =
+    { matchCase : Bool, wholeWord : Bool }
+
+
+{-| `needle` is what to find, "" for nothing: as key makes it (lower case) unless the case
+has to match.
+-}
+type alias Search =
+    { needle : String, options : SearchOptions }
+
+
+noSearch : Search
+noSearch =
+    { needle = "", options = { matchCase = False, wholeWord = False } }
 
 
 type alias Chunk =
@@ -129,12 +151,12 @@ fromString text =
             String.split "\n" text
 
         ( built, _ ) =
-            lexLines "" ElmSyntax.Normal texts
+            lexLines noSearch ElmSyntax.Normal texts
     in
     { chunks = Array.fromList (chunksOf defaultColumns built)
     , length = String.length text
     , lineCount = List.length texts
-    , needle = ""
+    , search = noSearch
     , columns = defaultColumns
     , declarations = CodeEditor.Declarations.build built
     }
@@ -152,13 +174,13 @@ toString document =
 
 
 {-| The lines, each lexed starting in the state the one before left, and searched for
-`key`, and the state the last leaves.
+`searching`, and the state the last leaves.
 -}
-lexLines : String -> ElmSyntax.State -> List String -> ( List Line, ElmSyntax.State )
-lexLines keyed state texts =
+lexLines : Search -> ElmSyntax.State -> List String -> ( List Line, ElmSyntax.State )
+lexLines searching state texts =
     List.foldl
         (\text ( acc, start ) ->
-            ( { text = text, length = String.length text, start = start, matches = findIn keyed text } :: acc
+            ( { text = text, length = String.length text, start = start, matches = findIn searching text } :: acc
             , ElmSyntax.endState text start
             )
         )
@@ -688,28 +710,35 @@ rows columns from count document =
 -- SEARCHING
 
 
-{-| Search for `text` (ignoring case) from now on: every line notes where it is, and so do
-the lines changes make. "" searches for nothing.
+{-| Search for `text` from now on: every line notes where it is, and so do the lines
+changes make. "" searches for nothing.
 -}
-search : String -> Document -> Document
-search text document =
+search : SearchOptions -> String -> Document -> Document
+search options text document =
     let
-        keyed : String
-        keyed =
-            key text
+        searching : Search
+        searching =
+            { needle =
+                if options.matchCase then
+                    text
+
+                else
+                    key text
+            , options = options
+            }
     in
-    if keyed == document.needle then
+    if searching == document.search then
         document
 
     else
         { document
-            | needle = keyed
+            | search = searching
             , chunks =
                 Array.map
                     (\chunk ->
                         makeChunk
                             document.columns
-                            (Array.map (\l -> { l | matches = findIn keyed l.text }) chunk.lines)
+                            (Array.map (\l -> { l | matches = findIn searching l.text }) chunk.lines)
                     )
                     document.chunks
         }
@@ -717,21 +746,33 @@ search text document =
 
 needle : Document -> String
 needle document =
-    document.needle
+    document.search.needle
+
+
+searchOptions : Document -> SearchOptions
+searchOptions document =
+    document.search.options
 
 
 matchLength : Document -> Int
 matchLength document =
-    String.length document.needle
+    String.length document.search.needle
 
 
-findIn : String -> String -> List Int
-findIn keyed text =
-    if keyed == "" then
+findIn : Search -> String -> List Int
+findIn searching text =
+    if searching.needle == "" then
         []
 
     else
-        starts keyed (key text)
+        starts searching.options
+            searching.needle
+            (if searching.options.matchCase then
+                text
+
+             else
+                key text
+            )
 
 
 {-| The text as it is compared: lower case. Each character stays one character (one
@@ -765,10 +806,11 @@ key string =
             string
 
 
-{-| Where `keyed` starts in `text`, with no two overlapping.
+{-| Where `keyed` starts in `text`, with no two overlapping, leaving out (for whole words)
+where it is only part of a longer word.
 -}
-starts : String -> String -> List Int
-starts keyed text =
+starts : SearchOptions -> String -> String -> List Int
+starts options keyed text =
     let
         size : Int
         size =
@@ -777,7 +819,7 @@ starts keyed text =
     String.indexes keyed text
         |> List.foldl
             (\start ( next, acc ) ->
-                if start >= next then
+                if start >= next && (not options.wholeWord || isWholeWord keyed start text) then
                     ( start + size, start :: acc )
 
                 else
@@ -786,6 +828,26 @@ starts keyed text =
             ( 0, [] )
         |> Tuple.second
         |> List.reverse
+
+
+{-| Whether `keyed`, found at `start`, doesn't run on into a longer word. Only an end of it
+that is itself part of a word has to stop there: "(a" is found in "f(a)".
+-}
+isWholeWord : String -> Int -> String -> Bool
+isWholeWord keyed start text =
+    let
+        end : Int
+        end =
+            start + String.length keyed
+
+        wordChar : String -> Bool
+        wordChar string =
+            String.any
+                (\char -> Char.isAlphaNum char || char == '_' || Char.toUpper char /= Char.toLower char)
+                string
+    in
+    not (wordChar (String.left 1 keyed) && wordChar (String.slice (max 0 (start - 1)) start text))
+        && not (wordChar (String.right 1 keyed) && wordChar (String.slice end (end + 1) text))
 
 
 matchCount : Document -> Int
@@ -941,7 +1003,7 @@ replace from to text document =
             String.split "\n" (String.left ca firstLine.text ++ text ++ String.dropLeft cb lastLine.text)
 
         ( newLines, state ) =
-            lexLines document.needle firstLine.start newTexts
+            lexLines document.search firstLine.start newTexts
 
         ( after2, state2 ) =
             relex state after

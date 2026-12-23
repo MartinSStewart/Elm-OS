@@ -4965,7 +4965,7 @@ choose_Chess_Types_UiId put i =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion" ] (field_Code_Model put value)
+    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -5013,30 +5013,33 @@ field_Code_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | finding = x })) value.finding
 
         14 ->
-            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+            tree_CodeEditor_Document_SearchOptions (ModelTree.Put (\x -> ModelTree.apply put { value | findOptions = x })) value.findOptions
 
         15 ->
-            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
+            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
 
         16 ->
-            ModelTree.maybe tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x })) value.lastPlace
+            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
 
         17 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x })) value.moduleSearch
+            ModelTree.maybe tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x })) value.lastPlace
 
         18 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showModules = x })) value.showModules
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x })) value.moduleSearch
 
         19 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showModules = x })) value.showModules
 
         20 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
 
         21 ->
-            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
 
         22 ->
+            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
+
+        23 ->
             ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
         _ ->
@@ -5449,6 +5452,12 @@ tree_Code_Types_UiId put value =
         Code.Types.FindInput ->
             ModelTree.variant "FindInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.MatchCaseCheckbox ->
+            ModelTree.variant "MatchCaseCheckbox" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.WholeWordCheckbox ->
+            ModelTree.variant "WholeWordCheckbox" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
         Code.Types.ReplaceInput ->
             ModelTree.variant "ReplaceInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
@@ -5575,6 +5584,12 @@ args_Code_Types_UiId put value i =
         Code.Types.FindInput ->
             ModelTree.noChild i
 
+        Code.Types.MatchCaseCheckbox ->
+            ModelTree.noChild i
+
+        Code.Types.WholeWordCheckbox ->
+            ModelTree.noChild i
+
         Code.Types.ReplaceInput ->
             ModelTree.noChild i
 
@@ -5659,6 +5674,8 @@ names_Code_Types_UiId =
     , "MessageInput"
     , "PushButton"
     , "FindInput"
+    , "MatchCaseCheckbox"
+    , "WholeWordCheckbox"
     , "ReplaceInput"
     , "FindPreviousButton"
     , "FindNextButton"
@@ -5740,54 +5757,60 @@ choose_Code_Types_UiId put i =
             ModelTree.apply put Code.Types.FindInput
 
         19 ->
-            ModelTree.apply put Code.Types.ReplaceInput
+            ModelTree.apply put Code.Types.MatchCaseCheckbox
 
         20 ->
-            ModelTree.apply put Code.Types.FindPreviousButton
+            ModelTree.apply put Code.Types.WholeWordCheckbox
 
         21 ->
-            ModelTree.apply put Code.Types.FindNextButton
+            ModelTree.apply put Code.Types.ReplaceInput
 
         22 ->
-            ModelTree.apply put Code.Types.ReplaceButton
+            ModelTree.apply put Code.Types.FindPreviousButton
 
         23 ->
-            ModelTree.apply put Code.Types.ReplaceAllButton
+            ModelTree.apply put Code.Types.FindNextButton
 
         24 ->
-            ModelTree.apply put Code.Types.FindCloseButton
+            ModelTree.apply put Code.Types.ReplaceButton
 
         25 ->
-            ModelTree.apply put Code.Types.UsagesViewport
+            ModelTree.apply put Code.Types.ReplaceAllButton
 
         26 ->
-            ModelTree.apply put Code.Types.UsagesCloseButton
+            ModelTree.apply put Code.Types.FindCloseButton
 
         27 ->
-            ModelTree.apply put Code.Types.ProblemsViewport
+            ModelTree.apply put Code.Types.UsagesViewport
 
         28 ->
-            ModelTree.apply put Code.Types.NextProblem
+            ModelTree.apply put Code.Types.UsagesCloseButton
 
         29 ->
-            ModelTree.apply put Code.Types.FixButton
+            ModelTree.apply put Code.Types.ProblemsViewport
 
         30 ->
-            ModelTree.apply put Code.Types.MoveTargetInput
+            ModelTree.apply put Code.Types.NextProblem
 
         31 ->
-            ModelTree.apply put Code.Types.RenameInput
+            ModelTree.apply put Code.Types.FixButton
 
         32 ->
-            ModelTree.apply put Code.Types.NewAppButton
+            ModelTree.apply put Code.Types.MoveTargetInput
 
         33 ->
-            ModelTree.apply put Code.Types.NewAppViewport
+            ModelTree.apply put Code.Types.RenameInput
 
         34 ->
-            ModelTree.apply put Code.Types.NewAppInput
+            ModelTree.apply put Code.Types.NewAppButton
 
         35 ->
+            ModelTree.apply put Code.Types.NewAppViewport
+
+        36 ->
+            ModelTree.apply put Code.Types.NewAppInput
+
+        37 ->
             ModelTree.apply put Code.Types.NewAppCreateButton
 
         _ ->
@@ -5993,7 +6016,7 @@ field_CodeEditor_Document_Chunk put value i =
 
 
 tree_CodeEditor_Document_Document put value =
-    ModelTree.record [ "chunks", "length", "lineCount", "needle", "columns", "declarations" ] (field_CodeEditor_Document_Document put value)
+    ModelTree.record [ "chunks", "length", "lineCount", "search", "columns", "declarations" ] (field_CodeEditor_Document_Document put value)
 
 
 field_CodeEditor_Document_Document put value i =
@@ -6008,7 +6031,7 @@ field_CodeEditor_Document_Document put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lineCount = x })) value.lineCount
 
         3 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | needle = x })) value.needle
+            tree_CodeEditor_Document_Search (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
         4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | columns = x })) value.columns
@@ -6034,6 +6057,32 @@ field_CodeEditor_Document_Line put value i =
 
         _ ->
             ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | matches = x })) value.matches
+
+
+tree_CodeEditor_Document_Search put value =
+    ModelTree.record [ "needle", "options" ] (field_CodeEditor_Document_Search put value)
+
+
+field_CodeEditor_Document_Search put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | needle = x })) value.needle
+
+        _ ->
+            tree_CodeEditor_Document_SearchOptions (ModelTree.Put (\x -> ModelTree.apply put { value | options = x })) value.options
+
+
+tree_CodeEditor_Document_SearchOptions put value =
+    ModelTree.record [ "matchCase", "wholeWord" ] (field_CodeEditor_Document_SearchOptions put value)
+
+
+field_CodeEditor_Document_SearchOptions put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | matchCase = x })) value.matchCase
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | wholeWord = x })) value.wholeWord
 
 
 tree_Coord_Coord put value =

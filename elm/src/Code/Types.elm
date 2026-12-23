@@ -34,8 +34,11 @@ type UiId
     | TokenInput
     | MessageInput
     | PushButton
-      -- The find and replace bar over the code: the two text boxes and the buttons.
+      -- The find and replace bar over the code: the two text boxes, how the find box's
+      -- text is compared, and the buttons.
     | FindInput
+    | MatchCaseCheckbox
+    | WholeWordCheckbox
     | ReplaceInput
     | FindPreviousButton
     | FindNextButton

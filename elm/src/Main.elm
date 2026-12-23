@@ -2428,7 +2428,7 @@ step event unnoted =
                 ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
 
             else if Keyboard.isShift code then
-                if down && not repeat && appIsOpen UiId.CodeApp model2 && model2.uiState.focus == Just (UiId.Code Code.Types.Input) then
+                if down && not repeat && appIsOpen UiId.CodeApp model2 && shiftIsForCode model2 then
                     let
                         ( shifted, uiState ) =
                             Code.shiftPressed
@@ -3449,6 +3449,26 @@ ensureOpen app model =
 appIsOpen : UiId.App -> Model -> Bool
 appIsOpen app model =
     SeqDict.member app model.appDisplays
+
+
+{-| Whether a press of Shift counts towards the Code app's double Shift: the focus is in the
+app, or nowhere (as after a button is pressed) with the mouse or the list of modules there.
+-}
+shiftIsForCode : Model -> Bool
+shiftIsForCode model =
+    case model.uiState.focus of
+        Just focus ->
+            appOf focus == Just UiId.CodeApp
+
+        Nothing ->
+            Code.modulesListAsked model.code
+                || (case hover model of
+                        ( id, _ ) :: _ ->
+                            appOf id == Just UiId.CodeApp
+
+                        [] ->
+                            False
+                   )
 
 
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it

@@ -28,6 +28,7 @@ module Code exposing
     , moduleSearchResults
     , moduleSearchText
     , moduleText
+    , modulesListAsked
     , modulesToCommit
     , moveTargetText
     , onAppClose
@@ -96,6 +97,7 @@ import Code.Suggest
 import Code.Types
 import CodeEditor
 import CodeEditor.Declarations
+import CodeEditor.Document
 import CodeEditor.Header
 import Color exposing (Color)
 import Compiler.Checker
@@ -170,6 +172,7 @@ type alias Model =
     -- The find and replace bar shows over the code (what is typed in it is in the UI's
     -- state, under FindInput and ReplaceInput).
     , finding : Bool
+    , findOptions : CodeEditor.Document.SearchOptions
 
     -- Where the cursor jumped from, newest first, and where it was before going back
     -- through them (Alt+Shift+Left and Right). `lastPlace` is where it was after the last
@@ -220,6 +223,7 @@ init =
     , git = Code.GitHub.init
     , newApp = Nothing
     , finding = False
+    , findOptions = { matchCase = False, wholeWord = False }
     , back = []
     , forward = []
     , lastPlace = Nothing
@@ -793,7 +797,7 @@ onTextInput event id _ model =
             ( moduleSearchTyped model, NoOutMsg )
 
         Code.Types.FindInput ->
-            ( model, Changed (findChanged (style event.size model) (uiModel event)) [] )
+            ( model, Changed (findChanged (style event.size model) model.findOptions (uiModel event)) [] )
 
         Code.Types.NewAppInput ->
             ( { model | newApp = Maybe.map (\_ -> { problem = Nothing }) model.newApp }, NoOutMsg )
@@ -900,7 +904,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             ( model, uiState, [] )
 
         Code.Types.ModulesButton ->
-            if model.showModules || model.moduleSearch /= Nothing then
+            if modulesShown model then
                 ( { model | showModules = False, moduleSearch = Nothing }, uiState, [] )
 
             else
@@ -1080,17 +1084,33 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
         Code.Types.ReplaceInput ->
             ( model, Ui.setFocus (Just (UiId.Code Code.Types.ReplaceInput)) uiState, [] )
 
+        Code.Types.MatchCaseCheckbox ->
+            let
+                options : CodeEditor.Document.SearchOptions
+                options =
+                    model.findOptions
+            in
+            setFindOptions boxStyle { options | matchCase = not options.matchCase } uiState model
+
+        Code.Types.WholeWordCheckbox ->
+            let
+                options : CodeEditor.Document.SearchOptions
+                options =
+                    model.findOptions
+            in
+            setFindOptions boxStyle { options | wholeWord = not options.wholeWord } uiState model
+
         Code.Types.FindPreviousButton ->
-            ( model, find boxStyle False uiState, [] )
+            ( model, find boxStyle model.findOptions False uiState, [] )
 
         Code.Types.FindNextButton ->
-            ( model, find boxStyle True uiState, [] )
+            ( model, find boxStyle model.findOptions True uiState, [] )
 
         Code.Types.ReplaceButton ->
-            ( model, replace boxStyle uiState, [] )
+            ( model, replace boxStyle model.findOptions uiState, [] )
 
         Code.Types.ReplaceAllButton ->
-            ( model, replaceAll boxStyle uiState, [] )
+            ( model, replaceAll boxStyle model.findOptions uiState, [] )
 
         Code.Types.FindCloseButton ->
             ( closeFind model, Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState, [] )
@@ -1330,7 +1350,7 @@ openFind windowSize uiState model =
                     shown
                     (min editor.cursorPosition (editor.cursorPosition + editor.cursorSize))
                     (max editor.cursorPosition (editor.cursorPosition + editor.cursorSize))
-                    (CodeEditor.search needle editor)
+                    (CodeEditor.search model.findOptions needle editor)
                 )
             )
         |> Ui.setFocus (Just (UiId.Code Code.Types.FindInput))
@@ -1361,10 +1381,10 @@ findKeyDown boxStyle inFindBox shift key model uiState =
 
         Keyboard.Enter ->
             if inFindBox then
-                Just ( model, find boxStyle (not shift) uiState )
+                Just ( model, find boxStyle model.findOptions (not shift) uiState )
 
             else
-                Just ( model, replace boxStyle uiState )
+                Just ( model, replace boxStyle model.findOptions uiState )
 
         _ ->
             Nothing
@@ -1372,9 +1392,11 @@ findKeyDown boxStyle inFindBox shift key model uiState =
 
 {-| The text box, searching for the find box's text.
 -}
-searched : Ui.Model UiId -> CodeEditor.Model
-searched uiState =
-    CodeEditor.search (inputText Code.Types.FindInput uiState) (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+searched : CodeEditor.Document.SearchOptions -> Ui.Model UiId -> CodeEditor.Model
+searched options uiState =
+    CodeEditor.search options
+        (inputText Code.Types.FindInput uiState)
+        (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
 
 
 {-| After every event: the text box marks the find box's text while the bar shows, and
@@ -1397,7 +1419,7 @@ syncSearch model uiState =
 
         synced : CodeEditor.Model
         synced =
-            CodeEditor.search needle editor
+            CodeEditor.search model.findOptions needle editor
     in
     if CodeEditor.sameSearch synced editor then
         uiState
@@ -1465,12 +1487,12 @@ syncDeclarations model uiState =
 
 {-| Selects the next (or previous) match after the selection, wrapping around.
 -}
-find : CodeEditor.Style -> Bool -> Ui.Model UiId -> Ui.Model UiId
-find boxStyle forward uiState =
+find : CodeEditor.Style -> CodeEditor.Document.SearchOptions -> Bool -> Ui.Model UiId -> Ui.Model UiId
+find boxStyle options forward uiState =
     let
         editor : CodeEditor.Model
         editor =
-            searched uiState
+            searched options uiState
 
         found : Maybe ( Int, Int )
         found =
@@ -1494,12 +1516,12 @@ find boxStyle forward uiState =
 {-| After the find box's text changed: selects the first match from the start of the
 selection, so the one already selected stays while it still matches.
 -}
-findChanged : CodeEditor.Style -> Ui.Model UiId -> Ui.Model UiId
-findChanged boxStyle uiState =
+findChanged : CodeEditor.Style -> CodeEditor.Document.SearchOptions -> Ui.Model UiId -> Ui.Model UiId
+findChanged boxStyle options uiState =
     let
         editor : CodeEditor.Model
         editor =
-            searched uiState
+            searched options uiState
     in
     case CodeEditor.nextMatch (min editor.cursorPosition (editor.cursorPosition + editor.cursorSize)) editor of
         Just ( start, end ) ->
@@ -1512,15 +1534,31 @@ findChanged boxStyle uiState =
             Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState editor) uiState
 
 
+{-| A find bar checkbox was pressed: the find box's text is compared as `options` say from
+now on, and the focus goes back to the box.
+-}
+setFindOptions :
+    CodeEditor.Style
+    -> CodeEditor.Document.SearchOptions
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId, List Effect )
+setFindOptions boxStyle options uiState model =
+    ( { model | findOptions = options }
+    , findChanged boxStyle options uiState |> Ui.setFocus (Just (UiId.Code Code.Types.FindInput))
+    , []
+    )
+
+
 {-| Replaces the selected match with the replace box's text and selects the next one.
 When what is selected isn't a match, it just goes to the next.
 -}
-replace : CodeEditor.Style -> Ui.Model UiId -> Ui.Model UiId
-replace boxStyle uiState =
+replace : CodeEditor.Style -> CodeEditor.Document.SearchOptions -> Ui.Model UiId -> Ui.Model UiId
+replace boxStyle options uiState =
     let
         editor : CodeEditor.Model
         editor =
-            searched uiState
+            searched options uiState
 
         selection : ( Int, Int )
         selection =
@@ -1535,17 +1573,17 @@ replace boxStyle uiState =
                 (CodeEditor.replaceRanges boxStyle (inputText Code.Types.ReplaceInput uiState) [ selection ] editor)
             )
             uiState
-            |> find boxStyle True
+            |> find boxStyle options True
 
     else
-        find boxStyle True uiState
+        find boxStyle options True uiState
 
 
-replaceAll : CodeEditor.Style -> Ui.Model UiId -> Ui.Model UiId
-replaceAll boxStyle uiState =
+replaceAll : CodeEditor.Style -> CodeEditor.Document.SearchOptions -> Ui.Model UiId -> Ui.Model UiId
+replaceAll boxStyle options uiState =
     Ui.insertElement
         (UiId.Code Code.Types.Input)
-        (Ui.CodeEditorState (CodeEditor.replaceMatches boxStyle (inputText Code.Types.ReplaceInput uiState) (searched uiState)))
+        (Ui.CodeEditorState (CodeEditor.replaceMatches boxStyle (inputText Code.Types.ReplaceInput uiState) (searched options uiState)))
         uiState
 
 
@@ -2749,8 +2787,9 @@ showInModulesList boxStyle name model uiState =
             modulesListRow name model * modulesListRowHeight
 
         height : Int
+        -- The list is as tall as the window allows, whatever shows over and under the code.
         height =
-            Coord.yRaw (CodeEditor.size boxStyle)
+            Coord.yRaw (CodeEditor.size boxStyle) + barsHeight boxStyle.width model
 
         above : Int
         above =
@@ -2817,6 +2856,21 @@ modulesListRow name model =
                     0
     in
     rowIn (moduleNameTree (moduleNames model)) (String.split "." name)
+
+
+{-| Whether the list of modules, or the search over them, shows over the code in a narrow
+window: what the Modules checkbox says.
+-}
+modulesShown : Model -> Bool
+modulesShown model =
+    model.showModules || model.moduleSearch /= Nothing
+
+
+{-| Whether the list of modules was asked to show over the code (in a narrow window).
+-}
+modulesListAsked : Model -> Bool
+modulesListAsked model =
+    model.showModules
 
 
 {-| Shift was pressed (`time` in milliseconds): twice within a moment shows the search over
@@ -3973,32 +4027,44 @@ style windowSize model =
                         sidebarWidth + gap
                       )
                 )
-
-        barHeight : Int
-        barHeight =
-            (if findShown model then
-                Coord.yRaw (Ui.size (findBar width)) + gap
-
-             else
-                0
-            )
-                + (if usagesShown model then
-                    usagesPanelHeight
-
-                   else
-                    0
-                  )
-                + (if problemsShown model then
-                    problemsPanelHeight
-
-                   else
-                    0
-                  )
     in
     { fontSize = Sprite.Small
     , width = Quantity.min width (Units.ui (Tuple.first Sprite.monoCharSize * 128))
-    , lines = max 1 ((Coord.yRaw windowSize - chrome - barHeight) // lineHeight)
+    , lines = linesIn windowSize (barsHeight width model)
     }
+
+
+{-| How much of the window's height the find bar and the panels under the code take from the
+code's lines.
+-}
+barsHeight : Quantity Int Units.UiPixels -> Model -> Int
+barsHeight width model =
+    (if findShown model then
+        Coord.yRaw (Ui.size (findBar model.findOptions width)) + gap
+
+     else
+        0
+    )
+        + (if usagesShown model then
+            usagesPanelHeight
+
+           else
+            0
+          )
+        + (if problemsShown model then
+            problemsPanelHeight
+
+           else
+            0
+          )
+
+
+{-| How many lines of code fit in the window, with `barHeight` of it taken by what shows
+over and under the code.
+-}
+linesIn : Coord Units.UiPixels -> Int -> Int
+linesIn windowSize barHeight =
+    max 1 ((Coord.yRaw windowSize - chrome - barHeight) // lineHeight)
 
 
 {-| The window: the module's name and buttons, the code (or the list of modules, or the
@@ -4322,7 +4388,7 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                         Ui.column
                             gap
                             ((if findShown model then
-                                [ findBar boxStyle.width ]
+                                [ findBar model.findOptions boxStyle.width ]
 
                               else
                                 []
@@ -4389,7 +4455,7 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
             if not (narrow windowSize) then
                 Ui.row gap [ modules listHeight, pane ]
 
-            else if model.showModules || model.moduleSearch /= Nothing then
+            else if modulesShown model then
                 Ui.inFront
                     [ ( Coord.origin, pane )
                     , ( Coord.origin
@@ -4417,7 +4483,12 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                 6
                 [ Ui.leftAndRight (Units.ui (Coord.xRaw windowSize - 16))
                     (if narrow windowSize then
-                        Ui.row 6 [ button Code.Types.ModulesButton "Modules", heading ]
+                        Ui.row 6
+                            [ Ui.checkbox
+                                { id = UiId.Code Code.Types.ModulesButton, pad = Ui.padXY 6 3, isChecked = modulesShown model }
+                                (Ui.text "Modules")
+                            , heading
+                            ]
 
                      else
                         heading
@@ -4434,7 +4505,9 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
         -- What the list of modules (and its search) has, over the New app button.
         listHeight : Quantity Int Units.UiPixels
         listHeight =
-            Quantity.max (Units.ui 0) (boxHeight |> Quantity.minus (Units.ui (Coord.yRaw (Ui.size newAppButton) + gap)))
+            Quantity.max
+                (Units.ui 0)
+                (Units.ui (linesIn windowSize 0 * lineHeight - Coord.yRaw (Ui.size newAppButton) - gap))
 
         moduleSearchInput : Ui.Element UiId
         moduleSearchInput =
@@ -5025,7 +5098,7 @@ modulesList open files =
 
 
 {-| The modules beside the code, one under another, to pick the one to read or change
-(`open` is the one shown, if any). It is as tall as the text box.
+(`open` is the one shown, if any).
 -}
 modulesListHelper : List String -> Maybe String -> SeqDict String String -> ModuleTree -> Ui.Element UiId
 modulesListHelper moduleName open saved (ModuleTree tree) =
@@ -5118,17 +5191,26 @@ matchCount editor =
 
 {-| The find and replace bar: two rows, each a box (as wide as is left) and its buttons.
 -}
-findBar : Quantity Int Units.UiPixels -> Ui.Element UiId
-findBar width =
+findBar : CodeEditor.Document.SearchOptions -> Quantity Int Units.UiPixels -> Ui.Element UiId
+findBar options width =
     let
         button id caption =
             Ui.button { id = UiId.Code id, pad = Ui.padXY 6 3 } (Ui.text caption)
+
+        checkbox : Code.Types.UiId -> Bool -> String -> Ui.Element UiId
+        checkbox id isChecked caption =
+            Ui.checkbox { id = UiId.Code id, pad = Ui.padXY 6 3, isChecked = isChecked } (Ui.text caption)
 
         findButtons : Ui.Element UiId
         findButtons =
             Ui.row
                 8
-                [ button Code.Types.FindPreviousButton "Previous", button Code.Types.FindNextButton "Next", button Code.Types.FindCloseButton "Close" ]
+                [ checkbox Code.Types.MatchCaseCheckbox options.matchCase "Match case"
+                , checkbox Code.Types.WholeWordCheckbox options.wholeWord "Whole word"
+                , button Code.Types.FindPreviousButton "Previous"
+                , button Code.Types.FindNextButton "Next"
+                , button Code.Types.FindCloseButton "Close"
+                ]
 
         replaceButtons : Ui.Element UiId
         replaceButtons =
