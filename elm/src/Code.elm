@@ -1889,38 +1889,46 @@ awaitedCommit model =
             Nothing
 
 
-{-| GitHub's answer to the request with this number (Code.GitHub.requestId).
+{-| GitHub's answer to the request with this number (Code.GitHub.requestId). Once the commit
+is pushed, its message is cleared from the message box (not one typed there meanwhile).
 -}
-httpResponse : Int -> Result String { status : Int, body : String } -> Model -> ( Model, List Effect )
-httpResponse n result model =
+httpResponse : Int -> Result String { status : Int, body : String } -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
+httpResponse n result uiState model =
     case Code.GitHub.respond n result model.git of
         Code.GitHub.Next git request ->
-            ( { model | git = git }, [ Effect.Http request ] )
+            ( { model | git = git }, uiState, [ Effect.Http request ] )
 
         Code.GitHub.Finished git ->
             case model.git.status of
                 Code.Types.GitWorking work ->
                     case git.status of
                         Code.Types.GitPushed commit branch ->
-                            ( committed work commit branch { model | git = git }, [] )
+                            ( committed work commit branch { model | git = git }
+                            , if String.trim (inputText Code.Types.MessageInput uiState) == work.message then
+                                Ui.updateElement (UiId.Code Code.Types.MessageInput) (\_ -> Nothing) uiState
+
+                              else
+                                uiState
+                            , []
+                            )
 
                         Code.Types.GitWorking _ ->
-                            ( { model | git = git }, [] )
+                            ( { model | git = git }, uiState, [] )
 
                         Code.Types.GitIdle ->
-                            ( { model | git = git }, [] )
+                            ( { model | git = git }, uiState, [] )
 
                         Code.Types.GitFailed _ _ ->
-                            ( { model | git = git }, [] )
+                            ( { model | git = git }, uiState, [] )
 
                 Code.Types.GitIdle ->
-                    ( { model | git = git }, [] )
+                    ( { model | git = git }, uiState, [] )
 
                 Code.Types.GitPushed _ _ ->
-                    ( { model | git = git }, [] )
+                    ( { model | git = git }, uiState, [] )
 
                 Code.Types.GitFailed _ _ ->
-                    ( { model | git = git }, [] )
+                    ( { model | git = git }, uiState, [] )
 
 
 {-| A commit made here was pushed: it is the head now, like after `git commit`, and the

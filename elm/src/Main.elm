@@ -2090,8 +2090,9 @@ step event unnoted =
                                     Err error ->
                                         Err (Effect.httpErrorToString error)
                                 )
+                                model.uiState
                                 model.code
-                                |> Tuple.mapFirst (\code -> { model | code = code })
+                                |> (\( code, uiState, effects ) -> ( { model | code = code, uiState = uiState }, effects ))
 
                         CodeDeployedCheck ->
                             -- Back to following the deployed builds, if the push is in them
