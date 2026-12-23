@@ -78,7 +78,7 @@ suite =
                     kept : List MsgHistory.Entry
                     kept =
                         List.foldl
-                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [] })
+                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
                             MsgHistory.empty
                             (List.range 1 20000)
                             |> MsgHistory.entries
@@ -90,7 +90,7 @@ suite =
             (\_ ->
                 MsgHistory.empty
                     |> MsgHistory.setRecording False
-                    |> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.UnitValue, note = "", changes = \_ -> [] }
+                    |> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.UnitValue, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue }
                     |> MsgHistory.entries
                     |> List.length
                     |> Expect.equal 0

@@ -536,7 +536,13 @@ refineOne depth change found =
                     False
     in
     if sameShape then
-        parts (children before) (children after)
+        case ( before, after ) of
+            ( RecordValue old, RecordValue new ) ->
+                -- The interpreter has the fields in another order.
+                parts old (inOrderOf old new)
+
+            _ ->
+                parts (children before) (children after)
 
     else if depth > 0 then
         case ( before, after ) of
@@ -560,6 +566,20 @@ refineOne depth change found =
 
     else
         whole
+
+
+inOrderOf : List ( String, Value ) -> List ( String, Value ) -> List ( String, Value )
+inOrderOf old new =
+    if List.map Tuple.first old == List.map Tuple.first new then
+        new
+
+    else
+        let
+            byName : Dict String Value
+            byName =
+                Dict.fromList new
+        in
+        List.map (\( name, _ ) -> ( name, Dict.get name byName |> Maybe.withDefault (OpaqueValue "not there") )) old
 
 
 {-| What differs between two collections with keys, key by key, when they are small enough.
@@ -617,6 +637,13 @@ sameLeaf before after =
 
         ( FloatValue a, FloatValue b ) ->
             a == b
+
+        -- The interpreter doesn't know types: a whole number can be an Int where the program has a Float.
+        ( IntValue a, FloatValue b ) ->
+            toFloat a == b
+
+        ( FloatValue a, IntValue b ) ->
+            a == toFloat b
 
         ( BoolValue a, BoolValue b ) ->
             a == b

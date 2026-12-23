@@ -37,6 +37,11 @@ type alias Entry =
     -- What the msg doesn't say in words: which key a key code is.
     , note : String
     , changes : () -> List Inspect.Change
+
+    -- What Main.updateModel was given, and the Model it gave.
+    , updateMsg : Inspect.Value
+    , before : Inspect.Value
+    , after : Inspect.Value
     }
 
 
@@ -52,13 +57,13 @@ halfFull =
     5000
 
 
-record : { time : Maybe Time.Posix, isRoutine : Bool, msg : Inspect.Value, note : String, changes : () -> List Inspect.Change } -> MsgHistory -> MsgHistory
+record : { time : Maybe Time.Posix, isRoutine : Bool, msg : Inspect.Value, note : String, changes : () -> List Inspect.Change, updateMsg : Inspect.Value, before : Inspect.Value, after : Inspect.Value } -> MsgHistory -> MsgHistory
 record new ((MsgHistory history) as unchanged) =
     if history.recording then
         let
             entry : Entry
             entry =
-                { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes }
+                { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes, updateMsg = new.updateMsg, before = new.before, after = new.after }
         in
         if history.recentCount >= halfFull then
             MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, older = history.recent }

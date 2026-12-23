@@ -1082,7 +1082,8 @@ test-format: $(BUILD)/format.js
 # it, starting from the packages' interfaces in elm/src/Generated/PackageInterfaces.elm.
 # `make package-interfaces` writes those again (after a package changes in elm/elm.json);
 # test-typecheck checks every module in elm/src, which eco compiles, so it must find no
-# problem, and that PackageInterfaces.elm is up to date.
+# problem, and that both files are up to date. PackageSources.elm, beside it, is the text of
+# the package modules the Replay app's interpreter runs.
 
 ECO_PACKAGES := $(ECO_DIR)/home/.eco/0.3.0/packages
 TYPECHECK = node tools/typecheck/typecheck.js $(BUILD)/typecheck.js $(ECO_PACKAGES)

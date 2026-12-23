@@ -63,6 +63,7 @@ import PictureInfo
 import PictureZoom
 import Reddit.Api
 import Reddit.Types
+import Replay.Types
 import SavedPictures
 import Spreadsheet.Types
 import Sprite
@@ -8871,7 +8872,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -9116,8 +9117,14 @@ field_Main_Model put value i =
         79 ->
             tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
 
-        _ ->
+        80 ->
             tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
+
+        81 ->
+            tree_Replay_Model (ModelTree.Put (\x -> ModelTree.apply put { value | replay = x })) value.replay
+
+        _ ->
+            ModelTree.opaqueTree "MsgHistory.MsgHistory (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | msgHistory = x })) value.msgHistory
 
 
 tree_MediaViewer_Item put value =
@@ -11933,6 +11940,164 @@ choose_Reddit_Types_UiId put i =
             ModelTree.apply put Reddit.Types.PostLink
 
 
+tree_Replay_Model put value =
+    ModelTree.record [ "selected", "showRoutine", "expanded", "isStepping", "places", "openLines", "stepper" ] (field_Replay_Model put value)
+
+
+field_Replay_Model put value i =
+    case i of
+        0 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
+
+        1 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showRoutine = x })) value.showRoutine
+
+        2 ->
+            ModelTree.set (ModelTree.list ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | expanded = x })) value.expanded
+
+        3 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isStepping = x })) value.isStepping
+
+        4 ->
+            ModelTree.list tree_Replay_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | places = x })) value.places
+
+        5 ->
+            ModelTree.set ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | openLines = x })) value.openLines
+
+        _ ->
+            ModelTree.opaqueTree "Replay.Stepper.Stepper (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | stepper = x })) value.stepper
+
+
+tree_Replay_Types_Key put value =
+    ModelTree.tuple2 (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.tuple2 ModelTree.int ModelTree.int) put value
+
+
+tree_Replay_Types_Place put value =
+    case value of
+        Replay.Types.CallAt _ ->
+            ModelTree.variant "CallAt" 1 (args_Replay_Types_Place put value) [] (ModelTree.unchanged put value)
+
+        Replay.Types.InnerCall _ _ ->
+            ModelTree.variant "InnerCall" 2 (args_Replay_Types_Place put value) [] (ModelTree.unchanged put value)
+
+
+args_Replay_Types_Place put value i =
+    case value of
+        Replay.Types.CallAt a0 ->
+            tree_Replay_Types_Key (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.CallAt new))) a0
+
+        Replay.Types.InnerCall a0 a1 ->
+            case i of
+                0 ->
+                    tree_Replay_Types_Key (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.InnerCall new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.InnerCall a0 new))) a1
+
+
+tree_Replay_Types_UiId put value =
+    case value of
+        Replay.Types.MsgsViewport ->
+            ModelTree.variant "MsgsViewport" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.MsgButton _ ->
+            ModelTree.variant "MsgButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.ShowRoutineCheckbox ->
+            ModelTree.variant "ShowRoutineCheckbox" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.RecordButton ->
+            ModelTree.variant "RecordButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.DetailsViewport ->
+            ModelTree.variant "DetailsViewport" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.ValueButton _ ->
+            ModelTree.variant "ValueButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.StepButton ->
+            ModelTree.variant "StepButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.StopSteppingButton ->
+            ModelTree.variant "StopSteppingButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LevelButton _ ->
+            ModelTree.variant "LevelButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.PlaceButton _ ->
+            ModelTree.variant "PlaceButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LineButton _ ->
+            ModelTree.variant "LineButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+
+args_Replay_Types_UiId put value i =
+    case value of
+        Replay.Types.MsgsViewport ->
+            ModelTree.noChild i
+
+        Replay.Types.MsgButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.MsgButton new))) a0
+
+        Replay.Types.ShowRoutineCheckbox ->
+            ModelTree.noChild i
+
+        Replay.Types.RecordButton ->
+            ModelTree.noChild i
+
+        Replay.Types.DetailsViewport ->
+            ModelTree.noChild i
+
+        Replay.Types.ValueButton a0 ->
+            ModelTree.list ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.ValueButton new))) a0
+
+        Replay.Types.StepButton ->
+            ModelTree.noChild i
+
+        Replay.Types.StopSteppingButton ->
+            ModelTree.noChild i
+
+        Replay.Types.LevelButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.LevelButton new))) a0
+
+        Replay.Types.PlaceButton a0 ->
+            tree_Replay_Types_Place (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.PlaceButton new))) a0
+
+        Replay.Types.LineButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.LineButton new))) a0
+
+
+names_Replay_Types_UiId =
+    [ "MsgsViewport"
+    , "ShowRoutineCheckbox"
+    , "RecordButton"
+    , "DetailsViewport"
+    , "StepButton"
+    , "StopSteppingButton"
+    ]
+
+
+choose_Replay_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Replay.Types.MsgsViewport
+
+        1 ->
+            ModelTree.apply put Replay.Types.ShowRoutineCheckbox
+
+        2 ->
+            ModelTree.apply put Replay.Types.RecordButton
+
+        3 ->
+            ModelTree.apply put Replay.Types.DetailsViewport
+
+        4 ->
+            ModelTree.apply put Replay.Types.StepButton
+
+        _ ->
+            ModelTree.apply put Replay.Types.StopSteppingButton
+
+
 tree_SavedPictures_Model put value =
     ModelTree.record [ "saves", "count" ] (field_SavedPictures_Model put value)
 
@@ -13513,6 +13678,9 @@ tree_UiId_App put value =
         UiId.AtChatApp ->
             ModelTree.variant "AtChatApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.ReplayApp ->
+            ModelTree.variant "ReplayApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -13546,6 +13714,7 @@ names_UiId_App =
     , "SpreadsheetApp"
     , "SyncthingApp"
     , "AtChatApp"
+    , "ReplayApp"
     ]
 
 
@@ -13641,8 +13810,11 @@ choose_UiId_App put i =
         29 ->
             ModelTree.apply put UiId.SyncthingApp
 
-        _ ->
+        30 ->
             ModelTree.apply put UiId.AtChatApp
+
+        _ ->
+            ModelTree.apply put UiId.ReplayApp
 
 
 tree_UiId_UiId put value =
@@ -13775,6 +13947,9 @@ tree_UiId_UiId put value =
 
         UiId.AtChat _ ->
             ModelTree.variant "AtChat" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.Replay _ ->
+            ModelTree.variant "Replay" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.SaveablePicture _ ->
             ModelTree.variant "SaveablePicture" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -13931,6 +14106,9 @@ args_UiId_UiId put value i =
 
         UiId.AtChat a0 ->
             tree_AtChat_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.AtChat new))) a0
+
+        UiId.Replay a0 ->
+            tree_Replay_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Replay new))) a0
 
         UiId.SaveablePicture a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.SaveablePicture new))) a0

@@ -10,8 +10,9 @@ that import it are checked against.
 This folder runs the same code in node, for `make`:
 
     make test-typecheck      check every module in elm/src (eco compiles them all, so this
-                             must find no problem) and that PackageInterfaces.elm is current
+                             must find no problem) and that PackageInterfaces.elm and PackageSources.elm are current
     make package-interfaces  write elm/src/Generated/PackageInterfaces.elm again
+                             (and PackageSources.elm, which the Replay app's interpreter runs)
 
 Elm OS has the source of its own modules (SourceCode.elm) but not of the packages it uses,
 so their interfaces are checked here and kept in elm/src/Generated/PackageInterfaces.elm

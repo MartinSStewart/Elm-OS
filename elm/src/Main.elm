@@ -823,7 +823,7 @@ remember msg before after =
         let
             kept : Model -> Model
             kept model =
-                { model | msgHistory = MsgHistory.empty, lazyCache = Ui.noLazyCache }
+                { model | msgHistory = MsgHistory.empty, lazyCache = Ui.noLazyCache, replay = Replay.init }
 
             keptBefore : Model
             keptBefore =
@@ -845,6 +845,9 @@ remember msg before after =
                     _ ->
                         ""
             , changes = \() -> modelChanges keptBefore keptAfter
+            , updateMsg = Inspect.Lazy (\() -> inspectMsg msg)
+            , before = Inspect.Lazy (\() -> inspectModel keptBefore)
+            , after = Inspect.Lazy (\() -> inspectModel keptAfter)
             }
             after.msgHistory
 
@@ -856,6 +859,13 @@ remember msg before after =
 -}
 inspectMsg : Msg -> Inspect.Value
 inspectMsg =
+    Inspect.byWire
+
+
+{-| Written by tools/wire.
+-}
+inspectModel : Model -> Inspect.Value
+inspectModel =
     Inspect.byWire
 
 
@@ -8454,13 +8464,18 @@ draw msg beforeDraw =
                                 beforeDraw.uiState
                                 beforeDraw.code
                                 beforeDraw.typeCheck
+
+                        -- The Replay app's interpreter goes further here for the same reason.
+                        stepped : Model
+                        stepped =
+                            { beforeDraw | replay = Replay.frame beforeDraw.msgHistory beforeDraw.replay }
                     in
                     ( case TypeCheck.toSave checked of
                         Just ( saved, cache ) ->
-                            { beforeDraw | typeCheck = cache, typeCheckSaved = saved }
+                            { stepped | typeCheck = cache, typeCheckSaved = saved }
 
                         Nothing ->
-                            { beforeDraw | typeCheck = checked }
+                            { stepped | typeCheck = checked }
                     , List.map (\( id, job ) -> Async.run (asyncRequestIdToString (TypeCheckJob id)) job) jobs
                     )
 
