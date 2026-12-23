@@ -8,6 +8,7 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 
 -}
 
+import AppList
 import AsciiCollab
 import AsciiCollab.Types
 import AtChat
@@ -111,6 +112,58 @@ field_About_Types_SystemInfo put value i =
 
         _ ->
             ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "at", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "why", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | why = x1 })) value1.why ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | restarts = x })) value.restarts
+
+
+tree_AppList_Chooser put value =
+    case value of
+        AppList.NotChoosing ->
+            ModelTree.variant "NotChoosing" 0 (args_AppList_Chooser put value) names_AppList_Chooser (choose_AppList_Chooser put)
+
+        AppList.Choosing ->
+            ModelTree.variant "Choosing" 0 (args_AppList_Chooser put value) names_AppList_Chooser (choose_AppList_Chooser put)
+
+        AppList.Refused _ ->
+            ModelTree.variant "Refused" 1 (args_AppList_Chooser put value) names_AppList_Chooser (choose_AppList_Chooser put)
+
+
+args_AppList_Chooser put value i =
+    case value of
+        AppList.NotChoosing ->
+            ModelTree.noChild i
+
+        AppList.Choosing ->
+            ModelTree.noChild i
+
+        AppList.Refused a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AppList.Refused new))) a0
+
+
+names_AppList_Chooser =
+    [ "NotChoosing"
+    , "Choosing"
+    ]
+
+
+choose_AppList_Chooser put i =
+    case i of
+        0 ->
+            ModelTree.apply put AppList.NotChoosing
+
+        _ ->
+            ModelTree.apply put AppList.Choosing
+
+
+tree_AppList_Shortcut put value =
+    ModelTree.record [ "code", "chooser" ] (field_AppList_Shortcut put value)
+
+
+field_AppList_Shortcut put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | code = x })) value.code
+
+        _ ->
+            tree_AppList_Chooser (ModelTree.Put (\x -> ModelTree.apply put { value | chooser = x })) value.chooser
 
 
 tree_AsciiCollab_Connection put value =
@@ -8872,7 +8925,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -9088,39 +9141,42 @@ field_Main_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
 
         70 ->
-            tree_Chess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | chess = x })) value.chess
+            tree_AppList_Shortcut (ModelTree.Put (\x -> ModelTree.apply put { value | appListShortcut = x })) value.appListShortcut
 
         71 ->
-            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
+            tree_Chess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | chess = x })) value.chess
 
         72 ->
-            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
+            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
 
         73 ->
-            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
+            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
 
         74 ->
-            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
+            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
 
         75 ->
-            tree_WorldMap_Model (ModelTree.Put (\x -> ModelTree.apply put { value | worldMap = x })) value.worldMap
+            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
 
         76 ->
-            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
+            tree_WorldMap_Model (ModelTree.Put (\x -> ModelTree.apply put { value | worldMap = x })) value.worldMap
 
         77 ->
-            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
+            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
 
         78 ->
-            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
+            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
 
         79 ->
-            tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
+            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
 
         80 ->
-            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
+            tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
 
         81 ->
+            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
+
+        82 ->
             tree_Replay_Model (ModelTree.Put (\x -> ModelTree.apply put { value | replay = x })) value.replay
 
         _ ->
@@ -13972,6 +14028,9 @@ tree_UiId_UiId put value =
         UiId.AppListStart _ ->
             ModelTree.variant "AppListStart" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.AppListChooseKey ->
+            ModelTree.variant "AppListChooseKey" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.AppListText ->
             ModelTree.variant "AppListText" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -14131,6 +14190,9 @@ args_UiId_UiId put value i =
         UiId.AppListStart a0 ->
             tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.AppListStart new))) a0
 
+        UiId.AppListChooseKey ->
+            ModelTree.noChild i
+
         UiId.AppListText ->
             ModelTree.noChild i
 
@@ -14148,6 +14210,7 @@ names_UiId_UiId =
     , "TestSoundButton"
     , "PictureZoomOverlay"
     , "AppListOverlay"
+    , "AppListChooseKey"
     , "AppListText"
     ]
 
@@ -14189,6 +14252,9 @@ choose_UiId_UiId put i =
 
         11 ->
             ModelTree.apply put UiId.AppListOverlay
+
+        12 ->
+            ModelTree.apply put UiId.AppListChooseKey
 
         _ ->
             ModelTree.apply put UiId.AppListText

@@ -611,6 +611,9 @@ type alias Model =
     -- How the data disk is (the host says): low on space, or not written to.
     , storage : HostMessage.StorageState
     , showAppList : Bool
+
+    -- The key that opens the app list, besides the left Windows key.
+    , appListShortcut : AppList.Shortcut
     , chess : Chess.Model
     , bluesky : Bluesky.Model
     , blogs : Blogs.Model
@@ -771,6 +774,7 @@ init =
     , memoryLow = False
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     , showAppList = True
+    , appListShortcut = AppList.shortcutInit
     , chess = Chess.init
     , bluesky = Bluesky.init
     , blogs = Blogs.init
@@ -2572,14 +2576,22 @@ step event unnoted =
                     else
                         model
             in
-            if key == Keyboard.Windows && down && not repeat then
-                ( if model2.showAppList then
-                    { model2 | showAppList = False }
+            if choosingAppListKey model2 && down && not (isModifier code) then
+                if repeat then
+                    ( model2, [] )
 
-                  else
-                    { model2 | showAppList = True } |> setAppListText ""
-                , []
-                )
+                else
+                    ( chooseAppListKey code model2, [] )
+
+            else if AppList.opens code model2.appListShortcut && down then
+                if repeat then
+                    ( model2, [] )
+
+                else if model2.showAppList then
+                    ( { model2 | showAppList = False }, [] )
+
+                else
+                    ( { model2 | showAppList = True } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
 
             else if key == Keyboard.PrintScreen then
                 if repeat then
@@ -3164,6 +3176,18 @@ click model id =
         UiId.AppListText ->
             ( model, [] )
 
+        UiId.AppListChooseKey ->
+            ( setAppListChooser
+                (if choosingAppListKey model then
+                    AppList.NotChoosing
+
+                 else
+                    AppList.Choosing
+                )
+                model
+            , []
+            )
+
         UiId.AppListStart app ->
             let
                 display =
@@ -3332,6 +3356,9 @@ elementChanged elementEvent id model =
             ( model, [] )
 
         UiId.AppListText ->
+            ( model, [] )
+
+        UiId.AppListChooseKey ->
             ( model, [] )
 
         UiId.AppListStart _ ->
@@ -3595,6 +3622,9 @@ appOf id =
             Nothing
 
         UiId.AppListText ->
+            Nothing
+
+        UiId.AppListChooseKey ->
             Nothing
 
         UiId.AppListStart _ ->
@@ -4994,6 +5024,9 @@ dragSelect focus mouse position model =
         UiId.AppListText ->
             model
 
+        UiId.AppListChooseKey ->
+            model
+
         UiId.AppListStart _ ->
             model
 
@@ -6305,6 +6338,87 @@ appListKey key model =
 
 {-| What is typed in the app list, to find an app.
 -}
+isModifier : Int -> Bool
+isModifier code =
+    Keyboard.isShift code || Keyboard.isCtrl code || Keyboard.isAlt code || Keyboard.isCapsLock code
+
+
+choosingAppListKey : Model -> Bool
+choosingAppListKey model =
+    model.showAppList
+        && (case model.appListShortcut.chooser of
+                AppList.NotChoosing ->
+                    False
+
+                AppList.Choosing ->
+                    True
+
+                AppList.Refused _ ->
+                    True
+           )
+
+
+setAppListChooser : AppList.Chooser -> Model -> Model
+setAppListChooser chooser model =
+    let
+        shortcut : AppList.Shortcut
+        shortcut =
+            model.appListShortcut
+    in
+    { model | appListShortcut = { shortcut | chooser = chooser } }
+
+
+chooseAppListKey : Int -> Model -> Model
+chooseAppListKey code model =
+    case AppList.choose code of
+        AppList.Chosen chosen ->
+            { model | appListShortcut = { code = chosen, chooser = AppList.NotChoosing } }
+
+        AppList.Cancelled ->
+            setAppListChooser AppList.NotChoosing model
+
+        AppList.NotUsable reason ->
+            setAppListChooser (AppList.Refused reason) model
+
+
+{-| Which key opens the app list, and the button to choose another.
+-}
+appListKeyChooser : AppList.Shortcut -> Ui.Element UiId
+appListKeyChooser shortcut =
+    let
+        status : Ui.Element UiId
+        status =
+            case shortcut.chooser of
+                AppList.NotChoosing ->
+                    Ui.colorText Color.dimTextColor ("This list opens with: " ++ AppList.keyName shortcut.code)
+
+                AppList.Choosing ->
+                    Ui.bigText "Press the key to open this list with (Escape cancels)"
+
+                AppList.Refused reason ->
+                    Ui.colorText Color.errorColor ("That key " ++ reason ++ ". Press another (Escape cancels)")
+    in
+    Ui.row
+        12
+        [ Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } status
+        , Ui.elWithId
+            UiId.AppListChooseKey
+            { pad = Ui.padXY 12 4, style = Ui.defaultElBorderAndFill }
+            (Ui.text
+                (case shortcut.chooser of
+                    AppList.NotChoosing ->
+                        "Change key"
+
+                    AppList.Choosing ->
+                        "Cancel"
+
+                    AppList.Refused _ ->
+                        "Cancel"
+                )
+            )
+        ]
+
+
 appListText : Model -> String
 appListText model =
     (Ui.getTextInput UiId.AppListText model.uiState).current.text
@@ -9001,6 +9115,7 @@ appOpenList display model width =
         |> (\state -> row state.currentRow :: state.rows |> List.reverse)
         |> (::) (Ui.centerX width hint)
         |> (::) (Ui.centerX width typedLine)
+        |> (\items -> items ++ [ Ui.centerX width (appListKeyChooser model.appListShortcut) ])
         |> Ui.column 4
 
 
