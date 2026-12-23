@@ -41,7 +41,7 @@ type alias Job =
 {-| What the check found: the text's `textHash` (so an answer can be told apart from one
 for another text), the module's interface (encoded; empty when it has problems), the
 modules it imports, the type aliases of records it has, its problems, and with `fields` the annotations and the fields. `collected` is what the code rules need to know
-about the module (Rules.Run.collect; empty when it has problems).
+about the module (`Nothing` when it has problems).
 -}
 type alias Checked =
     { hash : Int
@@ -51,7 +51,7 @@ type alias Checked =
     , problems : List Problem
     , inferred : Dict String Code.Annotate.Inferred
     , fields : List Compiler.Checker.FieldSite
-    , collected : Bytes
+    , collected : Maybe Rules.Run.Collected
     }
 
 
@@ -163,10 +163,10 @@ toChecked job checked toTree =
             []
     , collected =
         if List.isEmpty checked.result.problems then
-            toTree checked |> Maybe.map Rules.Run.collect |> Maybe.withDefault empty
+            toTree checked |> Maybe.map Rules.Run.collect
 
         else
-            empty
+            Nothing
     }
 
 
@@ -180,7 +180,7 @@ the module `shown`, with its text and the interfaces of the modules it imports a
 or in all of them.
 -}
 type alias RulesJob =
-    { collected : List ( String, Bytes )
+    { collected : List ( String, Rules.Run.Collected )
     , shown : Maybe { module_ : String, text : String, imports : List ( String, Bytes ) }
     }
 

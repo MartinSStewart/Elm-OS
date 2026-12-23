@@ -1,7 +1,6 @@
 module TypeCheck exposing
     ( Check
     , Problem
-    , RulesCheck(..)
     , Search
     , Shown
     , TypeCheckCache
@@ -42,12 +41,11 @@ thrown away, and sent again.
 The cache itself isn't saved with the Model (tools/wire saves it as empty), so the jobs
 are started from Main's `draw` (`frame`), which isn't run again when the Model is restored
 from the log, and not in `update`: a restart starts them again by itself. The answers come
-in `update`, and are taken only for jobs this cache is waiting for. What it found is saved instead, as Bytes in the Model
-(`toSave`, `restore`): each module's interface in the checker's own encoding (as in
+in `update`, and are taken only for jobs this cache is waiting for. What it found is saved instead (TypeCheck.Saved, `toSave`, `restore`):
+each module's interface in the checker's own encoding (as in
 Generated/PackageInterfaces.elm) with a hash of the text it was checked from, so a
-restart or a switch to another build doesn't check everything again, and a change to
-the checker doesn't change the Model's types. Saved by another Elm OS commit (or another
-`TypeCheck.Saved.version`), or unreadable, it is ignored, and the checks start from what
+restart doesn't check everything again, and what the code rules collected from it. Saved by
+another Elm OS commit (or another `TypeCheck.Saved.version`), it is ignored, and the checks start from what
 the build came with (CheckedCode.elm): every module, checked when it was built.
 
 A check waits for the text to stay the same for `pause`. Once the module shown was checked and had
@@ -65,8 +63,6 @@ a build, `buildFrame` checks every module the same way, and `buildVerdict` says 
 import Array exposing (Array)
 import BuildInfo
 import Bytes exposing (Bytes)
-import Bytes.Decode
-import Bytes.Encode
 import Code.Annotate
 import Code.Fields
 import Code.Index
@@ -76,11 +72,14 @@ import Compiler.Parse.Module
 import Dict exposing (Dict)
 import Formatter
 import LargeData exposing (LargeData)
+import Rules.Project
 import Rules.Run
 import Set exposing (Set)
 import TypeCheck.Changes
 import TypeCheck.Run
 import TypeCheck.Saved
+import Wire
+import WireCodecs
 import Workers
 
 
@@ -108,8 +107,8 @@ type alias Data =
     , results : Dict String Check
     , working : Maybe { done : Int, total : Int }
 
-    -- Whether there is more to save than was (`toSave`), and whether the saved Bytes
-    -- were read (`restore`).
+    -- Whether there is more to save than was (`toSave`), and whether what was
+    -- saved was read (`restore`).
     , unsaved : Bool
     , restored : Bool
 
@@ -137,7 +136,7 @@ type alias Sound =
     { source : TypeCheck.Changes.Source
     , importStamps : List ( String, Int )
     , fields : List Compiler.Checker.FieldSite
-    , collected : Bytes
+    , collected : Rules.Run.Collected
     }
 
 
@@ -229,9 +228,9 @@ type alias Entry =
     -- The text's `textHash`, for `toSave`.
     , hash : Int
 
-    -- What the code rules need to know about it (empty when it has problems), and its
-    -- problems.
-    , collected : Bytes
+    -- What the code rules need to know about it (`Nothing` when it has problems),
+    -- and its problems.
+    , collected : Maybe Rules.Run.Collected
     , problems : List Problem
     }
 
@@ -277,17 +276,8 @@ type alias Check =
     , problems : List Problem
     , inferred : Dict String Code.Annotate.Inferred
     , fields : Maybe (List Compiler.Checker.FieldSite)
-    , rules : RulesCheck
+    , rules : TypeCheck.Saved.RulesCheck
     }
-
-
-{-| How far the code rules are with a module that has no other problems: what they collected
-from it, to find its errors with, or done, with its text with those fixed that can be. The
-errors are then among its problems.
--}
-type RulesCheck
-    = RulesWaiting Bytes
-    | RulesDone (Maybe String)
 
 
 {-| How long the text must stay the same before it is checked, in milliseconds.
@@ -313,10 +303,10 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
                 Just result ->
                     if result.revision == shown.revision then
                         case result.rules of
-                            RulesDone _ ->
+                            TypeCheck.Saved.RulesDone _ ->
                                 ( cache, [] )
 
-                            RulesWaiting collected ->
+                            TypeCheck.Saved.RulesWaiting collected ->
                                 if List.any (\pending -> pending.purpose == ShownRules shown.revision && pending.module_ == shown.module_) (Dict.values data.inFlight) then
                                     ( cache, [] )
 
@@ -332,17 +322,17 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
 
 {-| The job that finds the code rules' errors in the module shown, whose types are checked.
 -}
-sendShownRules : (String -> Maybe String) -> Shown -> Bytes -> Data -> ( TypeCheckCache, List ( String, Workers.Job ) )
+sendShownRules : (String -> Maybe String) -> Shown -> Rules.Run.Collected -> Data -> ( TypeCheckCache, List ( String, Workers.Job ) )
 sendShownRules sourceText shown collected data =
     let
         text : String
         text =
             Formatter.flat (shown.text ())
 
-        collectedFrom : List ( String, Bytes )
+        collectedFrom : List ( String, Rules.Run.Collected )
         collectedFrom =
             dependencies (textOrGenerated sourceText) shown.module_ text
-                |> List.filterMap (\name -> Dict.get name data.modules |> Maybe.map (\entry -> ( name, entry.collected )))
+                |> List.filterMap (\name -> Dict.get name data.modules |> Maybe.andThen .collected |> Maybe.map (Tuple.pair name))
     in
     sendRules { module_ = shown.module_, text = text, purpose = ShownRules shown.revision }
         { collected = ( shown.module_, collected ) :: collectedFrom
@@ -401,7 +391,7 @@ typesFrame elapsed moduleText shown data =
                 ( TypeCheckCache
                     { prepared
                         | working = Nothing
-                        , results = Dict.insert shown.module_ { revision = shown.revision, problems = List.map (brokenImport (text ())) broken, inferred = Dict.empty, fields = Just [], rules = RulesDone Nothing } prepared.results
+                        , results = Dict.insert shown.module_ { revision = shown.revision, problems = List.map (brokenImport (text ())) broken, inferred = Dict.empty, fields = Just [], rules = TypeCheck.Saved.RulesDone Nothing } prepared.results
                         , unsaved = True
                     }
                 , jobs
@@ -653,22 +643,25 @@ before in the others is still right.
 shownAnswer : Pending -> ShownCheck -> TypeCheck.Run.Checked -> Data -> Data
 shownAnswer pending shown checked data =
     let
-        found : { fields : List Compiler.Checker.FieldSite, collected : Bytes }
+        found : { fields : List Compiler.Checker.FieldSite, collected : Maybe Rules.Run.Collected }
         found =
             case shown.changed of
                 Just { names, since } ->
                     { fields = List.filterMap (movedSite (TypeCheck.Changes.movedLine names since.source shown.source)) since.fields ++ checked.fields
                     , collected =
-                        Rules.Run.checkedAgain (TypeCheck.Changes.moved since.source shown.source) checked.collected since.collected
-                            |> Maybe.withDefault TypeCheck.Run.empty
+                        Maybe.map (\changed -> Rules.Project.checkedAgain (TypeCheck.Changes.moved since.source shown.source) changed since.collected) checked.collected
                     }
 
                 Nothing ->
                     { fields = checked.fields, collected = checked.collected }
 
-        isSound : Bool
-        isSound =
-            List.isEmpty checked.problems && Bytes.width found.collected > 0
+        sound : Maybe Rules.Run.Collected
+        sound =
+            if List.isEmpty checked.problems then
+                found.collected
+
+            else
+                Nothing
     in
     { data
         | results =
@@ -678,21 +671,23 @@ shownAnswer pending shown checked data =
                 , inferred = checked.inferred
                 , fields = Just found.fields
                 , rules =
-                    if isSound then
-                        RulesWaiting found.collected
+                    case sound of
+                        Just collected ->
+                            TypeCheck.Saved.RulesWaiting collected
 
-                    else
-                        RulesDone Nothing
+                        Nothing ->
+                            TypeCheck.Saved.RulesDone Nothing
                 }
                 data.results
         , sound =
-            if isSound then
-                Dict.insert pending.module_
-                    { source = shown.source, importStamps = pending.importStamps, fields = found.fields, collected = found.collected }
-                    data.sound
+            case sound of
+                Just collected ->
+                    Dict.insert pending.module_
+                        { source = shown.source, importStamps = pending.importStamps, fields = found.fields, collected = collected }
+                        data.sound
 
-            else
-                data.sound
+                Nothing ->
+                    data.sound
         , unsaved = True
     }
 
@@ -817,7 +812,7 @@ answer isCurrent id result ((TypeCheckCache data) as cache) =
                                             , hash = TypeCheck.Run.textHash pending.text
                                             , interface = TypeCheck.Run.empty
                                             , aliases = []
-                                            , collected = TypeCheck.Run.empty
+                                            , collected = Nothing
                                             , problems = [ failed why ]
                                             }
                                             data.modules
@@ -827,7 +822,7 @@ answer isCurrent id result ((TypeCheckCache data) as cache) =
                         ShownModule { revision } ->
                             TypeCheckCache
                                 { answered
-                                    | results = Dict.insert pending.module_ { revision = revision, problems = [ failed why ], inferred = Dict.empty, fields = Just [], rules = RulesDone Nothing } data.results
+                                    | results = Dict.insert pending.module_ { revision = revision, problems = [ failed why ], inferred = Dict.empty, fields = Just [], rules = TypeCheck.Saved.RulesDone Nothing } data.results
                                 }
 
                         Searching target ->
@@ -879,17 +874,17 @@ rulesAnswer id result ((TypeCheckCache data) as cache) =
                     case Dict.get pending.module_ data.results of
                         Just shown ->
                             case ( shown.revision == revision, shown.rules ) of
-                                ( True, RulesWaiting _ ) ->
+                                ( True, TypeCheck.Saved.RulesWaiting _ ) ->
                                     TypeCheckCache
                                         { answered
                                             | results =
                                                 Dict.insert pending.module_
-                                                    { shown | problems = List.map Tuple.second found.problems, rules = RulesDone found.fixed }
+                                                    { shown | problems = List.map Tuple.second found.problems, rules = TypeCheck.Saved.RulesDone found.fixed }
                                                     data.results
                                             , unsaved = True
                                         }
 
-                                ( True, RulesDone _ ) ->
+                                ( True, TypeCheck.Saved.RulesDone _ ) ->
                                     TypeCheckCache answered
 
                                 ( False, _ ) ->
@@ -1005,14 +1000,14 @@ buildStep moduleText modules build data =
             )
 
         ( prepared, jobs, Ready ) ->
-            case List.filter (\( _, entry ) -> Bytes.width entry.collected == 0) (checkedModules prepared) of
+            case List.filter (\( _, entry ) -> entry.collected == Nothing) (checkedModules prepared) of
                 [] ->
                     if List.any (\pending -> pending.purpose == BuildRules build.tree (stampsOf prepared)) (Dict.values prepared.inFlight) then
                         ( TypeCheckCache prepared, jobs )
 
                     else
                         sendRules { module_ = "", text = "", purpose = BuildRules build.tree (stampsOf prepared) }
-                            { collected = checkedModules prepared |> List.map (Tuple.mapSecond .collected), shown = Nothing }
+                            { collected = checkedModules prepared |> List.filterMap (\( name, entry ) -> Maybe.map (Tuple.pair name) entry.collected), shown = Nothing }
                             { prepared | build = Just { build | progress = { done = List.length modules, total = List.length modules }, found = Nothing } }
                             |> Tuple.mapBoth TypeCheckCache (\rulesJobs -> jobs ++ rulesJobs)
 
@@ -1098,10 +1093,10 @@ isChecked module_ revision cache =
     case latest module_ cache of
         Just found ->
             case found.rules of
-                RulesDone _ ->
+                TypeCheck.Saved.RulesDone _ ->
                     found.revision == revision
 
-                RulesWaiting _ ->
+                TypeCheck.Saved.RulesWaiting _ ->
                     found.revision == revision
 
         Nothing ->
@@ -1186,22 +1181,23 @@ brokenImport text imported =
 
 {-| What the checks found, to keep in the Model, when there is more than last time: the
 modules' interfaces and the last check of each module shown. Cheap: each interface was
-encoded, and its text hashed, when it was checked.
+encoded, and its text hashed, when it was checked, and nothing is copied.
 -}
-toSave : TypeCheckCache -> Maybe ( Bytes, TypeCheckCache )
+toSave : TypeCheckCache -> Maybe ( TypeCheck.Saved.Saved, TypeCheckCache )
 toSave (TypeCheckCache data) =
     if data.unsaved then
         Just
-            ( Bytes.Encode.encode
-                (Bytes.Encode.sequence
-                    [ TypeCheck.Saved.encodeString BuildInfo.commit
-                    , TypeCheck.Saved.encodeModules
-                        { stamps = data.stamps
-                        , modules = Dict.toList data.modules |> List.map (Tuple.mapSecond savedModule)
-                        }
-                    , TypeCheck.Saved.encodeList encodeResult (Dict.toList data.results)
-                    ]
-                )
+            ( { commit = BuildInfo.commit
+              , modules =
+                    { version = TypeCheck.Saved.version
+                    , stamps = data.stamps
+                    , modules = Dict.map (\_ entry -> savedModule entry) data.modules
+                    }
+              , results =
+                    Dict.map
+                        (\_ checked -> { revision = checked.revision, problems = checked.problems, inferred = checked.inferred, rules = checked.rules })
+                        data.results
+              }
             , TypeCheckCache { data | unsaved = False }
             )
 
@@ -1222,71 +1218,72 @@ savedModule entry =
     }
 
 
-encodeResult : ( String, Check ) -> Bytes.Encode.Encoder
-encodeResult ( name, checked ) =
-    Bytes.Encode.sequence
-        [ TypeCheck.Saved.encodeString name
-        , TypeCheck.Saved.encodeInt checked.revision
-        , TypeCheck.Saved.encodeList TypeCheck.Saved.encodeProblem checked.problems
-        , TypeCheck.Saved.encodeList encodeInferred (Dict.toList checked.inferred)
-        , case checked.rules of
-            RulesDone Nothing ->
-                TypeCheck.Saved.encodeInt 0
-
-            RulesDone (Just fixed) ->
-                Bytes.Encode.sequence [ TypeCheck.Saved.encodeInt 1, TypeCheck.Saved.encodeString fixed ]
-
-            RulesWaiting collected ->
-                Bytes.Encode.sequence [ TypeCheck.Saved.encodeInt 2, TypeCheck.Saved.encodeBytes collected ]
-        ]
-
-
-encodeInferred : ( String, Code.Annotate.Inferred ) -> Bytes.Encode.Encoder
-encodeInferred ( name, found ) =
-    Bytes.Encode.sequence
-        [ TypeCheck.Saved.encodeString name
-        , TypeCheck.Saved.encodeInt found.line
-        , TypeCheck.Saved.encodeString found.annotation
-        , TypeCheck.Saved.encodeList TypeCheck.Saved.encodeString found.imports
-        , TypeCheck.Saved.encodeInt found.importLine
-        ]
-
-
 {-| Starts from what `toSave` saved (once, on a cache no check has used yet), or without that
 from what the build came with (`shipped`): each module whose text (`moduleText`) is still the one
 it was checked from needs no check.
 -}
-restore : { moduleText : String -> Maybe String, saved : Bytes, shipped : Maybe (LargeData Bytes) } -> TypeCheckCache -> TypeCheckCache
+restore : { moduleText : String -> Maybe String, saved : Maybe TypeCheck.Saved.Saved, shipped : Maybe (LargeData Bytes) } -> TypeCheckCache -> TypeCheckCache
 restore { moduleText, saved, shipped } ((TypeCheckCache data) as cache) =
     if data.restored then
         cache
 
     else
         let
-            found : TypeCheck.Saved.Modules
+            fromSaved : Maybe TypeCheck.Saved.Saved
+            fromSaved =
+                Maybe.andThen
+                    (\before ->
+                        if before.commit == BuildInfo.commit && before.modules.version == TypeCheck.Saved.version then
+                            Just before
+
+                        else
+                            Nothing
+                    )
+                    saved
+
+            fromBuild : () -> Maybe TypeCheck.Saved.Modules
+            fromBuild () =
+                Maybe.andThen (\checked -> Wire.fromBytes WireCodecs.decodeCheckedModules (LargeData.get checked)) shipped
+                    |> Maybe.andThen
+                        (\checked ->
+                            if checked.version == TypeCheck.Saved.version then
+                                Just checked
+
+                            else
+                                Nothing
+                        )
+
+            found : { stamps : Int, modules : Dict String TypeCheck.Saved.Module }
             found =
                 case fromSaved of
                     Just { modules } ->
-                        modules
+                        { stamps = modules.stamps, modules = modules.modules }
 
                     Nothing ->
-                        shipped
-                            |> Maybe.andThen (\checked -> Bytes.Decode.decode TypeCheck.Saved.decodeModules (LargeData.get checked))
-                            |> Maybe.withDefault { stamps = 0, modules = [] }
+                        case fromBuild () of
+                            Just modules ->
+                                { stamps = modules.stamps, modules = modules.modules }
 
-            fromSaved : Maybe { modules : TypeCheck.Saved.Modules, results : List ( String, Check ) }
-            fromSaved =
-                Bytes.Decode.decode decodeSaved saved
+                            Nothing ->
+                                { stamps = 0, modules = Dict.empty }
         in
         TypeCheckCache
             { data
                 | restored = True
                 , stamps = found.stamps
-                , results = Maybe.map .results fromSaved |> Maybe.withDefault [] |> Dict.fromList
+                , results =
+                    case fromSaved of
+                        Just { results } ->
+                            Dict.map
+                                (\_ checked -> { revision = checked.revision, problems = checked.problems, inferred = checked.inferred, fields = Nothing, rules = checked.rules })
+                                results
+
+                        Nothing ->
+                            Dict.empty
                 , modules =
                     List.filterMap
                         (\( name, entry ) -> textOrGenerated moduleText name |> Maybe.map (\text -> ( name, restoredEntry text entry )))
-                        found.modules
+                        (Dict.toList found.modules)
                         |> Dict.fromList
             }
 
@@ -1310,61 +1307,6 @@ restoredEntry text entry =
     , collected = entry.collected
     , problems = entry.problems
     }
-
-
-decodeSaved : Bytes.Decode.Decoder { modules : TypeCheck.Saved.Modules, results : List ( String, Check ) }
-decodeSaved =
-    TypeCheck.Saved.decodeString
-        |> Bytes.Decode.andThen
-            (\commit ->
-                if commit == BuildInfo.commit then
-                    Bytes.Decode.map2 (\modules results -> { modules = modules, results = results })
-                        TypeCheck.Saved.decodeModules
-                        (TypeCheck.Saved.decodeList decodeResult)
-
-                else
-                    Bytes.Decode.fail
-            )
-
-
-decodeResult : Bytes.Decode.Decoder ( String, Check )
-decodeResult =
-    Bytes.Decode.map5 (\name revision problems inferred rules -> ( name, { revision = revision, problems = problems, inferred = Dict.fromList inferred, fields = Nothing, rules = rules } ))
-        TypeCheck.Saved.decodeString
-        TypeCheck.Saved.decodeInt
-        (TypeCheck.Saved.decodeList TypeCheck.Saved.decodeProblem)
-        (TypeCheck.Saved.decodeList decodeInferred)
-        decodeRulesCheck
-
-
-decodeInferred : Bytes.Decode.Decoder ( String, Code.Annotate.Inferred )
-decodeInferred =
-    Bytes.Decode.map5 (\name line annotation imports importLine -> ( name, { line = line, annotation = annotation, imports = imports, importLine = importLine } ))
-        TypeCheck.Saved.decodeString
-        TypeCheck.Saved.decodeInt
-        TypeCheck.Saved.decodeString
-        (TypeCheck.Saved.decodeList TypeCheck.Saved.decodeString)
-        TypeCheck.Saved.decodeInt
-
-
-decodeRulesCheck : Bytes.Decode.Decoder RulesCheck
-decodeRulesCheck =
-    TypeCheck.Saved.decodeInt
-        |> Bytes.Decode.andThen
-            (\kind ->
-                case kind of
-                    0 ->
-                        Bytes.Decode.succeed (RulesDone Nothing)
-
-                    1 ->
-                        Bytes.Decode.map (\fixed -> RulesDone (Just fixed)) TypeCheck.Saved.decodeString
-
-                    2 ->
-                        Bytes.Decode.map RulesWaiting TypeCheck.Saved.decodeBytes
-
-                    _ ->
-                        Bytes.Decode.fail
-            )
 
 
 

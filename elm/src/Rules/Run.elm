@@ -1,22 +1,25 @@
-module Rules.Run exposing (Found, Job, checkedAgain, collect, run)
+module Rules.Run exposing (Collected, Found, Job, collect, run)
 
 {-| The code rules, as the Code app's worker processes run them (TypeCheck.Run, Workers.elm).
 
-What the rules collected from each module is kept as Bytes by the type check (TypeCheck.elm),
-beside the module's interface. A job is given those of every module the rules need to know
+What the rules collected from each module is kept by the type check (TypeCheck.elm), beside the module's interface. A job is given those of every module the rules need to know
 about, so finding the errors takes no module's text but that of one to fix.
 
 -}
 
-import Bytes exposing (Bytes)
-import Dict exposing (Dict)
+import Dict
 import Rules.Ast
 import Rules.Check
-import Rules.Codecs
 import Rules.Config
 import Rules.Project
 import Set
-import Wire
+
+
+{-| What the rules collected from a module. It is saved in the Model, so it can't hold functions,
+and a change to its type needs a migration.
+-}
+type alias Collected =
+    Rules.Project.Collected Rules.Config.FromImports Rules.Config.FromDeclaration
 
 
 {-| `modules`: what `collect` gave for each module. The errors wanted are those in all of them,
@@ -24,7 +27,7 @@ or only those in the module `shown`, which is fixed too if it can be: its name, 
 one piece) and the interfaces its check needs.
 -}
 type alias Job =
-    { modules : List ( String, Bytes )
+    { modules : List ( String, Collected )
     , shown : Maybe { module_ : String, text : String, interfaces : Rules.Check.Interfaces }
     }
 
@@ -42,18 +45,9 @@ type alias Project =
     Rules.Project.Project Rules.Config.FromImports Rules.Config.FromDeclaration
 
 
-collect : Rules.Ast.CheckedModule -> Bytes
+collect : Rules.Ast.CheckedModule -> Collected
 collect tree =
-    Rules.Project.collect Rules.Config.rules tree |> Rules.Codecs.encodeCollected |> Wire.toBytes
-
-
-{-| `Rules.Project.checkedAgain`, of what `collect` gave: `Nothing` if either isn't that.
--}
-checkedAgain : Dict String Int -> Bytes -> Bytes -> Maybe Bytes
-checkedAgain moved changed before =
-    Maybe.map2 (\new old -> Rules.Project.checkedAgain moved new old |> Rules.Codecs.encodeCollected |> Wire.toBytes)
-        (Wire.fromBytes Rules.Codecs.decodeCollected changed)
-        (Wire.fromBytes Rules.Codecs.decodeCollected before)
+    Rules.Project.collect Rules.Config.rules tree
 
 
 run : Job -> Found
@@ -62,14 +56,7 @@ run job =
         project : Project
         project =
             List.foldl
-                (\( name, collected ) acc ->
-                    case Wire.fromBytes Rules.Codecs.decodeCollected collected of
-                        Just found ->
-                            Rules.Project.addCollected name found acc
-
-                        Nothing ->
-                            acc
-                )
+                (\( name, collected ) acc -> Rules.Project.addCollected name collected acc)
                 (Rules.Project.empty Rules.Config.rules
                     (Maybe.map .interfaces job.shown |> Maybe.withDefault Dict.empty)
                 )

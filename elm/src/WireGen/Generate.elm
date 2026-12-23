@@ -2946,7 +2946,7 @@ decodes one. So other code calls them as `WireCodecs.name` and gets Wire3.
 -}
 codecsModules : List String
 codecsModules =
-    [ "WireCodecs", "Rules.Codecs" ]
+    [ "WireCodecs" ]
 
 
 type StubKind

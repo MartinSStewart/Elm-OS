@@ -1,6 +1,5 @@
 module CodeTest exposing (annotating, checkingOut, committingPictures, history, localNavigation, moduleSearch, navigation, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
 
-import Bytes.Encode
 import Code
 import Code.Types
 import CodeEditor
@@ -770,7 +769,7 @@ annotating =
         checked =
             List.foldl
                 (\_ cache ->
-                    Code.typeCheckFrame True 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache
+                    Code.typeCheckFrame True 1000 Nothing uiState start cache
                         |> TypeCheckWorker.answerAll (\name -> SeqDict.get name start.saved)
                 )
                 TypeCheck.emptyCache

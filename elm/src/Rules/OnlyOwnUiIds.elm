@@ -31,6 +31,7 @@ import Dict exposing (Dict)
 import Rules.Ast
 import Rules.Rule
 import Set exposing (Set)
+import TypeCheck.Packages
 
 
 {-| A module that makes ids that aren't an app's, with the variants it makes.
@@ -46,7 +47,7 @@ type alias Collected =
     { apps : List String, uses : List Use }
 
 
-{-| A top level value used. `isId` is for a constructor of `UiId`, or anything else of UiId.elm
+{-| A top level value of Elm OS's used (not a package's). `isId` is for a constructor of `UiId`, or anything else of UiId.elm
 that could make one: everything but the constructors of its other types (`UiId.CodeApp`).
 -}
 type alias Use =
@@ -130,7 +131,12 @@ toUse { region, info, kind, reference } =
                     Nothing
 
                 Rules.Ast.DefinedIn home ->
-                    Just { moduleName = home, name = reference.name, isId = home == uiId, region = region }
+                    if Dict.member home TypeCheck.Packages.interfaces then
+                        -- A package can't make an id.
+                        Nothing
+
+                    else
+                        Just { moduleName = home, name = reference.name, isId = home == uiId, region = region }
 
                 Rules.Ast.ConstructorOf { moduleName, typeName } ->
                     if moduleName == uiId && typeName == uiId then

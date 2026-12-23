@@ -4,12 +4,12 @@ module TypeCheckWorker exposing (answerAll, checked, checkedBuild, searchFrame, 
 a worker process would (Workers.run), and its answer taken in.
 -}
 
-import Bytes.Encode
 import Code
 import Code.Fields
 import Effect exposing (Effect)
 import TypeCheck
 import TypeCheck.Changes
+import TypeCheck.Saved
 import Ui
 import Workers
 
@@ -69,10 +69,10 @@ checked moduleText module_ start =
             case latest of
                 Just found ->
                     case found.rules of
-                        TypeCheck.RulesDone _ ->
+                        TypeCheck.Saved.RulesDone _ ->
                             found.revision == module_.revision
 
-                        TypeCheck.RulesWaiting _ ->
+                        TypeCheck.Saved.RulesWaiting _ ->
                             False
 
                 Nothing ->
@@ -128,7 +128,7 @@ checkedBuild model =
                         Just started
 
                     Nothing ->
-                        Code.typeCheckFrame False 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) Ui.init model cache
+                        Code.typeCheckFrame False 1000 Nothing Ui.init model cache
                             |> answerAll moduleText
                             |> go (left - 1)
     in

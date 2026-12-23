@@ -65,6 +65,7 @@ import PictureZoom
 import Reddit.Api
 import Reddit.Types
 import Replay.Types
+import Rules.Config
 import SavedPictures
 import Spreadsheet.Types
 import Sprite
@@ -74,6 +75,7 @@ import Syncthing
 import Syncthing.Types
 import TicTacToe
 import TicTacToe.Types
+import TypeCheck.Saved
 import Ui
 import UiId
 import VectorEditor.Types
@@ -5099,6 +5101,44 @@ field_Code_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
 
 
+tree_Code_Annotate_Inferred put value =
+    ModelTree.record [ "line", "annotation", "imports", "importLine" ] (field_Code_Annotate_Inferred put value)
+
+
+field_Code_Annotate_Inferred put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | line = x })) value.line
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | annotation = x })) value.annotation
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | importLine = x })) value.importLine
+
+
+tree_Code_Fields_KnownAlias put value =
+    ModelTree.record [ "module_", "alias", "fields", "closed" ] (field_Code_Fields_KnownAlias put value)
+
+
+field_Code_Fields_KnownAlias put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | module_ = x })) value.module_
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | alias = x })) value.alias
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | fields = x })) value.fields
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | closed = x })) value.closed
+
+
 tree_Code_Index_Usage put value =
     ModelTree.record [ "module_", "position", "line", "text" ] (field_Code_Index_Usage put value)
 
@@ -9000,7 +9040,7 @@ field_Main_Model put value i =
             ModelTree.opaqueTree "TypeCheck.TypeCheckCache (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheck = x })) value.typeCheck
 
         16 ->
-            ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheckSaved = x })) value.typeCheckSaved
+            ModelTree.maybe tree_TypeCheck_Saved_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheckSaved = x })) value.typeCheckSaved
 
         17 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | shift = x })) value.shift
@@ -12223,6 +12263,151 @@ choose_Replay_Types_UiId put i =
             ModelTree.apply put Replay.Types.SearchInput
 
 
+tree_Rules_Ast_Region put value =
+    ModelTree.record [ "start", "end" ] (field_Rules_Ast_Region put value)
+
+
+field_Rules_Ast_Region put value i =
+    case i of
+        0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "row", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | row = x1 })) value1.row ), ( "column", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | column = x1 })) value1.column ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
+
+        _ ->
+            (\put1 value1 -> ModelTree.fields [ ( "row", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | row = x1 })) value1.row ), ( "column", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | column = x1 })) value1.column ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | end = x })) value.end
+
+
+tree_Rules_Config_FromDeclaration put value =
+    case value of
+        Rules.Config.OnlyOwnUiIds _ ->
+            ModelTree.variant "OnlyOwnUiIds" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
+        Rules.Config.QualifiedImports _ ->
+            ModelTree.variant "QualifiedImports" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
+
+args_Rules_Config_FromDeclaration put value i =
+    case value of
+        Rules.Config.OnlyOwnUiIds a0 ->
+            tree_Rules_OnlyOwnUiIds_Collected (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.OnlyOwnUiIds new))) a0
+
+        Rules.Config.QualifiedImports a0 ->
+            tree_Rules_QualifiedImports_FromDeclaration (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.QualifiedImports new))) a0
+
+
+tree_Rules_Config_FromImports put value =
+    case value of
+        Rules.Config.OnlyOwnUiIdsImports ->
+            ModelTree.variant "OnlyOwnUiIdsImports" 0 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
+
+        Rules.Config.QualifiedImportsImports _ ->
+            ModelTree.variant "QualifiedImportsImports" 1 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
+
+
+args_Rules_Config_FromImports put value i =
+    case value of
+        Rules.Config.OnlyOwnUiIdsImports ->
+            ModelTree.noChild i
+
+        Rules.Config.QualifiedImportsImports a0 ->
+            ModelTree.list tree_Rules_QualifiedImports_FromImport (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.QualifiedImportsImports new))) a0
+
+
+names_Rules_Config_FromImports =
+    [ "OnlyOwnUiIdsImports"
+    ]
+
+
+choose_Rules_Config_FromImports put _ =
+    ModelTree.apply put Rules.Config.OnlyOwnUiIdsImports
+
+
+tree_Rules_OnlyOwnUiIds_Collected put value =
+    ModelTree.record [ "apps", "uses" ] (field_Rules_OnlyOwnUiIds_Collected put value)
+
+
+field_Rules_OnlyOwnUiIds_Collected put value i =
+    case i of
+        0 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | apps = x })) value.apps
+
+        _ ->
+            ModelTree.list tree_Rules_OnlyOwnUiIds_Use (ModelTree.Put (\x -> ModelTree.apply put { value | uses = x })) value.uses
+
+
+tree_Rules_OnlyOwnUiIds_Use put value =
+    ModelTree.record [ "moduleName", "name", "isId", "region" ] (field_Rules_OnlyOwnUiIds_Use put value)
+
+
+field_Rules_OnlyOwnUiIds_Use put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moduleName = x })) value.moduleName
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isId = x })) value.isId
+
+        _ ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+
+tree_Rules_Project_Collected tree_imports tree_declaration put value =
+    ModelTree.record [ "imports", "declarations" ] (field_Rules_Project_Collected tree_imports tree_declaration put value)
+
+
+field_Rules_Project_Collected tree_imports tree_declaration put value i =
+    case i of
+        0 ->
+            ModelTree.list (ModelTree.maybe tree_imports) (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        _ ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ), ( "moved", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | moved = x1 })) value1.moved ), ( "found", \() -> ModelTree.list (ModelTree.maybe tree_declaration) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | found = x1 })) value1.found ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | declarations = x })) value.declarations
+
+
+tree_Rules_QualifiedImports_FromDeclaration put value =
+    ModelTree.record [ "wrong", "types", "constructors" ] (field_Rules_QualifiedImports_FromDeclaration put value)
+
+
+field_Rules_QualifiedImports_FromDeclaration put value i =
+    case i of
+        0 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | wrong = x })) value.wrong
+
+        1 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | types = x })) value.types
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | constructors = x })) value.constructors
+
+
+tree_Rules_QualifiedImports_FromImport put value =
+    ModelTree.record [ "region", "moduleName", "hasAlias", "exposes", "exposesOperator" ] (field_Rules_QualifiedImports_FromImport put value)
+
+
+field_Rules_QualifiedImports_FromImport put value i =
+    case i of
+        0 ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moduleName = x })) value.moduleName
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | hasAlias = x })) value.hasAlias
+
+        3 ->
+            ModelTree.maybe (ModelTree.opaqueTree "Rules.QualifiedImports.ExposesOwnType") (ModelTree.Put (\x -> ModelTree.apply put { value | exposes = x })) value.exposes
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | exposesOperator = x })) value.exposesOperator
+
+
+tree_Rules_Run_Collected put value =
+    tree_Rules_Project_Collected tree_Rules_Config_FromImports tree_Rules_Config_FromDeclaration put value
+
+
 tree_SavedPictures_Model put value =
     ModelTree.record [ "saves", "count" ] (field_SavedPictures_Model put value)
 
@@ -13418,6 +13603,31 @@ field_TypeCheck_Run_Job put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fields = x })) value.fields
 
 
+tree_TypeCheck_Run_Problem put value =
+    ModelTree.record [ "title", "startLine", "startColumn", "endLine", "endColumn", "message" ] (field_TypeCheck_Run_Problem put value)
+
+
+field_TypeCheck_Run_Problem put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startLine = x })) value.startLine
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startColumn = x })) value.startColumn
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | endLine = x })) value.endLine
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | endColumn = x })) value.endColumn
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | message = x })) value.message
+
+
 tree_TypeCheck_Run_RulesJob put value =
     ModelTree.record [ "collected", "shown" ] (field_TypeCheck_Run_RulesJob put value)
 
@@ -13425,10 +13635,110 @@ tree_TypeCheck_Run_RulesJob put value =
 field_TypeCheck_Run_RulesJob put value i =
     case i of
         0 ->
-            ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | collected = x })) value.collected
+            ModelTree.list (ModelTree.tuple2 ModelTree.string tree_Rules_Run_Collected) (ModelTree.Put (\x -> ModelTree.apply put { value | collected = x })) value.collected
 
         _ ->
             ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "module_", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | module_ = x1 })) value1.module_ ), ( "text", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ), ( "imports", \() -> ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | imports = x1 })) value1.imports ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x })) value.shown
+
+
+tree_TypeCheck_Saved_Check put value =
+    ModelTree.record [ "revision", "problems", "inferred", "rules" ] (field_TypeCheck_Saved_Check put value)
+
+
+field_TypeCheck_Saved_Check put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revision = x })) value.revision
+
+        1 ->
+            ModelTree.list tree_TypeCheck_Run_Problem (ModelTree.Put (\x -> ModelTree.apply put { value | problems = x })) value.problems
+
+        2 ->
+            ModelTree.dict ModelTree.string tree_Code_Annotate_Inferred (ModelTree.Put (\x -> ModelTree.apply put { value | inferred = x })) value.inferred
+
+        _ ->
+            tree_TypeCheck_Saved_RulesCheck (ModelTree.Put (\x -> ModelTree.apply put { value | rules = x })) value.rules
+
+
+tree_TypeCheck_Saved_Module put value =
+    ModelTree.record [ "hash", "length", "imports", "stamp", "interface", "aliases", "collected", "problems" ] (field_TypeCheck_Saved_Module put value)
+
+
+field_TypeCheck_Saved_Module put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | hash = x })) value.hash
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | length = x })) value.length
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | stamp = x })) value.stamp
+
+        4 ->
+            ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | interface = x })) value.interface
+
+        5 ->
+            ModelTree.list tree_Code_Fields_KnownAlias (ModelTree.Put (\x -> ModelTree.apply put { value | aliases = x })) value.aliases
+
+        6 ->
+            ModelTree.maybe tree_Rules_Run_Collected (ModelTree.Put (\x -> ModelTree.apply put { value | collected = x })) value.collected
+
+        _ ->
+            ModelTree.list tree_TypeCheck_Run_Problem (ModelTree.Put (\x -> ModelTree.apply put { value | problems = x })) value.problems
+
+
+tree_TypeCheck_Saved_Modules put value =
+    ModelTree.record [ "version", "stamps", "modules" ] (field_TypeCheck_Saved_Modules put value)
+
+
+field_TypeCheck_Saved_Modules put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | version = x })) value.version
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | stamps = x })) value.stamps
+
+        _ ->
+            ModelTree.dict ModelTree.string tree_TypeCheck_Saved_Module (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
+
+
+tree_TypeCheck_Saved_RulesCheck put value =
+    case value of
+        TypeCheck.Saved.RulesWaiting _ ->
+            ModelTree.variant "RulesWaiting" 1 (args_TypeCheck_Saved_RulesCheck put value) [] (ModelTree.unchanged put value)
+
+        TypeCheck.Saved.RulesDone _ ->
+            ModelTree.variant "RulesDone" 1 (args_TypeCheck_Saved_RulesCheck put value) [] (ModelTree.unchanged put value)
+
+
+args_TypeCheck_Saved_RulesCheck put value i =
+    case value of
+        TypeCheck.Saved.RulesWaiting a0 ->
+            tree_Rules_Run_Collected (ModelTree.Put (\new -> ModelTree.apply put (TypeCheck.Saved.RulesWaiting new))) a0
+
+        TypeCheck.Saved.RulesDone a0 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (TypeCheck.Saved.RulesDone new))) a0
+
+
+tree_TypeCheck_Saved_Saved put value =
+    ModelTree.record [ "commit", "modules", "results" ] (field_TypeCheck_Saved_Saved put value)
+
+
+field_TypeCheck_Saved_Saved put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
+
+        1 ->
+            tree_TypeCheck_Saved_Modules (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
+
+        _ ->
+            ModelTree.dict ModelTree.string tree_TypeCheck_Saved_Check (ModelTree.Put (\x -> ModelTree.apply put { value | results = x })) value.results
 
 
 tree_Ui_ElementCompact put value =

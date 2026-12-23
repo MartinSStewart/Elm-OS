@@ -17,7 +17,6 @@ import Dict exposing (Dict)
 import Json.Decode
 import Json.Encode
 import Rules.Check
-import Rules.Codecs
 import Rules.Config
 import Rules.Project
 import Set
@@ -25,6 +24,7 @@ import TypeCheck.Packages
 import TypeCheck.Run
 import TypeCheck.Saved
 import Wire
+import WireCodecs
 
 
 port toElm : (Json.Decode.Value -> msg) -> Sub msg
@@ -111,12 +111,12 @@ update msg model =
     case msg of
         GotSaved bytes ->
             let
-                before : List ( String, TypeCheck.Saved.Module )
+                before : Dict String TypeCheck.Saved.Module
                 before =
-                    Bytes.Decode.decode TypeCheck.Saved.decodeModules bytes |> Maybe.map .modules |> Maybe.withDefault []
+                    Wire.fromBytes WireCodecs.decodeCheckedModules bytes |> Maybe.map .modules |> Maybe.withDefault Dict.empty
             in
-            ( { model | before = Dict.fromList before }
-            , fromElm (Json.Encode.list (\( name, _ ) -> Json.Encode.string name) before)
+            ( { model | before = before }
+            , fromElm (Json.Encode.list Json.Encode.string (Dict.keys before))
             )
 
         GotCommand json ->
@@ -149,11 +149,12 @@ update msg model =
 
                 Ok Save ->
                     ( model
-                    , { stamps = List.length model.checked
-                      , modules = List.reverse model.checked |> List.indexedMap (\index ( name, found ) -> ( name, { found | stamp = index + 1 } ))
+                    , { version = TypeCheck.Saved.version
+                      , stamps = List.length model.checked
+                      , modules = List.reverse model.checked |> List.indexedMap (\index ( name, found ) -> ( name, { found | stamp = index + 1 } )) |> Dict.fromList
                       }
-                        |> TypeCheck.Saved.encodeModules
-                        |> Bytes.Encode.encode
+                        |> WireCodecs.encodeCheckedModules
+                        |> Wire.toBytes
                         |> saveToFile
                     )
 
@@ -191,7 +192,7 @@ unchanged { name, text, importsChanged } model =
                         }
                     )
                     (Bytes.Decode.decode Compiler.Checker.decodeInterface before.interface)
-                    (Wire.fromBytes Rules.Codecs.decodeCollected before.collected)
+                    before.collected
 
         Nothing ->
             Nothing
@@ -224,7 +225,7 @@ check { name, text } model =
                             , stamp = 0
                             , interface = Bytes.Encode.encode (Compiler.Checker.encodeInterface interface)
                             , aliases = Code.Fields.aliasesOfInterface name interface
-                            , collected = Wire.toBytes (Rules.Codecs.encodeCollected collected)
+                            , collected = Just collected
                             , problems = []
                             }
                         )

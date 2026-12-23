@@ -59,4 +59,5 @@ or on several, the node says which (`Layout`).
 ## Adding a rule
 
 Write it in elm/src/Rules, and add it to elm/src/Rules/Config.elm with a variant of `Collected`.
-What it collects can't hold functions: tools/wire writes its encoder (Rules.Codecs).
+What it collects can't hold functions: it is saved in the Model
+(TypeCheck.Saved), so changing its type needs a migration.

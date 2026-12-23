@@ -136,6 +136,7 @@ import TextInput
 import TypeCheck
 import TypeCheck.Packages
 import TypeCheck.Run
+import TypeCheck.Saved
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -2960,10 +2961,10 @@ fixedText : CodeEditor.Model -> TypeCheck.Check -> Maybe String
 fixedText editor checked =
     if checked.revision == editor.revision then
         case checked.rules of
-            TypeCheck.RulesDone fixed ->
+            TypeCheck.Saved.RulesDone fixed ->
                 fixed
 
-            TypeCheck.RulesWaiting _ ->
+            TypeCheck.Saved.RulesWaiting _ ->
                 Nothing
 
     else
@@ -4701,10 +4702,10 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                         case List.length result.problems of
                             0 ->
                                 case result.rules of
-                                    TypeCheck.RulesDone _ ->
+                                    TypeCheck.Saved.RulesDone _ ->
                                         [ segment Color.successColor "   No problems" ]
 
-                                    TypeCheck.RulesWaiting _ ->
+                                    TypeCheck.Saved.RulesWaiting _ ->
                                         [ segment Color.dimTextColor "   Checking the code rules..." ]
 
                             1 ->
@@ -4935,7 +4936,7 @@ for workers to start (Async.run), each with its id. `isOpen`: the Code app is op
 typeCheckFrame :
     Bool
     -> Float
-    -> Bytes
+    -> Maybe TypeCheck.Saved.Saved
     -> Ui.Model UiId
     -> Model
     -> TypeCheck.TypeCheckCache

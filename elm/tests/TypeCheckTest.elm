@@ -1,7 +1,6 @@
 module TypeCheckTest exposing (beforeBuild, changes, codeRules, saving, sharedAliases, suite)
 
 import Bytes exposing (Bytes)
-import Bytes.Encode
 import Code
 import Code.Types
 import Compiler.Checker
@@ -21,6 +20,8 @@ import TypeCheck.Packages
 import TypeCheck.Run
 import TypeCheck.Saved
 import TypeCheckWorker
+import Wire
+import WireCodecs
 
 
 {-| The Code app's type check, on two small modules of their own: `B` imports `A`.
@@ -110,8 +111,8 @@ saving =
         , Test.test "B's check comes back as it was (but its record fields, which aren't saved)"
             (\_ ->
                 case saved of
-                    Just bytes ->
-                        TypeCheck.restore { moduleText = sameA, saved = bytes, shipped = Nothing } TypeCheck.emptyCache
+                    Just found ->
+                        TypeCheck.restore { moduleText = sameA, saved = Just found, shipped = Nothing } TypeCheck.emptyCache
                             |> TypeCheck.latest "B"
                             |> Expect.equal (TypeCheck.latest "B" checked |> Maybe.map (\check -> { check | fields = Nothing }))
 
@@ -121,7 +122,7 @@ saving =
         , Test.test "with A changed since, A is checked again"
             (\_ ->
                 case saved of
-                    Just bytes ->
+                    Just found ->
                         let
                             changedA name =
                                 if name == "A" then
@@ -131,7 +132,7 @@ saving =
                                     Nothing
 
                             restored =
-                                TypeCheck.restore { moduleText = changedA, saved = bytes, shipped = Nothing } TypeCheck.emptyCache
+                                TypeCheck.restore { moduleText = changedA, saved = Just found, shipped = Nothing } TypeCheck.emptyCache
                                     |> TypeCheck.forgetResults
                         in
                         frames changedA restored
@@ -145,8 +146,8 @@ saving =
         , Test.test "with A the same, only B is checked again"
             (\_ ->
                 case saved of
-                    Just bytes ->
-                        TypeCheck.restore { moduleText = sameA, saved = bytes, shipped = Nothing } TypeCheck.emptyCache
+                    Just found ->
+                        TypeCheck.restore { moduleText = sameA, saved = Just found, shipped = Nothing } TypeCheck.emptyCache
                             |> TypeCheck.forgetResults
                             |> frames sameA
                             |> Tuple.second
@@ -169,11 +170,12 @@ saving =
 
                     shipped : Bytes
                     shipped =
-                        TypeCheck.Saved.encodeModules
-                            { stamps = 1
+                        WireCodecs.encodeCheckedModules
+                            { version = TypeCheck.Saved.version
+                            , stamps = 1
                             , modules =
-                                [ ( "A"
-                                  , { hash = checkedA.hash
+                                Dict.singleton "A"
+                                    { hash = checkedA.hash
                                     , length = String.length textA
                                     , imports = []
                                     , stamp = 1
@@ -182,12 +184,10 @@ saving =
                                     , collected = checkedA.collected
                                     , problems = []
                                     }
-                                  )
-                                ]
                             }
-                            |> Bytes.Encode.encode
+                            |> Wire.toBytes
                 in
-                TypeCheck.restore { moduleText = sameA, saved = TypeCheck.Run.empty, shipped = Just (LargeData.set shipped) } TypeCheck.emptyCache
+                TypeCheck.restore { moduleText = sameA, saved = Nothing, shipped = Just (LargeData.set shipped) } TypeCheck.emptyCache
                     |> frames sameA
                     |> Tuple.second
                     -- B alone, then the code rules.
@@ -223,7 +223,7 @@ sendsAfter newA =
         |> TypeCheck.toSave
         |> Maybe.map
             (\( saved, _ ) ->
-                TypeCheck.restore { moduleText = moduleText newA, saved = saved, shipped = Nothing } TypeCheck.emptyCache
+                TypeCheck.restore { moduleText = moduleText newA, saved = Just saved, shipped = Nothing } TypeCheck.emptyCache
                     |> TypeCheck.forgetResults
                     |> TypeCheckWorker.checked (moduleText newA) shownB
                     |> Tuple.second
@@ -403,7 +403,7 @@ g =
 codeRules : Test
 codeRules =
     let
-        check : List ( String, String ) -> String -> Maybe ( List ( String, Int ), TypeCheck.RulesCheck )
+        check : List ( String, String ) -> String -> Maybe ( List ( String, Int ), TypeCheck.Saved.RulesCheck )
         check modules text =
             TypeCheckWorker.checked (\name -> Dict.get name (Dict.fromList modules)) (TypeCheckWorker.shown 1 text) TypeCheck.emptyCache
                 |> Tuple.first
@@ -417,14 +417,14 @@ codeRules =
                     |> Expect.equal
                         (Just
                             ( [ ( "QualifiedImports", 3 ) ]
-                            , TypeCheck.RulesDone (Just "module B exposing (b)\n\nimport Dict\n\n\nb =\n    Dict.empty\n")
+                            , TypeCheck.Saved.RulesDone (Just "module B exposing (b)\n\nimport Dict\n\n\nb =\n    Dict.empty\n")
                             )
                         )
             )
         , Test.test "another app's id, made through two modules"
             (\_ ->
                 check otherAppsId "module B exposing (b)\n\nimport Middle\n\n\nb =\n    Middle.c\n"
-                    |> Expect.equal (Just ( [ ( "OnlyOwnUiIds", 7 ) ], TypeCheck.RulesDone Nothing ))
+                    |> Expect.equal (Just ( [ ( "OnlyOwnUiIds", 7 ) ], TypeCheck.Saved.RulesDone Nothing ))
             )
         ]
 

@@ -1,14 +1,15 @@
-module WireCodecs exposing (decodeAnswer, decodeAtChatToFrontend, decodeJob, decodeToFrontend, encodeAnswer, encodeAtChatToBackend, encodeJob, encodeToBackend)
+module WireCodecs exposing (decodeAnswer, decodeAtChatToFrontend, decodeCheckedModules, decodeJob, decodeToFrontend, encodeAnswer, encodeAtChatToBackend, encodeCheckedModules, encodeJob, encodeToBackend)
 
 {-| Wire3 codecs for types that aren't in the Model: what Elm OS sends to Lamdera apps,
-and gets back, and the jobs for worker processes and their answers (Async.elm). The
-bodies here are placeholders: tools/wire writes the real codecs in their place, from
+and gets back, the jobs for worker processes and their answers (Async.elm), and what
+the type check found that `make` puts in the build (CheckedCode.elm). The bodies here are placeholders: tools/wire writes the real codecs in their place, from
 the types in the signatures (see `codecsModule` in elm/src/WireGen/Generate.elm), so
 call these only in a build that went through it.
 -}
 
 import AsciiCollab.Types
 import AtChat.Protocol
+import TypeCheck.Saved
 import Wire
 import Workers
 
@@ -50,4 +51,14 @@ encodeAnswer _ =
 
 decodeAnswer : Wire.Decoder Workers.Answer
 decodeAnswer =
+    Wire.fail
+
+
+encodeCheckedModules : TypeCheck.Saved.Modules -> Wire.Value
+encodeCheckedModules _ =
+    Wire.encodeUnit ()
+
+
+decodeCheckedModules : Wire.Decoder TypeCheck.Saved.Modules
+decodeCheckedModules =
     Wire.fail

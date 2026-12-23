@@ -120,6 +120,7 @@ import TicTacToe.Types
 import Time
 import TypeCheck
 import TypeCheck.Run
+import TypeCheck.Saved
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -527,7 +528,7 @@ type alias Model =
     , -- The Code app's type check: never saved (tools/wire saves it as empty)...
       typeCheck : TypeCheck.TypeCheckCache
     , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
-      typeCheckSaved : Bytes
+      typeCheckSaved : Maybe TypeCheck.Saved.Saved
     , shift : Bool
     , ctrl : Bool
     , alt : Bool
@@ -713,7 +714,7 @@ init =
     , imageCache = ImageCache.empty
     , videoStreams = VideoStream.noStreams
     , typeCheck = TypeCheck.emptyCache
-    , typeCheckSaved = Bytes.Encode.encode (Bytes.Encode.sequence [])
+    , typeCheckSaved = Nothing
     , shift = False
     , ctrl = False
     , alt = False
@@ -8760,7 +8761,7 @@ draw msg beforeDraw =
                     in
                     ( case TypeCheck.toSave checked of
                         Just ( saved, cache ) ->
-                            { stepped | typeCheck = cache, typeCheckSaved = saved }
+                            { stepped | typeCheck = cache, typeCheckSaved = Just saved }
 
                         Nothing ->
                             { stepped | typeCheck = checked }
