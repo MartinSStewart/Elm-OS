@@ -45,6 +45,7 @@ module Code exposing
     , onTextInput
     , openActions
     , programStarted
+    , readModules
     , reloadShown
     , rulesAnswer
     , runningCommit
@@ -85,6 +86,8 @@ It refuses a build whose Model has other types: that would need a migration.
 
 Commit and push sends the saved modules to GitHub as a commit (Code/GitHub.elm).
 
+Modules are kept as syntax trees, not text (Code.Module): `moduleText` gives the text.
+
 -}
 
 import App
@@ -99,6 +102,7 @@ import Code.Imports
 import Code.Index
 import Code.Locals
 import Code.Merge
+import Code.Module
 import Code.Move
 import Code.NewApp
 import Code.Suggest
@@ -154,7 +158,7 @@ type alias Model =
     , module_ : Maybe String
 
     -- Modules whose text was changed and saved, by name, and the head's modules removed.
-    , saved : SeqDict String String
+    , saved : SeqDict String Code.Module.Module
     , removed : List String
 
     -- Changes put aside, newest first, and the id the next stash or Build and run gets.
@@ -229,7 +233,7 @@ type alias Model =
 
 init : Model
 init =
-    { head = runningHead
+    { head = runningHead SeqDict.empty
     , module_ = Nothing
     , saved = SeqDict.empty
     , removed = []
@@ -272,15 +276,22 @@ codeShown model =
 moduleText : String -> Model -> Maybe String
 moduleText name model =
     case SeqDict.get name model.saved of
-        Just text ->
-            Just text
+        Just module_ ->
+            Just (Code.Module.text module_)
 
         Nothing ->
             if List.member name model.removed then
                 Nothing
 
             else
-                SeqDict.get name model.head.files
+                headText name model
+
+
+{-| A module's text as the head commit has it.
+-}
+headText : String -> Model -> Maybe String
+headText name model =
+    SeqDict.get name model.head.files |> Maybe.map Code.Module.text
 
 
 {-| The modules the running program was made from (SourceCode.elm), but the migration from
@@ -300,26 +311,40 @@ isWrittenForBuild name =
     name == "BuildInfo" || name == "SourceCode"
 
 
-{-| The commit the running program was made from, and its text of each module: a build
-made here says which modules it changed and their text at that commit (BuildInfo.base).
+{-| The commit the running program was made from, and its modules: those `before` has already
+are taken from there.
 -}
-runningHead : Code.Types.Head
-runningHead =
+runningHead : SeqDict String Code.Module.Module -> Code.Types.Head
+runningHead before =
     { commit = BuildInfo.commit
     , branch = BuildInfo.branch
-    , files =
-        List.foldl
-            (\( name, text ) files ->
-                case text of
-                    Just commitText ->
-                        SeqDict.insert name commitText files
-
-                    Nothing ->
-                        SeqDict.remove name files
-            )
-            runningSource
-            BuildInfo.base
+    , files = Code.Module.fromTexts before runningCommitTexts
     }
+
+
+{-| Each module's text at the commit the running program was made from: a build made here says
+which modules it changed and their text at that commit (BuildInfo.base).
+-}
+runningCommitTexts : SeqDict String String
+runningCommitTexts =
+    List.foldl
+        (\( name, text ) files ->
+            case text of
+                Just commitText ->
+                    SeqDict.insert name commitText files
+
+                Nothing ->
+                    SeqDict.remove name files
+        )
+        runningSource
+        BuildInfo.base
+
+
+{-| `runningSource` as the modules' texts are made from after a start (`Code.Module.restored`).
+-}
+shippedTexts : Code.Module.Shipped
+shippedTexts =
+    Code.Module.shipped runningSource
 
 
 {-| Every module: the head commit's and those made here (by moving code to a new module),
@@ -338,15 +363,15 @@ filesOf model =
 textIn : Code.Types.Files -> String -> Maybe String
 textIn files name =
     case SeqDict.get name files.saved of
-        Just text ->
-            Just text
+        Just module_ ->
+            Just (Code.Module.text module_)
 
         Nothing ->
             if List.member name files.removed then
                 Nothing
 
             else
-                SeqDict.get name files.head
+                SeqDict.get name files.head |> Maybe.map Code.Module.text
 
 
 moduleNamesOf : Code.Types.Files -> List String
@@ -354,7 +379,7 @@ moduleNamesOf files =
     moduleNamesIn files.head files.saved files.removed
 
 
-moduleNamesIn : SeqDict String String -> SeqDict String String -> List String -> List String
+moduleNamesIn : SeqDict String module_ -> SeqDict String module_ -> List String -> List String
 moduleNamesIn headFiles saved removed =
     SeqDict.keys headFiles
         ++ List.filter (\name -> not (SeqDict.member name headFiles)) (SeqDict.keys saved)
@@ -408,7 +433,7 @@ buildModuleNames =
 
 {-| Whether the module was changed and saved here.
 -}
-isEdited : String -> SeqDict String String -> Bool
+isEdited : String -> SeqDict String module_ -> Bool
 isEdited name saved =
     SeqDict.member name saved
 
@@ -417,7 +442,7 @@ isEdited name saved =
 -}
 differsFromBuilt : String -> Model -> Bool
 differsFromBuilt name model =
-    moduleText name model /= SeqDict.get name model.head.files
+    moduleText name model /= headText name model
 
 
 {-| Whether the modules differ from what the running program was made from (SourceCode.elm):
@@ -451,8 +476,13 @@ uncommittedChanges model =
         changes : List ( String, String )
         changes =
             SeqDict.foldr
-                (\name text acc ->
-                    if SeqDict.get name model.head.files /= Just text then
+                (\name module_ acc ->
+                    let
+                        text : String
+                        text =
+                            Code.Module.text module_
+                    in
+                    if headText name model /= Just text then
                         ( name, text ) :: acc
 
                     else
@@ -620,7 +650,7 @@ saveText text model =
 -}
 saveModule : String -> String -> Model -> Model
 saveModule name text model =
-    if SeqDict.get name model.head.files == Just text then
+    if headText name model == Just text then
         { model
             | saved = SeqDict.remove name model.saved
             , removed = List.filter (\other -> other /= name) model.removed
@@ -628,7 +658,7 @@ saveModule name text model =
 
     else
         { model
-            | saved = SeqDict.insert name text model.saved
+            | saved = SeqDict.insert name (Code.Module.fromText text) model.saved
             , removed = List.filter (\other -> other /= name) model.removed
         }
 
@@ -1260,7 +1290,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
         Code.Types.RevertButton ->
             case model.module_ of
                 Just name ->
-                    case SeqDict.get name model.head.files of
+                    case headText name model of
                         Just text ->
                             -- As one change to the text box, so Ctrl+Z brings the edits back.
                             ( saveModule name text model
@@ -1777,7 +1807,7 @@ syncChanges model uiState =
                 -- text's length.)
                 baseline : String
                 baseline =
-                    Maybe.withDefault "" (SeqDict.get name model.head.files)
+                    Maybe.withDefault "" (headText name model)
 
                 key : String
                 key =
@@ -2034,7 +2064,7 @@ currentDrawings model =
 
 headDrawings : Model -> List Drawing.Entry
 headDrawings model =
-    Drawing.entriesOf (SeqDict.get drawingsModuleName model.head.files |> Maybe.withDefault "")
+    Drawing.entriesOf (headText drawingsModuleName model |> Maybe.withDefault "")
 
 
 {-| The pictures a commit has in Assets.Drawings: those the head has already, and of the new
@@ -2167,9 +2197,9 @@ that again on any commit.
 onlyAddsPictures : Model -> Bool
 onlyAddsPictures model =
     let
-        entriesIn : SeqDict String String -> List Drawing.Entry
+        entriesIn : SeqDict String Code.Module.Module -> List Drawing.Entry
         entriesIn modules =
-            SeqDict.get drawingsModuleName modules |> Maybe.withDefault "" |> Drawing.entriesOf
+            SeqDict.get drawingsModuleName modules |> Maybe.map Code.Module.text |> Maybe.withDefault "" |> Drawing.entriesOf
 
         saved : List Drawing.Entry
         saved =
@@ -2188,6 +2218,7 @@ modulesToCommit model =
         modules : SeqDict String String
         modules =
             SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) model.saved
+                |> SeqDict.map (\_ module_ -> Code.Module.text module_)
     in
     case SeqDict.get drawingsModuleName modules of
         Just text ->
@@ -2314,14 +2345,17 @@ changes it holds are no longer changes (those saved since it was started are).
 committed : Code.Types.GitWork -> String -> String -> Model -> Model
 committed work commit branch model =
     let
-        files : SeqDict String String
+        files : SeqDict String Code.Module.Module
         files =
-            SeqDict.union work.modules model.head.files
+            SeqDict.union (Code.Module.fromTexts model.saved work.modules) model.head.files
                 |> SeqDict.filter (\name _ -> not (List.member name work.removed))
     in
     { model
         | head = { commit = commit, branch = branch, files = files }
-        , saved = SeqDict.filter (\name text -> SeqDict.get name files /= Just text) model.saved
+        , saved =
+            SeqDict.filter
+                (\name module_ -> Maybe.map Code.Module.text (SeqDict.get name files) /= Just (Code.Module.text module_))
+                model.saved
         , removed = List.filter (\name -> SeqDict.member name files) model.removed
     }
 
@@ -2388,7 +2422,7 @@ localTypes modules model =
     { model
         | saved =
             List.foldl
-                (\( path, text ) -> SeqDict.insert (String.replace "/" "." (String.dropRight 4 path)) text)
+                (\( path, text ) -> SeqDict.insert (String.replace "/" "." (String.dropRight 4 path)) (Code.Module.fromText text))
                 (SeqDict.filter (\name _ -> not (isLocalCopy name)) model.saved)
                 modules
     }
@@ -2415,7 +2449,7 @@ migrationNeeded need model =
                 model.saved
 
             else
-                SeqDict.insert name need.text model.saved
+                SeqDict.insert name (Code.Module.fromText need.text) model.saved
         , build =
             Just
                 (Code.Types.BuildFailed "Checking the Model's types"
@@ -2463,7 +2497,7 @@ buildInfoModule tree model =
         changed : List String
         changed =
             (SeqDict.keys (modulesToCommit model) ++ model.removed)
-                |> List.filter (\name -> moduleText name model /= SeqDict.get name model.head.files)
+                |> List.filter (\name -> moduleText name model /= headText name model)
 
         -- The generated modules too, as the build writes them again.
         base : List ( String, Maybe String )
@@ -2474,7 +2508,7 @@ buildInfoModule tree model =
              else
                 changed ++ List.filter (\name -> not (List.member name changed)) generatedModules
             )
-                |> List.map (\name -> ( name, SeqDict.get name model.head.files ))
+                |> List.map (\name -> ( name, headText name model ))
     in
     String.join "\n"
         ([ "module BuildInfo exposing (base, branch, commit, tree)"
@@ -2608,7 +2642,24 @@ modules are that program's exactly, like a checkout.
 
 -}
 programStarted : String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
-programStarted build uiState model =
+programStarted build uiState before =
+    let
+        model : Model
+        model =
+            { before
+                | head = { commit = before.head.commit, branch = before.head.branch, files = Code.Module.restored shippedTexts before.head.files }
+                , saved = Code.Module.restored shippedTexts before.saved
+                , stashes =
+                    List.map
+                        (\stash ->
+                            { stash
+                                | saved = Code.Module.restored shippedTexts stash.saved
+                                , base = Code.Module.restored shippedTexts stash.base
+                            }
+                        )
+                        before.stashes
+            }
+    in
     if build == model.program then
         ( programStartedHelp build model, uiState )
 
@@ -2622,8 +2673,8 @@ programStarted build uiState model =
         in
         ( programStartedHelp build
             { stashed
-                | head = runningHead
-                , saved = runningChanges
+                | head = runningHead (SeqDict.union model.saved model.head.files)
+                , saved = Code.Module.fromTexts model.saved runningChanges
                 , removed = List.filterMap (\( name, _ ) -> unlessRunning name) BuildInfo.base
                 , program = build
                 , asked = []
@@ -2631,6 +2682,48 @@ programStarted build uiState model =
         , stashedUiState
         )
             |> reloadOpen
+
+
+{-| Reads some of the modules that are still text into trees (Code.Module.read), as many as fit in a
+frame: after going to other code there can be a thousand.
+-}
+readModules : Model -> Model
+readModules model =
+    if SeqDict.size (toRead model.saved) > 0 then
+        { model | saved = readSome model.saved }
+
+    else if SeqDict.size (toRead model.head.files) > 0 then
+        { model | head = { commit = model.head.commit, branch = model.head.branch, files = readSome model.head.files } }
+
+    else
+        model
+
+
+toRead : SeqDict String Code.Module.Module -> SeqDict String Code.Module.Module
+toRead modules =
+    SeqDict.filter (\_ module_ -> not (Code.Module.isRead module_)) modules
+
+
+readSome : SeqDict String Code.Module.Module -> SeqDict String Code.Module.Module
+readSome modules =
+    SeqDict.toList (toRead modules)
+        |> List.foldl
+            (\( name, module_ ) ( characters, acc ) ->
+                if characters > charactersPerFrame then
+                    ( characters, acc )
+
+                else
+                    ( characters + String.length (Code.Module.text module_), SeqDict.insert name (Code.Module.read module_) acc )
+            )
+            ( 0, modules )
+        |> Tuple.second
+
+
+{-| Reading this much takes a few milliseconds.
+-}
+charactersPerFrame : Int
+charactersPerFrame =
+    20000
 
 
 unlessRunning : String -> Maybe String
@@ -2650,7 +2743,7 @@ runningChanges =
         (\( name, _ ) saved ->
             case SeqDict.get name runningSource of
                 Just text ->
-                    if SeqDict.get name runningHead.files == Just text then
+                    if SeqDict.get name runningCommitTexts == Just text then
                         saved
 
                     else
@@ -2733,7 +2826,7 @@ stashChanges reason uiState model =
             else
                 save (CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)) model
 
-        saved : SeqDict String String
+        saved : SeqDict String Code.Module.Module
         saved =
             SeqDict.filter
                 (\name _ ->
@@ -2822,7 +2915,7 @@ checkoutCommit sha files uiState model =
     in
     reloadOpen
         ( { stashed
-            | head = { commit = sha, branch = model.head.branch, files = byName }
+            | head = { commit = sha, branch = model.head.branch, files = Code.Module.fromTexts model.head.files byName }
             , showErrors = True
             , build =
                 Just
@@ -2883,9 +2976,9 @@ applyStash id uiState model =
                                 result : { text : Maybe String, conflicts : Int }
                                 result =
                                     mergeModule
-                                        { base = SeqDict.get name stash.base
+                                        { base = SeqDict.get name stash.base |> Maybe.map Code.Module.text
                                         , ours = moduleText name acc
-                                        , theirs = SeqDict.get name stash.saved
+                                        , theirs = SeqDict.get name stash.saved |> Maybe.map Code.Module.text
                                         }
                             in
                             ( setModule name result.text acc, count + result.conflicts )
@@ -2969,7 +3062,7 @@ applyStashOn id files uiState model =
                             |> List.filterMap
                                 (\name ->
                                     SeqDict.get (String.replace "." "/" name ++ ".elm") files
-                                        |> Maybe.map (Tuple.pair name)
+                                        |> Maybe.map (\text -> ( name, Code.Module.fromText text ))
                                 )
                             |> SeqDict.fromList
                     , baseKnown = True
@@ -5654,14 +5747,14 @@ moduleButtonPadding =
     Ui.padXY 6 3
 
 
-moduleButton : Maybe String -> SeqDict String String -> String -> String -> Ui.Element UiId
+moduleButton : Maybe String -> SeqDict String Code.Module.Module -> String -> String -> Ui.Element UiId
 moduleButton open saved name last2 =
     Ui.button
         { id = UiId.Code (Code.Types.ModuleButton name), pad = moduleButtonPadding }
         (moduleLabel open saved name last2)
 
 
-moduleLabel : Maybe String -> SeqDict String String -> String -> String -> Ui.Element UiId
+moduleLabel : Maybe String -> SeqDict String Code.Module.Module -> String -> String -> Ui.Element UiId
 moduleLabel open saved name last2 =
     Ui.customText
         Sprite.Small
@@ -5710,7 +5803,7 @@ marked.
 moduleSearchList : Maybe String -> Code.Types.Files -> ( Int, String ) -> Ui.Element UiId
 moduleSearchList open files ( selected, typed ) =
     let
-        saved : SeqDict String String
+        saved : SeqDict String Code.Module.Module
         saved =
             files.saved
 
@@ -5798,7 +5891,7 @@ modulesList open files =
 {-| The modules beside the code, one under another, to pick the one to read or change
 (`open` is the one shown, if any).
 -}
-modulesListHelper : List String -> Maybe String -> SeqDict String String -> ModuleTree -> Ui.Element UiId
+modulesListHelper : List String -> Maybe String -> SeqDict String Code.Module.Module -> ModuleTree -> Ui.Element UiId
 modulesListHelper moduleName open saved (ModuleTree tree) =
     Ui.column
         -2
@@ -6052,18 +6145,22 @@ commitView width model =
 
 {-| What a commit would change, module by module: the saved modules against the head commit's.
 -}
-commitChanges : Int -> SeqDict String String -> List String -> SeqDict String String -> Ui.Element UiId
+commitChanges : Int -> SeqDict String Code.Module.Module -> List String -> SeqDict String Code.Module.Module -> Ui.Element UiId
 commitChanges width saved removed headFiles =
     Ui.column2 2
         ((SeqDict.toList saved
             |> List.filter (\( name, _ ) -> not (isLocalMigrationModule name))
             |> List.sortBy Tuple.first
             |> List.concatMap
-                (\( name, text ) ->
+                (\( name, module_ ) ->
                     let
                         before : Maybe String
                         before =
-                            SeqDict.get name headFiles
+                            SeqDict.get name headFiles |> Maybe.map Code.Module.text
+
+                        text : String
+                        text =
+                            Code.Module.text module_
                     in
                     if before == Just text then
                         []
@@ -6084,7 +6181,7 @@ commitChanges width saved removed headFiles =
                         (\name ->
                             case SeqDict.get name headFiles of
                                 Just before ->
-                                    DiffView.file name "removed" (String.join "\n" (Git.Diff.diff before ""))
+                                    DiffView.file name "removed" (String.join "\n" (Git.Diff.diff (Code.Module.text before) ""))
 
                                 Nothing ->
                                     []

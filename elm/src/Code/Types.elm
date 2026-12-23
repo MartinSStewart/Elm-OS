@@ -2,6 +2,7 @@ module Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Files, Gi
 
 import Bytes exposing (Bytes)
 import Code.Index
+import Code.Module
 import LargeData exposing (LargeData)
 import SeqDict exposing (SeqDict)
 
@@ -141,15 +142,15 @@ type alias Git =
     }
 
 
-{-| The commit the Code app's modules are at, like git's HEAD: `files` is the text of each
-of its modules, by name, the saved modules are changes to them, and the next commit goes on
+{-| The commit the Code app's modules are at, like git's HEAD: `files` has its modules,
+by name, the saved modules are changes to them, and the next commit goes on
 top of it, on `branch`. `commit` is "" when the code isn't a commit's (a build made on the
 computer from code with changes that weren't committed).
 -}
 type alias Head =
     { commit : String
     , branch : String
-    , files : SeqDict String String
+    , files : SeqDict String Code.Module.Module
     }
 
 
@@ -164,9 +165,9 @@ type alias Stash =
     { id : Int
     , commit : String
     , branch : String
-    , saved : SeqDict String String
+    , saved : SeqDict String Code.Module.Module
     , removed : List String
-    , base : SeqDict String String
+    , base : SeqDict String Code.Module.Module
     , baseKnown : Bool
     , reason : String
     }
@@ -219,7 +220,7 @@ type GitStep
 (`moduleNamesIn`).
 -}
 type alias Files =
-    { head : SeqDict String String
-    , saved : SeqDict String String
+    { head : SeqDict String Code.Module.Module
+    , saved : SeqDict String Code.Module.Module
     , removed : List String
     }

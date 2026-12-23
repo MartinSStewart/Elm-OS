@@ -2,6 +2,7 @@ module CodeUndoTest exposing (suite)
 
 import App
 import Code
+import Code.Module
 import Code.Types
 import CodeEditor
 import Expect
@@ -169,7 +170,7 @@ start =
         init =
             Code.init
     in
-    open "A" { code = { init | head = { commit = "", branch = "main", files = SeqDict.fromList original } }, ui = Ui.init }
+    open "A" { code = { init | head = { commit = "", branch = "main", files = Code.Module.fromTexts SeqDict.empty (SeqDict.fromList original) } }, ui = Ui.init }
 
 
 {-| Every module's text, the open one's as its text box has it.

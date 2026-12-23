@@ -45,6 +45,7 @@ Git.Graph lays the commits out in lanes.
 -}
 
 import App
+import Code.Module
 import Code.Types
 import Color exposing (Color)
 import Coord exposing (Coord)
@@ -1783,8 +1784,13 @@ detailView context bases commits details sha target =
                                )
                         )
                     :: List.concatMap
-                        (\( name, text ) ->
-                            case SeqDict.get name stash.base of
+                        (\( name, module_ ) ->
+                            let
+                                text : String
+                                text =
+                                    Code.Module.text module_
+                            in
+                            case SeqDict.get name stash.base |> Maybe.map Code.Module.text of
                                 Just before ->
                                     DiffView.file name "modified" (String.join "\n" (Git.Diff.diff before text))
 
@@ -1794,7 +1800,7 @@ detailView context bases commits details sha target =
                         (SeqDict.toList stash.saved)
                     ++ List.concatMap
                         (\name ->
-                            DiffView.file name "removed" (String.join "\n" (Git.Diff.diff (Maybe.withDefault "" (SeqDict.get name stash.base)) ""))
+                            DiffView.file name "removed" (String.join "\n" (Git.Diff.diff (SeqDict.get name stash.base |> Maybe.map Code.Module.text |> Maybe.withDefault "") ""))
                         )
                         stash.removed
 

@@ -285,7 +285,7 @@ type ExprNode region info
     | ListLiteral Layout (List (Expr region info)) (List Compiler.IR.Source.FComment)
     | Unit
     | Tuple Layout (Expr region info) (Expr region info) (List (Expr region info))
-    | Shader Compiler.IR.Source.Shader.Source Compiler.IR.Source.Shader.Types
+    | Shader Compiler.IR.Source.Shader.Source
     | UnparsedExpr String
 
 
@@ -663,8 +663,8 @@ mapExprNode mapper info node =
         Tuple layout first second rest ->
             Tuple layout (expr first) (expr second) (List.map expr rest)
 
-        Shader source types ->
-            Shader source types
+        Shader source ->
+            Shader source
 
         UnparsedExpr text ->
             UnparsedExpr text
@@ -1093,7 +1093,7 @@ exprParts ((Expr data) as whole) after =
                 Tuple _ first second rest ->
                     List.foldr exprParts after (first :: second :: rest)
 
-                Shader _ _ ->
+                Shader _ ->
                     after
 
                 UnparsedExpr _ ->

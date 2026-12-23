@@ -646,8 +646,8 @@ convertExpr context comments ((Compiler.Core.Annotation.At region expr) as whole
             node TupleKind
                 (Rules.Ast.Tuple ownLayout (expr2 context first) (expr2 context second) (List.map (expr2 context) rest))
 
-        Compiler.IR.Source.Shader source types ->
-            node ShaderKind (Rules.Ast.Shader source types)
+        Compiler.IR.Source.Shader source _ ->
+            node ShaderKind (Rules.Ast.Shader source)
 
         Compiler.IR.Source.Parens ( innerComments, inner ) ->
             convertExpr context (around comments (comments2 innerComments)) inner

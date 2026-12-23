@@ -2,6 +2,7 @@ module TypeCheckTest exposing (beforeBuild, changes, codeRules, saving, sharedAl
 
 import Bytes exposing (Bytes)
 import Code
+import Code.Module
 import Code.Types
 import Compiler.Checker
 import Compiler.Core.Annotation
@@ -456,7 +457,7 @@ beforeBuild =
         build texts =
             TypeCheckWorker.checkedBuild
                 { init
-                    | head = { head | files = SeqDict.fromList texts }
+                    | head = { head | files = Code.Module.fromTexts SeqDict.empty (SeqDict.fromList texts) }
                     , asked = [ "tree-1" ]
                     , build = Just (Code.Types.BuildRunning "Checking the code rules")
                 }

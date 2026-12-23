@@ -5033,7 +5033,7 @@ field_Code_Model put value i =
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | module_ = x })) value.module_
 
         2 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+            ModelTree.seqDict ModelTree.string (ModelTree.opaqueTree "Code.Module.Module") (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         3 ->
             ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
@@ -5454,7 +5454,7 @@ field_Code_Types_Head put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
 
         _ ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
+            ModelTree.seqDict ModelTree.string (ModelTree.opaqueTree "Code.Module.Module") (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
 
 
 tree_Code_Types_Place put value =
@@ -5489,13 +5489,13 @@ field_Code_Types_Stash put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
 
         3 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+            ModelTree.seqDict ModelTree.string (ModelTree.opaqueTree "Code.Module.Module") (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         4 ->
             ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
 
         5 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
+            ModelTree.seqDict ModelTree.string (ModelTree.opaqueTree "Code.Module.Module") (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
 
         6 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | baseKnown = x })) value.baseKnown

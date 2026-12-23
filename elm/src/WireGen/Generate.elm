@@ -2326,6 +2326,9 @@ unsavedCache ( moduleName, name ) =
     else if unfreezeAny moduleName == "CodeEditor.Declarations" && name == "Declarations" then
         Just "empty"
 
+    else if unfreezeAny moduleName == "Code.Module" && name == "Text" then
+        Just "NotMade"
+
     else
         Nothing
 
@@ -2464,7 +2467,7 @@ mentionsLargeData ty =
 
 unsavedBody : String -> Body
 unsavedBody name =
-    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "MsgHistory" || name == "Stepper" || name == "Declarations" || name == "VideoStreams" then
+    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "MsgHistory" || name == "Stepper" || name == "Declarations" || name == "VideoStreams" || name == "Text" then
         Custom [ ( "Empty", [] ) ]
 
     else

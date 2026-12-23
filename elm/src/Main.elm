@@ -42,6 +42,7 @@ import Chess.Types
 import Clock
 import Code
 import Code.GitHub
+import Code.Module
 import Code.Types
 import CodeEditor
 import Color exposing (Color)
@@ -947,7 +948,7 @@ updateModel msg model =
     -- A module's check also depends on the modules it imports: when one of them is saved
     -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
     -- was saved, which == sees at once.)
-    ( if updated.code.saved == model.code.saved then
+    ( if Code.Module.sameTexts updated.code.saved model.code.saved then
         { updated | asyncJobs = trackJobs msg effects updated.asyncJobs }
 
       else
@@ -1852,6 +1853,12 @@ step event unnoted =
                             else
                                 model.gameBoy
                         , chess = chess
+                        , code =
+                            if appIsOpen UiId.CodeApp model then
+                                Code.readModules model.code
+
+                            else
+                                model.code
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
