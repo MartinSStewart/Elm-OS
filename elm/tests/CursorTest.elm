@@ -48,7 +48,7 @@ suite =
                         (\cursor ->
                             let
                                 small =
-                                    Cursor.image (Units.scaleFor (Quantity 1280)) cursor
+                                    Cursor.image (Units.scaleFor (Quantity 1920)) cursor
 
                                 big =
                                     Cursor.image (Units.scaleFor (Quantity 2560)) cursor

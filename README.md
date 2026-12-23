@@ -28,6 +28,9 @@ make test         # headless boot smoke test; see the Makefile for the other tes
 make usb          # USB stick image; make usb-write DEV=/dev/sdX writes it
 ```
 
+Elm OS is designed for a 1920x1080 screen, or 4K with everything drawn at 2x. QEMU and `make dev`
+use 1920x1080; `make run QEMU_RES=3840x2160` and `make dev DEV_SIZE=3840x2160` try 4K.
+
 `make V=1 ...` shows every command. In QEMU and `make dev` there is a simulated wifi network,
 **Elm OS test network**, password `password`. The JavaScript build that `make dev` uses has
 53-bit Ints and none of eco's native crashes or speed, so check a change natively before

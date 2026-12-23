@@ -22,7 +22,7 @@ send messages model =
         messages
 
 
-{-| These apps open, the oldest first, on a 1280x800 display.
+{-| These apps open, the oldest first, on a 1920x1080 display.
 -}
 withApps : List UiId.App -> Main.Model
 withApps apps =
@@ -31,7 +31,7 @@ withApps apps =
         started =
             send
                 [ HostMessage.Displays
-                    [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1280 800, sizeMm = ( 0, 0 ) } ]
+                    [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
                 ]
                 Main.persistConfig.init
     in
@@ -52,7 +52,7 @@ wheelZoomsPaint showAppList =
 
         before : Main.Model
         before =
-            send [ HostMessage.Mouse 640 400 ] { opened | showAppList = showAppList, ctrl = True }
+            send [ HostMessage.Mouse 960 540 ] { opened | showAppList = showAppList, ctrl = True }
     in
     (send [ HostMessage.Wheel 1 ] before).paint.zoom /= before.paint.zoom
 

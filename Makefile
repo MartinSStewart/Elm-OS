@@ -971,7 +971,7 @@ measure-frames: all $(BUILD)/data-empty.img | check-run-deps
 #   make dev-native  the native build/elm that goes into Elm OS: the same bytes, but
 #                    eco takes a minute or more to compile it.
 #
-# DEV_SIZE sets the window's size (it can be resized too); a list such as 1920x1080,1280x800
+# DEV_SIZE sets the window's size (it can be resized too); 3840x2160 gives the 2x UI. A list such as 1920x1080,1920x1080
 # opens a window per display, side by side as Elm sees them. To start afresh, remove the
 # DEV_DATA directory.
 DEV_SIZE ?= 1920x1080

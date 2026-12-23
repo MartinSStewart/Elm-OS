@@ -10,7 +10,7 @@
 //!
 //! What is real and what is made up:
 //!
-//!   - Each display is a window (--size 1920x1080,1280x800 opens two, as if side by
+//!   - Each display is a window (--size 1920x1080,1920x1080 opens two, as if side by
 //!     side), drawn by the same CPU rasteriser /init uses without a GPU
 //!     (common::raster), with the atlas Elm sends. Resizing a window sends Elm the new
 //!     display sizes.
@@ -132,7 +132,7 @@ fn usage() -> ! {
 fn options() -> Options {
     let mut o = Options {
         program: PathBuf::new(),
-        sizes: vec![(1280, 800)],
+        sizes: vec![(1920, 1080)],
         data: PathBuf::from("dev-data"),
         rebuild: None,
         watch: Vec::new(),

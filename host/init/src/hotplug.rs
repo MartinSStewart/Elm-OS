@@ -58,7 +58,7 @@ impl Hotplug {
 }
 
 /// ELMOS_TEST_HOTPLUG=CONNECTOR (kernel command line, for scripts/test-displays.py):
-/// plugs that connector in 20 seconds after /init starts and out again 60 seconds
+/// plugs that connector in 20 seconds after /init starts and out again 2 minutes
 /// later, through the kernel's own switch for it (/sys/class/drm/card0-CONNECTOR/status).
 /// QEMU's heads can't be plugged in and out from outside. The switch only sends a
 /// uevent on cards whose driver polls its connectors (most real GPUs; virtio-gpu
@@ -67,7 +67,7 @@ pub fn test_hotplug() {
     let Ok(connector) = std::env::var("ELMOS_TEST_HOTPLUG") else { return };
     let _ = std::thread::Builder::new().name("test hotplug".into()).spawn(move || {
         let status = format!("/sys/class/drm/card0-{connector}/status");
-        for (wait, to) in [(20, "on"), (60, "off")] {
+        for (wait, to) in [(20, "on"), (120, "off")] {
             std::thread::sleep(std::time::Duration::from_secs(wait));
             log!("host", "ELMOS_TEST_HOTPLUG: {connector} {to}");
             if let Err(e) = std::fs::write(&status, to) {

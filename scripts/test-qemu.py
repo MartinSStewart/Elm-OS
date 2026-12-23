@@ -78,7 +78,8 @@ if usb:
     boot = ["-machine", "q35", "-bios", ovmf,
             "-drive", f"if=none,id=stick,format=raw,file={ROOT}/build/elmos-usb.img,snapshot=on",
             "-device", "qemu-xhci", "-device", "usb-storage,drive=stick,bootindex=0",
-            "-device", "usb-kbd", "-device", "usb-tablet", "-device", "usb-mouse", "-vga", "std", "-display", "none",
+            "-device", "usb-kbd", "-device", "usb-tablet", "-device", "usb-mouse",
+            "-vga", "none", "-device", f"VGA,{res}", "-display", "none",
             # Like a desktop: wired Ethernet (Intel, the e1000e driver), and no wifi.
             "-nic", "user,model=e1000e"]
 else:

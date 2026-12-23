@@ -189,7 +189,7 @@ suite =
                 let
                     scale : Units.UiScale
                     scale =
-                        Units.scaleFor (Quantity 1280)
+                        Units.scaleFor (Quantity 1920)
 
                     fill : Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.DevicePixels)
                     fill topLeft bottomRight =
@@ -208,7 +208,7 @@ suite =
                             scale
                             False
                             Nothing
-                            (Coord.xy 1280 800)
+                            (Coord.xy 1920 1080)
                             (Ui.viewport
                                 { id = (), viewportHeight = Units.ui 100 }
                                 (Ui.el
@@ -230,7 +230,7 @@ suite =
 
                     screenshot : Ui.Screenshot
                     screenshot =
-                        Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Quantity 1280)) scrolled viewport
+                        Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Quantity 1920)) scrolled viewport
                 in
                 case Interned.byId screenshot.frame.root screenshot.nodes |> Maybe.map Interned.value of
                     Just (Ui.CompactViewport { state } _) ->
