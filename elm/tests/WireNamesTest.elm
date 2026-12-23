@@ -13,9 +13,14 @@ import WireGen.Generate
 {-| The problems found with this app in a program. (The program has another: no frozen version.)
 -}
 problems : String -> List String
-problems app =
+problems =
+    problemsWith True
+
+
+problemsWith : Bool -> String -> List String
+problemsWith debug app =
     WireGen.Generate.generate
-        { entry = "ElmOs", config = "Main.config", model = "Main.Model", msg = "Main.Msg", draft = True }
+        { entry = "ElmOs", config = "Main.config", model = "Main.Model", msg = "Main.Msg", draft = True, debug = debug }
         Dict.empty
         [ { path = "Main.elm"
           , source = """module Main exposing (Model, Msg, config)
@@ -84,5 +89,19 @@ suite =
             (\_ ->
                 problems "module Paint exposing (one)\n\nimport ElmOs\n\n\none =\n    ElmOs.codecs\n"
                     |> Expect.equal [ "Paint.elm, line 3: ElmOs is written by tools/wire, and can't be imported" ]
+            )
+        , Test.test "Debug, only in a build that can have it"
+            (\_ ->
+                let
+                    app =
+                        "module Paint exposing (one)\n\nimport Debug exposing (log)\n\n\n-- Debug.todo\n\n\none =\n    Debug.toString (log \"Debug.log\" 1)\n"
+                in
+                ( problemsWith True app, problemsWith False app )
+                    |> Expect.equal
+                        ( []
+                        , [ "Paint.elm, line 3: import Debug can only be in a build for trying things out (make run, make dev)"
+                          , "Paint.elm, line 10: Debug.toString can only be in a build for trying things out (make run, make dev)"
+                          ]
+                        )
             )
         ]

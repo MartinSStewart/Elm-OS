@@ -40,6 +40,9 @@ type alias Options =
     -- Build even when the Model's types have changed since the newest frozen version
     -- (`make run`, `make test`): see `draftVersion`.
     , draft : Bool
+
+    -- Whether the code can use Debug (`make run`, `make dev`).
+    , debug : Bool
     }
 
 
@@ -311,7 +314,9 @@ So no module can name one (`w3_encode_T`), or import a module that is written he
 Model's own module, which no app can import, can have a function written with `Inspect.byWire`.
 
 WireCodecs' functions can be called from anywhere: their types are the ones that module lists.
-The frozen modules (Evergreen) are left out. Their types aren't the ones the program runs with, and
+Without `options.debug`, no module can use Debug either, the frozen ones included.
+
+For the rest the frozen modules (Evergreen) are left out. Their types aren't the ones the program runs with, and
 the migrations written here have variables with such names.
 
 -}
@@ -375,10 +380,10 @@ generatedNamesUsed options files =
                         []
             in
             if isFrozen name then
-                []
+                debugUsed options sourceFile file
 
             else
-                imported ++ used
+                imported ++ used ++ debugUsed options sourceFile file
     in
     case List.concatMap problems files of
         [] ->
@@ -386,6 +391,40 @@ generatedNamesUsed options files =
 
         found ->
             Err found
+
+
+{-| Where the module uses Debug, if this build can't have it. (Every module has Debug without
+importing it, so importing it is only for another way to write it.)
+-}
+debugUsed : Options -> SourceFile -> File -> List String
+debugUsed options sourceFile file =
+    if options.debug || not (String.contains "Debug" sourceFile.source) then
+        []
+
+    else
+        let
+            problem : Range -> String -> String
+            problem range name =
+                sourceFile.path ++ ", line " ++ String.fromInt range.start.row ++ ": " ++ name ++ " can only be in a build for trying things out (make run, make dev)"
+        in
+        List.filterMap
+            (\(Node range import_) ->
+                if Syntax.value import_.moduleName == [ "Debug" ] then
+                    Just (problem range "import Debug")
+
+                else
+                    Nothing
+            )
+            file.imports
+            ++ List.filterMap
+                (\( range, ( qualifier, name ) ) ->
+                    if qualifier == [ "Debug" ] then
+                        Just (problem range ("Debug." ++ name))
+
+                    else
+                        Nothing
+                )
+                (Source.namesIn file)
 
 
 parsedOf : String -> List ( SourceFile, File ) -> Parsed
@@ -5195,7 +5234,8 @@ freezeLocal options running program =
                         |> List.map .name
                         |> Set.fromList
             in
-            withModules options
+            -- The running build was made already, so if it uses Debug, that's fine here.
+            withModules { options | debug = True }
                 Dict.empty
                 running
                 (\_ modules modelKey _ _ ->

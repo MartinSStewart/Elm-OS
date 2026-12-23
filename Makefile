@@ -433,8 +433,9 @@ endif
 # build/data-draft.img, so build/data-qemu.img never holds a Model of types no commit
 # has. What's committed, released or put on a USB stick must have its migration:
 # `make check` (so CI), `make release` and `make usb` run this, which fails without one.
+# What isn't for `make run` can't use Debug either (`make release`, `make usb`, `make check`).
 check-migration: $(BUILD)/wire-tool $(BUILD)/format.js
-	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire-check/src $(WIRE_FLAGS)
+	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire-check/src $(WIRE_FLAGS) --debug $(or $(DEBUG_OK),no)
 
 # tools/wire is an Elm program too: its command line (tools/wire/cli, eco/system) around
 # the code generators in elm/src/WireGen, which read modules with eco's parser in
@@ -923,6 +924,8 @@ usb-write: usb
 	scripts/write-usb.sh $(BUILD)/elmos-usb.img $(DEV)
 
 # Boots the USB image in QEMU on UEFI firmware (OVMF), with USB keyboard and mouse.
+# Debug is fine in it, as in `make run`.
+run-usb: export DEBUG_OK := yes
 run-usb: usb | check-run-deps
 	scripts/run-qemu.sh --usb
 

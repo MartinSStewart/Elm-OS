@@ -356,11 +356,13 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
     }
 
     let cache = wire_cache(&kept);
+    // --debug no: a build made here is for everyday use, so it can't have Debug.
     let wire_tool = |extra: &[&str]| {
         let mut command = Command::new(Path::new(TOOLS).join("wire-tool"));
         command
             .args(["--src", &path_str(&src), "--out", &path_str(&wire.join("src"))])
             .args(["--cache", &path_str(&cache)])
+            .args(["--debug", "no"])
             .args(["--runtime", &path_str(&src.join("Wire.elm"))])
             .args(["--entry", "ElmOs", "--config", "Main.persistConfig", "--model", "Main.Model", "--msg", "Main.Msg"])
             .args(extra);
@@ -426,21 +428,11 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
     running("Compiling the quick build");
     let js = work.join("elm.js");
     let _ = std::fs::remove_file(&js);
-    // --optimize (it halves the time a frame takes), unless the code uses Debug: eco
-    // refuses it then, saying DEBUG REMNANTS, and it's built again without. At normal
-    // priority: it takes seconds, and the change shows once it's done.
-    let compile = |optimize: bool| {
-        let mut eco = eco_command(&wire);
-        eco.args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&js))]);
-        if optimize {
-            eco.arg("--optimize");
-        }
-        run_tool("Compiling the quick build", &mut eco, false)
-    };
-    match compile(true) {
-        Err((_, output)) if output.contains("DEBUG REMNANTS") => compile(false)?,
-        result => result?,
-    }
+    // --optimize halves the time a frame takes (and refuses Debug, as tools/wire has). At
+    // normal priority: it takes seconds, and the change shows once it's done.
+    let mut eco = eco_command(&wire);
+    eco.args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&js)), "--optimize"]);
+    run_tool("Compiling the quick build", &mut eco, false)?;
 
     running("Installing the quick build");
     let bytes = std::fs::read(&js).map_err(|e| fail("Installing the quick build", e.to_string()))?;
