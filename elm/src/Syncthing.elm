@@ -1504,7 +1504,7 @@ gotFiles now deviceId folderId infos model =
 
 {-| The window opened: the first time, this computer gets its id.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model
     , Actions
@@ -1522,14 +1522,14 @@ onAppOpen _ model =
 
 {-| The window closed: files still come.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | error = "" }, NoOutMsg )
 
 
 {-| One of the app's elements was clicked.
 -}
-onClick : App.Event -> Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Syncthing.Types.UiId -> Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id model =
     let
         now : Int
@@ -1676,9 +1676,9 @@ parseAddress typed =
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the text box, if that has the focus.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Syncthing.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
-    if press.key == Keyboard.Enter && event.uiState.focus == Just (UiId.Syncthing Syncthing.Types.AddressInput) then
+    if press.key == Keyboard.Enter && event.focus == Just Syncthing.Types.AddressInput then
         onClick event Syncthing.Types.ConnectButton model
 
     else
@@ -1687,14 +1687,14 @@ onKey event press model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Syncthing.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Syncthing.Types.UiId -> Syncthing.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
 {-| The text in the text box changed.
 -}
-onTextInput : App.Event -> Syncthing.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Syncthing.Types.UiId -> Syncthing.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     if id == Syncthing.Types.AddressInput then
         ( { model | address = text }, NoOutMsg )

@@ -278,17 +278,17 @@ toOutMsg ( model, effects ) =
 -- EVENTS (see App.Handlers)
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Blogs.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Blogs.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Blogs.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Blogs.Types.UiId -> Blogs.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
         Blogs.Types.AddressInput ->
@@ -419,7 +419,7 @@ onClick event uiId model =
 {-| Enter in the address box opens what is typed, Escape goes back a page, and Ctrl+R
 loads the page shown again.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Blogs.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     if press.key == Keyboard.Escape then
         case model.page of
@@ -452,7 +452,7 @@ onKey event press model =
     else if event.ctrl && press.key == Keyboard.Character "r" && not press.repeat then
         refresh model |> toOutMsg
 
-    else if event.uiState.focus == Just addressInputId && press.key == Keyboard.Enter && not event.ctrl then
+    else if event.focus == Just Blogs.Types.AddressInput && press.key == Keyboard.Enter && not event.ctrl then
         goTyped event model
 
     else
@@ -461,12 +461,12 @@ onKey event press model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Blogs.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Blogs.Types.UiId -> Blogs.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Blogs.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Blogs.Types.UiId -> Blogs.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
@@ -476,12 +476,12 @@ addressInputId =
     UiId.Blogs Blogs.Types.AddressInput
 
 
-goTyped : App.Event -> Model -> ( Model, OutMsg )
+goTyped : App.Event Blogs.Types.UiId -> Model -> ( Model, OutMsg )
 goTyped event model =
     let
         typed : String
         typed =
-            Ui.getTextInput addressInputId event.uiState |> .current |> .text
+            Ui.getTextInput addressInputId event |> .current |> .text
     in
     if isAddress typed then
         case Blogs.Address.parse typed of

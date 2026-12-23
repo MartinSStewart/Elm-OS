@@ -390,17 +390,17 @@ type OutMsg
     | LeavePassword
 
 
-onAppOpen : App.Event -> Network -> ( Network, OutMsg )
+onAppOpen : App.Event Network.Types.UiId -> Network -> ( Network, OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> Network -> ( Network, OutMsg )
+onAppClose : App.Event Network.Types.UiId -> Network -> ( Network, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Network.Types.UiId -> Network -> ( Network, OutMsg )
+onClick : App.Event Network.Types.UiId -> Network.Types.UiId -> Network -> ( Network, OutMsg )
 onClick event id model =
     case id of
         Network.Types.RefreshButton ->
@@ -478,9 +478,9 @@ isJoined ssid network =
 
 {-| Enter in the password box connects.
 -}
-onKey : App.Event -> App.KeyPress -> Network -> ( Network, OutMsg )
+onKey : App.Event Network.Types.UiId -> App.KeyPress -> Network -> ( Network, OutMsg )
 onKey event press model =
-    if event.uiState.focus == Just passwordId && press.key == Keyboard.Enter && not event.ctrl then
+    if event.focus == Just Network.Types.PasswordInput && press.key == Keyboard.Enter && not event.ctrl then
         connectTyped event model
 
     else
@@ -489,21 +489,21 @@ onKey event press model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Network.Types.UiId -> Float -> Network -> ( Network, OutMsg )
+onSlide : App.Event Network.Types.UiId -> Network.Types.UiId -> Float -> Network -> ( Network, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Network.Types.UiId -> String -> Network -> ( Network, OutMsg )
+onTextInput : App.Event Network.Types.UiId -> Network.Types.UiId -> String -> Network -> ( Network, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
 
 {-| Connects to the network picked, with the password typed.
 -}
-connectTyped : App.Event -> Network -> ( Network, OutMsg )
+connectTyped : App.Event Network.Types.UiId -> Network -> ( Network, OutMsg )
 connectTyped event model =
-    case connect (typedPassword event.uiState) model of
+    case connect (typedPassword event) model of
         ( network, [] ) ->
             ( network, NoOutMsg )
 
@@ -511,16 +511,11 @@ connectTyped event model =
             ( network, Connect effects )
 
 
-{-| What is typed in the password box, if anything has been.
+{-| What is typed in the password box.
 -}
-typedPassword : Ui.Model UiId -> Maybe String
-typedPassword uiState =
-    case SeqDict.get passwordId uiState.uiState of
-        Just (Ui.TextInputState password) ->
-            Just password.current.text
-
-        _ ->
-            Nothing
+typedPassword : { a | uiState : Ui.UiState UiId } -> Maybe String
+typedPassword event =
+    Just (Ui.getTextInput passwordId event).current.text
 
 
 passwordId : UiId

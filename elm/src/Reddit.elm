@@ -253,22 +253,22 @@ fetchFromReddit cookie requestId url =
 -- EVENTS (see App.Handlers)
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Reddit.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     refresh model |> toOutMsg
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Reddit.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Reddit.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Reddit.Types.UiId -> Reddit.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     click event uiId model |> toOutMsg
 
 
-click : App.Event -> Reddit.Types.UiId -> Model -> ( Model, List Effect )
+click : App.Event Reddit.Types.UiId -> Reddit.Types.UiId -> Model -> ( Model, List Effect )
 click event uiId model =
     case uiId of
         Reddit.Types.CookieInput ->
@@ -369,9 +369,9 @@ click event uiId model =
             ( model, [] )
 
 
-typedText : Reddit.Types.UiId -> App.Event -> String
+typedText : Reddit.Types.UiId -> App.Event Reddit.Types.UiId -> String
 typedText id event =
-    Ui.getTextInput (UiId.Reddit id) event.uiState
+    Ui.getTextInput (UiId.Reddit id) event
         |> .current
         |> .text
 
@@ -398,12 +398,12 @@ openLink url model =
             Nothing
 
 
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Reddit.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     let
         typing : Reddit.Types.UiId -> Bool
         typing id =
-            event.uiState.focus == Just (UiId.Reddit id)
+            event.focus == Just id
 
         enter : Bool
         enter =
@@ -427,12 +427,12 @@ onKey event press model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Reddit.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Reddit.Types.UiId -> Reddit.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Reddit.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Reddit.Types.UiId -> Reddit.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
@@ -506,7 +506,7 @@ gotFiles files model =
 -- MOVING BETWEEN SCREENS
 
 
-goTyped : App.Event -> Model -> ( Model, List Effect )
+goTyped : App.Event Reddit.Types.UiId -> Model -> ( Model, List Effect )
 goTyped event model =
     case Reddit.Api.screenFromTyped (typedText Reddit.Types.SubredditInput event) of
         Just screen ->

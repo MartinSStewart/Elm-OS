@@ -172,21 +172,21 @@ init =
 
 {-| The window opened.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Music.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
 {-| The window closed: the music stops, as there is nothing left to stop it with.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Music.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose event model =
     ( pause event.time { model | removing = Nothing }, NoOutMsg )
 
 
 {-| One of the app's elements was clicked.
 -}
-onClick : App.Event -> Music.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Music.Types.UiId -> Music.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id before =
     let
         -- A press on anything else calls off removing.
@@ -304,16 +304,16 @@ onClick event id before =
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the text box, if that has the focus.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Music.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
-    if event.uiState.focus == Just addressInputId then
+    if event.focus == Just Music.Types.AddressInput then
         if press.key == Keyboard.Enter then
             addAddress model
 
         else
             ( model, NoOutMsg )
 
-    else if event.uiState.focus == Just searchInputId then
+    else if event.focus == Just Music.Types.SearchInput then
         if press.key == Keyboard.Enter then
             searchFor model
 
@@ -344,7 +344,7 @@ onKey event press model =
 
 {-| The seek bar was moved: the song goes there.
 -}
-onSlide : App.Event -> Music.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Music.Types.UiId -> Music.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide event id level model =
     case id of
         Music.Types.SeekBar ->
@@ -404,7 +404,7 @@ onSlide event id level model =
 
 {-| The text in a text box changed.
 -}
-onTextInput : App.Event -> Music.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Music.Types.UiId -> Music.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     if id == Music.Types.AddressInput then
         ( { model | address = text }, NoOutMsg )

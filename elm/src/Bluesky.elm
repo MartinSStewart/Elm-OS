@@ -220,22 +220,22 @@ stringToRequestId parts =
 -- EVENTS (see App.Handlers)
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Bluesky.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     refresh model |> toOutMsg
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Bluesky.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Bluesky.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Bluesky.Types.UiId -> Bluesky.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     click event uiId model |> toOutMsg
 
 
-click : App.Event -> Bluesky.Types.UiId -> Model -> ( Model, List Effect )
+click : App.Event Bluesky.Types.UiId -> Bluesky.Types.UiId -> Model -> ( Model, List Effect )
 click event uiId model =
     case uiId of
         Bluesky.Types.HandleInput ->
@@ -393,12 +393,12 @@ openLink url model =
     Bluesky.Api.linkedScreen url |> Maybe.map (\screen -> open screen model |> toOutMsg)
 
 
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Bluesky.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     let
         typing : Bool
         typing =
-            event.uiState.focus == Just (UiId.Bluesky Bluesky.Types.HandleInput)
+            event.focus == Just Bluesky.Types.HandleInput
     in
     if (event.alt && press.key == Keyboard.ArrowLeft) || (press.key == Keyboard.Escape && not typing) then
         goBack model |> toOutMsg
@@ -418,12 +418,12 @@ onKey event press model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Bluesky.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Bluesky.Types.UiId -> Bluesky.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Bluesky.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Bluesky.Types.UiId -> Bluesky.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
@@ -443,10 +443,10 @@ toOutMsg ( model, effects ) =
 -- MOVING BETWEEN SCREENS
 
 
-goTyped : App.Event -> Model -> ( Model, List Effect )
+goTyped : App.Event Bluesky.Types.UiId -> Model -> ( Model, List Effect )
 goTyped event model =
     case
-        Ui.getTextInput (UiId.Bluesky Bluesky.Types.HandleInput) event.uiState
+        Ui.getTextInput (UiId.Bluesky Bluesky.Types.HandleInput) event
             |> .current
             |> .text
             |> Bluesky.Api.screenFromTyped

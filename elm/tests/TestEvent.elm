@@ -10,19 +10,20 @@ import Ui
 import Units
 
 
-event : App.Event
+event : App.Event id
 event =
     sized (Coord.xy 1000 800)
 
 
 {-| `event`, for a window of this size.
 -}
-sized : Coord Units.UiPixels -> App.Event
+sized : Coord Units.UiPixels -> App.Event id
 sized size =
     { ctrl = False
     , shift = False
     , alt = False
     , time = Nothing
     , size = size
-    , uiState = Ui.init
+    , focus = Nothing
+    , uiState = Ui.init.uiState
     }

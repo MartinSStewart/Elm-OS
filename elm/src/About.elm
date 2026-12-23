@@ -86,33 +86,33 @@ type OutMsg
     = NoOutMsg
 
 
-onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen : App.Event Never -> () -> ( (), OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose : App.Event Never -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Never -> () -> ( (), OutMsg )
+onClick : App.Event Never -> Never -> () -> ( (), OutMsg )
 onClick _ _ model =
     ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey : App.Event Never -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Never -> Float -> () -> ( (), OutMsg )
+onSlide : App.Event Never -> Never -> Float -> () -> ( (), OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Never -> String -> () -> ( (), OutMsg )
+onTextInput : App.Event Never -> Never -> String -> () -> ( (), OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

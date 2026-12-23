@@ -7,7 +7,6 @@ import Expect
 import Interned
 import Quantity exposing (Quantity(..))
 import Scroll
-import SeqDict
 import Sprite
 import Test exposing (Test)
 import Time
@@ -38,12 +37,7 @@ scroll by model =
 
 offset : Ui.Model () -> Float
 offset model =
-    case SeqDict.get () model.uiState of
-        Just (Ui.ViewportState state) ->
-            Quantity.unwrap state.offset
-
-        _ ->
-            0
+    Quantity.unwrap (Ui.getViewport () model).offset
 
 
 frames : Int -> Ui.Model () -> Ui.Model ()
@@ -152,12 +146,7 @@ suite =
 
                     scrollbar : Ui.Model () -> ( Float, Float )
                     scrollbar model =
-                        case SeqDict.get () model.uiState of
-                            Just (Ui.ViewportState state) ->
-                                ( state.scrollbarShown, state.scrollbarWidened )
-
-                            _ ->
-                                ( 0, 0 )
+                        Ui.getViewport () model |> (\state -> ( state.scrollbarShown, state.scrollbarWidened ))
 
                     overBar =
                         after 30 (Coord.xy 90 50) Ui.init

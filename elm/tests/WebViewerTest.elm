@@ -262,10 +262,10 @@ soundPage =
         |> Tuple.first
 
 
-eventAt : Int -> App.Event
+eventAt : Int -> App.Event WebViewer.Types.UiId
 eventAt ms =
     let
-        event : App.Event
+        event : App.Event WebViewer.Types.UiId
         event =
             TestEvent.event
     in

@@ -517,35 +517,35 @@ type OutMsg
       Refresh
 
 
-onAppOpen : App.Event -> WeatherState -> ( WeatherState, OutMsg )
+onAppOpen : App.Event Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> WeatherState -> ( WeatherState, OutMsg )
+onAppClose : App.Event Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )
+onClick : App.Event Weather.Types.UiId -> Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )
 onClick _ id model =
     case id of
         Weather.Types.RefreshButton ->
             ( model, Refresh )
 
 
-onKey : App.Event -> App.KeyPress -> WeatherState -> ( WeatherState, OutMsg )
+onKey : App.Event Weather.Types.UiId -> App.KeyPress -> WeatherState -> ( WeatherState, OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Weather.Types.UiId -> Float -> WeatherState -> ( WeatherState, OutMsg )
+onSlide : App.Event Weather.Types.UiId -> Weather.Types.UiId -> Float -> WeatherState -> ( WeatherState, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Weather.Types.UiId -> String -> WeatherState -> ( WeatherState, OutMsg )
+onTextInput : App.Event Weather.Types.UiId -> Weather.Types.UiId -> String -> WeatherState -> ( WeatherState, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

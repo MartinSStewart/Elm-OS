@@ -1264,12 +1264,12 @@ type OutMsg
       LeaveName
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Paint.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( { model | stroke = Nothing, panning = False }, NoOutMsg )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Paint.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | stroke = Nothing, panning = False }, NoOutMsg )
 
@@ -1277,7 +1277,7 @@ onAppClose _ model =
 {-| A click on one of the app's elements. Save saves the picture with the name typed in
 the name box, which Ui keeps.
 -}
-onClick : App.Event -> Paint.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Paint.Types.UiId -> Paint.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id modelBefore =
     let
         -- A click on anything else takes back the first press of a Delete button.
@@ -1290,7 +1290,7 @@ onClick event id modelBefore =
     in
     case id of
         Paint.Types.SaveButton ->
-            ( save (Ui.getTextInput nameId event.uiState |> .current |> .text) model, NoOutMsg )
+            ( save (Ui.getTextInput nameId event |> .current |> .text) model, NoOutMsg )
 
         Paint.Types.SavedButton name ->
             ( click event.size id model, ShowName name )
@@ -1305,9 +1305,9 @@ onClick event id modelBefore =
 {-| A key: in the name box, Enter saves, and the rest type in it; otherwise Ctrl+Z undoes,
 Ctrl+Y (or Ctrl+Shift+Z) redoes, and the others are `hotkey`s.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Paint.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
-    if event.uiState.focus == Just nameId then
+    if event.focus == Just Paint.Types.NameInput then
         if press.key == Keyboard.Enter && not event.ctrl then
             ( Tuple.first (onClick event Paint.Types.SaveButton model), LeaveName )
 
@@ -1390,7 +1390,7 @@ hotkey key model =
 
 {-| A colour slider was moved: its channel takes that value.
 -}
-onSlide : App.Event -> Paint.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Paint.Types.UiId -> Paint.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ id level model =
     case id of
         Paint.Types.ColorSlider channel ->
@@ -1469,7 +1469,7 @@ onSlide _ id level model =
             ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Paint.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Paint.Types.UiId -> Paint.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 

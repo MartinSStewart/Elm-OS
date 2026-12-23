@@ -13338,42 +13338,6 @@ choose_Ui_ElementCompact put _ =
     ModelTree.apply put Ui.CompactEmpty
 
 
-tree_Ui_ElementState put value =
-    case value of
-        Ui.TextInputState _ ->
-            ModelTree.variant "TextInputState" 1 (args_Ui_ElementState put value) [] (ModelTree.unchanged put value)
-
-        Ui.TextInputMultilineState _ ->
-            ModelTree.variant "TextInputMultilineState" 1 (args_Ui_ElementState put value) [] (ModelTree.unchanged put value)
-
-        Ui.CodeEditorState _ ->
-            ModelTree.variant "CodeEditorState" 1 (args_Ui_ElementState put value) [] (ModelTree.unchanged put value)
-
-        Ui.ViewportState _ ->
-            ModelTree.variant "ViewportState" 1 (args_Ui_ElementState put value) [] (ModelTree.unchanged put value)
-
-        Ui.ButtonState _ ->
-            ModelTree.variant "ButtonState" 1 (args_Ui_ElementState put value) [] (ModelTree.unchanged put value)
-
-
-args_Ui_ElementState put value i =
-    case value of
-        Ui.TextInputState a0 ->
-            tree_TextInput_Model (ModelTree.Put (\new -> ModelTree.apply put (Ui.TextInputState new))) a0
-
-        Ui.TextInputMultilineState a0 ->
-            tree_TextInputMultiline_Model (ModelTree.Put (\new -> ModelTree.apply put (Ui.TextInputMultilineState new))) a0
-
-        Ui.CodeEditorState a0 ->
-            tree_CodeEditor_Model (ModelTree.Put (\new -> ModelTree.apply put (Ui.CodeEditorState new))) a0
-
-        Ui.ViewportState a0 ->
-            tree_Ui_ViewportModel (ModelTree.Put (\new -> ModelTree.apply put (Ui.ViewportState new))) a0
-
-        Ui.ButtonState a0 ->
-            tree_Button_Model (ModelTree.Put (\new -> ModelTree.apply put (Ui.ButtonState new))) a0
-
-
 tree_Ui_Frame put value =
     ModelTree.record [ "time", "uiScale", "root" ] (field_Ui_Frame put value)
 
@@ -13400,7 +13364,7 @@ field_Ui_Model tree_id put value i =
             ModelTree.maybe tree_id (ModelTree.Put (\x -> ModelTree.apply put { value | focus = x })) value.focus
 
         1 ->
-            ModelTree.seqDict tree_id tree_Ui_ElementState (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
+            ModelTree.opaqueTree "Ui.UiState" (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
 
         _ ->
             (\put1 value1 -> ModelTree.fields [ ( "at", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "seconds", \() -> ModelTree.quantity ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seconds = x1 })) value1.seconds ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | mouseStill = x })) value.mouseStill

@@ -237,7 +237,7 @@ init =
 
 {-| The window opened. A game that was being played is still paused.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     (case model.catalogue of
         NotLoaded ->
@@ -257,14 +257,14 @@ onAppOpen _ model =
 
 {-| The window closed: the game waits until it is opened again.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( updatePlaying pause model, NoOutMsg )
 
 
 {-| One of the app's elements was clicked.
 -}
-onClick : App.Event -> GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event GameBoy.Types.UiId -> GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id before =
     let
         -- A press anywhere else cancels a removal.
@@ -358,7 +358,7 @@ onClick event id before =
 {-| A key was pressed: the Game Boy's buttons while a game is played, and Enter downloads
 the address typed.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event GameBoy.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event { key, repeat } model =
     case model.playing of
         Just _ ->
@@ -383,7 +383,7 @@ onKey event { key, repeat } model =
                                 ( model, NoOutMsg )
 
         Nothing ->
-            if key == Keyboard.Enter && event.uiState.focus == Just (UiId.GameBoy GameBoy.Types.AddressInput) then
+            if key == Keyboard.Enter && event.focus == Just GameBoy.Types.AddressInput then
                 downloadTyped model
 
             else
@@ -404,7 +404,7 @@ onKeyUp key model =
 
 {-| A slider was moved: what it sets goes there.
 -}
-onSlide : App.Event -> GameBoy.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event GameBoy.Types.UiId -> GameBoy.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide event id level model =
     case id of
         GameBoy.Types.Slider GameBoy.Types.Volume ->
@@ -473,7 +473,7 @@ onSlide event id level model =
 
 {-| The text in the address box changed.
 -}
-onTextInput : App.Event -> GameBoy.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event GameBoy.Types.UiId -> GameBoy.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     let
         search : Search

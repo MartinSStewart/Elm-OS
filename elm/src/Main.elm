@@ -5493,26 +5493,26 @@ asciiCollabUnderMouse model =
 {-| A mouse button went down on ascii-collab's grid, here on it.
 -}
 pressAsciiCollab :
-    (App.Event -> Coord Units.UiPixels -> AsciiCollab.Model -> AsciiCollab.Model)
+    (App.Event AsciiCollab.Types.UiId -> Coord Units.UiPixels -> AsciiCollab.Model -> AsciiCollab.Model)
     -> Coord Units.UiPixels
     -> Model
     -> ( Model, List Effect )
 pressAsciiCollab press position model =
     focusOn
         (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
-        { model | asciiCollab = press (appEvent UiId.AsciiCollabApp model) position model.asciiCollab }
+        { model | asciiCollab = press (appEvent (asciiCollabApp model) model) position model.asciiCollab }
 
 
 {-| A mouse button went up, wherever the mouse is.
 -}
 releaseAsciiCollab :
-    (App.Event -> AsciiCollab.Model -> ( AsciiCollab.Model, AsciiCollab.OutMsg ))
+    (App.Event AsciiCollab.Types.UiId -> AsciiCollab.Model -> ( AsciiCollab.Model, AsciiCollab.OutMsg ))
     -> Model
     -> ( Model, List Effect )
 releaseAsciiCollab release model =
     let
         ( asciiCollab, outMsg ) =
-            release (appEvent UiId.AsciiCollabApp model) model.asciiCollab
+            release (appEvent (asciiCollabApp model) model) model.asciiCollab
     in
     (asciiCollabApp model).perform outMsg { model | asciiCollab = asciiCollab }
 
@@ -5528,7 +5528,7 @@ asciiCollabMoved before after =
                 displayOf UiId.AsciiCollabApp after
         in
         AsciiCollab.mouseMoved
-            (appEvent UiId.AsciiCollabApp after)
+            (appEvent (asciiCollabApp after) after)
             { over = asciiCollabUnderMouse after
             , by = Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)
             }
@@ -5940,6 +5940,8 @@ Code.NewApp writes (the Code app's "New app" button, or `make new-app NAME=...`)
 -}
 type alias AppWiring appModel id outMsg =
     { app : UiId.App
+    , -- The app's own id, if this is one of its elements.
+      ownId : UiId -> Maybe id
     , get : Model -> appModel
     , set : appModel -> Model -> Model
     , -- The app's OutMsg that asks for nothing. After a key, it also means the key goes
@@ -6155,14 +6157,14 @@ asks for nothing.
 -}
 runApp :
     AppWiring appModel id outMsg
-    -> (App.Handlers appModel id outMsg -> App.Event -> appModel -> ( appModel, outMsg ))
+    -> (App.Handlers appModel id outMsg -> App.Event id -> appModel -> ( appModel, outMsg ))
     -> (Model -> ( Model, List Effect ))
     -> Model
     -> ( Model, List Effect )
 runApp wiring handler orElse model =
     let
         ( appModel, outMsg ) =
-            handler wiring.handlers (appEvent wiring.app model) (wiring.get model)
+            handler wiring.handlers (appEvent wiring model) (wiring.get model)
 
         handled : Model
         handled =
@@ -6223,14 +6225,37 @@ typeKey app key model =
             ( model, [] )
 
 
-appEvent : UiId.App -> Model -> App.Event
-appEvent app model =
+{-| What an app is told with every event. An app only gets ids of its own: another app's would let it
+look up that element's state.
+-}
+appEvent : AppWiring appModel id outMsg -> Model -> App.Event id
+appEvent wiring model =
     { ctrl = model.ctrl
     , shift = model.shift
     , alt = model.alt
     , time = model.time
-    , size = appUiSize app model
-    , uiState = model.uiState
+    , size = appUiSize wiring.app model
+    , focus = Maybe.andThen wiring.ownId model.uiState.focus
+    , uiState = model.uiState.uiState
+    }
+
+
+{-| The Ui.Model an app gives back, which it made from its `appEvent`. That doesn't say when the focus
+is elsewhere, so the focus stays there unless the app moved it to an element.
+-}
+changeUiState : UiId.App -> Ui.Model UiId -> Model -> Model
+changeUiState app changed model =
+    { model
+        | uiState =
+            { focus =
+                if changed.focus == Nothing && Maybe.andThen appOf model.uiState.focus /= Just app then
+                    model.uiState.focus
+
+                else
+                    changed.focus
+            , uiState = changed.uiState
+            , mouseStill = model.uiState.mouseStill
+            }
     }
 
 
@@ -6271,6 +6296,7 @@ showText id text model =
 aboutApp : Model -> AppWiring () Never About.OutMsg
 aboutApp _ =
     { app = UiId.AboutApp
+    , ownId = \_ -> Nothing
     , get = \_ -> ()
     , set = \() model -> model
     , noOutMsg = About.NoOutMsg
@@ -6293,6 +6319,14 @@ aboutApp _ =
 debugApp : Model -> AppWiring () DebugInfo.Types.UiId DebugInfo.OutMsg
 debugApp _ =
     { app = UiId.DebugApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.DebugInfo appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = \_ -> ()
     , set = \() model -> model
     , noOutMsg = DebugInfo.NoOutMsg
@@ -6315,6 +6349,14 @@ debugApp _ =
 editorApp : Model -> AppWiring () Editor.Types.UiId Editor.OutMsg
 editorApp _ =
     { app = UiId.EditorApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Editor appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = \_ -> ()
     , set = \() model -> model
     , noOutMsg = Editor.NoOutMsg
@@ -6340,6 +6382,14 @@ editorApp _ =
 newsApp : Model -> AppWiring News.Types.NewsState News.Types.UiId News.OutMsg
 newsApp _ =
     { app = UiId.NewsApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.News appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .news
     , set = \news model -> { model | news = news }
     , noOutMsg = News.NoOutMsg
@@ -6365,6 +6415,14 @@ newsApp _ =
 weatherApp : Model -> AppWiring Weather.WeatherState Weather.Types.UiId Weather.OutMsg
 weatherApp _ =
     { app = UiId.WeatherApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Weather appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .weather
     , set = \weather model -> { model | weather = weather }
     , noOutMsg = Weather.NoOutMsg
@@ -6390,6 +6448,14 @@ weatherApp _ =
 networkApp : Model -> AppWiring Network Network.Types.UiId Network.OutMsg
 networkApp _ =
     { app = UiId.NetworkApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Network appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .network
     , set = \network model -> { model | network = network }
     , noOutMsg = Network.NoOutMsg
@@ -6427,6 +6493,14 @@ networkApp _ =
 hackerNewsApp : Model -> AppWiring HackerNews.Model HackerNews.Types.UiId HackerNews.OutMsg
 hackerNewsApp _ =
     { app = UiId.HackerNewsApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.HackerNews appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .hackerNews
     , set = \hackerNews model -> { model | hackerNews = hackerNews }
     , noOutMsg = HackerNews.NoOutMsg
@@ -6452,6 +6526,14 @@ hackerNewsApp _ =
 emailApp : Model -> AppWiring Email.Model Email.Types.UiId Email.OutMsg
 emailApp _ =
     { app = UiId.EmailApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Email appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .email
     , set = \email model -> { model | email = email }
     , noOutMsg = Email.NoOutMsg
@@ -6480,6 +6562,14 @@ emailApp _ =
 webViewerApp : Model -> AppWiring WebViewer.Model WebViewer.Types.UiId WebViewer.OutMsg
 webViewerApp _ =
     { app = UiId.WebViewerApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.WebViewer appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .webViewer
     , set = \webViewer model -> { model | webViewer = webViewer }
     , noOutMsg = WebViewer.NoOutMsg
@@ -6498,6 +6588,14 @@ webViewerApp _ =
 asciiCollabApp : Model -> AppWiring AsciiCollab.Model AsciiCollab.Types.UiId AsciiCollab.OutMsg
 asciiCollabApp main_ =
     { app = UiId.AsciiCollabApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.AsciiCollab appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .asciiCollab
     , set = \asciiCollab model -> { model | asciiCollab = asciiCollab }
     , noOutMsg = AsciiCollab.NoOutMsg
@@ -6535,6 +6633,14 @@ asciiCollabApp main_ =
 calculatorApp : Model -> AppWiring Calculator.Model Calculator.Types.UiId Calculator.OutMsg
 calculatorApp main_ =
     { app = UiId.CalculatorApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Calculator appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .calculator
     , set = \calculator model -> { model | calculator = calculator }
     , noOutMsg = Calculator.NoOutMsg
@@ -6563,6 +6669,14 @@ calculatorApp main_ =
 ticTacToeApp : Model -> AppWiring TicTacToe.Model TicTacToe.Types.UiId TicTacToe.OutMsg
 ticTacToeApp _ =
     { app = UiId.TicTacToeApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.TicTacToe appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .ticTacToe
     , set = \ticTacToe model -> { model | ticTacToe = ticTacToe }
     , noOutMsg = TicTacToe.NoOutMsg
@@ -6591,6 +6705,14 @@ shows (`drawingsChanged`).
 paintApp : Model -> AppWiring Paint.Model Paint.Types.UiId Paint.OutMsg
 paintApp _ =
     { app = UiId.PaintApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Paint appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .paint
     , set = \paint model -> drawingsChanged Drawing.Painted model.paint.saved paint.saved { model | paint = paint }
     , noOutMsg = Paint.NoOutMsg
@@ -6624,6 +6746,14 @@ paintApp _ =
 vectorEditorApp : Model -> AppWiring VectorEditor.Model VectorEditor.Types.UiId VectorEditor.OutMsg
 vectorEditorApp _ =
     { app = UiId.VectorEditorApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.VectorEditor appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .vectorEditor
     , set =
         \vectorEditor model ->
@@ -6657,6 +6787,14 @@ vectorEditorApp _ =
 codeApp : Model -> AppWiring Code.Model Code.Types.UiId Code.OutMsg
 codeApp model =
     { app = UiId.CodeApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Code appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .code
     , set = \code model2 -> { model2 | code = code }
     , noOutMsg = Code.NoOutMsg
@@ -6670,7 +6808,7 @@ codeApp model =
                     ( model2, [] )
 
                 Code.Changed uiState effects ->
-                    ( { model2 | uiState = uiState }, effects )
+                    ( changeUiState UiId.CodeApp uiState model2, effects )
     , handlers =
         { onAppOpen = Code.onAppOpen
         , onAppClose = Code.onAppClose
@@ -6685,6 +6823,14 @@ codeApp model =
 mediaViewerApp : Model -> AppWiring MediaViewer.Model MediaViewer.Types.UiId MediaViewer.OutMsg
 mediaViewerApp model =
     { app = UiId.MediaViewerApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.MediaViewer appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .mediaViewer
     , set = \mediaViewer model2 -> { model2 | mediaViewer = mediaViewer }
     , noOutMsg = MediaViewer.NoOutMsg
@@ -6758,6 +6904,14 @@ mediaViewerApp model =
 installApp : Model -> AppWiring Install.Model Install.Types.UiId Install.OutMsg
 installApp _ =
     { app = UiId.InstallApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Install appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .install
     , set = \install model -> { model | install = install }
     , noOutMsg = Install.NoOutMsg
@@ -6783,6 +6937,14 @@ installApp _ =
 historyApp : Model -> AppWiring History.Types.Model History.Types.UiId History.OutMsg
 historyApp model =
     { app = UiId.HistoryApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.History appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .history
     , set = \history model2 -> { model2 | history = history }
     , noOutMsg = History.NoOutMsg
@@ -6793,7 +6955,7 @@ historyApp model =
                     ( model2, [] )
 
                 History.Changed uiState effects ->
-                    ( { model2 | uiState = uiState }, effects )
+                    ( changeUiState UiId.HistoryApp uiState model2, effects )
 
                 History.ApplyStash id uiState ->
                     case Code.stashBaseCommit id model2.code of
@@ -6803,17 +6965,17 @@ historyApp model =
                                 ( history, effects ) =
                                     History.startCheckout (Code.githubToken uiState) (Just id) commit model2.history
                             in
-                            ( { model2 | history = history, uiState = uiState }, effects )
+                            ( changeUiState UiId.HistoryApp uiState { model2 | history = history }, effects )
 
                         Nothing ->
                             let
                                 ( code, codeUiState ) =
                                     Code.applyStash id uiState model2.code
                             in
-                            ensureOpen UiId.CodeApp { model2 | code = code, uiState = codeUiState }
+                            ensureOpen UiId.CodeApp (changeUiState UiId.HistoryApp codeUiState { model2 | code = code })
 
                 History.DropStash id uiState ->
-                    ( { model2 | code = Code.dropStash id model2.code, uiState = uiState }, [] )
+                    ( changeUiState UiId.HistoryApp uiState { model2 | code = Code.dropStash id model2.code }, [] )
     , handlers =
         { onAppOpen = History.onAppOpen (historyRequest model)
         , onAppClose = History.onAppClose
@@ -6830,6 +6992,14 @@ historyApp model =
 modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.OutMsg EditedModel)
 modelViewerApp model =
     { app = UiId.ModelViewerApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.ModelViewer appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .modelViewer
     , set = \modelViewer model2 -> { model2 | modelViewer = modelViewer }
     , noOutMsg = ModelViewer.NoOutMsg
@@ -6875,6 +7045,14 @@ replaceModel changed current =
 midiViewerApp : Model -> AppWiring MidiViewer.Model MidiViewer.Types.UiId MidiViewer.OutMsg
 midiViewerApp _ =
     { app = UiId.MidiViewerApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.MidiViewer appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .midiViewer
     , set = \midiViewer model -> { model | midiViewer = midiViewer }
     , noOutMsg = MidiViewer.NoOutMsg
@@ -6903,6 +7081,14 @@ midiViewerApp _ =
 lichessApp : Model -> AppWiring Lichess.Model Lichess.Types.UiId Lichess.OutMsg
 lichessApp _ =
     { app = UiId.LichessApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Lichess appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .lichess
     , set = \lichess model -> { model | lichess = lichess }
     , noOutMsg = Lichess.NoOutMsg
@@ -6939,6 +7125,14 @@ lichessApp _ =
 blueskyApp : Model -> AppWiring Bluesky.Model Bluesky.Types.UiId Bluesky.OutMsg
 blueskyApp _ =
     { app = UiId.BlueskyApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Bluesky appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .bluesky
     , set = \bluesky model -> { model | bluesky = bluesky }
     , noOutMsg = Bluesky.NoOutMsg
@@ -6964,6 +7158,14 @@ blueskyApp _ =
 blogsApp : Model -> AppWiring Blogs.Model Blogs.Types.UiId Blogs.OutMsg
 blogsApp _ =
     { app = UiId.BlogsApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Blogs appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .blogs
     , set = \blogs model -> { model | blogs = blogs }
     , noOutMsg = Blogs.NoOutMsg
@@ -6982,6 +7184,14 @@ blogsApp _ =
 redditApp : Model -> AppWiring Reddit.Model Reddit.Types.UiId Reddit.OutMsg
 redditApp _ =
     { app = UiId.RedditApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Reddit appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .reddit
     , set = \reddit model -> { model | reddit = reddit }
     , noOutMsg = Reddit.NoOutMsg
@@ -7017,6 +7227,14 @@ gameBoyEffect effect =
 gameBoyApp : Model -> AppWiring GameBoy.Model GameBoy.Types.UiId GameBoy.OutMsg
 gameBoyApp _ =
     { app = UiId.GameBoyApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.GameBoy appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .gameBoy
     , set = \gameBoy model -> { model | gameBoy = gameBoy }
     , noOutMsg = GameBoy.NoOutMsg
@@ -7059,6 +7277,14 @@ gameBoyApp _ =
 mapApp : Model -> AppWiring Map.Model Map.Types.UiId Map.OutMsg
 mapApp _ =
     { app = UiId.MapApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Map appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .map
     , set = \map model -> { model | map = map }
     , noOutMsg = Map.NoOutMsg
@@ -7084,6 +7310,14 @@ mapApp _ =
 wikipediaApp : Model -> AppWiring Wikipedia.Model Wikipedia.Types.UiId Wikipedia.OutMsg
 wikipediaApp _ =
     { app = UiId.WikipediaApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Wikipedia appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .wikipedia
     , set = \wikipedia model -> { model | wikipedia = wikipedia }
     , noOutMsg = Wikipedia.NoOutMsg
@@ -7116,6 +7350,14 @@ musicGet request url =
 musicApp : Model -> AppWiring Music.Model Music.Types.UiId Music.OutMsg
 musicApp _ =
     { app = UiId.MusicApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Music appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .music
     , set = \music model -> { model | music = music }
     , noOutMsg = Music.NoOutMsg
@@ -7161,6 +7403,14 @@ spreadsheetApp main_ =
             ( { model | uiState = uiState }, [] )
     in
     { app = UiId.SpreadsheetApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Spreadsheet appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .spreadsheet
     , set = \spreadsheet model -> { model | spreadsheet = spreadsheet }
     , noOutMsg = Spreadsheet.NoOutMsg
@@ -7333,6 +7583,14 @@ removePicture address model =
 syncthingApp : Model -> AppWiring Syncthing.Model Syncthing.Types.UiId Syncthing.OutMsg
 syncthingApp _ =
     { app = UiId.SyncthingApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Syncthing appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .syncthing
     , set = \syncthing model -> { model | syncthing = syncthing }
     , noOutMsg = Syncthing.NoOutMsg
@@ -7358,6 +7616,14 @@ syncthingApp _ =
 atChatApp : Model -> AppWiring AtChat.Model AtChat.Types.UiId AtChat.OutMsg
 atChatApp main_ =
     { app = UiId.AtChatApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.AtChat appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = .atChat
     , set = \atChat model -> { model | atChat = atChat }
     , noOutMsg = AtChat.NoOutMsg

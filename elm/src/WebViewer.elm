@@ -187,12 +187,12 @@ type OutMsg
       ShowAddress String
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose event model =
     ( pauseShown event.time model, NoOutMsg )
 
@@ -200,7 +200,7 @@ onAppClose event model =
 {-| A click on one of the app's elements. The Go button loads the address typed in the
 box, which Ui keeps.
 -}
-onClick : App.Event -> WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event WebViewer.Types.UiId -> WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
         WebViewer.Types.GoButton ->
@@ -248,7 +248,7 @@ onClick event uiId model =
 and forward, and Ctrl+R loads the page again. With a sound shown, Space plays or pauses it and
 the left and right arrows move it, unless the address box has the keys.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event WebViewer.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     if event.alt && press.key == Keyboard.ArrowLeft then
         goBack event.time model
@@ -259,10 +259,10 @@ onKey event press model =
     else if event.ctrl && press.key == Keyboard.Character "r" && not press.repeat then
         reload model
 
-    else if event.uiState.focus == Just urlInputId && press.key == Keyboard.Enter && not event.ctrl then
+    else if event.focus == Just WebViewer.Types.UrlInput && press.key == Keyboard.Enter && not event.ctrl then
         goTyped event model
 
-    else if event.uiState.focus == Just urlInputId || event.ctrl || event.alt then
+    else if event.focus == Just WebViewer.Types.UrlInput || event.ctrl || event.alt then
         ( model, NoOutMsg )
 
     else
@@ -286,7 +286,7 @@ onKey event press model =
 
 {-| The seek bar was moved: the sound goes there.
 -}
-onSlide : App.Event -> WebViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event WebViewer.Types.UiId -> WebViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide event id level model =
     case id of
         WebViewer.Types.SeekBar ->
@@ -329,16 +329,16 @@ onSlide event id level model =
             ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event WebViewer.Types.UiId -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
 
 {-| Loads the page whose address is in the box.
 -}
-goTyped : App.Event -> Model -> ( Model, OutMsg )
+goTyped : App.Event WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 goTyped event model =
-    go event.time (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model
+    go event.time (Ui.getTextInput urlInputId event |> .current |> .text) model
 
 
 urlInputId : UiId

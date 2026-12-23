@@ -108,30 +108,38 @@ type OutMsg
     | DropStash Int (Ui.Model UiId)
 
 
+{-| The elements' state as the Ui module has it, for the functions that change it. Main keeps its own
+`mouseStill`, and its focus if that is elsewhere (Main.changeUiState).
+-}
+uiModel : App.Event History.Types.UiId -> Ui.Model UiId
+uiModel event =
+    { focus = Maybe.map UiId.History event.focus, uiState = event.uiState, mouseStill = Ui.init.mouseStill }
+
+
 {-| The window opened: ask for the branches again.
 -}
-onAppOpen : Request -> App.Event -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onAppOpen : Request -> App.Event History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
 onAppOpen request event model =
-    refresh request model |> Tuple.mapSecond (Changed event.uiState)
+    refresh request model |> Tuple.mapSecond (Changed (uiModel event))
 
 
-onAppClose : App.Event -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onAppClose : App.Event History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : Request -> App.Event -> History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onClick : Request -> App.Event History.Types.UiId -> History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
 onClick request event id model =
     case stashAction id of
         Just action ->
-            ( { model | selected = Nothing }, action event.uiState )
+            ( { model | selected = Nothing }, action (uiModel event) )
 
         Nothing ->
             let
                 ( clicked, effects ) =
                     click id request model
             in
-            ( clicked, Changed (detailFromTop model clicked event.uiState) effects )
+            ( clicked, Changed (detailFromTop model clicked (uiModel event)) effects )
 
 
 {-| What a click on a stash's buttons asks the Code app for.
@@ -171,7 +179,7 @@ stashAction id =
 Holding a key down goes no further: each commit is a request to GitHub, which allows only 60
 an hour without a token.
 -}
-onKey : Request -> App.Event -> App.KeyPress -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onKey : Request -> App.Event History.Types.UiId -> App.KeyPress -> History.Types.Model -> ( History.Types.Model, OutMsg )
 onKey request event press model =
     let
         shas : List String
@@ -205,7 +213,7 @@ onKey request event press model =
                     in
                     ( selected
                     , Changed
-                        (detailFromTop model selected event.uiState
+                        (detailFromTop model selected (uiModel event)
                             |> Ui.scrollViewportTo
                                 (UiId.History History.Types.ListViewport)
                                 ((row - rowsAboveSelected) * rowHeight)
@@ -255,12 +263,12 @@ detailFromTop before after uiState =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> History.Types.UiId -> Float -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onSlide : App.Event History.Types.UiId -> History.Types.UiId -> Float -> History.Types.Model -> ( History.Types.Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> History.Types.UiId -> String -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onTextInput : App.Event History.Types.UiId -> History.Types.UiId -> String -> History.Types.Model -> ( History.Types.Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 

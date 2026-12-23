@@ -225,7 +225,7 @@ toOutMsg ( model, effects ) =
     )
 
 
-onClick : App.Event -> MidiViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event MidiViewer.Types.UiId -> MidiViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick appEvent id model =
     click appEvent.time id model |> toOutMsg
 
@@ -233,9 +233,9 @@ onClick appEvent id model =
 {-| A key. In the Tempo or Delay box, Enter leaves it and the rest type in it.
 Otherwise Space goes back to the start point, and the buttons' hotkeys press them.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event MidiViewer.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey appEvent press model =
-    if List.any (\id -> appEvent.uiState.focus == Just (UiId.MidiViewer id)) [ MidiViewer.Types.TempoInput, MidiViewer.Types.DelayInput ] then
+    if List.any (\id -> appEvent.focus == Just id) [ MidiViewer.Types.TempoInput, MidiViewer.Types.DelayInput ] then
         if press.key == Keyboard.Enter then
             ( model, LeaveBox )
 
@@ -267,7 +267,7 @@ isSeekKey key =
 
 {-| The seek bar was moved: the song goes there.
 -}
-onSlide : App.Event -> MidiViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event MidiViewer.Types.UiId -> MidiViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide appEvent id level model =
     case id of
         MidiViewer.Types.SeekBar ->
@@ -324,12 +324,12 @@ onSlide appEvent id level model =
 
 {-| What the Tempo and Delay boxes say sets the speed and the delay.
 -}
-onTextInput : App.Event -> MidiViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event MidiViewer.Types.UiId -> MidiViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput appEvent _ _ model =
     let
         text : MidiViewer.Types.UiId -> String
         text id =
-            Ui.getTextInput (UiId.MidiViewer id) appEvent.uiState |> .current |> .text
+            Ui.getTextInput (UiId.MidiViewer id) appEvent |> .current |> .text
     in
     ( settingsTyped appEvent.time
         { tempo = text MidiViewer.Types.TempoInput, delay = text MidiViewer.Types.DelayInput }
@@ -565,14 +565,14 @@ fileRead path data model =
 
 {-| The window opened.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event MidiViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
 {-| The window closed: the song stops playing.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event MidiViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose appEvent model =
     ( { model | song = Maybe.map (pause appEvent.time) model.song }, NoOutMsg )
 

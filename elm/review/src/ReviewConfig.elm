@@ -22,6 +22,7 @@ import NoConfusingPrefixOperator
 import NoDebug.TodoOrToString
 import NoExposingEverything
 import NoImportingEverything
+import NoKvFold
 import NoMissingTypeAnnotation
 import NoMissingTypeConstructor
 import NoMissingTypeExpose
@@ -63,7 +64,7 @@ config =
             [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/", "src/AtChat/" ]
         )
         rules
-        ++ [ onlyOwnUiIds, safeLargeData ]
+        ++ [ onlyOwnUiIds, safeLargeData, noKvFold, noDebug ]
 
 
 {-| Not held to the list of ignored directories, as some are apps' code (src/AtChat). Main
@@ -104,6 +105,26 @@ safeLargeData =
             [ "src/Wire.elm", "src/Drawing.elm", "src/HostMessage.elm", "src/AudioFile.elm", "src/Pieces.elm", "src/Persist.elm", "src/Main.elm" ]
 
 
+{-| Not held to the list of ignored directories either. The ones left out turn a Kv into something
+that is read back as the same Kv, or show it as a tree.
+-}
+noKvFold : Rule
+noKvFold =
+    NoKvFold.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Wire.elm", "src/Pieces.elm", "src/ModelTree.elm" ]
+
+
+{-| Debug.toString shows what is in an opaque type, such as the text boxes of every app
+(Ui.UiState), so src/AtChat is held to this one, being an app's code.
+-}
+noDebug : Rule
+noDebug =
+    NoDebug.TodoOrToString.rule
+        |> Review.Rule.ignoreErrorsForDirectories
+            [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/" ]
+
+
 rules : List Rule
 rules =
     -- Elmboy.elm is elmboy, by Manuel Fuchs: unused code is taken out of it, but it isn't
@@ -124,7 +145,6 @@ rules =
     , NoUnused.Patterns.rule
     , Docs.ReviewAtDocs.rule
     , NoConfusingPrefixOperator.rule
-    , NoDebug.TodoOrToString.rule
     , NoExposingEverything.rule
     , QualifiedImports.rule
     , NoImportingEverything.rule []

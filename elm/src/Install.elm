@@ -91,19 +91,19 @@ type OutMsg
 
 {-| The window opened: list the disks again.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Install.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( model, Host [ Effect.ListDisks ] )
 
 
 {-| The window closed: an install waiting to be confirmed is not.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Install.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | confirming = False }, NoOutMsg )
 
 
-onClick : App.Event -> Install.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Install.Types.UiId -> Install.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case click id model of
         ( clicked, [] ) ->
@@ -113,19 +113,19 @@ onClick _ id model =
             ( clicked, Host effects )
 
 
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Install.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Install.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Install.Types.UiId -> Install.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Install.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Install.Types.UiId -> Install.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 

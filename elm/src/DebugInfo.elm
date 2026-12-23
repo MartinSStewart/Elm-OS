@@ -592,33 +592,33 @@ type OutMsg
     = NoOutMsg
 
 
-onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen : App.Event DebugInfo.Types.UiId -> () -> ( (), OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose : App.Event DebugInfo.Types.UiId -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
-onClick : App.Event -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )
+onClick : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )
 onClick _ _ model =
     ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey : App.Event DebugInfo.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> DebugInfo.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> Float -> () -> ( (), OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> DebugInfo.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> String -> () -> ( (), OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

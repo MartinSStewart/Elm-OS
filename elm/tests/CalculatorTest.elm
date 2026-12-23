@@ -34,7 +34,7 @@ run keys =
 ctrl : String -> String -> Calculator.Model -> ( Calculator.Model, Calculator.OutMsg )
 ctrl letter clipboard model =
     let
-        event : App.Event
+        event : App.Event Calculator.Types.UiId
         event =
             TestEvent.event
     in

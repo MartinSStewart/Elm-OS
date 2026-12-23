@@ -602,19 +602,27 @@ type OutMsg
       Changed (Ui.Model UiId) (List Effect)
 
 
+{-| The elements' state as the Ui module has it, for the functions that change it. Main keeps its own
+`mouseStill`, and its focus if that is elsewhere (Main.changeUiState).
+-}
+uiModel : App.Event Code.Types.UiId -> Ui.Model UiId
+uiModel event =
+    { focus = Maybe.map UiId.Code event.focus, uiState = event.uiState, mouseStill = Ui.init.mouseStill }
+
+
 {-| The window opened: keys go to the text box, if a module is shown.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Code.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen event model =
     case model.module_ of
         Just _ ->
-            ( model, Changed (Ui.setFocus (Just (UiId.Code Code.Types.Input)) event.uiState) [] )
+            ( model, Changed (Ui.setFocus (Just (UiId.Code Code.Types.Input)) (uiModel event)) [] )
 
         Nothing ->
             ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Code.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
@@ -622,11 +630,11 @@ onAppClose _ model =
 {-| A click on one of the app's elements. Takes the pictures Paint and the Vector editor
 saved, and the type check.
 -}
-onClick : List Drawing.Saved -> TypeCheck.TypeCheckCache -> App.Event -> Code.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : List Drawing.Saved -> TypeCheck.TypeCheckCache -> App.Event Code.Types.UiId -> Code.Types.UiId -> Model -> ( Model, OutMsg )
 onClick pictures typeCheck event id model =
     let
         ( code, uiState, effects ) =
-            click pictures id (style event.size model) typeCheck event.uiState model
+            click pictures id (style event.size model) typeCheck (uiModel event) model
     in
     ( code, Changed uiState effects )
 
@@ -634,7 +642,7 @@ onClick pictures typeCheck event id model =
 {-| A key for one of the app's boxes, before the box itself gets it (with `NoOutMsg`).
 Takes the type check.
 -}
-onKey : TypeCheck.TypeCheckCache -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : TypeCheck.TypeCheckCache -> App.Event Code.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey typeCheck event press model =
     let
         boxStyle : CodeEditor.Style
@@ -643,7 +651,7 @@ onKey typeCheck event press model =
 
         focused : Code.Types.UiId -> Bool
         focused id =
-            event.uiState.focus == Just (UiId.Code id)
+            event.focus == Just id
 
         -- A key the box's own handling (the menu's, the search's...) used, or else nothing.
         handled : Maybe ( Model, Ui.Model UiId ) -> ( Model, OutMsg )
@@ -656,7 +664,7 @@ onKey typeCheck event press model =
                     ( model, NoOutMsg )
     in
     if focused Code.Types.Input then
-        case actionsKey boxStyle typeCheck press.key event.uiState model of
+        case actionsKey boxStyle typeCheck press.key (uiModel event) model of
             Just ( code, uiState ) ->
                 ( code, Changed uiState [] )
 
@@ -664,19 +672,19 @@ onKey typeCheck event press model =
                 textBoxKey typeCheck boxStyle event press.key (closeActions model)
 
     else if focused Code.Types.MoveTargetInput then
-        handled (moveTargetKey boxStyle press.key event.uiState model)
+        handled (moveTargetKey boxStyle press.key (uiModel event) model)
 
     else if focused Code.Types.ModuleSearchInput then
-        handled (moduleSearchKey boxStyle press.key event.uiState model)
+        handled (moduleSearchKey boxStyle press.key (uiModel event) model)
 
     else if focused Code.Types.RenameInput then
-        handled (renameKey boxStyle press.key event.uiState model)
+        handled (renameKey boxStyle press.key (uiModel event) model)
 
     else if focused Code.Types.NewAppInput && press.key == Keyboard.Enter then
-        handled (Just (createApp boxStyle event.uiState model))
+        handled (Just (createApp boxStyle (uiModel event) model))
 
     else if findShown model && (focused Code.Types.FindInput || focused Code.Types.ReplaceInput) then
-        handled (findKeyDown boxStyle (focused Code.Types.FindInput) event.shift press.key model event.uiState)
+        handled (findKeyDown boxStyle (focused Code.Types.FindInput) event.shift press.key model (uiModel event))
 
     else
         ( model, NoOutMsg )
@@ -688,16 +696,16 @@ menu, F2 goes to the next problem the type check found (Shift+F2 to the one befo
 Alt+Shift+Left and Right go through the cursor's history, and Alt+Shift+Up and Down
 move the line. The rest go to the text box.
 -}
-textBoxKey : TypeCheck.TypeCheckCache -> CodeEditor.Style -> App.Event -> Keyboard.Key -> Model -> ( Model, OutMsg )
+textBoxKey : TypeCheck.TypeCheckCache -> CodeEditor.Style -> App.Event Code.Types.UiId -> Keyboard.Key -> Model -> ( Model, OutMsg )
 textBoxKey typeCheck boxStyle event key model =
     let
         moved : Maybe Model
         moved =
             if event.ctrl && key == Keyboard.ArrowUp then
-                moveSuggestion -1 typeCheck event.uiState model
+                moveSuggestion -1 typeCheck (uiModel event) model
 
             else if event.ctrl && key == Keyboard.ArrowDown then
-                moveSuggestion 1 typeCheck event.uiState model
+                moveSuggestion 1 typeCheck (uiModel event) model
 
             else
                 Nothing
@@ -717,10 +725,10 @@ textBoxKey typeCheck boxStyle event key model =
 
         Nothing ->
             if event.alt && key == Keyboard.Enter then
-                ( openActions event.uiState reset, KeyUsed )
+                ( openActions (uiModel event) reset, KeyUsed )
 
             else if key == Keyboard.Tab && not event.ctrl && not event.alt && not event.shift then
-                case acceptSuggestion boxStyle typeCheck event.uiState model of
+                case acceptSuggestion boxStyle typeCheck (uiModel event) model of
                     Just uiState ->
                         ( reset, Changed uiState [] )
 
@@ -728,20 +736,20 @@ textBoxKey typeCheck boxStyle event key model =
                         ( reset, NoOutMsg )
 
             else if event.ctrl && key == Keyboard.Character "s" then
-                changed (saveShown boxStyle event.uiState reset)
+                changed (saveShown boxStyle (uiModel event) reset)
 
             else if event.ctrl && key == Keyboard.Character "f" then
-                changed (openFind event.size event.uiState reset)
+                changed (openFind event.size (uiModel event) reset)
 
             else if event.alt && event.shift && key == Keyboard.ArrowLeft then
                 -- Back to where the cursor was before it last jumped (and Right goes on again).
-                changed (cursorBack boxStyle event.uiState reset)
+                changed (cursorBack boxStyle (uiModel event) reset)
 
             else if event.alt && event.shift && key == Keyboard.ArrowRight then
-                changed (cursorForward boxStyle event.uiState reset)
+                changed (cursorForward boxStyle (uiModel event) reset)
 
             else if key == Keyboard.F2 then
-                changed ( reset, goToProblem (not event.shift) boxStyle typeCheck reset event.uiState )
+                changed ( reset, goToProblem (not event.shift) boxStyle typeCheck reset (uiModel event) )
 
             else if event.alt && event.shift && (key == Keyboard.ArrowUp || key == Keyboard.ArrowDown) then
                 changed
@@ -752,10 +760,10 @@ textBoxKey typeCheck boxStyle event key model =
                             (CodeEditor.moveLines
                                 boxStyle
                                 { up = key == Keyboard.ArrowUp }
-                                (Ui.getCodeEditor (UiId.Code Code.Types.Input) event.uiState)
+                                (Ui.getCodeEditor (UiId.Code Code.Types.Input) (uiModel event))
                             )
                         )
-                        event.uiState
+                        (uiModel event)
                     )
 
             else
@@ -764,7 +772,7 @@ textBoxKey typeCheck boxStyle event key model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Code.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Code.Types.UiId -> Code.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
@@ -772,7 +780,7 @@ onSlide _ _ _ model =
 {-| The text in one of the app's boxes changed: the move's and the module search's lists
 follow it, and the find bar goes to the first match.
 -}
-onTextInput : App.Event -> Code.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Code.Types.UiId -> Code.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput event id _ model =
     case id of
         Code.Types.MoveTargetInput ->
@@ -782,7 +790,7 @@ onTextInput event id _ model =
             ( moduleSearchTyped model, NoOutMsg )
 
         Code.Types.FindInput ->
-            ( model, Changed (findChanged (style event.size model) event.uiState) [] )
+            ( model, Changed (findChanged (style event.size model) (uiModel event)) [] )
 
         Code.Types.NewAppInput ->
             ( { model | newApp = Maybe.map (\_ -> { problem = Nothing }) model.newApp }, NoOutMsg )

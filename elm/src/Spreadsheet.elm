@@ -204,21 +204,21 @@ redo model =
 
 {-| The window opened.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Spreadsheet.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     select model.selected model
 
 
 {-| The window closed.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Spreadsheet.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | editing = Nothing }, NoOutMsg )
 
 
 {-| One of the app's elements was clicked.
 -}
-onClick : App.Event -> Spreadsheet.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Spreadsheet.Types.UiId -> Spreadsheet.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
         Spreadsheet.Types.FormulaBar ->
@@ -248,12 +248,12 @@ onClick _ id model =
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the formula bar, if that has the focus.
 -}
-onKey : String -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : String -> App.Event Spreadsheet.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey clipboard event press model =
     if event.alt then
         ( model, NoOutMsg )
 
-    else if event.uiState.focus == Just (UiId.Spreadsheet Spreadsheet.Types.FormulaBar) then
+    else if event.focus == Just Spreadsheet.Types.FormulaBar then
         barKey event press.key model
 
     else if event.ctrl then
@@ -265,7 +265,7 @@ onKey clipboard event press model =
 
 {-| A key while typing in the formula bar. The box itself takes the rest.
 -}
-barKey : App.Event -> Keyboard.Key -> Model -> ( Model, OutMsg )
+barKey : App.Event Spreadsheet.Types.UiId -> Keyboard.Key -> Model -> ( Model, OutMsg )
 barKey event key model =
     case key of
         Keyboard.Enter ->
@@ -378,7 +378,7 @@ paste clipboard model =
             replace text model
 
 
-gridKey : App.Event -> Keyboard.Key -> Model -> ( Model, OutMsg )
+gridKey : App.Event Spreadsheet.Types.UiId -> Keyboard.Key -> Model -> ( Model, OutMsg )
 gridKey event key model =
     let
         -- Typing on a cell replaces what it holds.
@@ -446,14 +446,14 @@ gridKey event key model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Spreadsheet.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Spreadsheet.Types.UiId -> Spreadsheet.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
 {-| The text in the formula bar changed.
 -}
-onTextInput : App.Event -> Spreadsheet.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Spreadsheet.Types.UiId -> Spreadsheet.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     case id of
         Spreadsheet.Types.FormulaBar ->

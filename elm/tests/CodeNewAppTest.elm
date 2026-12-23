@@ -167,7 +167,7 @@ codeApp =
                 sized =
                     TestEvent.sized (Coord.xy 900 700)
             in
-            { sized | uiState = uiState }
+            { sized | uiState = uiState.uiState, focus = Maybe.andThen codeId uiState.focus }
 
         after : Ui.Model UiId -> ( Code.Model, Code.OutMsg ) -> ( Code.Model, Ui.Model UiId )
         after uiState ( model, outMsg ) =
@@ -247,3 +247,13 @@ codeApp =
                     |> Expect.equal ( True, False, True )
             )
         ]
+
+
+codeId : UiId -> Maybe Code.Types.UiId
+codeId id =
+    case id of
+        UiId.Code codeUiId ->
+            Just codeUiId
+
+        _ ->
+            Nothing

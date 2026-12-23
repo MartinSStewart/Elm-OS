@@ -15,6 +15,7 @@ module Ui exposing
     , Source
     , Style(..)
     , TargetSize
+    , UiState
     , ViewportData
     , ViewportModel
     , addFrame
@@ -393,14 +394,22 @@ type ElementState
 
 type alias Model id =
     { focus : Maybe id
-    , uiState : SeqDict id ElementState
+    , uiState : UiState id
     , mouseStill : { at : Coord Units.UiPixels, seconds : Duration }
     }
 
 
+{-| The state of every element that has any, under its id. An app is given every app's
+(App.Event), so it is opaque: a state can be looked up by its id, and an app has only its own ids,
+but nothing this module exposes may list the ids or the states, or say anything about all of them.
+-}
+type UiState id
+    = UiState (SeqDict id ElementState)
+
+
 init : Model id
 init =
-    { focus = Nothing, uiState = SeqDict.empty, mouseStill = { at = Coord.origin, seconds = Quantity.zero } }
+    { focus = Nothing, uiState = UiState SeqDict.empty, mouseStill = { at = Coord.origin, seconds = Quantity.zero } }
 
 
 type alias ViewportModel =
@@ -711,7 +720,7 @@ screenshotElement screenshot =
         ( acc, element ) =
             expand screenshot.nodes screenshot.frame.root { next = 0, uiState = SeqDict.empty }
     in
-    ( { init | uiState = acc.uiState }, element )
+    ( { init | uiState = UiState acc.uiState }, element )
 
 
 {-| How big a screenshot is, in UI pixels.
@@ -747,7 +756,7 @@ stopMomentum : Model id -> Model id
 stopMomentum model =
     { model
         | uiState =
-            SeqDict.map
+            mapStates
                 (\_ value ->
                     case value of
                         ViewportState viewportModel ->
@@ -775,7 +784,7 @@ onMouseUp : Model id -> Model id
 onMouseUp model =
     { model
         | uiState =
-            SeqDict.map
+            mapStates
                 (\_ value ->
                     case value of
                         ViewportState viewportModel ->
@@ -802,9 +811,32 @@ setFocus maybe model =
     { model | focus = maybe }
 
 
+{-| The state of one element, from a Model or an app's App.Event.
+-}
+getState : id -> { a | uiState : UiState id } -> Maybe ElementState
+getState id model =
+    let
+        (UiState states) =
+            model.uiState
+    in
+    SeqDict.get id states
+
+
+insertState : id -> ElementState -> UiState id -> UiState id
+insertState id state (UiState states) =
+    UiState (SeqDict.insert id state states)
+
+
+{-| Changes the state of every element.
+-}
+mapStates : (id -> ElementState -> ElementState) -> UiState id -> UiState id
+mapStates change (UiState states) =
+    UiState (SeqDict.map change states)
+
+
 getViewport : id -> Model id -> ViewportModel
 getViewport id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (ViewportState viewportModel) ->
             viewportModel
 
@@ -867,9 +899,9 @@ shownViewport data child model =
     { state | offset = clamp state.offset, target = clamp state.target }
 
 
-getTextInput : id -> Model id -> TextInput.Model
+getTextInput : id -> { a | uiState : UiState id } -> TextInput.Model
 getTextInput id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (TextInputState data) ->
             data
 
@@ -877,9 +909,9 @@ getTextInput id model =
             TextInput.init
 
 
-getTextInputMultiline : id -> Model id -> TextInputMultiline.Model
+getTextInputMultiline : id -> { a | uiState : UiState id } -> TextInputMultiline.Model
 getTextInputMultiline id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (TextInputMultilineState data) ->
             data
 
@@ -887,9 +919,9 @@ getTextInputMultiline id model =
             TextInputMultiline.init
 
 
-getCodeEditor : id -> Model id -> CodeEditor.Model
+getCodeEditor : id -> { a | uiState : UiState id } -> CodeEditor.Model
 getCodeEditor id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (CodeEditorState data) ->
             data
 
@@ -899,7 +931,7 @@ getCodeEditor id model =
 
 getButton : id -> Model id -> Button.Model
 getButton id model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (ButtonState data) ->
             data
 
@@ -922,7 +954,7 @@ onAnimationFrame timeElapsed mouse model =
             else
                 { at = mouse, seconds = Quantity.zero }
         , uiState =
-            SeqDict.map
+            mapStates
                 (\_ value ->
                     case value of
                         TextInputState _ ->
@@ -1000,16 +1032,16 @@ fadeScrollbars timeElapsed mouse hovered model =
                 SeqDict.empty
                 hovered
 
-        withHovered : SeqDict id ElementState
+        withHovered : UiState id
         withHovered =
             SeqDict.foldl
                 (\id ( _, initState ) dict ->
-                    case SeqDict.get id dict of
+                    case getState id { uiState = dict } of
                         Just _ ->
                             dict
 
                         Nothing ->
-                            SeqDict.insert id initState dict
+                            insertState id initState dict
                 )
                 model.uiState
                 hoveredScrollbars
@@ -1036,7 +1068,7 @@ fadeScrollbars timeElapsed mouse hovered model =
     in
     { model
         | uiState =
-            SeqDict.map
+            mapStates
                 (\id value ->
                     case value of
                         TextInputState _ ->
@@ -1060,12 +1092,16 @@ fadeScrollbars timeElapsed mouse hovered model =
 
 insertElement : id -> ElementState -> Model id -> Model id
 insertElement id state model =
-    { model | uiState = SeqDict.insert id state model.uiState }
+    { model | uiState = insertState id state model.uiState }
 
 
 updateElement : id -> (Maybe ElementState -> Maybe ElementState) -> Model id -> Model id
 updateElement id state model =
-    { model | uiState = SeqDict.update id state model.uiState }
+    let
+        (UiState states) =
+            model.uiState
+    in
+    { model | uiState = UiState (SeqDict.update id state states) }
 
 
 onMouseDown :
@@ -1104,7 +1140,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                         (getTextInput id model)
             in
             { model
-                | uiState = SeqDict.insert id (TextInputState state3) model.uiState
+                | uiState = insertState id (TextInputState state3) model.uiState
                 , focus = Just id
             }
 
@@ -1120,7 +1156,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                         (getTextInputMultiline id model)
             in
             { model
-                | uiState = SeqDict.insert id (TextInputMultilineState state3) model.uiState
+                | uiState = insertState id (TextInputMultilineState state3) model.uiState
                 , focus = Just id
             }
 
@@ -1136,7 +1172,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                         (getCodeEditor id model)
             in
             { model
-                | uiState = SeqDict.insert id (CodeEditorState state3) model.uiState
+                | uiState = insertState id (CodeEditorState state3) model.uiState
                 , focus = Just id
             }
 
@@ -1146,7 +1182,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
         Button _ _ ->
             { model
                 | uiState =
-                    SeqDict.insert id
+                    insertState id
                         (Button.mouseDown
                             time
                             (Coord.toLocal relativePositionToUi cursor)
@@ -1204,7 +1240,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                     Just pressed ->
                         { model
                             | uiState =
-                                SeqDict.insert
+                                insertState
                                     data.id
                                     (ViewportState
                                         (scrollTo
@@ -1245,13 +1281,13 @@ dragScrollbar :
     -> Model id
     -> Model id
 dragScrollbar id mouse { position, viewportHeight, contentSize } model =
-    case SeqDict.get id model.uiState of
+    case getState id model of
         Just (ViewportState state) ->
             case state.grab of
                 Just grab ->
                     { model
                         | uiState =
-                            SeqDict.insert
+                            insertState
                                 id
                                 (ViewportState
                                     (scrollTo
@@ -1325,14 +1361,14 @@ onWheelHelper id scrollBy element model =
                 state3 =
                     TextInputMultiline.scroll textInput2.style scrollBy (getTextInputMultiline id model)
             in
-            { model | uiState = SeqDict.insert id (TextInputMultilineState state3) model.uiState }
+            { model | uiState = insertState id (TextInputMultilineState state3) model.uiState }
 
         CodeEditor editor ->
             let
                 state3 =
                     CodeEditor.scroll editor.style scrollBy (getCodeEditor id model)
             in
-            { model | uiState = SeqDict.insert id (CodeEditorState state3) model.uiState }
+            { model | uiState = insertState id (CodeEditorState state3) model.uiState }
 
         Text _ ->
             model
@@ -1381,7 +1417,7 @@ onWheelHelper id scrollBy element model =
                         scrollBy
                         (sizeHelper element2)
                         data
-                        (case SeqDict.get id model.uiState of
+                        (case getState id model of
                             Just (ViewportState state2) ->
                                 state2
 
@@ -1389,7 +1425,7 @@ onWheelHelper id scrollBy element model =
                                 initViewportModel
                         )
             in
-            { model | uiState = SeqDict.insert id (ViewportState state3) model.uiState }
+            { model | uiState = insertState id (ViewportState state3) model.uiState }
 
 
 {-| Whether the wheel does something over this element. The wheel goes to the

@@ -352,7 +352,7 @@ scrolledBy windowSize mouse ctrl ( dx, dy ) pinch model =
 -- EVENTS (see App.Handlers)
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Map.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( { model
         | dragging = False
@@ -363,12 +363,12 @@ onAppOpen _ model =
     )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Map.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | dragging = False }, NoOutMsg )
 
 
-onClick : App.Event -> Map.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Map.Types.UiId -> Map.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
         Map.Types.SearchInput ->
@@ -410,12 +410,12 @@ onClick _ id model =
             ( { model | search = NoSearch }, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Map.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     let
         typing : Bool
         typing =
-            event.uiState.focus == Just (UiId.Map Map.Types.SearchInput)
+            event.focus == Just Map.Types.SearchInput
 
         pan : Float -> Float -> ( Model, OutMsg )
         pan dx dy =
@@ -460,12 +460,12 @@ onKey event press model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Map.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Map.Types.UiId -> Map.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> Map.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Map.Types.UiId -> Map.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     case id of
         Map.Types.SearchInput ->

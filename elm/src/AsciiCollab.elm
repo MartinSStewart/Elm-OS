@@ -253,14 +253,14 @@ toOutMsg ( model, effects ) =
 
 {-| The window opened: connect to the server.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     connect model |> Tuple.mapSecond FocusGrid
 
 
 {-| The window closed: see `close`.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     close model |> toOutMsg
 
@@ -932,7 +932,7 @@ followLink window link model =
 
 {-| Offers to hide whoever wrote a character, and lights up everything they wrote.
 -}
-highlightUser : App.Event -> AsciiCollab.Types.UserId -> Coord AsciiCollab.Types.AsciiUnit -> Model -> Model
+highlightUser : App.Event AsciiCollab.Types.UiId -> AsciiCollab.Types.UserId -> Coord AsciiCollab.Types.AsciiUnit -> Model -> Model
 highlightUser event userId at model =
     { model
         | contextMenu =
@@ -945,7 +945,7 @@ highlightUser event userId at model =
     }
 
 
-now : App.Event -> Model -> Int
+now : App.Event AsciiCollab.Types.UiId -> Model -> Int
 now event model =
     Maybe.map Time.posixToMillis event.time |> Maybe.withDefault model.now
 
@@ -954,26 +954,26 @@ now event model =
 -- THE MOUSE
 
 
-press_ : App.Event -> Coord Units.UiPixels -> Model -> Press
+press_ : App.Event AsciiCollab.Types.UiId -> Coord Units.UiPixels -> Model -> Press
 press_ event position model =
     { start = position, startCharacter = characterAt event.size position model, current = position }
 
 
 {-| The left button went down on the grid, this far from its top left corner.
 -}
-mouseDown : App.Event -> Coord Units.UiPixels -> Model -> Model
+mouseDown : App.Event AsciiCollab.Types.UiId -> Coord Units.UiPixels -> Model -> Model
 mouseDown event position model =
     { model | leftButton = Just (press_ event position model) }
 
 
-middleMouseDown : App.Event -> Coord Units.UiPixels -> Model -> Model
+middleMouseDown : App.Event AsciiCollab.Types.UiId -> Coord Units.UiPixels -> Model -> Model
 middleMouseDown event position model =
     { model | middleButton = Just (press_ event position model) }
 
 
 {-| The right button offers to hide whoever wrote the character it is pressed on.
 -}
-rightMouseDown : App.Event -> Coord Units.UiPixels -> Model -> Model
+rightMouseDown : App.Event AsciiCollab.Types.UiId -> Coord Units.UiPixels -> Model -> Model
 rightMouseDown event position model =
     case authorAt event.size position model of
         Just userId ->
@@ -1003,7 +1003,7 @@ distance a b =
 now, and where on it.
 -}
 mouseMoved :
-    App.Event
+    App.Event AsciiCollab.Types.UiId
     -> { over : Maybe ( AsciiCollab.Types.UiId, Coord Units.UiPixels ), by : Coord Units.UiPixels }
     -> Model
     -> ( Model, List Effect )
@@ -1061,7 +1061,7 @@ mouseMoved event { over, by } model =
         }
 
 
-mouseUp : App.Event -> Model -> ( Model, OutMsg )
+mouseUp : App.Event AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
 mouseUp event model =
     case model.leftButton of
         Just press ->
@@ -1130,7 +1130,7 @@ mouseUp event model =
             ( model, NoOutMsg )
 
 
-middleMouseUp : App.Event -> Model -> ( Model, OutMsg )
+middleMouseUp : App.Event AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
 middleMouseUp event model =
     case model.middleButton of
         Just press ->
@@ -1176,7 +1176,7 @@ mouseCursor window model =
         Cursor.Arrow
 
 
-onClick : App.Event -> AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event AsciiCollab.Types.UiId -> AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
         AsciiCollab.Types.GridArea ->
@@ -1255,12 +1255,12 @@ updateForm change model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> AsciiCollab.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event AsciiCollab.Types.UiId -> AsciiCollab.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> AsciiCollab.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event AsciiCollab.Types.UiId -> AsciiCollab.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ text model =
     ( updateForm (\form -> { form | email = text }) model, NoOutMsg )
 
@@ -1331,10 +1331,10 @@ cursorEnabled model =
 {-| Keys type on the grid while anything in the app has the focus, unless the form for email
 notifications is in front of it.
 -}
-onKey : String -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : String -> App.Event AsciiCollab.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey clipboard event press model =
-    case event.uiState.focus of
-        Just (UiId.AsciiCollab _) ->
+    case event.focus of
+        Just _ ->
             if model.notifyMe == NotShown then
                 if event.ctrl then
                     ctrlKey clipboard press.key model

@@ -295,7 +295,7 @@ suite =
         ]
 
 
-timed : Maybe Time.Posix -> App.Event
+timed : Maybe Time.Posix -> App.Event MidiViewer.Types.UiId
 timed now =
     let
         event =

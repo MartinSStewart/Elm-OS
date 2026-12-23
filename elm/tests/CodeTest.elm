@@ -876,7 +876,7 @@ clickCode id uiState model =
             TestEvent.sized (Coord.xy 832 1035)
 
         ( clicked, outMsg ) =
-            Code.onClick [] TypeCheck.emptyCache { event | uiState = uiState } id model
+            Code.onClick [] TypeCheck.emptyCache { event | uiState = uiState.uiState, focus = Maybe.andThen codeId uiState.focus } id model
     in
     case outMsg of
         Code.Changed changedUiState effects ->
@@ -887,3 +887,13 @@ clickCode id uiState model =
 
         Code.NoOutMsg ->
             ( clicked, uiState, [] )
+
+
+codeId : UiId -> Maybe Code.Types.UiId
+codeId id =
+    case id of
+        UiId.Code codeUiId ->
+            Just codeUiId
+
+        _ ->
+            Nothing

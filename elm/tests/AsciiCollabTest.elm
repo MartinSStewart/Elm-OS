@@ -25,8 +25,6 @@ import SeqSet
 import Test exposing (Test)
 import TestEvent
 import Time
-import Ui
-import UiId
 import Units
 import Wire
 import WireCodecs
@@ -122,17 +120,17 @@ middle =
     Coord.xy 500 400
 
 
-focused : App.Event
+focused : App.Event AsciiCollab.Types.UiId
 focused =
     let
-        event : App.Event
+        event : App.Event AsciiCollab.Types.UiId
         event =
             TestEvent.event
     in
-    { event | uiState = Ui.setFocus (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea)) Ui.init }
+    { event | focus = Just AsciiCollab.Types.GridArea }
 
 
-press : App.Event -> Keyboard.Key -> AsciiCollab.Model -> AsciiCollab.Model
+press : App.Event AsciiCollab.Types.UiId -> Keyboard.Key -> AsciiCollab.Model -> AsciiCollab.Model
 press event key model =
     AsciiCollab.onKey "" event { key = key, repeat = False } model |> Tuple.first
 
@@ -147,7 +145,7 @@ moveBy by model =
     AsciiCollab.mouseMoved focused { over = Nothing, by = by } model |> Tuple.first
 
 
-clickAt : App.Event -> Coord Units.UiPixels -> AsciiCollab.Model -> ( AsciiCollab.Model, AsciiCollab.OutMsg )
+clickAt : App.Event AsciiCollab.Types.UiId -> Coord Units.UiPixels -> AsciiCollab.Model -> ( AsciiCollab.Model, AsciiCollab.OutMsg )
 clickAt event position model =
     AsciiCollab.mouseDown event position model |> AsciiCollab.mouseUp event
 

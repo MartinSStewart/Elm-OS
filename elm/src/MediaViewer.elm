@@ -278,7 +278,7 @@ type OutMsg
 {-| The window opened: with nothing picked, it shows the newest screenshot. Takes what `onClick`
 does.
 -}
-onAppOpen : Units.UiScale -> List Item -> App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : Units.UiScale -> List Item -> App.Event MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen scale items event model =
     ( case model.selected of
         Just _ ->
@@ -292,7 +292,7 @@ onAppOpen scale items event model =
 
 {-| The window closed: a drag in progress ends.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | dragging = False, deleting = False }, NoOutMsg )
 
@@ -300,7 +300,7 @@ onAppClose _ model =
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
 on and the screenshots.
 -}
-onClick : Units.UiScale -> List Item -> App.Event -> MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : Units.UiScale -> List Item -> App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick scale items event id modelBefore =
     let
         -- A click on anything else takes back the first press of Delete.
@@ -383,7 +383,7 @@ select scale window items index model =
 (+ and - zoom, 1 is 100%, 0 is Fit, and Delete, pressed twice, deletes). Takes what `onClick`
 does.
 -}
-onKey : Units.UiScale -> List Item -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : Units.UiScale -> List Item -> App.Event MediaViewer.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey scale items event press model =
     let
         button id =
@@ -470,7 +470,7 @@ onKey scale items event press model =
 
 {-| The seek bar was moved: the recording goes there.
 -}
-onSlide : List Item -> App.Event -> MediaViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : List Item -> App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide items event id level model =
     case id of
         MediaViewer.Types.SeekBar ->
@@ -510,7 +510,7 @@ onSlide items event id level model =
             ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 

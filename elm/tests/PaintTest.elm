@@ -13,8 +13,6 @@ import Paint.Types
 import Sprites
 import Test exposing (Test)
 import TestEvent
-import Ui
-import UiId
 import Units
 import Wire
 
@@ -180,7 +178,7 @@ suite =
                         TestEvent.sized window
 
                     press focus key model =
-                        Paint.onKey { event | uiState = Ui.setFocus focus Ui.init } { key = Keyboard.Character key, repeat = False } model
+                        Paint.onKey { event | focus = focus } { key = Keyboard.Character key, repeat = False } model
                             |> Tuple.first
 
                     typed focus =
@@ -189,7 +187,7 @@ suite =
                 Expect.equal
                     { canvas = ( Paint.Types.Fill, 6, True ), nameBox = Paint.init }
                     { canvas = typed Nothing |> (\model -> ( model.tool, model.brush, model.zoom > 1 ))
-                    , nameBox = typed (Just (UiId.Paint Paint.Types.NameInput))
+                    , nameBox = typed (Just Paint.Types.NameInput)
                     }
             )
         , Test.test "the transparent colour rubs out with the pen, fills, clears, and survives Save and Load"

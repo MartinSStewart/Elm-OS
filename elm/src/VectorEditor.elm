@@ -1125,12 +1125,12 @@ type OutMsg
       LeaveName
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event VectorEditor.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( { model | mouseDownAt = Nothing, placing = Nothing, panning = False }, NoOutMsg )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event VectorEditor.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | mouseDownAt = Nothing, placing = Nothing, panning = False }, NoOutMsg )
 
@@ -1138,11 +1138,11 @@ onAppClose _ model =
 {-| A click on one of the app's elements. Save saves the picture with the name typed in
 the name box, which Ui keeps.
 -}
-onClick : App.Event -> VectorEditor.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event VectorEditor.Types.UiId -> VectorEditor.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id model =
     case id of
         VectorEditor.Types.SaveButton ->
-            ( save (Ui.getTextInput nameId event.uiState |> .current |> .text) model, NoOutMsg )
+            ( save (Ui.getTextInput nameId event |> .current |> .text) model, NoOutMsg )
 
         VectorEditor.Types.SavedButton name ->
             ( click id model, ShowName name )
@@ -1157,9 +1157,9 @@ onClick event id model =
 {-| A key: in the name box, Enter saves, and the rest type in it; otherwise Ctrl+Z undoes
 and Ctrl+Y (or Ctrl+Shift+Z) redoes, and Delete deletes what is selected.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event VectorEditor.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
-    if event.uiState.focus == Just nameId then
+    if event.focus == Just VectorEditor.Types.NameInput then
         if press.key == Keyboard.Enter && not event.ctrl then
             ( Tuple.first (onClick event VectorEditor.Types.SaveButton model), LeaveName )
 
@@ -1181,12 +1181,12 @@ onKey event press model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> VectorEditor.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event VectorEditor.Types.UiId -> VectorEditor.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> VectorEditor.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event VectorEditor.Types.UiId -> VectorEditor.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 

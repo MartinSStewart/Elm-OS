@@ -1207,7 +1207,7 @@ threadCounts data =
 
 {-| The text box's text, sent as a new message, a reply or an edit.
 -}
-sendDraft : Maybe Int -> App.Event -> Model -> ( Model, OutMsg )
+sendDraft : Maybe Int -> App.Event AtChat.Types.UiId -> Model -> ( Model, OutMsg )
 sendDraft utcOffsetMinutes event model =
     case model.state of
         LoggedIn data ->
@@ -1569,7 +1569,7 @@ channelNames local =
 
 {-| While writing in the box: the others see "typing...", told at most every 3 seconds.
 -}
-wroteInBox : App.Event -> Model -> ( Model, OutMsg )
+wroteInBox : App.Event AtChat.Types.UiId -> Model -> ( Model, OutMsg )
 wroteInBox event model =
     case model.state of
         LoggedIn data ->
@@ -2402,7 +2402,7 @@ gotPicture number result model =
 -- EVENTS (see App.Handlers)
 
 
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event AtChat.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     case model.connection of
         Disconnected _ ->
@@ -2421,7 +2421,7 @@ onAppOpen _ model =
             ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event AtChat.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
@@ -2442,7 +2442,7 @@ mapLoggedIn change model =
 {-| Clicks. Writing needs to know where this computer is (`utcOffsetMinutes`), for the
 times in messages.
 -}
-onClick : Maybe Int -> App.Event -> AtChat.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : Maybe Int -> App.Event AtChat.Types.UiId -> AtChat.Types.UiId -> Model -> ( Model, OutMsg )
 onClick utcOffsetMinutes event id model =
     case id of
         AtChat.Types.SubmitButton ->
@@ -2740,21 +2740,21 @@ onClick utcOffsetMinutes event id model =
 {-| Enter sends what is in the focused box, Escape stops a reply or an edit, or goes back. With
 `NoOutMsg` a key goes on to the text box.
 -}
-onKey : Maybe Int -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : Maybe Int -> App.Event AtChat.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey utcOffsetMinutes event press model =
     if press.key == Keyboard.Enter && not event.shift then
-        if event.uiState.focus == Just (UiId.AtChat AtChat.Types.MessageInput) then
+        if event.focus == Just AtChat.Types.MessageInput then
             sendDraft utcOffsetMinutes event model
 
-        else if event.uiState.focus == Just (UiId.AtChat AtChat.Types.PrivateKeyInput) then
+        else if event.focus == Just AtChat.Types.PrivateKeyInput then
             onClick utcOffsetMinutes event AtChat.Types.PrivateKeyButton model
 
         else if
             List.member
-                event.uiState.focus
-                [ Just (UiId.AtChat AtChat.Types.EmailInput)
-                , Just (UiId.AtChat AtChat.Types.CodeInput)
-                , Just (UiId.AtChat AtChat.Types.NameInput)
+                event.focus
+                [ Just AtChat.Types.EmailInput
+                , Just AtChat.Types.CodeInput
+                , Just AtChat.Types.NameInput
                 ]
         then
             submit model
@@ -2786,12 +2786,12 @@ onKey utcOffsetMinutes event press model =
         ( model, NoOutMsg )
 
 
-onSlide : App.Event -> AtChat.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event AtChat.Types.UiId -> AtChat.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> AtChat.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event AtChat.Types.UiId -> AtChat.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput event id text model =
     case id of
         AtChat.Types.EmailInput ->

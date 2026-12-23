@@ -1424,7 +1424,7 @@ withComputer model result =
 
 {-| The window opened. `tick` opens the connections.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen : App.Event Lichess.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
     ( { model | retryAt = 0 }, TakeFocus )
 
@@ -1432,7 +1432,7 @@ onAppOpen _ model =
 {-| The window closed: a seek or a challenge ends, and nothing is listened to. A game
 goes on at Lichess, and is shown again on opening.
 -}
-onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose : App.Event Lichess.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     closeAll model |> host
 
@@ -1447,14 +1447,14 @@ host ( model, effects ) =
             ( model, Host effects )
 
 
-millisOf : App.Event -> Int
+millisOf : App.Event Lichess.Types.UiId -> Int
 millisOf event =
     Maybe.map Time.posixToMillis event.time |> Maybe.withDefault 0
 
 
 {-| One of the app's elements was clicked.
 -}
-onClick : App.Event -> Lichess.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : App.Event Lichess.Types.UiId -> Lichess.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id model =
     let
         now =
@@ -1600,17 +1600,17 @@ onClick event id model =
 {-| Enter in a text box does what its button does, and the left and right arrows go through the
 moves of the game.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey : App.Event Lichess.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event { key, repeat } model =
     case key of
         Keyboard.Enter ->
             if repeat then
                 ( model, NoOutMsg )
 
-            else if event.uiState.focus == Just (UiId.Lichess Lichess.Types.TokenBox) then
+            else if event.focus == Just Lichess.Types.TokenBox then
                 host (logIn model)
 
-            else if event.uiState.focus == Just (UiId.Lichess Lichess.Types.ChallengeBox) then
+            else if event.focus == Just Lichess.Types.ChallengeBox then
                 host (sendChallenge (millisOf event) model)
 
             else
@@ -1631,14 +1631,14 @@ onKey event { key, repeat } model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event -> Lichess.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide : App.Event Lichess.Types.UiId -> Lichess.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
 {-| The text in a text box changed.
 -}
-onTextInput : App.Event -> Lichess.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event Lichess.Types.UiId -> Lichess.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
     case id of
         Lichess.Types.TokenBox ->
