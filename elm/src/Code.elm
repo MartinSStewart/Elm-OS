@@ -88,6 +88,7 @@ import App
 import Array exposing (Array)
 import BuildInfo
 import Bytes exposing (Bytes)
+import CheckedCode
 import Code.Annotate
 import Code.Fields
 import Code.GitHub
@@ -4674,7 +4675,7 @@ typeCheckFrame isOpen elapsed saved uiState model typeCheck =
         restored : () -> TypeCheck.TypeCheckCache
         restored () =
             if toBuild /= Nothing || (isOpen && problemsShown model) then
-                TypeCheck.restore (\module_ -> moduleText module_ model) saved typeCheck
+                TypeCheck.restore { moduleText = \module_ -> moduleText module_ model, saved = saved, shipped = CheckedCode.modules } typeCheck
 
             else
                 typeCheck

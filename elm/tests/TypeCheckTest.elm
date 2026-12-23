@@ -1,5 +1,7 @@
 module TypeCheckTest exposing (beforeBuild, codeRules, saving, sharedAliases, suite)
 
+import Bytes exposing (Bytes)
+import Bytes.Encode
 import Code
 import Code.Types
 import Compiler.Checker
@@ -8,10 +10,13 @@ import Compiler.Parse.Module
 import Dict
 import Effect
 import Expect
+import LargeData
 import SeqDict
 import Test exposing (Test)
 import TypeCheck
 import TypeCheck.Packages
+import TypeCheck.Run
+import TypeCheck.Saved
 import TypeCheckWorker
 
 
@@ -103,7 +108,7 @@ saving =
             (\_ ->
                 case saved of
                     Just bytes ->
-                        TypeCheck.restore sameA bytes TypeCheck.emptyCache
+                        TypeCheck.restore { moduleText = sameA, saved = bytes, shipped = Nothing } TypeCheck.emptyCache
                             |> TypeCheck.latest "B"
                             |> Expect.equal (TypeCheck.latest "B" checked |> Maybe.map (\check -> { check | fields = Nothing }))
 
@@ -123,7 +128,7 @@ saving =
                                     Nothing
 
                             restored =
-                                TypeCheck.restore changedA bytes TypeCheck.emptyCache
+                                TypeCheck.restore { moduleText = changedA, saved = bytes, shipped = Nothing } TypeCheck.emptyCache
                                     |> TypeCheck.forgetResults
                         in
                         frames changedA restored
@@ -138,7 +143,7 @@ saving =
             (\_ ->
                 case saved of
                     Just bytes ->
-                        TypeCheck.restore sameA bytes TypeCheck.emptyCache
+                        TypeCheck.restore { moduleText = sameA, saved = bytes, shipped = Nothing } TypeCheck.emptyCache
                             |> TypeCheck.forgetResults
                             |> frames sameA
                             |> Tuple.second
@@ -148,7 +153,78 @@ saving =
                     Nothing ->
                         Expect.fail "nothing saved"
             )
+        , Test.test "with a change to A that doesn't change what it gives others, C (between A and B) isn't checked again"
+            (\_ -> sendsAfter "module A exposing (a)\n\n\na : Int\na =\n    2\n" |> Expect.equal (Just 3))
+        , Test.test "with one that does, it is"
+            (\_ -> sendsAfter "module A exposing (a, c)\n\n\na : Int\na =\n    1\n\n\nc : Int\nc =\n    2\n" |> Expect.equal (Just 4))
+        , Test.test "nothing saved: A is as the build came with it, checked"
+            (\_ ->
+                let
+                    checkedA : TypeCheck.Run.Checked
+                    checkedA =
+                        TypeCheck.Run.check { text = textA, imports = [], fields = False }
+
+                    shipped : Bytes
+                    shipped =
+                        TypeCheck.Saved.encodeModules
+                            { stamps = 1
+                            , modules =
+                                [ ( "A"
+                                  , { hash = checkedA.hash
+                                    , length = String.length textA
+                                    , imports = []
+                                    , stamp = 1
+                                    , interface = checkedA.interface
+                                    , aliases = checkedA.aliases
+                                    , collected = checkedA.collected
+                                    , problems = []
+                                    }
+                                  )
+                                ]
+                            }
+                            |> Bytes.Encode.encode
+                in
+                TypeCheck.restore { moduleText = sameA, saved = TypeCheck.Run.empty, shipped = Just (LargeData.set shipped) } TypeCheck.emptyCache
+                    |> frames sameA
+                    |> Tuple.second
+                    -- B alone, then the code rules.
+                    |> Expect.equal 2
+            )
         ]
+
+
+{-| How many frames send jobs to check B again, which imports C, which imports A, after A's text
+changed to this: one for each module checked, and one for the code rules.
+-}
+sendsAfter : String -> Maybe Int
+sendsAfter newA =
+    let
+        moduleText : String -> String -> Maybe String
+        moduleText a name =
+            case name of
+                "A" ->
+                    Just a
+
+                "C" ->
+                    Just "module C exposing (c)\n\nimport A\n\n\nc : Int\nc =\n    A.a\n"
+
+                _ ->
+                    Nothing
+
+        shownB : TypeCheck.Shown
+        shownB =
+            { module_ = "B", revision = 1, text = \() -> "module B exposing (b)\n\nimport C\n\n\nb : Int\nb =\n    C.c\n" }
+    in
+    TypeCheckWorker.checked (moduleText "module A exposing (a)\n\n\na : Int\na =\n    1\n") shownB TypeCheck.emptyCache
+        |> Tuple.first
+        |> TypeCheck.toSave
+        |> Maybe.map
+            (\( saved, _ ) ->
+                TypeCheck.restore { moduleText = moduleText newA, saved = saved, shipped = Nothing } TypeCheck.emptyCache
+                    |> TypeCheck.forgetResults
+                    |> TypeCheckWorker.checked (moduleText newA) shownB
+                    |> Tuple.second
+            )
 
 
 {-| The code rules' errors (Rules.Config) in the module shown, and its text with them fixed.

@@ -1,17 +1,24 @@
 // tools/rules: Elm OS's own code rules (elm/src/Rules), run by node over Elm OS's code.
 //
-//   node rules.js ELMJS SRC [--fix] [--json]
+//   node rules.js ELMJS SRC [--fix] [--json] [--saved=FILE] [--only-save]
 //       check every module in SRC (elm/src) but the frozen ones in Evergreen, which nothing else
 //       imports; list the errors, exit 1 if there are any. --fix writes what the rules can fix
 //       first. --json lists the errors as JSON.
+//       --saved keeps what was found in each module in FILE, and starts from what is in it, so
+//       only the modules that changed, and those that import something that changed, are checked
+//       again. The build puts it in the program too (tools/rules/ship.js), and it is the same
+//       whatever it started from. --only-save lists no errors. With type errors FILE stays as it was.
 //
 // ELMJS is the compiled tools/rules/cli/RulesCli.elm.
 'use strict';
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 const [elmJs, src, ...options] = process.argv.slice(2);
 const maxRounds = 10;
+const onlySave = options.includes('--only-save');
+const savedFile = (options.find(o => o.startsWith('--saved=')) || '').slice('--saved='.length);
 
 const modules = new Map();
 (function find(dir) {
@@ -48,11 +55,12 @@ console.warn = warn;
 const app = Elm.RulesCli.init();
 let answered;
 app.ports.fromElm.subscribe(answer => answered(answer));
-const ask = async command => {
+app.ports.saveToFile.subscribe(bytes => answered(bytes));
+const ask = async (command, port = app.ports.toElm) => {
   const answer = await new Promise(resolve => {
     answered = resolve;
     // On an empty stack, as the checker goes deep.
-    setImmediate(() => app.ports.toElm.send(command));
+    setImmediate(() => port.send(command));
   });
   if (answer.error) throw new Error(answer.error);
   return answer;
@@ -61,24 +69,58 @@ const ask = async command => {
 const show = (module, title, { row, column, message }) =>
   console.error(`-- ${title} -- ${module.file}:${row}:${column}\n\n${message}\n`);
 
+// The modules with type errors, and those that import them, which can't be checked.
+const broken = new Set();
+let unchecked = 0;
+
 // Adds what changed, and the modules that import something whose interface changed.
-async function addAll(changed) {
-  let broken = 0;
+async function addAll(changed, gone) {
   const again = new Set();
   for (const module of order) {
-    if (!changed.has(module) && !importsOf(module).some(m => again.has(m))) continue;
-    const { problems, interfaceChanged } = await ask({ command: 'add', text: module.text });
+    const importsChanged = importsOf(module).some(m => again.has(m)) || gone.some(name => module.text.includes(`import ${name}`));
+    if (!changed.has(module) && !importsChanged) continue;
+    if (importsOf(module).some(m => broken.has(m))) {
+      broken.add(module);
+      unchecked++;
+      continue;
+    }
+    const { problems, interfaceChanged } = await ask({ command: 'add', name: module.name, text: module.text, importsChanged });
     if (interfaceChanged) again.add(module);
     if (problems.length) {
-      broken++;
-      problems.forEach(p => show(module, p.title, p));
+      broken.add(module);
+      if (!onlySave) problems.forEach(p => show(module, p.title, p));
     }
   }
-  return broken;
+}
+
+// What was found the last time holds only for the same checker and rules.
+const checker = savedFile && crypto.createHash('sha256').update(fs.readFileSync(elmJs)).digest('hex');
+
+// The modules that are gone since.
+async function start() {
+  try {
+    if (!savedFile || fs.readFileSync(savedFile + '.checker', 'utf8') !== checker) return [];
+  } catch (e) {
+    return [];
+  }
+  const bytes = new Uint8Array(fs.readFileSync(savedFile));
+  const names = await ask(bytes, app.ports.savedFromFile);
+  return names.filter(name => !modules.has(name));
+}
+
+// Not with type errors: the next time then starts from before them.
+async function save() {
+  if (!savedFile || broken.size) return;
+  const bytes = await ask({ command: 'save' });
+  fs.rmSync(savedFile + '.checker', { force: true });
+  fs.writeFileSync(savedFile + '.new', bytes);
+  fs.renameSync(savedFile + '.new', savedFile);
+  fs.writeFileSync(savedFile + '.checker', checker);
 }
 
 (async () => {
-  let broken = await addAll(new Set(order));
+  await addAll(new Set(order), await start());
+  if (onlySave) return save();
   let reports = await ask({ command: 'reports' });
   if (options.includes('--fix')) {
     // The modules whose fixes don't make code that checks: not tried again.
@@ -101,17 +143,18 @@ async function addAll(changed) {
         }
       }
       if (!changed.size) break;
-      broken += await addAll(changed);
+      await addAll(changed, []);
       reports = await ask({ command: 'reports' });
     }
   }
+  await save();
   if (options.includes('--json')) {
     process.stdout.write(JSON.stringify(reports, null, 1) + '\n');
   } else {
     for (const r of reports) {
       show(modules.get(r.module), r.rule + (r.fixable ? ' (fixable)' : ''), { ...r, message: [r.message, ...r.details].join('\n\n') });
     }
-    console.log(`${order.length} modules checked, ${reports.length} errors${broken ? `, ${broken} modules don't type check` : ''}`);
+    console.log(`${order.length} modules checked, ${reports.length} errors${broken.size ? `, ${broken.size - unchecked} modules don't type check, and ${unchecked} that import them weren't checked` : ''}`);
   }
-  process.exitCode = reports.length || broken ? 1 : 0;
+  process.exitCode = reports.length || broken.size ? 1 : 0;
 })();

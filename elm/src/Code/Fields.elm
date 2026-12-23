@@ -1,8 +1,8 @@
 module Code.Fields exposing
     ( KnownAlias
     , Target
-    , aliasOfInterface
     , aliasesOf
+    , aliasesOfInterface
     , definitionAt
     , definitionIn
     , matches
@@ -68,25 +68,29 @@ aliasesOf moduleName (Compiler.IR.Source.Module data) =
         data.aliases
 
 
-{-| A type alias of a record from a module's interface (what the type check worked out).
+{-| The type aliases of records in a module's interface (what the type check worked out).
 -}
-aliasOfInterface : String -> String -> Compiler.IR.Canonical.Interface.Alias -> Maybe KnownAlias
-aliasOfInterface moduleName name alias =
-    let
-        (Compiler.IR.Canonical.Alias _ tipe) =
-            case alias of
-                Compiler.IR.Canonical.Interface.PublicAlias a ->
-                    a
+aliasesOfInterface : String -> Compiler.IR.Canonical.Interface.Interface -> List KnownAlias
+aliasesOfInterface moduleName (Compiler.IR.Canonical.Interface.Interface interface) =
+    Dict.toList interface.aliases
+        |> List.filterMap
+            (\( name, alias ) ->
+                let
+                    (Compiler.IR.Canonical.Alias _ tipe) =
+                        case alias of
+                            Compiler.IR.Canonical.Interface.PublicAlias a ->
+                                a
 
-                Compiler.IR.Canonical.Interface.PrivateAlias a ->
-                    a
-    in
-    case tipe of
-        Compiler.IR.Canonical.TRecord fields ext ->
-            Just { module_ = moduleName, alias = name, fields = Dict.keys fields, closed = ext == Nothing }
+                            Compiler.IR.Canonical.Interface.PrivateAlias a ->
+                                a
+                in
+                case tipe of
+                    Compiler.IR.Canonical.TRecord fields ext ->
+                        Just { module_ = moduleName, alias = name, fields = Dict.keys fields, closed = ext == Nothing }
 
-        _ ->
-            Nothing
+                    _ ->
+                        Nothing
+            )
 
 
 {-| A record type's fields, with where each name is, and whether it is closed.

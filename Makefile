@@ -308,8 +308,15 @@ $(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio $(BUILD)/k
 # decoders for the Model added by tools/wire (for Persist.elm), and the
 # program's entry module, ElmOs.elm. Errors still name src/<Module>.elm and the
 # original line numbers.
-$(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/eco-setting $(BUILD)/eco-backend | check-deps
+$(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/checked/.done tools/rules/ship.js $(BUILD)/eco-setting $(BUILD)/eco-backend | check-deps
+	$(SHIP_CHECKED_CODE)
 	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm --output=$(abspath $@)
+
+# What the type check and the code rules found in every module (`make rules`), and putting it in
+# the program: one that isn't of quite the same code is fine, as the Code app checks the modules
+# that differ. So `make dev` takes the last one there is.
+CHECKED_CODE := $(BUILD)/checked/code
+SHIP_CHECKED_CODE = node tools/rules/ship.js $(CHECKED_CODE) elm/src/CheckedCode.elm $(BUILD)/wire/src $(BUILD)/assets/assets
 
 WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
               --config Main.persistConfig --model Main.Model --msg Main.Msg
@@ -325,7 +332,7 @@ WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
 # .started's time so they don't count as a change to elm/src) and the files, named by their
 # SHA-256, into $(BUILD)/assets/assets, which the program reads them from.
 $(BUILD)/wire/.done: $(BUILD)/wire-tool elm/elm.json $(shell find elm/src -name "*.elm" -o -type d) \
-                     $(shell find elm/assets 2>/dev/null) $(BUILD)/BuildInfo.elm tools/assets/gen.js
+                     $(shell find elm/assets 2>/dev/null) $(BUILD)/BuildInfo.elm $(wildcard tools/assets/*.js)
 	@mkdir -p $(BUILD)/wire
 	@touch $@.started
 	node tools/assets/gen.js elm/assets elm/src $(BUILD)/assets/assets
@@ -1027,7 +1034,8 @@ DEV_SRC  := $(HOST_SRC) $(shell find host/dev -name '*.rs' -o -name '*.js' -o -n
 # --optimize halves the time Elm takes a frame in JavaScript, but refuses Debug.log
 # and the rest of Debug (DEBUG REMNANTS), so then it's built again without. (Not
 # decided by grepping for "Debug.": comments and strings have it.)
-$(BUILD)/elm.js: $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
+$(BUILD)/elm.js: $(BUILD)/wire/.done tools/rules/ship.js $(BUILD)/eco-setting | check-deps
+	$(SHIP_CHECKED_CODE)
 	cd $(BUILD)/wire && { $(ECO) make src/ElmOs.elm --optimize --output=$(abspath $@) > $(abspath $(BUILD)/elm.js.log) 2>&1 \
 	  || { grep -q 'DEBUG REMNANTS' $(abspath $(BUILD)/elm.js.log) && $(ECO) make src/ElmOs.elm --output=$(abspath $@); } \
 	  || { cat $(abspath $(BUILD)/elm.js.log); exit 1; }; }
@@ -1139,13 +1147,12 @@ test-typecheck: $(BUILD)/typecheck.js
 
 # ---- code rules: Elm OS's own, which are to replace elm-review's (elm/src/Rules, see
 # tools/rules/README.md), run in node over elm/src. They use the type checker, so this
-# takes a few minutes.
+# takes a few minutes, but only the first time: after that only what changed is checked again.
 
-RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src
-RULES_SRC := tools/rules/elm.json $(shell find elm/src tools/rules/cli -name "*.elm")
+RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src --saved=$(CHECKED_CODE)
 
-$(BUILD)/rules.js: $(RULES_SRC) $(BUILD)/eco-setting | check-deps
-	@mkdir -p $(BUILD)
+# From build/wire, where the encoders of what the rules collect are.
+$(BUILD)/rules.js: tools/rules/elm.json $(wildcard tools/rules/cli/*.elm) $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
 	cd tools/rules && $(ECO) make cli/RulesCli.elm --output=$(abspath $@)
 
 rules: $(BUILD)/rules.js
@@ -1154,6 +1161,12 @@ rules: $(BUILD)/rules.js
 
 rules-fix: $(BUILD)/rules.js
 	$(RULES) --fix
+
+# What they found in every module, for the build: the Code app starts from it.
+$(BUILD)/checked/.done: $(BUILD)/rules.js tools/rules/rules.js
+	@mkdir -p $(@D)
+	$(RULES) --only-save
+	@touch $@
 
 # ---- new apps: the Code app's "New app" button (elm/src/Code/NewApp.elm), run in node.
 

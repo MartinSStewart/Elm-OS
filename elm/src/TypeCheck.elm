@@ -29,8 +29,8 @@ checker (Compiler.Checker, see tools/typecheck/README.md).
 A module is checked against the interfaces of the modules it imports, so those are
 checked first, and kept in a `TypeCheckCache`: Elm OS's own from their text (as saved in
 the Code app, or as built); the packages' come from Generated/PackageInterfaces.elm. A
-module is checked again only when its text changed or a module it imports was checked
-again.
+module is checked again only when its text changed or what a module it imports gives it
+(its interface) did.
 
 The checks themselves run in worker processes (TypeCheck.Run, Workers.elm), several at
 once, so they don't hold up frames: `frame` and `searchFrame` give the jobs to start
@@ -46,7 +46,8 @@ in `update`, and are taken only for jobs this cache is waiting for. What it foun
 Generated/PackageInterfaces.elm) with a hash of the text it was checked from, so a
 restart or a switch to another build doesn't check everything again, and a change to
 the checker doesn't change the Model's types. Saved by another Elm OS commit (or another
-`savedVersion`), or unreadable, it is ignored.
+`TypeCheck.Saved.version`), or unreadable, it is ignored, and the checks start from what
+the build came with (CheckedCode.elm): every module, checked when it was built.
 
 A check waits for the text to stay the same for `pause`.
 
@@ -67,13 +68,13 @@ import Code.Fields
 import Code.Index
 import Compiler.Checker
 import Compiler.Core.Annotation
-import Compiler.IR.Canonical.Interface
 import Compiler.Parse.Module
 import Dict exposing (Dict)
 import Formatter
+import LargeData exposing (LargeData)
 import Set exposing (Set)
-import TypeCheck.Packages
 import TypeCheck.Run
+import TypeCheck.Saved
 import Workers
 
 
@@ -183,14 +184,18 @@ type alias Shown =
 
 
 type alias Entry =
-    { text : String
+    { -- "" when it was checked from another text than it has now (`restoredEntry`).
+      text : String
     , imports : List String
-    , interface : Maybe Compiler.IR.Canonical.Interface.Interface
     , stamp : Int
 
-    -- The interface encoded (Checker.encodeInterface; empty without one) and the text's
-    -- `textHash`, for `toSave`.
-    , encoded : Bytes
+    -- Encoded (Checker.encodeInterface); empty when it has problems.
+    , interface : Bytes
+
+    -- The type aliases of records it has.
+    , aliases : List Code.Fields.KnownAlias
+
+    -- The text's `textHash`, for `toSave`.
     , hash : Int
 
     -- What the code rules need to know about it (empty when it has problems), and its
@@ -198,6 +203,11 @@ type alias Entry =
     , collected : Bytes
     , problems : List Problem
     }
+
+
+hasInterface : Entry -> Bool
+hasInterface entry =
+    Bytes.width entry.interface > 0
 
 
 emptyCache : TypeCheckCache
@@ -304,7 +314,7 @@ sendShownRules sourceText shown collected data =
     in
     sendRules { module_ = shown.module_, text = text, purpose = ShownRules shown.revision }
         { collected = ( shown.module_, collected ) :: collectedFrom
-        , shown = Just { module_ = shown.module_, text = text, imports = List.map (\( name, entry ) -> ( name, entry.encoded )) (importedEntries text data) }
+        , shown = Just { module_ = shown.module_, text = text, imports = List.map (\( name, entry ) -> ( name, entry.interface )) (importedEntries text data) }
         }
         data
         |> Tuple.mapFirst TypeCheckCache
@@ -427,7 +437,7 @@ prepare sourceText name text ( data, jobs ) =
         [] ->
             ( data
             , jobs
-            , case List.filter (\imported -> moduleText imported /= Nothing && Maybe.andThen .interface (Dict.get imported upToDate) == Nothing) (importNames text) of
+            , case List.filter (\imported -> moduleText imported /= Nothing && Maybe.map hasInterface (Dict.get imported upToDate) /= Just True) (importNames text) of
                 [] ->
                     Ready
 
@@ -510,7 +520,7 @@ send purpose module_ text ( data, jobs ) =
                     data.inFlight
             , nextJob = data.nextJob + 1
           }
-        , jobs ++ [ ( id, Workers.TypeCheck { text = text, imports = List.map (\( name, entry ) -> ( name, entry.encoded )) imported, fields = fields } ) ]
+        , jobs ++ [ ( id, Workers.TypeCheck { text = text, imports = List.map (\( name, entry ) -> ( name, entry.interface )) imported, fields = fields } ) ]
         )
 
 
@@ -568,17 +578,37 @@ answer isCurrent id result ((TypeCheckCache data) as cache) =
                     else
                         case pending.purpose of
                             Dependency ->
-                                if (isCurrent pending.module_ pending.text || generated pending.module_ == Just pending.text) && unchangedImports then
+                                if (isCurrent pending.module_ pending.text || TypeCheck.Saved.generated pending.module_ == Just pending.text) && unchangedImports then
+                                    let
+                                        -- The modules that import it stay checked when what
+                                        -- it gives them is the same as before.
+                                        unchanged : Maybe Int
+                                        unchanged =
+                                            case Dict.get pending.module_ data.modules of
+                                                Just before ->
+                                                    if
+                                                        hasInterface before
+                                                            && (before.interface == checked.interface)
+                                                            && List.all (\( _, stamp ) -> stamp < before.stamp) pending.importStamps
+                                                    then
+                                                        Just before.stamp
+
+                                                    else
+                                                        Nothing
+
+                                                Nothing ->
+                                                    Nothing
+                                    in
                                     TypeCheckCache
                                         { answered
                                             | modules =
                                                 Dict.insert pending.module_
                                                     { text = pending.text
                                                     , imports = importNames pending.text
-                                                    , interface = TypeCheck.Run.decodeInterface checked.interface
-                                                    , stamp = data.stamps + 1
+                                                    , stamp = Maybe.withDefault (data.stamps + 1) unchanged
                                                     , hash = checked.hash
-                                                    , encoded = checked.interface
+                                                    , interface = checked.interface
+                                                    , aliases = checked.aliases
                                                     , collected = checked.collected
                                                     , problems = checked.problems
                                                     }
@@ -633,10 +663,10 @@ answer isCurrent id result ((TypeCheckCache data) as cache) =
                                         Dict.insert pending.module_
                                             { text = pending.text
                                             , imports = importNames pending.text
-                                            , interface = Nothing
                                             , stamp = data.stamps + 1
                                             , hash = TypeCheck.Run.textHash pending.text
-                                            , encoded = TypeCheck.Run.empty
+                                            , interface = TypeCheck.Run.empty
+                                            , aliases = []
                                             , collected = TypeCheck.Run.empty
                                             , problems = [ failed why ]
                                             }
@@ -765,7 +795,7 @@ buildFrame moduleText maybeBuild ((TypeCheckCache data) as cache) =
                 buildStep moduleText
                     modules
                     { tree = tree, progress = { done = 0, total = List.length modules }, found = Nothing }
-                    { data | modules = Dict.filter (\_ entry -> entry.interface /= Nothing) data.modules }
+                    { data | modules = Dict.filter (\_ entry -> hasInterface entry) data.modules }
 
             else if buildVerdict moduleText tree modules cache /= Nothing then
                 ( cache, [] )
@@ -813,8 +843,8 @@ buildStep moduleText modules build data =
                                             checkedModules prepared
                                                 |> List.filter
                                                     (\( _, entry ) ->
-                                                        (entry.interface == Nothing)
-                                                            && List.all (\( _, imported ) -> imported.interface /= Nothing) (importedEntries entry.text prepared)
+                                                        not (hasInterface entry)
+                                                            && List.all (\( _, imported ) -> hasInterface imported) (importedEntries entry.text prepared)
                                                     )
                                                 |> List.concatMap (\( name, entry ) -> List.map (Tuple.pair name) entry.problems)
                                         }
@@ -919,21 +949,6 @@ progress (TypeCheckCache data) =
     data.working
 
 
-{-| A stand-in for each module made while building (by tools/wire), which has no text of
-its own to check: one with the same interface.
--}
-generated : String -> Maybe String
-generated module_ =
-    if module_ == "BuildInfo" then
-        Just "module BuildInfo exposing (base, branch, commit, tree)\n\n\ncommit : String\ncommit =\n    \"\"\n\n\nbranch : String\nbranch =\n    \"\"\n\n\ntree : String\ntree =\n    \"\"\n\n\nbase : List ( String, Maybe String )\nbase =\n    []\n"
-
-    else if module_ == "SourceCode" then
-        Just "module SourceCode exposing (sourceCode)\n\nimport SeqDict exposing (SeqDict)\n\n\nsourceCode : SeqDict String String\nsourceCode =\n    SeqDict.empty\n"
-
-    else
-        Nothing
-
-
 textOrGenerated : (String -> Maybe String) -> String -> Maybe String
 textOrGenerated moduleText module_ =
     case moduleText module_ of
@@ -941,7 +956,7 @@ textOrGenerated moduleText module_ =
             Just found
 
         Nothing ->
-            generated module_
+            TypeCheck.Saved.generated module_
 
 
 {-| The modules the shown module's check needs, each after the modules it imports:
@@ -974,24 +989,6 @@ importNames text =
     List.map .module_ (Code.Index.imports text)
 
 
-{-| Every interface a check can use: the packages', and the Elm OS modules' that are up
-to date.
--}
-interfaces : Dict String Compiler.IR.Canonical.Interface.Interface -> Dict String Entry -> Dict String Compiler.IR.Canonical.Interface.Interface
-interfaces packages upToDate =
-    Dict.foldl
-        (\module_ entry acc ->
-            case entry.interface of
-                Just interface ->
-                    Dict.insert module_ interface acc
-
-                Nothing ->
-                    acc
-        )
-        packages
-        upToDate
-
-
 {-| An import of a module with problems of its own, which leaves it with no interface
 to check this one against.
 -}
@@ -1020,14 +1017,6 @@ brokenImport text imported =
 -- SAVING
 
 
-{-| Bumped when the checker changes what an interface holds or how it is encoded, for
-builds of uncommitted code (BuildInfo.commit is "" then).
--}
-savedVersion : Int
-savedVersion =
-    3
-
-
 {-| What the checks found, to keep in the Model, when there is more than last time: the
 modules' interfaces and the last check of each module shown. Cheap: each interface was
 encoded, and its text hashed, when it was checked.
@@ -1038,13 +1027,12 @@ toSave (TypeCheckCache data) =
         Just
             ( Bytes.Encode.encode
                 (Bytes.Encode.sequence
-                    [ encodeInt savedVersion
-                    , encodeString BuildInfo.commit
-                    , encodeInt data.stamps
-                    , encodeInt (Dict.size data.modules)
-                    , Bytes.Encode.sequence (List.map encodeEntry (Dict.toList data.modules))
-                    , encodeInt (Dict.size data.results)
-                    , Bytes.Encode.sequence (List.map encodeResult (Dict.toList data.results))
+                    [ TypeCheck.Saved.encodeString BuildInfo.commit
+                    , TypeCheck.Saved.encodeModules
+                        { stamps = data.stamps
+                        , modules = Dict.toList data.modules |> List.map (Tuple.mapSecond savedModule)
+                        }
+                    , TypeCheck.Saved.encodeList encodeResult (Dict.toList data.results)
                     ]
                 )
             , TypeCheckCache { data | unsaved = False }
@@ -1054,217 +1042,162 @@ toSave (TypeCheckCache data) =
         Nothing
 
 
-encodeInt : Int -> Bytes.Encode.Encoder
-encodeInt n =
-    Bytes.Encode.unsignedInt32 Bytes.BE n
-
-
-encodeString : String -> Bytes.Encode.Encoder
-encodeString text =
-    Bytes.Encode.sequence [ encodeInt (Bytes.Encode.getStringWidth text), Bytes.Encode.string text ]
-
-
-encodeEntry : ( String, Entry ) -> Bytes.Encode.Encoder
-encodeEntry ( name, entry ) =
-    Bytes.Encode.sequence
-        [ encodeString name
-        , encodeInt entry.hash
-        , encodeInt (String.length entry.text)
-        , encodeInt (List.length entry.imports)
-        , Bytes.Encode.sequence (List.map encodeString entry.imports)
-        , encodeInt entry.stamp
-        , encodeInt (Bytes.width entry.encoded)
-        , Bytes.Encode.bytes entry.encoded
-        , encodeInt (Bytes.width entry.collected)
-        , Bytes.Encode.bytes entry.collected
-        , encodeInt (List.length entry.problems)
-        , Bytes.Encode.sequence (List.map encodeProblem entry.problems)
-        ]
+savedModule : Entry -> TypeCheck.Saved.Module
+savedModule entry =
+    { hash = entry.hash
+    , length = String.length entry.text
+    , imports = entry.imports
+    , stamp = entry.stamp
+    , interface = entry.interface
+    , aliases = entry.aliases
+    , collected = entry.collected
+    , problems = entry.problems
+    }
 
 
 encodeResult : ( String, Check ) -> Bytes.Encode.Encoder
 encodeResult ( name, checked ) =
     Bytes.Encode.sequence
-        [ encodeString name
-        , encodeInt checked.revision
-        , encodeInt (List.length checked.problems)
-        , Bytes.Encode.sequence (List.map encodeProblem checked.problems)
-        , encodeInt (Dict.size checked.inferred)
-        , Bytes.Encode.sequence (List.map encodeInferred (Dict.toList checked.inferred))
+        [ TypeCheck.Saved.encodeString name
+        , TypeCheck.Saved.encodeInt checked.revision
+        , TypeCheck.Saved.encodeList TypeCheck.Saved.encodeProblem checked.problems
+        , TypeCheck.Saved.encodeList encodeInferred (Dict.toList checked.inferred)
         , case checked.rules of
             RulesDone Nothing ->
-                encodeInt 0
+                TypeCheck.Saved.encodeInt 0
 
             RulesDone (Just fixed) ->
-                Bytes.Encode.sequence [ encodeInt 1, encodeString fixed ]
+                Bytes.Encode.sequence [ TypeCheck.Saved.encodeInt 1, TypeCheck.Saved.encodeString fixed ]
 
             RulesWaiting collected ->
-                Bytes.Encode.sequence [ encodeInt 2, encodeInt (Bytes.width collected), Bytes.Encode.bytes collected ]
+                Bytes.Encode.sequence [ TypeCheck.Saved.encodeInt 2, TypeCheck.Saved.encodeBytes collected ]
         ]
 
 
 encodeInferred : ( String, Code.Annotate.Inferred ) -> Bytes.Encode.Encoder
 encodeInferred ( name, found ) =
     Bytes.Encode.sequence
-        [ encodeString name
-        , encodeInt found.line
-        , encodeString found.annotation
-        , encodeInt (List.length found.imports)
-        , Bytes.Encode.sequence (List.map encodeString found.imports)
-        , encodeInt found.importLine
+        [ TypeCheck.Saved.encodeString name
+        , TypeCheck.Saved.encodeInt found.line
+        , TypeCheck.Saved.encodeString found.annotation
+        , TypeCheck.Saved.encodeList TypeCheck.Saved.encodeString found.imports
+        , TypeCheck.Saved.encodeInt found.importLine
         ]
 
 
-encodeProblem : Problem -> Bytes.Encode.Encoder
-encodeProblem p =
-    Bytes.Encode.sequence [ encodeString p.title, encodeInt p.startLine, encodeInt p.startColumn, encodeInt p.endLine, encodeInt p.endColumn, encodeString p.message ]
-
-
-{-| Starts from what `toSave` saved (once, on a cache no check has used yet): each module
-whose text (`moduleText`) is still the one it was checked from keeps its interface.
+{-| Starts from what `toSave` saved (once, on a cache no check has used yet), or without that
+from what the build came with (`shipped`): each module whose text (`moduleText`) is still the one
+it was checked from needs no check.
 -}
-restore : (String -> Maybe String) -> Bytes -> TypeCheckCache -> TypeCheckCache
-restore moduleText saved ((TypeCheckCache data) as cache) =
+restore : { moduleText : String -> Maybe String, saved : Bytes, shipped : Maybe (LargeData Bytes) } -> TypeCheckCache -> TypeCheckCache
+restore { moduleText, saved, shipped } ((TypeCheckCache data) as cache) =
     if data.restored then
         cache
 
     else
         let
-            int : Bytes.Decode.Decoder Int
-            int =
-                Bytes.Decode.unsignedInt32 Bytes.BE
+            found : TypeCheck.Saved.Modules
+            found =
+                case fromSaved of
+                    Just { modules } ->
+                        modules
 
-            string : Bytes.Decode.Decoder String
-            string =
-                int |> Bytes.Decode.andThen Bytes.Decode.string
+                    Nothing ->
+                        shipped
+                            |> Maybe.andThen (\checked -> Bytes.Decode.decode TypeCheck.Saved.decodeModules (LargeData.get checked))
+                            |> Maybe.withDefault { stamps = 0, modules = [] }
 
-            list : Bytes.Decode.Decoder a -> Bytes.Decode.Decoder (List a)
-            list item =
-                int
-                    |> Bytes.Decode.andThen
-                        (\count ->
-                            Bytes.Decode.loop ( count, [] )
-                                (\( left, acc ) ->
-                                    if left <= 0 then
-                                        Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
-
-                                    else
-                                        Bytes.Decode.map (\x -> Bytes.Decode.Loop ( left - 1, x :: acc )) item
-                                )
-                        )
-
-            module_ : Bytes.Decode.Decoder ( String, { hash : Int, length : Int, imports : List String, stamp : Int, encoded : Bytes, collected : Bytes, problems : List Problem } )
-            module_ =
-                Bytes.Decode.map5 (\name hash length imports rest -> ( name, { hash = hash, length = length, imports = imports, stamp = rest.stamp, encoded = rest.encoded, collected = rest.collected, problems = rest.problems } ))
-                    string
-                    int
-                    int
-                    (list string)
-                    (Bytes.Decode.map4 (\stamp encoded collected problems -> { stamp = stamp, encoded = encoded, collected = collected, problems = problems })
-                        int
-                        (int |> Bytes.Decode.andThen Bytes.Decode.bytes)
-                        (int |> Bytes.Decode.andThen Bytes.Decode.bytes)
-                        (list problem)
-                    )
-
-            problem : Bytes.Decode.Decoder Problem
-            problem =
-                Bytes.Decode.map5 (\title startLine startColumn endLine ( endColumn, message ) -> { title = title, startLine = startLine, startColumn = startColumn, endLine = endLine, endColumn = endColumn, message = message })
-                    string
-                    int
-                    int
-                    int
-                    (Bytes.Decode.map2 Tuple.pair int string)
-
-            inferred : Bytes.Decode.Decoder ( String, Code.Annotate.Inferred )
-            inferred =
-                Bytes.Decode.map5 (\name line annotation imports importLine -> ( name, { line = line, annotation = annotation, imports = imports, importLine = importLine } ))
-                    string
-                    int
-                    string
-                    (list string)
-                    int
-
-            result : Bytes.Decode.Decoder ( String, Check )
-            result =
-                Bytes.Decode.map5 (\name revision problems inferredList rules -> ( name, { revision = revision, problems = problems, inferred = Dict.fromList inferredList, fields = Nothing, rules = rules } ))
-                    string
-                    int
-                    (list problem)
-                    (list inferred)
-                    rulesCheck
-
-            rulesCheck : Bytes.Decode.Decoder RulesCheck
-            rulesCheck =
-                int
-                    |> Bytes.Decode.andThen
-                        (\kind ->
-                            case kind of
-                                0 ->
-                                    Bytes.Decode.succeed (RulesDone Nothing)
-
-                                1 ->
-                                    Bytes.Decode.map (\fixed -> RulesDone (Just fixed)) string
-
-                                _ ->
-                                    int |> Bytes.Decode.andThen Bytes.Decode.bytes |> Bytes.Decode.map RulesWaiting
-                        )
-
-            decoder =
-                Bytes.Decode.map2 Tuple.pair int string
-                    |> Bytes.Decode.andThen
-                        (\( version, commit ) ->
-                            if version == savedVersion && commit == BuildInfo.commit then
-                                Bytes.Decode.map3 (\stamps modules results -> { stamps = stamps, modules = modules, results = results }) int (list module_) (list result)
-
-                            else
-                                Bytes.Decode.fail
-                        )
-
-            fresh : Data
-            fresh =
-                { data | restored = True }
+            fromSaved : Maybe { modules : TypeCheck.Saved.Modules, results : List ( String, Check ) }
+            fromSaved =
+                Bytes.Decode.decode decodeSaved saved
         in
-        case Bytes.Decode.decode decoder saved of
-            Just found ->
-                let
-                    modules : Dict String Entry
-                    modules =
-                        List.foldl
-                            (\( name, entry ) acc ->
-                                case moduleText name of
-                                    Just text ->
-                                        if String.length text == entry.length && TypeCheck.Run.textHash text == entry.hash then
-                                            Dict.insert name
-                                                { text = text
-                                                , imports = entry.imports
-                                                , interface =
-                                                    if Bytes.width entry.encoded == 0 then
-                                                        Nothing
+        TypeCheckCache
+            { data
+                | restored = True
+                , stamps = found.stamps
+                , results = Maybe.map .results fromSaved |> Maybe.withDefault [] |> Dict.fromList
+                , modules =
+                    List.filterMap
+                        (\( name, entry ) -> textOrGenerated moduleText name |> Maybe.map (\text -> ( name, restoredEntry text entry )))
+                        found.modules
+                        |> Dict.fromList
+            }
 
-                                                    else
-                                                        TypeCheck.Run.decodeInterface entry.encoded
-                                                , stamp = entry.stamp
-                                                , encoded = entry.encoded
-                                                , hash = entry.hash
-                                                , collected = entry.collected
-                                                , problems = entry.problems
-                                                }
-                                                acc
 
-                                        else
-                                            acc
+{-| A module checked before, now that its text is `text`. With another text it needs checking
+again, but keeps its interface: if that turns out the same, those that import it don't.
+-}
+restoredEntry : String -> TypeCheck.Saved.Module -> Entry
+restoredEntry text entry =
+    { text =
+        if String.length text == entry.length && TypeCheck.Run.textHash text == entry.hash then
+            text
 
-                                    Nothing ->
-                                        acc
-                            )
-                            Dict.empty
-                            found.modules
-                in
-                TypeCheckCache { fresh | modules = modules, stamps = found.stamps, results = Dict.fromList found.results }
+        else
+            ""
+    , imports = entry.imports
+    , stamp = entry.stamp
+    , interface = entry.interface
+    , aliases = entry.aliases
+    , hash = entry.hash
+    , collected = entry.collected
+    , problems = entry.problems
+    }
 
-            Nothing ->
-                TypeCheckCache fresh
+
+decodeSaved : Bytes.Decode.Decoder { modules : TypeCheck.Saved.Modules, results : List ( String, Check ) }
+decodeSaved =
+    TypeCheck.Saved.decodeString
+        |> Bytes.Decode.andThen
+            (\commit ->
+                if commit == BuildInfo.commit then
+                    Bytes.Decode.map2 (\modules results -> { modules = modules, results = results })
+                        TypeCheck.Saved.decodeModules
+                        (TypeCheck.Saved.decodeList decodeResult)
+
+                else
+                    Bytes.Decode.fail
+            )
+
+
+decodeResult : Bytes.Decode.Decoder ( String, Check )
+decodeResult =
+    Bytes.Decode.map5 (\name revision problems inferred rules -> ( name, { revision = revision, problems = problems, inferred = Dict.fromList inferred, fields = Nothing, rules = rules } ))
+        TypeCheck.Saved.decodeString
+        TypeCheck.Saved.decodeInt
+        (TypeCheck.Saved.decodeList TypeCheck.Saved.decodeProblem)
+        (TypeCheck.Saved.decodeList decodeInferred)
+        decodeRulesCheck
+
+
+decodeInferred : Bytes.Decode.Decoder ( String, Code.Annotate.Inferred )
+decodeInferred =
+    Bytes.Decode.map5 (\name line annotation imports importLine -> ( name, { line = line, annotation = annotation, imports = imports, importLine = importLine } ))
+        TypeCheck.Saved.decodeString
+        TypeCheck.Saved.decodeInt
+        TypeCheck.Saved.decodeString
+        (TypeCheck.Saved.decodeList TypeCheck.Saved.decodeString)
+        TypeCheck.Saved.decodeInt
+
+
+decodeRulesCheck : Bytes.Decode.Decoder RulesCheck
+decodeRulesCheck =
+    TypeCheck.Saved.decodeInt
+        |> Bytes.Decode.andThen
+            (\kind ->
+                case kind of
+                    0 ->
+                        Bytes.Decode.succeed (RulesDone Nothing)
+
+                    1 ->
+                        Bytes.Decode.map (\fixed -> RulesDone (Just fixed)) TypeCheck.Saved.decodeString
+
+                    2 ->
+                        Bytes.Decode.map RulesWaiting TypeCheck.Saved.decodeBytes
+
+                    _ ->
+                        Bytes.Decode.fail
+            )
 
 
 
@@ -1280,7 +1213,7 @@ fieldSitesNow : String -> TypeCheckCache -> List Compiler.Checker.FieldSite
 fieldSitesNow text (TypeCheckCache data) =
     Compiler.Checker.fieldSites Compiler.Parse.Module.Application
         TypeCheck.Run.applicationPackage
-        (interfaces TypeCheck.Packages.interfaces data.modules)
+        (TypeCheck.Run.interfaces (List.map (Tuple.mapSecond .interface) (importedEntries text data)))
         (Formatter.flat text)
 
 
@@ -1289,17 +1222,7 @@ them out (the interfaces of the modules checked so far).
 -}
 knownAliases : TypeCheckCache -> List Code.Fields.KnownAlias
 knownAliases (TypeCheckCache data) =
-    Dict.toList data.modules
-        |> List.concatMap
-            (\( name, entry ) ->
-                case entry.interface of
-                    Just (Compiler.IR.Canonical.Interface.Interface interface) ->
-                        Dict.toList interface.aliases
-                            |> List.filterMap (\( alias, aliasType ) -> Code.Fields.aliasOfInterface name alias aliasType)
-
-                    Nothing ->
-                        []
-            )
+    List.concatMap .aliases (Dict.values data.modules)
 
 
 {-| The look for a field's uses, as far as it has got.
@@ -1342,7 +1265,7 @@ startSearch moduleText modules target data =
     let
         fields : List String
         fields =
-            case Dict.get target.module_ data.modules |> Maybe.andThen .interface |> Maybe.andThen (aliasIn target.module_ target.alias) of
+            case Dict.get target.module_ data.modules |> Maybe.andThen (\entry -> List.filter (\known -> known.alias == target.alias) entry.aliases |> List.head) of
                 Just known ->
                     known.fields
 
@@ -1371,11 +1294,6 @@ startSearch moduleText modules target data =
     , total = List.length pending
     , found = []
     }
-
-
-aliasIn : String -> String -> Compiler.IR.Canonical.Interface.Interface -> Maybe Code.Fields.KnownAlias
-aliasIn moduleName aliasName (Compiler.IR.Canonical.Interface.Interface interface) =
-    Dict.get aliasName interface.aliases |> Maybe.andThen (Code.Fields.aliasOfInterface moduleName aliasName)
 
 
 searchStep : (String -> Maybe String) -> Search -> Data -> ( TypeCheckCache, List ( String, Workers.Job ) )

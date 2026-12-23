@@ -1,4 +1,4 @@
-module Rules.Project exposing (Project, Report, RuleIn, add, addCollected, collect, empty, fix, reports)
+module Rules.Project exposing (Checked, Project, Report, RuleIn, add, addChecked, addCollected, checked, collect, empty, fix, reports)
 
 {-| Runs the code rules (Rules.Rule) over a project's modules, and applies their fixes.
 
@@ -11,6 +11,7 @@ nothing left to fix.
 
 -}
 
+import Compiler.IR.Canonical.Interface
 import Dict exposing (Dict)
 import Formatter
 import Rules.Ast
@@ -128,6 +129,30 @@ fixed until its text is added.
 addCollected : String -> List (Maybe collected) -> Project collected -> Project collected
 addCollected name collected (Project project) =
     Project { project | modules = Dict.insert name { text = "", collected = collected } project.modules }
+
+
+{-| Adds a module, by its text and what `checked` gave for that text before.
+-}
+addChecked : String -> String -> Checked collected -> Project collected -> Project collected
+addChecked name text found (Project project) =
+    Project
+        { project
+            | interfaces = Dict.insert name found.interface project.interfaces
+            , modules = Dict.insert name { text = text, collected = found.collected } project.modules
+        }
+
+
+{-| What was found in a module that was added: enough to add it again without a check.
+-}
+type alias Checked collected =
+    { interface : Compiler.IR.Canonical.Interface.Interface, collected : List (Maybe collected) }
+
+
+checked : String -> Project collected -> Maybe (Checked collected)
+checked name (Project project) =
+    Maybe.map2 (\interface module_ -> { interface = interface, collected = module_.collected })
+        (Dict.get name project.interfaces)
+        (Dict.get name project.modules)
 
 
 withoutTypes : Rules.Ast.CheckedModule -> Rules.Ast.ParsedModule
