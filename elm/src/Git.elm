@@ -35,8 +35,9 @@ version this computer runs and whether newer ones are waiting.
 The computer has no git history, only the commit its build was made from
 (BuildInfo.commit). The commits come from GitHub's API (the repository is public, so no
 token), for each branch that matters: `main`, `deployed` (the newest build CI has tested
-and published, which computers follow, see host/init/src/update.rs) and `dev`, and the
-branch the Code app pushed its edits to, if any. The edits it has saved but not pushed
+and published, which computers follow, see host/init/src/update.rs), `dev` and
+`claude/shared` (where Claude's work waits to be merged), and the branch the Code app
+pushed its edits to, if any. The edits it has saved but not pushed
 are drawn as a commit on top, "Uncommitted changes".
 
 Git.Graph lays the commits out in lanes.
@@ -341,7 +342,7 @@ select request sha model =
                 fetchDetail request.token sha { model | selected = Just sha }
 
 
-{-| What a refresh needs: branches besides the usual three, and a GitHub token ("" if
+{-| What a refresh needs: branches besides the usual four, and a GitHub token ("" if
 none). Without one GitHub allows only 60 requests an hour per IP address, and each refresh
 makes one request per branch; with one, 5000.
 -}
@@ -376,7 +377,7 @@ refreshWith branches token model =
                     else
                         sofar ++ [ branch ]
                 )
-                [ "main", "deployed", "dev" ]
+                [ "main", "deployed", "dev", "claude/shared" ]
                 branches
 
         generation : Int
