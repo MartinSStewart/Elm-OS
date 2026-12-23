@@ -40,6 +40,7 @@ import QualifiedImports
 import Review.Rule exposing (Rule)
 import ReviewPipelineStyles
 import ReviewPipelineStyles.Fixes
+import SafeLargeData
 import Simplify
 import SimplifyUi
 
@@ -62,7 +63,7 @@ config =
             [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/", "src/AtChat/" ]
         )
         rules
-        ++ [ onlyOwnUiIds ]
+        ++ [ onlyOwnUiIds, safeLargeData ]
 
 
 {-| Not held to the list of ignored directories, as some are apps' code (src/AtChat). Main
@@ -90,6 +91,17 @@ onlyOwnUiIds =
         ]
         |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/", "tests/" ]
         |> Review.Rule.ignoreErrorsForFiles [ "src/Main.elm" ]
+
+
+{-| Not held to the list of ignored directories either, for the same reason: only the OS's own
+modules that need the rest of LargeData are left out, by name.
+-}
+safeLargeData : Rule
+safeLargeData =
+    SafeLargeData.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/", "src/WireGen/", "src/Assets/", "tests/" ]
+        |> Review.Rule.ignoreErrorsForFiles
+            [ "src/Wire.elm", "src/Drawing.elm", "src/HostMessage.elm", "src/AudioFile.elm", "src/Pieces.elm", "src/Persist.elm", "src/Main.elm" ]
 
 
 rules : List Rule
