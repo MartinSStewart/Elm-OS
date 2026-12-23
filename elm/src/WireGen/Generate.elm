@@ -2664,11 +2664,16 @@ firstJust tries =
 
 {-| For each type, which of its type variables are values in it, rather than only
 labels such as the `units` of a `Quantity Int units`. A codec only needs codecs for
-the first kind, which spares types like `UiPixels` from needing one.
+the first kind, which spares types like `UiPixels` from needing one. Only the few types with type
+variables are gone through, again and again until nothing changes; the others have none to find.
 -}
 usedParams : Dict Key Def -> Dict Key (List Bool)
 usedParams defs =
     let
+        generic : Dict Key Def
+        generic =
+            Dict.filter (\_ def -> not (List.isEmpty def.generics)) defs
+
         step current =
             Dict.map
                 (\_ def ->
@@ -2678,7 +2683,7 @@ usedParams defs =
                     in
                     List.map (\g -> Set.member g vars) def.generics
                 )
-                defs
+                generic
 
         loop current =
             let
@@ -2691,7 +2696,7 @@ usedParams defs =
             else
                 loop next
     in
-    loop (Dict.map (\_ def -> List.map (\_ -> False) def.generics) defs)
+    Dict.union (loop (Dict.map (\_ def -> List.map (\_ -> False) def.generics) generic)) (Dict.map (\_ _ -> []) defs)
 
 
 dataVars : Dict Key (List Bool) -> Ty -> Set String
