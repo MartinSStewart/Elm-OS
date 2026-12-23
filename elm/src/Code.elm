@@ -574,7 +574,7 @@ organizeImports text model =
                             moduleText other model
                                 |> Maybe.map (\otherText -> Code.Index.imports otherText |> List.map .module_)
                                 |> Maybe.withDefault []
-                , isModule = \module_ -> Set.member module_ packageModules || moduleText module_ model /= Nothing
+                , isModule = \module_ -> Set.member module_ packageModules || isWrittenForBuild module_ || moduleText module_ model /= Nothing
                 }
                 name
                 text

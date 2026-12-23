@@ -1,4 +1,4 @@
-module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, sourceLinks, stashing, suite, writeMigration)
+module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
 
 import Bytes.Encode
 import Code
@@ -450,6 +450,28 @@ history =
                     |> Expect.equal []
             )
         ]
+
+
+{-| Saving a module writes its imports again, also of the modules a build writes, which the Code app
+doesn't show.
+-}
+savedImports : Test
+savedImports =
+    Test.test "saving a module keeps its imports of BuildInfo and SourceCode"
+        (\_ ->
+            let
+                text : String
+                text =
+                    "module A exposing (a)\n\nimport BuildInfo\nimport SourceCode\n\n\na =\n    ( BuildInfo.commit, SourceCode.sourceCode )\n"
+
+                start : Code.Model
+                start =
+                    Code.init
+            in
+            (Code.save text { start | module_ = Just "A" }).saved
+                |> SeqDict.get "A"
+                |> Expect.equal (Just text)
+        )
 
 
 {-| Ctrl+click: on a use goes to the definition, on a definition lists the uses.
