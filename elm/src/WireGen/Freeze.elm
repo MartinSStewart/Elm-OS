@@ -1400,7 +1400,7 @@ slice source range =
         offsets =
             lineOffsets source
     in
-    String.slice (offset offsets range.start) (offset offsets range.end) source
+    String.slice (offset source offsets range.start) (offset source offsets range.end) source
 
 
 {-| Applies the edits, which must not overlap.
@@ -1412,7 +1412,7 @@ replaceRanges edits source =
             lineOffsets source
     in
     edits
-        |> List.map (\( range, text ) -> ( offset offsets range.start, offset offsets range.end, text ))
+        |> List.map (\( range, text ) -> ( offset source offsets range.start, offset source offsets range.end, text ))
         |> List.sortBy (\( start, _, _ ) -> -start)
         |> List.foldl (\( start, end, text ) s -> String.left start s ++ text ++ String.dropLeft end s) source
 
@@ -1424,9 +1424,23 @@ lineOffsets source =
     0 :: List.map (\i -> i + 1) (String.indexes "\n" source)
 
 
-offset : List Int -> { row : Int, column : Int } -> Int
-offset offsets { row, column } =
-    (List.drop (row - 1) offsets |> List.head |> Maybe.withDefault 0) + column - 1
+{-| Where a parser position is in the text, as String.slice counts. The parser counts a
+column per character, and String.slice counts a character beyond U+FFFF (most emoji) as two,
+so the line's characters before the column are counted again here.
+-}
+offset : String -> List Int -> { row : Int, column : Int } -> Int
+offset source offsets { row, column } =
+    case List.drop (row - 1) offsets of
+        lineStart :: rest ->
+            let
+                line : String
+                line =
+                    String.slice lineStart (List.head rest |> Maybe.withDefault (String.length source)) source
+            in
+            lineStart + String.length (String.fromList (List.take (column - 1) (String.toList line)))
+
+        [] ->
+            column - 1
 
 
 
