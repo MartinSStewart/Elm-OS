@@ -149,10 +149,6 @@ type alias Config model msg =
     -- snapshot is written sooner (`snapshotAfterSlowMessages`).
     , isSlowToReplay : msg -> model -> Bool
 
-    -- Whether the host said that memory is low: once it is, all garbage is collected
-    -- (`collectWhenLow`).
-    , isMemoryLow : model -> Bool
-
     -- Told after a snapshot is written (not logged: it only tells the Model how big the
     -- snapshot was, in bytes, for the debug app), so it isn't part of the snapshot itself.
     , snapshotWritten : Int -> msg
@@ -198,7 +194,7 @@ program : Config model msg -> Codecs model -> Program () (Process model msg) (Ms
 program config codecs =
     Platform.worker
         { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, framesSinceGc = 0 }, Cmd.none )
-        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames |> decodeBetweenSamples msg |> collectBeforeSound process msg |> collectWhenLow config process
+        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames |> decodeBetweenSamples msg |> collectBeforeSound process msg
         , subscriptions = \process -> subscriptions config process.persist
         }
 
@@ -279,35 +275,6 @@ collectBeforeSound before msg ( process, cmd ) =
 
         _ ->
             ( process, cmd )
-
-
-{-| All the garbage, once when memory runs low: `update` has let go of what it could by then.
-Those between frames (`collectBetweenFrames`) only free what was made lately. eco looks through
-what has lived longer once about 70% of its heap was added since it last did, so after a busy time
-a program that does little can keep gigabytes of garbage for hours.
--}
-collectWhenLow : Config model msg -> Process model msg -> ( Process model msg, Cmd (Msg msg) ) -> ( Process model msg, Cmd (Msg msg) )
-collectWhenLow config before ( process, cmd ) =
-    let
-        isLow : Process model msg -> Bool
-        isLow { persist } =
-            appModel persist |> Maybe.map config.isMemoryLow |> Maybe.withDefault False
-    in
-    if isLow process && not (isLow before) then
-        ( process
-        , Cmd.batch
-            [ cmd
-
-            -- On the event loop's next turn, as in `collectBetweenFrames`: the Model from
-            -- before this msg is garbage by then.
-            , Process.sleep 0
-                |> Task.andThen (\() -> Eco.GC.majorGC)
-                |> Task.perform (\_ -> Collected)
-            ]
-        )
-
-    else
-        ( process, cmd )
 
 
 {-| The wall-clock time (ms) up to which the host asked for samples.

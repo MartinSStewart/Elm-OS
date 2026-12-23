@@ -132,6 +132,5 @@ config =
     , webSocketsOpen = \_ -> NoOp
     , draw = \_ model -> ( model, [] )
     , isSlowToReplay = \_ _ -> False
-    , isMemoryLow = \_ -> False
     , snapshotWritten = \_ -> NoOp
     }

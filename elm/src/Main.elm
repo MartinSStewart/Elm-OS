@@ -817,8 +817,7 @@ update msg model =
 
 {-| The msgs so far, for the Replay app, with `msg`, which made `after` of `before`. What the Models
 keep only for drawing is left out, as are the msgs before them: each would keep all those before it
-in memory. A frame that is slow to replay changes too much to keep one of each. While memory is low
-only the newest few msgs are kept.
+in memory. A frame that is slow to replay changes too much to keep one of each.
 -}
 remember : Msg -> Model -> Model -> MsgHistory
 remember msg before after =
@@ -853,19 +852,9 @@ remember msg before after =
             , after = Inspect.Lazy (\() -> inspectModel keptAfter)
             }
             after.msgHistory
-            |> trimWhenLow after
 
     else
-        trimWhenLow after after.msgHistory
-
-
-trimWhenLow : Model -> MsgHistory -> MsgHistory
-trimWhenLow model history =
-    if model.memoryLow then
-        MsgHistory.trim history
-
-    else
-        history
+        after.msgHistory
 
 
 {-| Written by tools/wire.
@@ -1764,6 +1753,7 @@ step event unnoted =
                 in
                 ( { model
                     | memoryLow = low
+                    , msgHistory = MsgHistory.shorten model.msgHistory
                     , notifications = Notifications.notify DebugInfo.memoryLowNotice model.notifications
                   }
                 , if droppedMiB > 0 then
@@ -8706,7 +8696,6 @@ persistConfig =
     , webSocketsOpen = \ids -> GotInput (Ok (WebSocketsOpen ids))
     , draw = draw
     , isSlowToReplay = isSlowToReplay
-    , isMemoryLow = .memoryLow
     , snapshotWritten = SnapshotWritten
     }
 

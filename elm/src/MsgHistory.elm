@@ -1,4 +1,4 @@
-module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, record, setRecording, snapshotSaved, trim)
+module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, record, setRecording, shorten, snapshotSaved)
 
 {-| The msgs the program got lately, each with the Model from just before it, for the Replay
 app. Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
@@ -26,6 +26,9 @@ type MsgHistory
         , recentSince : Maybe Time.Posix
         , older : List Entry
 
+        -- Twice this many are kept at most (`shorten`).
+        , halfFull : Int
+
         -- The msgs before this one came before the last snapshot of the Model was saved.
         , afterSnapshot : Int
         }
@@ -50,16 +53,11 @@ type alias Entry =
     }
 
 
+{-| It has room for 10,000: over a minute, with a frame and a mouse move 60 times a second.
+-}
 empty : MsgHistory
 empty =
-    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, recentSince = Nothing, older = [], afterSnapshot = 1 }
-
-
-{-| Twice this many are kept at most: over a minute, with a frame and a mouse move 60 times a second.
--}
-halfFull : Int
-halfFull =
-    5000
+    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, recentSince = Nothing, older = [], halfFull = 5000, afterSnapshot = 1 }
 
 
 {-| Whether msgs that began at `since` are a minute old: no msg is kept for longer than about two.
@@ -79,7 +77,7 @@ record new ((MsgHistory history) as unchanged) =
             entry =
                 { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes, updateMsg = new.updateMsg, before = new.before, after = new.after }
         in
-        if history.recentCount >= halfFull || isOld history.recentSince new.time then
+        if history.recentCount >= history.halfFull || isOld history.recentSince new.time then
             MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, recentSince = new.time, older = history.recent }
 
         else
@@ -100,16 +98,22 @@ record new ((MsgHistory history) as unchanged) =
         unchanged
 
 
-{-| Forgets all but the newest 100 msgs, to give back the memory.
+{-| Gives it room for a tenth of the msgs it had room for, but at least 100, and forgets the
+older ones. For when memory runs low: it stays that short until the program starts again, so
+that it doesn't fill the memory a second time.
 -}
-trim : MsgHistory -> MsgHistory
-trim (MsgHistory history) =
+shorten : MsgHistory -> MsgHistory
+shorten (MsgHistory history) =
     let
+        halfFull : Int
+        halfFull =
+            max 50 (history.halfFull // 10)
+
         newest : List Entry
         newest =
-            List.take 100 (history.recent ++ List.take 100 history.older)
+            List.take halfFull (history.recent ++ List.take halfFull history.older)
     in
-    MsgHistory { history | recent = newest, recentCount = List.length newest, older = [] }
+    MsgHistory { history | recent = newest, recentCount = List.length newest, older = [], halfFull = halfFull }
 
 
 setRecording : Bool -> MsgHistory -> MsgHistory
