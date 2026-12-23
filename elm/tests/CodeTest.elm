@@ -1,4 +1,4 @@
-module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, stashing, suite)
+module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, sourceLinks, stashing, suite)
 
 import Bytes.Encode
 import Code
@@ -913,3 +913,12 @@ codeId id =
 
         _ ->
             Nothing
+
+
+sourceLinks : Test
+sourceLinks =
+    Test.describe "UI Source Map links"
+        [ Test.test "the same text has no different line" (\_ -> Code.firstDifferentLine "a\nb\n" "a\nb\n" |> Expect.equal Nothing)
+        , Test.test "the first changed line" (\_ -> Code.firstDifferentLine "a\nb\nc" "a\nx\nc" |> Expect.equal (Just 2))
+        , Test.test "a shorter text differs after its last line" (\_ -> Code.firstDifferentLine "a\nb\nc" "a\nb" |> Expect.equal (Just 3))
+        ]

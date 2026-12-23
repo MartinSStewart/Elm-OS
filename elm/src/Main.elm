@@ -5231,7 +5231,11 @@ uiSourceMapPanel model display =
     case model.uiSourceMap of
         Just clicked ->
             if clicked.display == display.id then
-                Just (Ui.bottomRight { size = Display.uiSize display } (uiSourceMapList clicked.sources))
+                Just
+                    (Ui.bottomRight
+                        { size = Display.uiSize display }
+                        (uiSourceMapList (Code.wrongSourceLinks model.uiState model.code clicked.sources) clicked.sources)
+                    )
 
             else
                 Nothing
@@ -5249,10 +5253,11 @@ uiSourceMapLines =
 
 {-| The clicked element and the ones it is in, innermost first: the Ui function that
 made each, and the module and line it was called on. Each is a button that opens the
-Code app there.
+Code app there. Those that would open the wrong place (`wrong`, one for each source, see
+Code.wrongSourceLinks) are marked, with a warning under the list.
 -}
-uiSourceMapList : List Ui.Source -> Ui.Element UiId
-uiSourceMapList sources =
+uiSourceMapList : List Bool -> List Ui.Source -> Ui.Element UiId
+uiSourceMapList wrong sources =
     let
         shown : List Ui.Source
         shown =
@@ -5264,14 +5269,31 @@ uiSourceMapList sources =
 
         lines : List String
         lines =
-            List.map
-                (\source ->
+            List.map2
+                (\isWrong source ->
                     String.padRight (functionWidth + 5) ' ' ("Ui." ++ source.function)
                         ++ source.module_
                         ++ ":"
                         ++ String.fromInt source.line
+                        ++ (if isWrong then
+                                " *"
+
+                            else
+                                ""
+                           )
                 )
+                wrong
                 shown
+
+        warning : List (Ui.Element UiId)
+        warning =
+            if List.any identity (List.take uiSourceMapLines wrong) then
+                [ Ui.colorText Color.errorColor "* The Code app's code differs from the running program's here,"
+                , Ui.colorText Color.errorColor "  so these links open the wrong line."
+                ]
+
+            else
+                []
 
         -- Every button as wide as the longest line.
         width : Int
@@ -5290,6 +5312,7 @@ uiSourceMapList sources =
                             (Ui.monoText (String.padRight width ' ' line))
                     )
                     lines
+                ++ warning
             )
         )
 

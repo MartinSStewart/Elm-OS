@@ -17,6 +17,7 @@ module Code exposing
     , drawingUsages
     , dropStash
     , filesOf
+    , firstDifferentLine
     , githubToken
     , goToLine
     , goToUsage
@@ -58,6 +59,7 @@ module Code exposing
     , view
     , windowSizes
     , withPictures
+    , wrongSourceLinks
     )
 
 {-| The Code app: Elm OS's own Elm modules, coloured as code (ElmSyntax.elm), to read
@@ -3919,6 +3921,93 @@ goToLine windowSize name line uiState model =
 
         Nothing ->
             ( model, uiState )
+
+
+{-| For each of the UI Source Map's links (Ctrl+Shift+Q), whether it would open the wrong
+place: its line numbers are the running program's, and here the module isn't the same up to
+that line (another commit, or changes not built yet), or isn't there at all.
+-}
+wrongSourceLinks : Ui.Model UiId -> Model -> List { a | module_ : String, line : Int } -> List Bool
+wrongSourceLinks uiState model links =
+    let
+        -- The text the Code app would show: the open module's as its text box has it.
+        textHere : String -> Maybe String
+        textHere name =
+            if model.module_ == Just name then
+                Just (CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState))
+
+            else
+                moduleText name model
+
+        -- From which line on each linked module's links are wrong, if from any: found once
+        -- for each module, as this is done again for every frame.
+        wrongFrom : SeqDict String (Maybe Int)
+        wrongFrom =
+            List.foldl
+                (\link found ->
+                    if SeqDict.member link.module_ found then
+                        found
+
+                    else
+                        SeqDict.insert link.module_
+                            (case ( SeqDict.get link.module_ runningSource, textHere link.module_ ) of
+                                ( Just running, Just here ) ->
+                                    firstDifferentLine running here
+
+                                ( Just _, Nothing ) ->
+                                    Just 1
+
+                                ( Nothing, _ ) ->
+                                    Nothing
+                            )
+                            found
+                )
+                SeqDict.empty
+                links
+    in
+    List.map
+        (\link ->
+            case SeqDict.get link.module_ wrongFrom of
+                Just (Just first) ->
+                    link.line >= first
+
+                Just Nothing ->
+                    False
+
+                Nothing ->
+                    False
+        )
+        links
+
+
+{-| The number (from 1) of the first line at which two texts differ, if they do.
+-}
+firstDifferentLine : String -> String -> Maybe Int
+firstDifferentLine a b =
+    if a == b then
+        Nothing
+
+    else
+        Just (firstDifferentLineHelp 1 (String.lines a) (String.lines b))
+
+
+firstDifferentLineHelp : Int -> List String -> List String -> Int
+firstDifferentLineHelp number a b =
+    case a of
+        lineA :: restA ->
+            case b of
+                lineB :: restB ->
+                    if lineA == lineB then
+                        firstDifferentLineHelp (number + 1) restA restB
+
+                    else
+                        number
+
+                [] ->
+                    number
+
+        [] ->
+            number
 
 
 {-| Puts the cursor at a place, in whichever module, and shows it. That is not a jump to
