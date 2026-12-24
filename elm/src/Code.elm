@@ -2717,6 +2717,24 @@ restored model =
     }
 
 
+{-| What tells one program from another (Model.program): the host's name for a build on the
+disk. The one installed (and the desktop runner's) has no name, so it goes by the commit it
+was made from, and by how long its source is, for one made from changes no commit has.
+(Going by the empty name alone, a new USB install looked like a restart, and commits went on
+top of whatever the Code app was at before it.)
+-}
+programId : String -> String
+programId build =
+    if build == "" then
+        "installed "
+            ++ BuildInfo.commit
+            ++ " "
+            ++ String.fromInt (SeqDict.foldl (\_ text total -> total + String.length text) 0 SourceCode.sourceCode)
+
+    else
+        build
+
+
 {-| A program has started, running `build` (About.Types.SystemInfo): what was said about
 another build, or about going back to the deployed one, is over. (The Model outlives
 builds, so without this the line under the code kept naming a build long gone.)
@@ -2724,29 +2742,56 @@ builds, so without this the line under the code kept naming a build long gone.)
 The modules don't change when it is the program that ran before (a restart) or a Build and
 run asked for here. Any other program is other code (a USB install, an update, the deployed
 build, an older build after a crash): the changes go in a stash on their commit, and the
-modules are that program's exactly, like a checkout.
+modules are that program's exactly, like a checkout. What was said about the last commit is
+over too.
 
 -}
 programStarted : String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
 programStarted build uiState model =
-    if build == model.program then
+    let
+        program : String
+        program =
+            programId build
+    in
+    if program == model.program then
         ( programStartedHelp build model, uiState )
 
     else if BuildInfo.tree /= "" && List.member BuildInfo.tree model.asked then
-        ( programStartedHelp build (askedBuildStarted build model), uiState )
+        ( programStartedHelp build (askedBuildStarted program build model), uiState )
 
     else
         let
             ( stashed, stashedUiState ) =
-                stashChanges ("Elm OS started other code (" ++ build ++ ")") uiState model
+                stashChanges
+                    ("Elm OS started other code ("
+                        ++ (if build == "" then
+                                "the one installed, " ++ shortCommit BuildInfo.commit
+
+                            else
+                                build
+                           )
+                        ++ ")"
+                    )
+                    uiState
+                    model
+
+            git : Code.Types.Git
+            git =
+                stashed.git
         in
         ( programStartedHelp build
             { stashed
                 | head = runningHead (SeqDict.union model.saved model.head.files)
                 , saved = Code.Module.fromTexts model.saved runningChanges
                 , removed = List.filterMap (\( name, _ ) -> unlessRunning name) BuildInfo.base
-                , program = build
+                , program = program
                 , asked = []
+                , git =
+                    if gitWorking git then
+                        git
+
+                    else
+                        { git | status = Code.Types.GitIdle }
             }
         , stashedUiState
         )
@@ -2830,8 +2875,8 @@ changed since it was asked for), but the generated ones are as it wrote them. As
 before it won't start any more. The migration it was made with, if any, has carried the
 Model over and is done with.
 -}
-askedBuildStarted : String -> Model -> Model
-askedBuildStarted build model =
+askedBuildStarted : String -> String -> Model -> Model
+askedBuildStarted program build model =
     let
         withGenerated : Model
         withGenerated =
@@ -2848,7 +2893,7 @@ askedBuildStarted build model =
                 generatedModules
     in
     { withGenerated
-        | program = build
+        | program = program
         , asked = takeUntil BuildInfo.tree model.asked
         , saved =
             if model.build == Just (Code.Types.Built build) then

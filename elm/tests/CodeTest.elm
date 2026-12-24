@@ -269,6 +269,24 @@ stashing =
             (\_ -> boxText installedUi |> Expect.equal builtMain)
         , Test.test "a restart of the same program changes nothing"
             (\_ -> Code.programStarted "old" (box oldMain) changed |> Tuple.first |> Expect.equal changed)
+        , Test.test "an installed program (no build name) is other code, and then itself"
+            (\_ ->
+                let
+                    started =
+                        Code.programStarted "" (box oldMain) { changed | program = "" } |> Tuple.first
+                in
+                ( List.length started.stashes
+                , Code.programStarted "" (box oldMain) started |> Tuple.first |> Expect.equal started
+                )
+                    |> (\( stashes, restarted ) -> Expect.all [ \_ -> Expect.equal 1 stashes, \_ -> restarted ] ())
+            )
+        , Test.test "other code starting forgets what was said about the last commit"
+            (\_ ->
+                Code.programStarted "new" Ui.init { model | git = { status = Code.Types.GitPushed "abc" "side", requests = 3 } }
+                    |> Tuple.first
+                    |> .git
+                    |> Expect.equal { status = Code.Types.GitIdle, requests = 3 }
+            )
         , Test.test "a picture no commit has isn't stashed, and has its function on the new code too"
             (\_ ->
                 let
