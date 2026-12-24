@@ -9505,6 +9505,7 @@ audio model =
         , MediaViewer.audio model.media model.mediaViewer
         , YouTube.audio model.youTube
         , GameBoy.audio model.gameBoy
+        , AtChat.audio model.atChat
         ]
         |> SoundVolume.apply model.volume
 

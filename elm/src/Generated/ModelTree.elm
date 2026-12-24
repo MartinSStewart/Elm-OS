@@ -1009,7 +1009,7 @@ tree_AtChat_Content put value =
 
 
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId", "callVoices", "callSound" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -1089,8 +1089,14 @@ field_AtChat_Model put value i =
         24 ->
             ModelTree.maybe tree_AtChat_Call_CallId (ModelTree.Put (\x -> ModelTree.apply put { value | call = x })) value.call
 
-        _ ->
+        25 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | lamderaId = x })) value.lamderaId
+
+        26 ->
+            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "decoder", \() -> tree_Opus_Decoder (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | decoder = x1 })) value1.decoder ), ( "playsUntil", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | playsUntil = x1 })) value1.playsUntil ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callVoices = x })) value.callVoices
+
+        _ ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "startAt", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | startAt = x1 })) value1.startAt ), ( "source", \() -> ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | source = x1 })) value1.source ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callSound = x })) value.callSound
 
 
 tree_AtChat_PictureState put value =
@@ -11566,6 +11572,49 @@ field_Notifications_Notification put value i =
 
         _ ->
             ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | timeLeft = x })) value.timeLeft
+
+
+tree_Opus_Decoder put value =
+    ModelTree.record [ "history", "bandEnergy", "lastEnergy", "lastEnergy2", "postfilterPeriod", "postfilterGain", "postfilterTapset", "postfilterPeriodOld", "postfilterGainOld", "postfilterTapsetOld", "deemphasis", "seed" ] (field_Opus_Decoder put value)
+
+
+field_Opus_Decoder put value i =
+    case i of
+        0 ->
+            ModelTree.array ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
+
+        1 ->
+            ModelTree.array ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | bandEnergy = x })) value.bandEnergy
+
+        2 ->
+            ModelTree.array ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lastEnergy = x })) value.lastEnergy
+
+        3 ->
+            ModelTree.array ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lastEnergy2 = x })) value.lastEnergy2
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | postfilterPeriod = x })) value.postfilterPeriod
+
+        5 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | postfilterGain = x })) value.postfilterGain
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | postfilterTapset = x })) value.postfilterTapset
+
+        7 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | postfilterPeriodOld = x })) value.postfilterPeriodOld
+
+        8 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | postfilterGainOld = x })) value.postfilterGainOld
+
+        9 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | postfilterTapsetOld = x })) value.postfilterTapsetOld
+
+        10 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | deemphasis = x })) value.deemphasis
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | seed = x })) value.seed
 
 
 tree_Paint_Canvas put value =

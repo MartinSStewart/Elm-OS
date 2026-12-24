@@ -14,6 +14,7 @@ module AtChat exposing
     , Scroll(..)
     , State
     , UploadState
+    , audio
     , callClosed
     , callPacket
     , callSocketId
@@ -90,6 +91,7 @@ import AtChat.UserAgent
 import AtChat.UserSession
 import AtChat.VisibleMessages
 import AtChat.X25519
+import Audio exposing (Audio)
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
@@ -106,6 +108,7 @@ import Nonempty exposing (Nonempty(..))
 import NonemptyDict
 import NonemptySet exposing (NonemptySet)
 import NonemptyString exposing (NonemptyString)
+import Opus
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Sprite
@@ -167,6 +170,11 @@ type alias Model =
       call : Maybe AtChat.Call.CallId
     , -- What the server calls this connection (YouConnected): a call's room asks for it.
       lamderaId : Maybe String
+    , -- The sound of the call: each person's Opus decoder, by who sent it ("<userId> <clientId>"),
+      -- and when what they said so far stops playing.
+      callVoices : SeqDict String { decoder : Opus.Decoder, playsUntil : Int }
+    , -- What was heard lately, 20 ms a piece, each from when it plays.
+      callSound : List { startAt : Int, source : Audio.Source }
     }
 
 
@@ -322,6 +330,8 @@ init =
     , uploadCounter = 0
     , call = Nothing
     , lamderaId = Nothing
+    , callVoices = SeqDict.empty
+    , callSound = []
     }
 
 
@@ -1196,14 +1206,85 @@ leaveCall data model =
 -}
 callClosed : Model -> Model
 callClosed model =
-    { model | call = Nothing }
+    { model | call = Nothing, callVoices = SeqDict.empty, callSound = [] }
 
 
-{-| A piece of sound or picture from someone in the call. Not played yet.
+{-| A piece of sound or picture from someone in the call: who sent it (its label's length, then the
+label), what it is (0 camera, 1 sound, 2 screen), whether it is a key frame, its codec, its time
+(8 bytes), then the data. Sound is Opus, which plays a little after it comes, so that pieces that
+come late still follow on.
 -}
 callPacket : Bytes -> Model -> ( Model, OutMsg )
-callPacket _ model =
-    ( model, NoOutMsg )
+callPacket data model =
+    let
+        header : Bytes.Decode.Decoder ( String, Int, Int )
+        header =
+            Bytes.Decode.unsignedInt8
+                |> Bytes.Decode.andThen
+                    (\labelLength ->
+                        Bytes.Decode.map2 (\label kind -> ( label, kind, labelLength ))
+                            (Bytes.Decode.string labelLength)
+                            Bytes.Decode.unsignedInt8
+                    )
+    in
+    case Bytes.Decode.decode header data |> Maybe.andThen (\found -> Maybe.map (\_ -> found) model.call) of
+        Just ( sender, 1, labelLength ) ->
+            let
+                skipped : Int
+                skipped =
+                    labelLength + 12
+
+                opus : Bytes
+                opus =
+                    Bytes.Decode.decode
+                        (Bytes.Decode.bytes skipped |> Bytes.Decode.andThen (\_ -> Bytes.Decode.bytes (Bytes.width data - skipped)))
+                        data
+                        |> Maybe.withDefault (Bytes.Encode.encode (Bytes.Encode.sequence []))
+
+                voice : { decoder : Opus.Decoder, playsUntil : Int }
+                voice =
+                    SeqDict.get sender model.callVoices |> Maybe.withDefault { decoder = Opus.init, playsUntil = 0 }
+
+                ( samples, decoder ) =
+                    Opus.decode opus voice.decoder
+
+                -- Starts again a little ahead when it has fallen behind, or got too far ahead.
+                startAt : Int
+                startAt =
+                    if voice.playsUntil < model.now || voice.playsUntil > model.now + 500 then
+                        model.now + callDelay
+
+                    else
+                        voice.playsUntil
+            in
+            ( { model
+                | callVoices =
+                    SeqDict.insert sender
+                        { decoder = decoder, playsUntil = startAt + List.length samples // 48 }
+                        model.callVoices
+                , callSound =
+                    { startAt = startAt, source = Audio.fromSamples 48000 samples }
+                        :: List.filter (\piece -> piece.startAt > model.now - 1000) model.callSound
+              }
+            , NoOutMsg
+            )
+
+        _ ->
+            ( model, NoOutMsg )
+
+
+{-| Milliseconds between a call's sound coming and playing.
+-}
+callDelay : Int
+callDelay =
+    100
+
+
+{-| The call's sound.
+-}
+audio : Model -> Audio
+audio model =
+    Audio.group (List.map (\piece -> Audio.audio piece.source (Time.millisToPosix piece.startAt)) model.callSound)
 
 
 {-| Opens a channel or a direct message, or one of its threads: the server sends its newest
