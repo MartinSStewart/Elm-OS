@@ -1,7 +1,7 @@
-module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, stashing, suite)
+module CodeTest exposing (annotating, checkingOut, committingPictures, history, localNavigation, moduleSearch, navigation, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
 
-import Bytes.Encode
 import Code
+import Code.Module
 import Code.Types
 import CodeEditor
 import CodeEditor.Declarations
@@ -82,7 +82,7 @@ suite =
                     |> Expect.equal ( True, False )
             )
         , Test.test "errors" (\_ -> sizeOf { model | showErrors = True, build = failed } |> Expect.equal window)
-        , Test.test "commit" (\_ -> sizeOf { model | committing = True, saved = SeqDict.fromList [ ( "Code", "module Code" ) ] } |> Expect.equal window)
+        , Test.test "commit" (\_ -> sizeOf { model | committing = True, saved = modulesOf [ ( "Code", "module Code" ) ] } |> Expect.equal window)
         , Test.test "new app" (\_ -> sizeOf { model | newApp = Just { problem = Just "That name is taken." } } |> Expect.equal window)
         , Test.test "editing with the usages of a definition"
             (\_ ->
@@ -117,7 +117,7 @@ running =
             (\_ -> (Code.save "module Color exposing (a)\n" { model | module_ = Just "Color" }).saved |> SeqDict.keys |> Expect.equal [ "Color" ])
         , Test.test "Back to the commit's undoes the change"
             (\_ ->
-                Code.onClick [] TypeCheck.emptyCache TestEvent.event Code.Types.RevertButton { model | module_ = Just "Color", saved = SeqDict.fromList [ ( "Color", "changed" ) ] }
+                Code.onClick [] TypeCheck.emptyCache TestEvent.event Code.Types.RevertButton { model | module_ = Just "Color", saved = modulesOf [ ( "Color", "changed" ) ] }
                     |> Tuple.first
                     |> Code.modulesToCommit
                     |> SeqDict.toList
@@ -127,7 +127,7 @@ running =
             (\_ ->
                 let
                     edited =
-                        { model | module_ = Just "Color", saved = SeqDict.fromList [ ( "Color", "module Color exposing (a)\n" ) ] }
+                        { model | module_ = Just "Color", saved = modulesOf [ ( "Color", "module Color exposing (a)\n" ) ] }
 
                     ( built, _, _ ) =
                         clickCode Code.Types.BuildButton (Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText "module Color exposing (a)\n")) Ui.init) edited
@@ -160,9 +160,9 @@ running =
                         Code.committed work
                             "ccc"
                             "dev"
-                            { model | saved = SeqDict.fromList [ ( "Color", "changed" ), ( "Main", "changed since" ) ], removed = [ "Ui" ] }
+                            { model | saved = modulesOf [ ( "Color", "changed" ), ( "Main", "changed since" ) ], removed = [ "Ui" ] }
                 in
-                ( ( after.head.commit, SeqDict.get "Color" after.head.files, SeqDict.member "Ui" after.head.files )
+                ( ( after.head.commit, SeqDict.get "Color" after.head.files |> Maybe.map Code.Module.text, SeqDict.member "Ui" after.head.files )
                 , ( SeqDict.keys after.saved, after.removed )
                 )
                     |> Expect.equal ( ( "ccc", Just "changed", False ), ( [ "Main" ], [] ) )
@@ -173,7 +173,7 @@ running =
                     [ ( "Evergreen/Local/Main.elm", "new Local" ), ( "Evergreen/LocalNew/MidiViewer.elm", "new LocalNew" ) ]
                     { model
                         | saved =
-                            SeqDict.fromList
+                            modulesOf
                                 [ ( "Color", "changed" )
                                 , ( "Evergreen.Migrate.Local", "being filled in" )
                                 , ( "Evergreen.Local.Main", "old Local" )
@@ -181,7 +181,7 @@ running =
                                 ]
                     }
                     |> .saved
-                    |> SeqDict.toList
+                    |> textsOf
                     |> List.sortBy Tuple.first
                     |> Expect.equal
                         [ ( "Color", "changed" )
@@ -193,9 +193,9 @@ running =
         ]
 
 
-withMigration : SeqDict String String
+withMigration : SeqDict String Code.Module.Module
 withMigration =
-    SeqDict.fromList
+    modulesOf
         [ ( "Color", "changed" )
         , ( "Evergreen.Migrate.Local", "module Evergreen.Migrate.Local" )
         , ( "Evergreen.Local.Main", "module Evergreen.Local.Main" )
@@ -223,7 +223,7 @@ stashing =
 
         -- 2026-12-22: a USB install on top of old local changes to Main left a mixed Main.
         changed =
-            { model | program = "old", module_ = Just "Main", saved = SeqDict.fromList [ ( "Main", oldMain ) ] }
+            { model | program = "old", module_ = Just "Main", saved = modulesOf [ ( "Main", oldMain ) ] }
 
         box text =
             Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text)) Ui.init
@@ -238,7 +238,7 @@ stashing =
             builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
 
         onColor text =
-            { model | stashes = [ { id = 7, commit = model.head.commit, branch = "", saved = SeqDict.fromList [ ( "Color", text ) ], removed = [], base = SeqDict.fromList [ ( "Color", builtColor ) ], baseKnown = True, reason = "test" } ] }
+            { model | stashes = [ { id = 7, commit = model.head.commit, branch = "", saved = modulesOf [ ( "Color", text ) ], removed = [], base = modulesOf [ ( "Color", builtColor ) ], baseKnown = True, reason = "test" } ] }
 
         firstLine =
             String.lines builtColor |> List.head |> Maybe.withDefault ""
@@ -260,7 +260,7 @@ stashing =
     in
     Test.describe "Stashes"
         [ Test.test "other code starting stashes the changes"
-            (\_ -> List.map (\stash -> SeqDict.toList stash.saved) installed.stashes |> Expect.equal [ [ ( "Main", oldMain ) ] ])
+            (\_ -> List.map (\stash -> textsOf stash.saved) installed.stashes |> Expect.equal [ [ ( "Main", oldMain ) ] ])
         , Test.test "and the modules are exactly the program's"
             (\_ -> ( installed.saved, installed.removed, Code.moduleText "Main" installed ) |> Expect.equal ( SeqDict.empty, [], Just builtMain ))
         , Test.test "the open module shows the program's text"
@@ -359,7 +359,7 @@ history =
             Coord.xy 832 1035
 
         saved =
-            SeqDict.fromList
+            modulesOf
                 [ ( "A", String.join "\n" (List.repeat 30 "line of A") )
                 , ( "B", "module B\n" )
                 ]
@@ -452,6 +452,29 @@ history =
         ]
 
 
+{-| Saving a module writes its imports again, also of the modules a build writes, which the Code app
+doesn't show.
+-}
+savedImports : Test
+savedImports =
+    Test.test "saving a module keeps its imports of BuildInfo and SourceCode"
+        (\_ ->
+            let
+                text : String
+                text =
+                    "module A exposing (a)\n\nimport BuildInfo\nimport SourceCode\n\n\na =\n    ( BuildInfo.commit, SourceCode.sourceCode )\n"
+
+                start : Code.Model
+                start =
+                    Code.init
+            in
+            (Code.save text { start | module_ = Just "A" }).saved
+                |> SeqDict.get "A"
+                |> Maybe.map Code.Module.text
+                |> Expect.equal (Just text)
+        )
+
+
 {-| Ctrl+click: on a use goes to the definition, on a definition lists the uses.
 -}
 navigation : Test
@@ -467,7 +490,7 @@ navigation =
             "module TextInputMultiline exposing (x)\n\nimport Scrollbar\n\nx =\n    Scrollbar.marks\n"
 
         start =
-            Code.init |> (\init -> { init | saved = SeqDict.fromList [ ( "Scrollbar", scrollbar ), ( "TextInputMultiline", editor ), ( "CodeEditor", "module CodeEditor exposing (y)\n\ny =\n    1\n" ) ] })
+            Code.init |> (\init -> { init | saved = modulesOf [ ( "Scrollbar", scrollbar ), ( "TextInputMultiline", editor ), ( "CodeEditor", "module CodeEditor exposing (y)\n\ny =\n    1\n" ) ] })
 
         boxStyle model =
             Code.style window model
@@ -540,7 +563,7 @@ navigation =
         , Test.test "on a saved picture's function: its definition in Assets.Drawings"
             (\_ ->
                 ( Code.changeDrawings (\_ -> [ { kind = Drawing.Painted, function = "sprite_My_cat", key = "abc-u-0" } ])
-                    { start | saved = SeqDict.insert "TextInputMultiline" "module TextInputMultiline exposing (x)\n\nimport Assets.Drawings\n\nx =\n    Assets.Drawings.sprite_My_cat\n" start.saved }
+                    { start | saved = SeqDict.insert "TextInputMultiline" (Code.Module.fromText "module TextInputMultiline exposing (x)\n\nimport Assets.Drawings\n\nx =\n    Assets.Drawings.sprite_My_cat\n") start.saved }
                 , Ui.init
                 )
                     |> open "TextInputMultiline"
@@ -550,7 +573,7 @@ navigation =
             )
         , Test.test "on a name from a package: nothing"
             (\_ ->
-                ( { start | saved = SeqDict.insert "TextInputMultiline" "module TextInputMultiline exposing (x)\n\n\nx =\n    String.length \"\"\n" start.saved }, Ui.init )
+                ( { start | saved = SeqDict.insert "TextInputMultiline" (Code.Module.fromText "module TextInputMultiline exposing (x)\n\n\nx =\n    String.length \"\"\n") start.saved }, Ui.init )
                     |> open "TextInputMultiline"
                     |> clickOn "length"
                     |> (\( model, _ ) -> ( model.module_, model.usages ))
@@ -572,7 +595,7 @@ localNavigation =
             "module Counter exposing (Model, bump, total)\n\n\ntype alias Model =\n    { count : Int, name : String }\n\n\nbump : Model -> Model\nbump model =\n    let\n        step n =\n            n + 1\n    in\n    { model | count = step model.count }\n\n\ntotal : List Model -> Int\ntotal models =\n    List.sum (List.map .count models)\n"
 
         start =
-            Code.init |> (\init -> { init | saved = SeqDict.fromList [ ( "Counter", counter ) ] })
+            Code.init |> (\init -> { init | saved = modulesOf [ ( "Counter", counter ) ] })
 
         boxStyle model =
             Code.style window model
@@ -618,7 +641,7 @@ localNavigation =
                         [ alias, field ] ->
                             List.foldl
                                 (\_ cache ->
-                                    TypeCheckWorker.searchFrame (\name -> SeqDict.get name model.saved) [ "Counter" ] { module_ = list.module_, alias = alias, field = field } cache
+                                    TypeCheckWorker.searchFrame (\name -> Code.moduleText name model) [ "Counter" ] { module_ = list.module_, alias = alias, field = field } cache
                                 )
                                 TypeCheck.emptyCache
                                 (List.range 1 5)
@@ -665,7 +688,7 @@ reopening =
 
         start =
             Code.init
-                |> (\init -> { init | saved = SeqDict.fromList [ ( "A", "module A exposing (a)\n" ), ( "B", "module B exposing (b)\n" ) ], module_ = Just "A" })
+                |> (\init -> { init | saved = modulesOf [ ( "A", "module A exposing (a)\n" ), ( "B", "module B exposing (b)\n" ) ], module_ = Just "A" })
 
         emptied =
             Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState CodeEditor.init) Ui.init
@@ -680,7 +703,7 @@ reopening =
                     ( model, _, _ ) =
                         clickCode (Code.Types.ModuleButton "B") emptied start
                 in
-                SeqDict.get "A" model.saved |> Expect.equal (Just "module A exposing (a)\n")
+                Code.moduleText "A" model |> Expect.equal (Just "module A exposing (a)\n")
             )
         , Test.test "changes in the box are saved"
             (\_ ->
@@ -693,7 +716,7 @@ reopening =
                     ( model, _, _ ) =
                         clickCode (Code.Types.ModuleButton "B") edited start
                 in
-                SeqDict.get "A" model.saved |> Maybe.map (String.contains "exposing (a, b)") |> Expect.equal (Just True)
+                Code.moduleText "A" model |> Maybe.map (String.contains "exposing (a, b)") |> Expect.equal (Just True)
             )
         , Test.test "an emptied box shows the module again as a program starts"
             (\_ -> boxText (Code.reloadShown emptied start) |> Expect.equal "module A exposing (a)\n")
@@ -736,7 +759,7 @@ annotating =
             Code.init
                 |> (\init ->
                         { init
-                            | saved = SeqDict.fromList [ ( "A", "module A exposing (scale)\n\n\nscale : number -> number -> number\nscale a b =\n    a * b\n" ), ( "B", textB ) ]
+                            | saved = modulesOf [ ( "A", "module A exposing (scale)\n\n\nscale : number -> number -> number\nscale a b =\n    a * b\n" ), ( "B", textB ) ]
                             , module_ = Just "B"
                         }
                    )
@@ -748,8 +771,8 @@ annotating =
         checked =
             List.foldl
                 (\_ cache ->
-                    Code.typeCheckFrame True 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache
-                        |> TypeCheckWorker.answerAll (\name -> SeqDict.get name start.saved)
+                    Code.typeCheckFrame True 1000 Nothing uiState start cache
+                        |> TypeCheckWorker.answerAll (\name -> Code.moduleText name start)
                 )
                 TypeCheck.emptyCache
                 (List.range 1 10)
@@ -778,6 +801,97 @@ annotating =
         ]
 
 
+{-| Alt+Enter in the migration made here: writing the function for a type (WireGen.Generate.migrationOf).
+-}
+writeMigration : Test
+writeMigration =
+    let
+        window =
+            Coord.xy 1920 1035
+
+        text =
+            "module Evergreen.Migrate.Local exposing (model)\n\nimport Evergreen.Local.Main\nimport Evergreen.LocalNew.Main\n\n\nmodel : Evergreen.Local.Main.Model -> Evergreen.LocalNew.Main.Model\nmodel old =\n    { states = Evergreen.LocalNew.Main.States (List.map migrate_Things_State old.states), kind = Unimplemented }\n"
+
+        start =
+            Code.init
+                |> (\init ->
+                        { init
+                            | saved =
+                                modulesOf
+                                    [ ( "Evergreen.Migrate.Local", text )
+                                    , ( "Evergreen.Local.Main", "module Evergreen.Local.Main exposing (..)\n\nimport Evergreen.Local.History.Types\nimport Evergreen.Local.Things\n\n\ntype alias Model =\n    { states : List Evergreen.Local.Things.State, kind : Evergreen.Local.History.Types.Kind }\n" )
+                                    , ( "Evergreen.LocalNew.Main", "module Evergreen.LocalNew.Main exposing (..)\n\nimport Evergreen.LocalNew.Git.Types\nimport Evergreen.LocalNew.Things\n\n\ntype alias Model =\n    { states : States, kind : Evergreen.LocalNew.Git.Types.Kind }\n\n\ntype States\n    = States (List Evergreen.LocalNew.Things.State)\n" )
+                                    , ( "Evergreen.Local.Things", "module Evergreen.Local.Things exposing (..)\n\n\ntype State\n    = On Int\n    | Off\n" )
+                                    , ( "Evergreen.LocalNew.Things", "module Evergreen.LocalNew.Things exposing (..)\n\n\ntype State\n    = On Int\n    | Off\n    | Broken\n" )
+                                    , ( "Evergreen.Local.History.Types", "module Evergreen.Local.History.Types exposing (..)\n\n\ntype Kind\n    = Old\n    | New\n" )
+                                    , ( "Evergreen.LocalNew.Git.Types", "module Evergreen.LocalNew.Git.Types exposing (..)\n\n\ntype Kind\n    = Old\n    | New\n" )
+                                    ]
+                            , module_ = Just "Evergreen.Migrate.Local"
+                        }
+                   )
+
+        -- The cursor on migrate_Things_State.
+        cursor =
+            (String.indexes "migrate_Things" text |> List.head |> Maybe.withDefault 0) + 3
+
+        uiState =
+            Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text |> CodeEditor.select (Code.style window start) cursor cursor)) Ui.init
+
+        style =
+            Code.style window start
+
+        -- The last action in the menu (after Move, Rename and Stop exposing), which shows the box.
+        ( asked, askedUi ) =
+            Code.doAction style TypeCheck.emptyCache 3 uiState (Code.openActions uiState start)
+
+        typed name =
+            Ui.insertElement (UiId.Code Code.Types.MigrationTypeInput)
+                (Ui.TextInputState { current = { text = name, cursorPosition = 0, cursorSize = 0 }, undoHistory = [], redoHistory = [], lastClick = Nothing })
+                askedUi
+
+        enter ui =
+            Code.migrationTypeKey style Keyboard.Enter ui asked |> Maybe.withDefault ( asked, ui )
+
+        boxText ui =
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) ui)
+    in
+    Test.describe "Write a type's migration function"
+        [ Test.test "for the migration function the cursor is on, at the end"
+            (\_ ->
+                boxText (Tuple.second (enter askedUi))
+                    |> String.endsWith "\n\n\nmigrate_Things_State : Evergreen.Local.Things.State -> Evergreen.LocalNew.Things.State\nmigrate_Things_State old =\n    case old of\n        Evergreen.Local.Things.On w3_x0 ->\n            Evergreen.LocalNew.Things.On w3_x0\n\n        Evergreen.Local.Things.Off ->\n            Evergreen.LocalNew.Things.Off\n"
+                    |> Expect.equal True
+            )
+        , Test.test "with the imports it needs"
+            (\_ ->
+                String.contains "\nimport Evergreen.Local.Main\nimport Evergreen.Local.Things\nimport Evergreen.LocalNew.Main\nimport Evergreen.LocalNew.Things\n\n\nmodel :" (boxText (Tuple.second (enter askedUi)))
+                    |> Expect.equal True
+            )
+        , Test.test "a type only the new build has: the old ones of the same structure are offered"
+            (\_ ->
+                (Tuple.first (enter (typed "Git.Kind"))).actions
+                    |> Maybe.map .step
+                    |> Expect.equal
+                        (Just
+                            (Code.Types.WritingMigration
+                                "Git.Types.Kind isn't in the old version. If it had another name there, give that first, then Git.Types.Kind. With the same structure there:"
+                                [ ( "History.Types.Kind", "Git.Types.Kind" ) ]
+                            )
+                        )
+            )
+        , Test.test "and picking one writes it"
+            (\_ ->
+                let
+                    ( offered, offeredUi ) =
+                        enter (typed "Git.Kind")
+                in
+                boxText (Tuple.second (Code.doAction style TypeCheck.emptyCache 0 offeredUi offered))
+                    |> String.contains "\nmigrate_Git_Types_Kind : Evergreen.Local.History.Types.Kind -> Evergreen.LocalNew.Git.Types.Kind\n"
+                    |> Expect.equal True
+            )
+        ]
+
+
 moduleSearch : Test
 moduleSearch =
     let
@@ -785,11 +899,18 @@ moduleSearch =
             Code.init
 
         results typed =
-            Code.moduleSearchResults typed (Code.filesOf { model | saved = SeqDict.insert "Evergreen.Migrate.Local" "" model.saved })
+            Code.moduleSearchResults typed (Code.filesOf { model | saved = SeqDict.insert "Evergreen.Migrate.Local" (Code.Module.fromText "") model.saved })
     in
     Test.describe "Module search"
         [ Test.test "emi finds Evergreen.Migrate.Local"
             (\_ -> List.member "Evergreen.Migrate.Local" (results "emi") |> Expect.equal True)
+        , Test.test "but not the frozen versions or their migrations"
+            (\_ ->
+                Code.moduleSearchResults "Evergreen"
+                    (Code.filesOf { model | saved = modulesOf [ ( "Evergreen.V58.Main", "" ), ( "Evergreen.Migrate.V58", "" ), ( "Evergreen.Local.Main", "" ) ] })
+                    |> List.filter (String.startsWith "Evergreen.")
+                    |> Expect.equal []
+            )
         , Test.test "the best match comes first"
             (\_ -> List.head (results "ui") |> Expect.equal (Just "Ui"))
         , Test.test "nothing matches letters that aren't in order"
@@ -811,7 +932,7 @@ checkingOut =
             builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
 
         start =
-            Code.init |> (\init -> { init | module_ = Just "Color", saved = SeqDict.fromList [ ( "Ui", "module Ui, changed" ) ] })
+            Code.init |> (\init -> { init | module_ = Just "Color", saved = modulesOf [ ( "Ui", "module Ui, changed" ) ] })
 
         boxBefore =
             Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText builtColor)) Ui.init
@@ -913,3 +1034,63 @@ codeId id =
 
         _ ->
             Nothing
+
+
+sourceLinks : Test
+sourceLinks =
+    Test.describe "UI Source Map links"
+        [ Test.test "the same text has no different line" (\_ -> Code.firstDifferentLine "a\nb\n" "a\nb\n" |> Expect.equal Nothing)
+        , Test.test "the first changed line" (\_ -> Code.firstDifferentLine "a\nb\nc" "a\nx\nc" |> Expect.equal (Just 2))
+        , Test.test "a shorter text differs after its last line" (\_ -> Code.firstDifferentLine "a\nb\nc" "a\nb" |> Expect.equal (Just 3))
+        ]
+
+
+{-| A commit takes new pictures only once code uses them, and takes deleted ones out.
+-}
+committingPictures : Test
+committingPictures =
+    let
+        entry : String -> Drawing.Entry
+        entry function =
+            { kind = Drawing.Vector, function = function, key = "a-u-0" }
+
+        start =
+            Code.init
+
+        drawn =
+            Code.changeDrawings (Drawing.withSaved (entry "sprite_new")) start
+
+        using name model =
+            { model | saved = SeqDict.insert "TextInputMultiline" (Code.Module.fromText ("module TextInputMultiline exposing (x)\n\nimport Assets.Drawings\n\nx =\n    Assets.Drawings." ++ name ++ "\n")) model.saved }
+
+        functions model =
+            SeqDict.get "Assets.Drawings" (Code.modulesToCommit model)
+                |> Maybe.map (\text -> List.map .function (Drawing.entriesOf text))
+
+        inHead =
+            List.map .function (Code.headDrawings start)
+    in
+    Test.describe "Committing pictures"
+        [ Test.test "a new picture no code uses stays here"
+            (\_ -> Code.modulesToCommit drawn |> SeqDict.member "Assets.Drawings" |> Expect.equal False)
+        , Test.test "one that code uses goes in"
+            (\_ -> functions (using "sprite_new" drawn) |> Expect.equal (Just (List.sort ("sprite_new" :: inHead))))
+        , Test.test "a longer name isn't a use"
+            (\_ -> Code.drawingUsed "sprite_new" (using "sprite_newer" drawn) |> Expect.equal False)
+        , Test.test "deleting a committed picture is committed"
+            (\_ ->
+                Code.changeDrawings (List.filter (\other -> other.function /= "sprite_Chess_pawn")) start
+                    |> functions
+                    |> Expect.equal (Just (List.filter ((/=) "sprite_Chess_pawn") inHead |> List.sort))
+            )
+        ]
+
+
+modulesOf : List ( String, String ) -> SeqDict String Code.Module.Module
+modulesOf texts =
+    Code.Module.fromTexts SeqDict.empty (SeqDict.fromList texts)
+
+
+textsOf : SeqDict String Code.Module.Module -> List ( String, String )
+textsOf saved =
+    SeqDict.toList saved |> List.map (Tuple.mapSecond Code.Module.text)

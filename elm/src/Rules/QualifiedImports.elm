@@ -1,4 +1,4 @@
-module Rules.QualifiedImports exposing (Collected, ExposesOwnType, Reported, rule)
+module Rules.QualifiedImports exposing (ExposesOwnType, FromDeclaration, FromImport, rule)
 
 {-| Reports imports with an alias or an exposing list. Everything another module gives is
 written with that module's full name (`Json.Encode.string`, `Maybe.Extra.withDefault`), but
@@ -20,14 +20,23 @@ import Rules.Rule
 import Set exposing (Set)
 
 
-{-| The imports to change.
+{-| An import as it is written: whether it has an alias, and what it exposes, if that is nothing or
+only the type named like its module.
 -}
-type alias Collected =
-    List Reported
+type alias FromImport =
+    { region : Rules.Ast.Region
+    , moduleName : String
+    , hasAlias : Bool
+    , exposes : Maybe ExposesOwnType
+    , exposesOperator : Bool
+    }
 
 
-type alias Reported =
-    { region : Rules.Ast.Region, moduleName : String, wanted : ExposesOwnType, fixable : Bool }
+{-| The modules a declaration uses a name of, written another way than it should be, and those it
+uses the type of the same name of, or its constructor.
+-}
+type alias FromDeclaration =
+    { wrong : List String, types : List String, constructors : List String }
 
 
 {-| Whether an import exposes the type named like its module, and its constructor.
@@ -38,11 +47,12 @@ type ExposesOwnType
     | ExposesTypeAndConstructor
 
 
-rule : Rules.Rule.Rule Collected Rules.Ast.Region Rules.Ast.Typed
+rule : Rules.Rule.Rule (List FromImport) FromDeclaration Rules.Ast.Region Rules.Ast.Typed
 rule =
     { name = "QualifiedImports"
-    , collect = collect
-    , check = List.concatMap (\( name, reported ) -> List.map (found name) reported)
+    , collectImports = List.map collectImport
+    , collectDeclaration = collectDeclaration
+    , check = List.concatMap check
     }
 
 
@@ -50,19 +60,28 @@ type alias Use =
     Rules.Ast.NameUse Rules.Ast.Region Rules.Ast.Typed
 
 
-collect : Rules.Ast.CheckedModule -> Collected
-collect module_ =
+collectImport : Rules.Ast.Import Rules.Ast.Region -> FromImport
+collectImport import_ =
+    { region = import_.region
+    , moduleName = import_.moduleName
+    , hasAlias = import_.alias_ /= Nothing
+    , exposes = List.filter (\wanted -> exposesOnly wanted import_) [ ExposesNothing, ExposesType, ExposesTypeAndConstructor ] |> List.head
+    , exposesOperator = exposesOperator import_
+    }
+
+
+collectDeclaration : String -> Rules.Ast.Declaration Rules.Ast.Region Rules.Ast.Typed -> FromDeclaration
+collectDeclaration moduleName declaration =
     let
         uses : List Use
         uses =
-            List.concatMap Rules.Ast.declarationNames module_.declarations
+            Rules.Ast.declarationNames declaration
 
-        -- The modules with a name written another way than it should be.
         wrong : Set String
         wrong =
             List.filterMap
                 (\use ->
-                    if qualify module_.name use.kind use.info use.reference == use.reference then
+                    if qualify moduleName use.kind use.info use.reference == use.reference then
                         Nothing
 
                     else
@@ -73,11 +92,31 @@ collect module_ =
 
         exposed : Exposed
         exposed =
-            ownTypesUsed module_.name uses
+            ownTypesUsed moduleName uses
+    in
+    { wrong = Set.toList wrong, types = Set.toList exposed.types, constructors = Set.toList exposed.constructors }
+
+
+{-| The imports to change.
+-}
+check : ( String, Rules.Rule.Collected (List FromImport) FromDeclaration ) -> List (Rules.Rule.Found Rules.Ast.Region Rules.Ast.Typed)
+check ( name, { imports, declarations } ) =
+    let
+        all : (FromDeclaration -> List String) -> Set String
+        all get =
+            List.concatMap (\( _, declaration ) -> get declaration) declarations |> Set.fromList
+
+        wrong : Set String
+        wrong =
+            all .wrong
+
+        exposed : Exposed
+        exposed =
+            { types = all .types, constructors = all .constructors }
 
         fixable : Bool
         fixable =
-            not (List.any exposesOperator module_.imports)
+            not (List.any .exposesOperator imports)
     in
     List.filterMap
         (\import_ ->
@@ -87,16 +126,16 @@ collect module_ =
                     wantedExposing exposed import_.moduleName
             in
             if
-                (import_.alias_ == Nothing)
-                    && exposesOnly wanted import_
+                not import_.hasAlias
+                    && (import_.exposes == Just wanted)
                     && not (Set.member import_.moduleName wrong)
             then
                 Nothing
 
             else
-                Just { region = import_.region, moduleName = import_.moduleName, wanted = wanted, fixable = fixable }
+                Just (found name { region = import_.region, moduleName = import_.moduleName, wanted = wanted, fixable = fixable })
         )
-        module_.imports
+        imports
 
 
 {-| The modules whose type of the same name is used, and those whose constructor is.
@@ -309,9 +348,16 @@ needsNoImport ownName origin { qualifier, name } =
 -- REPORTING
 
 
+{-| An import to change.
+-}
+type alias Reported =
+    { region : Rules.Ast.Region, moduleName : String, wanted : ExposesOwnType, fixable : Bool }
+
+
 found : String -> Reported -> Rules.Rule.Found Rules.Ast.Region Rules.Ast.Typed
 found moduleName reported =
     { moduleName = moduleName
+    , declaration = Nothing
     , error =
         { region = reported.region
         , message = "Write `" ++ importText reported.moduleName reported.wanted ++ "`, and what it gives qualified"
@@ -356,7 +402,7 @@ fix module_ =
         renamed : Rules.Ast.NewModule
         renamed =
             Rules.Ast.mapModule
-                { region = \_ -> (), info = \_ -> (), reference = qualify module_.name, expr = \_ -> Nothing }
+                { region = \_ -> (), info = \_ _ -> (), reference = qualify module_.name, expr = \_ -> Nothing }
                 module_
     in
     { renamed

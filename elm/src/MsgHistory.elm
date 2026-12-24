@@ -1,4 +1,4 @@
-module MsgHistory exposing (Entry, MsgHistory, clear, empty, entries, find, isRecording, record, setRecording)
+module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, record, setRecording, shorten, snapshotSaved)
 
 {-| The msgs the program got lately, each with the Model from just before it, for the Replay
 app. Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
@@ -18,11 +18,19 @@ type MsgHistory
         { recording : Bool
         , nextNumber : Int
 
-        -- Newest first. When `recent` is full it becomes `older`, whose msgs are forgotten, so
-        -- a msg doesn't cost going through the list.
+        -- Newest first. When `recent` is full, or a minute old, it becomes `older`, whose msgs
+        -- are forgotten, so a msg doesn't cost going through the list. By age too, as a Model can
+        -- hold much that no later one has, and few msgs come while nothing happens.
         , recent : List Entry
         , recentCount : Int
+        , recentSince : Maybe Time.Posix
         , older : List Entry
+
+        -- Twice this many are kept at most (`shorten`).
+        , halfFull : Int
+
+        -- The msgs before this one came before the last snapshot of the Model was saved.
+        , afterSnapshot : Int
         }
 
 
@@ -45,16 +53,20 @@ type alias Entry =
     }
 
 
+{-| It has room for 10,000: over a minute, with a frame and a mouse move 60 times a second.
+-}
 empty : MsgHistory
 empty =
-    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, older = [] }
+    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, recentSince = Nothing, older = [], halfFull = 5000, afterSnapshot = 1 }
 
 
-{-| Twice this many are kept at most: over a minute, with a frame and a mouse move 60 times a second.
+{-| Whether msgs that began at `since` are a minute old: no msg is kept for longer than about two.
+Also when the clock was set back.
 -}
-halfFull : Int
-halfFull =
-    5000
+isOld : Maybe Time.Posix -> Maybe Time.Posix -> Bool
+isOld since now =
+    Maybe.map2 (\from to -> abs (Time.posixToMillis to - Time.posixToMillis from) >= 60000) since now
+        |> Maybe.withDefault False
 
 
 record : { time : Maybe Time.Posix, isRoutine : Bool, msg : Inspect.Value, note : String, changes : () -> List Inspect.Change, updateMsg : Inspect.Value, before : Inspect.Value, after : Inspect.Value } -> MsgHistory -> MsgHistory
@@ -65,21 +77,43 @@ record new ((MsgHistory history) as unchanged) =
             entry =
                 { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes, updateMsg = new.updateMsg, before = new.before, after = new.after }
         in
-        if history.recentCount >= halfFull then
-            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, older = history.recent }
+        if history.recentCount >= history.halfFull || isOld history.recentSince new.time then
+            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, recentSince = new.time, older = history.recent }
 
         else
-            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = entry :: history.recent, recentCount = history.recentCount + 1 }
+            MsgHistory
+                { history
+                    | nextNumber = history.nextNumber + 1
+                    , recent = entry :: history.recent
+                    , recentCount = history.recentCount + 1
+                    , recentSince =
+                        if history.recentSince == Nothing then
+                            new.time
+
+                        else
+                            history.recentSince
+                }
 
     else
         unchanged
 
 
-{-| Forgets every msg, to give back the memory.
+{-| Gives it room for a tenth of the msgs it had room for, but at least 100, and forgets the
+older ones. For when memory runs low: it stays that short until the program starts again, so
+that it doesn't fill the memory a second time.
 -}
-clear : MsgHistory -> MsgHistory
-clear (MsgHistory history) =
-    MsgHistory { history | recent = [], recentCount = 0, older = [] }
+shorten : MsgHistory -> MsgHistory
+shorten (MsgHistory history) =
+    let
+        halfFull : Int
+        halfFull =
+            max 50 (history.halfFull // 10)
+
+        newest : List Entry
+        newest =
+            List.take halfFull (history.recent ++ List.take halfFull history.older)
+    in
+    MsgHistory { history | recent = newest, recentCount = List.length newest, older = [], halfFull = halfFull }
 
 
 setRecording : Bool -> MsgHistory -> MsgHistory
@@ -92,11 +126,36 @@ isRecording (MsgHistory history) =
     history.recording
 
 
+{-| A snapshot of the Model was saved: the LargeData that isn't in it is gone (LargeData.afterSnapshot),
+so none in the msgs before it is read any more.
+-}
+snapshotSaved : MsgHistory -> MsgHistory
+snapshotSaved (MsgHistory history) =
+    MsgHistory { history | afterSnapshot = history.nextNumber }
+
+
 {-| Newest first.
 -}
 entries : MsgHistory -> List Entry
 entries (MsgHistory history) =
-    history.recent ++ history.older
+    List.map
+        (\entry ->
+            if entry.number < history.afterSnapshot then
+                { entry
+                    | msg = Inspect.withoutLargeData entry.msg
+                    , updateMsg = Inspect.withoutLargeData entry.updateMsg
+                    , before = Inspect.withoutLargeData entry.before
+                    , after = Inspect.withoutLargeData entry.after
+                    , changes =
+                        \() ->
+                            entry.changes ()
+                                |> List.map (\change -> { change | before = Inspect.withoutLargeData change.before, after = Inspect.withoutLargeData change.after })
+                }
+
+            else
+                entry
+        )
+        (history.recent ++ history.older)
 
 
 find : Int -> MsgHistory -> Maybe Entry

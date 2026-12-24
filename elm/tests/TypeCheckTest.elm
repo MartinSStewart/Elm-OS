@@ -1,18 +1,28 @@
-module TypeCheckTest exposing (beforeBuild, codeRules, saving, sharedAliases, suite)
+module TypeCheckTest exposing (beforeBuild, changes, codeRules, saving, sharedAliases, suite)
 
+import Bytes exposing (Bytes)
 import Code
+import Code.Module
 import Code.Types
 import Compiler.Checker
+import Compiler.Core.Annotation
 import Compiler.IR.Canonical
 import Compiler.Parse.Module
 import Dict
 import Effect
 import Expect
+import LargeData
 import SeqDict
+import Set
 import Test exposing (Test)
 import TypeCheck
+import TypeCheck.Changes
 import TypeCheck.Packages
+import TypeCheck.Run
+import TypeCheck.Saved
 import TypeCheckWorker
+import Wire
+import WireCodecs
 
 
 {-| The Code app's type check, on two small modules of their own: `B` imports `A`.
@@ -30,7 +40,7 @@ suite =
         -- Frames until the check of B is done.
         check : String -> Result String (List TypeCheck.Problem)
         check text =
-            TypeCheckWorker.checked moduleText { module_ = "B", revision = 1, text = \() -> text } TypeCheck.emptyCache
+            TypeCheckWorker.checked moduleText (TypeCheckWorker.shown 1 text) TypeCheck.emptyCache
                 |> Tuple.first
                 |> TypeCheck.latest "B"
                 |> Maybe.map (\found -> Ok found.problems)
@@ -76,7 +86,7 @@ saving =
             "module A exposing (a)\n\n\na : Int\na =\n    1\n"
 
         shownB =
-            { module_ = "B", revision = 1, text = \() -> "module B exposing (b)\n\nimport A\n\n\nb : Int\nb =\n    A.a + 1\n" }
+            TypeCheckWorker.shown 1 "module B exposing (b)\n\nimport A\n\n\nb : Int\nb =\n    A.a + 1\n"
 
         -- Frames until B is checked, and how many of them sent jobs (for A or B).
         frames : (String -> Maybe String) -> TypeCheck.TypeCheckCache -> ( TypeCheck.TypeCheckCache, Int )
@@ -102,8 +112,8 @@ saving =
         , Test.test "B's check comes back as it was (but its record fields, which aren't saved)"
             (\_ ->
                 case saved of
-                    Just bytes ->
-                        TypeCheck.restore sameA bytes TypeCheck.emptyCache
+                    Just found ->
+                        TypeCheck.restore { moduleText = sameA, saved = Just found, shipped = Nothing } TypeCheck.emptyCache
                             |> TypeCheck.latest "B"
                             |> Expect.equal (TypeCheck.latest "B" checked |> Maybe.map (\check -> { check | fields = Nothing }))
 
@@ -113,7 +123,7 @@ saving =
         , Test.test "with A changed since, A is checked again"
             (\_ ->
                 case saved of
-                    Just bytes ->
+                    Just found ->
                         let
                             changedA name =
                                 if name == "A" then
@@ -123,7 +133,7 @@ saving =
                                     Nothing
 
                             restored =
-                                TypeCheck.restore changedA bytes TypeCheck.emptyCache
+                                TypeCheck.restore { moduleText = changedA, saved = Just found, shipped = Nothing } TypeCheck.emptyCache
                                     |> TypeCheck.forgetResults
                         in
                         frames changedA restored
@@ -137,8 +147,8 @@ saving =
         , Test.test "with A the same, only B is checked again"
             (\_ ->
                 case saved of
-                    Just bytes ->
-                        TypeCheck.restore sameA bytes TypeCheck.emptyCache
+                    Just found ->
+                        TypeCheck.restore { moduleText = sameA, saved = Just found, shipped = Nothing } TypeCheck.emptyCache
                             |> TypeCheck.forgetResults
                             |> frames sameA
                             |> Tuple.second
@@ -148,6 +158,244 @@ saving =
                     Nothing ->
                         Expect.fail "nothing saved"
             )
+        , Test.test "with a change to A that doesn't change what it gives others, C (between A and B) isn't checked again"
+            (\_ -> sendsAfter "module A exposing (a)\n\n\na : Int\na =\n    2\n" |> Expect.equal (Just 3))
+        , Test.test "with one that does, it is"
+            (\_ -> sendsAfter "module A exposing (a, c)\n\n\na : Int\na =\n    1\n\n\nc : Int\nc =\n    2\n" |> Expect.equal (Just 4))
+        , Test.test "nothing saved: A is as the build came with it, checked"
+            (\_ ->
+                let
+                    checkedA : TypeCheck.Run.Checked
+                    checkedA =
+                        TypeCheck.Run.check { text = textA, imports = [], fields = False }
+
+                    shipped : Bytes
+                    shipped =
+                        WireCodecs.encodeCheckedModules
+                            { version = TypeCheck.Saved.version
+                            , stamps = 1
+                            , modules =
+                                Dict.singleton "A"
+                                    { hash = checkedA.hash
+                                    , length = String.length textA
+                                    , imports = []
+                                    , stamp = 1
+                                    , interface = checkedA.interface
+                                    , aliases = checkedA.aliases
+                                    , collected = checkedA.collected
+                                    , problems = []
+                                    }
+                            }
+                            |> Wire.toBytes
+                in
+                TypeCheck.restore { moduleText = sameA, saved = Nothing, shipped = Just (LargeData.set shipped) } TypeCheck.emptyCache
+                    |> frames sameA
+                    |> Tuple.second
+                    -- B alone, then the code rules.
+                    |> Expect.equal 2
+            )
+        ]
+
+
+{-| How many frames send jobs to check B again, which imports C, which imports A, after A's text
+changed to this: one for each module checked, and one for the code rules.
+-}
+sendsAfter : String -> Maybe Int
+sendsAfter newA =
+    let
+        moduleText : String -> String -> Maybe String
+        moduleText a name =
+            case name of
+                "A" ->
+                    Just a
+
+                "C" ->
+                    Just "module C exposing (c)\n\nimport A\n\n\nc : Int\nc =\n    A.a\n"
+
+                _ ->
+                    Nothing
+
+        shownB : TypeCheck.Shown
+        shownB =
+            TypeCheckWorker.shown 1 "module B exposing (b)\n\nimport C\n\n\nb : Int\nb =\n    C.c\n"
+    in
+    TypeCheckWorker.checked (moduleText "module A exposing (a)\n\n\na : Int\na =\n    1\n") shownB TypeCheck.emptyCache
+        |> Tuple.first
+        |> TypeCheck.toSave
+        |> Maybe.map
+            (\( saved, _ ) ->
+                TypeCheck.restore { moduleText = moduleText newA, saved = Just saved, shipped = Nothing } TypeCheck.emptyCache
+                    |> TypeCheck.forgetResults
+                    |> TypeCheckWorker.checked (moduleText newA) shownB
+                    |> Tuple.second
+            )
+
+
+{-| Checking only the declarations that changed (TypeCheck.Changes) finds what checking the whole module
+does.
+-}
+changes : Test
+changes =
+    let
+        before : String
+        before =
+            """module B exposing (..)
+
+import Dict
+import UiId
+
+
+type alias Model =
+    { count : Int, name : String }
+
+
+{-| B.
+-}
+b : Model -> Int
+b model =
+    model.count + c
+
+
+c : Int
+c =
+    d
+
+
+d =
+    2
+
+
+off : UiId.UiId
+off =
+    UiId.PowerOffButton
+
+
+rename :
+    String
+    -> Model
+    -> Model
+rename name model =
+    { model | name = name }
+
+
+e : Int
+e =
+    if c == 1 then
+        1
+
+    else
+        g
+
+
+g : Int
+g =
+    1
+"""
+
+        modules : String -> Maybe String
+        modules name =
+            if name == "UiId" then
+                Just "module UiId exposing (UiId(..))\n\n\ntype UiId\n    = PowerOffButton\n    | OtherButton\n"
+
+            else
+                Nothing
+
+        toCheck : String -> String -> Maybe (List String)
+        toCheck from to =
+            TypeCheck.Changes.toCheck (TypeCheck.Changes.fromText before) (TypeCheck.Changes.fromText (String.replace from to before))
+                |> Maybe.map (\found -> Set.toList found.names)
+
+        checkedAfter : Int -> String -> TypeCheck.TypeCheckCache -> TypeCheck.TypeCheckCache
+        checkedAfter revision text cache =
+            TypeCheckWorker.checked modules (TypeCheckWorker.shown revision text) cache |> Tuple.first
+
+        found_ : Int -> TypeCheck.TypeCheckCache -> Maybe TypeCheck.Check
+        found_ revision cache =
+            TypeCheck.latest "B" cache
+                |> Maybe.map
+                    (\found ->
+                        { found
+                            | revision = found.revision - revision
+                            , fields =
+                                -- With some problems a check of the whole module finds none.
+                                if List.isEmpty found.problems then
+                                    Maybe.map (List.sortBy siteKey) found.fields
+
+                                else
+                                    Nothing
+                        }
+                    )
+
+        siteKey : Compiler.Checker.FieldSite -> ( Int, Int )
+        siteKey site =
+            let
+                (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) _) =
+                    site.region
+            in
+            ( row, column )
+
+        edits : List ( String, String )
+        edits =
+            [ ( "model.count + c", "model.count + c + 1" )
+            , ( "model.count + c", "model.count ++ c" )
+            , ( "model.count + c", "let\n        x =\n            model.count\n    in\n    x + c" )
+            , ( "c : Int", "c : Float" )
+            , ( "    2\n", "    \"2\"\n" )
+            , ( "c : Int\nc =\n    d\n", "" )
+            , ( "c : Int\nc =\n    d\n", "c : Int\nc =\n    d\n\n\nname : Int\nname =\n    3\n" )
+            , ( "    UiId.PowerOffButton", "    UiId.OtherButton" )
+            , ( "| B.", "| It's B.\n\nb is a function.\n" )
+            , ( "import Dict\n", "import Array\nimport Dict\n" )
+            , ( "import Dict\n", "import Dict as D\n" )
+            , ( "count : Int", "count : Float" )
+            , ( "g =\n    1", "g =\n    c + e" )
+            , ( "g =\n    1", "g =\n    (" )
+            , ( "g =\n    1", "g =\n    nothing" )
+            , ( "g =\n    1", "g =\n    Dict.size Dict.empty\n\n\nh dict =\n    Dict.toList dict" )
+            , ( "off =\n", "off =\n\n    -- Off.\n" )
+            ]
+
+        after : ( String, String ) -> Test
+        after ( from, to ) =
+            Test.test (String.replace "\n" " " (from ++ " -> " ++ to))
+                (\_ ->
+                    let
+                        text : String
+                        text =
+                            String.replace from to before
+                    in
+                    checkedAfter 1 before TypeCheck.emptyCache
+                        |> checkedAfter 2 text
+                        |> found_ 2
+                        |> Expect.equal (checkedAfter 1 text TypeCheck.emptyCache |> found_ 1)
+                )
+    in
+    Test.describe "changes"
+        [ Test.describe "what is checked"
+            -- `d` has no annotation, so it always is.
+            [ Test.test "a value's code" (\_ -> toCheck "+ c" "- c" |> Expect.equal (Just [ "b", "d" ]))
+            , Test.test "a constant, with those it uses" (\_ -> toCheck "=\n    1" "=\n    2" |> Expect.equal (Just [ "d", "g" ]))
+            , Test.test "what is new, with those that name it" (\_ -> toCheck "d =\n    2" "d =\n    2\n\n\nname : Int\nname =\n    3" |> Expect.equal (Just [ "d", "name", "rename" ]))
+            , Test.test "an annotation" (\_ -> toCheck "off : UiId.UiId" "off : Int" |> Expect.equal (Just [ "d", "off" ]))
+            , Test.test "a type" (\_ -> toCheck "count : Int" "count : Float" |> Expect.equal Nothing)
+            , Test.test "an import that others may use" (\_ -> toCheck "import Dict" "import Set" |> Expect.equal Nothing)
+            ]
+        , Test.describe "what is found" (List.map after edits)
+        , Test.test "one after the other"
+            (\_ ->
+                let
+                    ( last, cache ) =
+                        List.foldl
+                            (\( from, to ) ( revision, soFar ) -> ( revision + 1, checkedAfter (revision + 1) (String.replace from to before) soFar ))
+                            ( 1, checkedAfter 1 before TypeCheck.emptyCache )
+                            (edits ++ List.reverse edits)
+
+                    ( from1, to1 ) =
+                        ( "model.count + c", "model.count + c + 1" )
+                in
+                found_ last cache
+                    |> Expect.equal (checkedAfter 1 (String.replace from1 to1 before) TypeCheck.emptyCache |> found_ 1)
+            )
         ]
 
 
@@ -156,9 +404,9 @@ saving =
 codeRules : Test
 codeRules =
     let
-        check : List ( String, String ) -> String -> Maybe ( List ( String, Int ), TypeCheck.RulesCheck )
+        check : List ( String, String ) -> String -> Maybe ( List ( String, Int ), TypeCheck.Saved.RulesCheck )
         check modules text =
-            TypeCheckWorker.checked (\name -> Dict.get name (Dict.fromList modules)) { module_ = "B", revision = 1, text = \() -> text } TypeCheck.emptyCache
+            TypeCheckWorker.checked (\name -> Dict.get name (Dict.fromList modules)) (TypeCheckWorker.shown 1 text) TypeCheck.emptyCache
                 |> Tuple.first
                 |> TypeCheck.latest "B"
                 |> Maybe.map (\found -> ( List.map (\problem -> ( problem.title, problem.startLine )) found.problems, found.rules ))
@@ -170,14 +418,14 @@ codeRules =
                     |> Expect.equal
                         (Just
                             ( [ ( "QualifiedImports", 3 ) ]
-                            , TypeCheck.RulesDone (Just "module B exposing (b)\n\nimport Dict\n\n\nb =\n    Dict.empty\n")
+                            , TypeCheck.Saved.RulesDone (Just "module B exposing (b)\n\nimport Dict\n\n\nb =\n    Dict.empty\n")
                             )
                         )
             )
         , Test.test "another app's id, made through two modules"
             (\_ ->
                 check otherAppsId "module B exposing (b)\n\nimport Middle\n\n\nb =\n    Middle.c\n"
-                    |> Expect.equal (Just ( [ ( "OnlyOwnUiIds", 7 ) ], TypeCheck.RulesDone Nothing ))
+                    |> Expect.equal (Just ( [ ( "OnlyOwnUiIds", 7 ) ], TypeCheck.Saved.RulesDone Nothing ))
             )
         ]
 
@@ -209,7 +457,7 @@ beforeBuild =
         build texts =
             TypeCheckWorker.checkedBuild
                 { init
-                    | head = { head | files = SeqDict.fromList texts }
+                    | head = { head | files = Code.Module.fromTexts SeqDict.empty (SeqDict.fromList texts) }
                     , asked = [ "tree-1" ]
                     , build = Just (Code.Types.BuildRunning "Checking the code rules")
                 }

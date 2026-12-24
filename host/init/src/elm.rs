@@ -1089,6 +1089,9 @@ fn spawn_with(build: &Build, kind: Kind) -> std::io::Result<(std::process::Child
     // The build's assets (programs::assets_dir), values made when it was built.
     command.env("ECO_LARGE_DATA_ASSETS", programs::assets_dir(build));
     command.env("ECO_LARGE_DATA_RAM", crate::memory::large_data_ram().to_string());
+    if std::path::Path::new(crate::memory::ELM_HEAP_CONFIG).exists() {
+        command.env("ECO_HEAP_CONFIG", crate::memory::ELM_HEAP_CONFIG);
+    }
     if kind == Kind::Program {
         command.stderr(Stdio::piped()); // forward_stderr
     }

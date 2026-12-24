@@ -1,4 +1,4 @@
-module TypeCheck.Run exposing (Checked, Job, Problem, RulesChecked, RulesJob, applicationPackage, check, checkRules, decodeInterface, empty, textHash)
+module TypeCheck.Run exposing (Checked, DeclarationsJob, Job, Problem, RulesChecked, RulesJob, applicationPackage, check, checkDeclarations, checkRules, empty, interfaces, textHash)
 
 {-| One module's type check, as a worker process runs it (Workers.elm): the job carries
 the module's text and the interfaces of the Elm OS modules it imports, encoded, and the
@@ -11,15 +11,18 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Code.Annotate
+import Code.Fields
 import Compiler.Checker
 import Compiler.Core.Annotation
 import Compiler.IR.Canonical.Interface
+import Compiler.IR.Source
 import Compiler.Parse.Module
 import Dict exposing (Dict)
 import Formatter
 import Rules.Ast
 import Rules.Check
 import Rules.Run
+import Set
 import TypeCheck.Packages
 
 
@@ -37,17 +40,18 @@ type alias Job =
 
 {-| What the check found: the text's `textHash` (so an answer can be told apart from one
 for another text), the module's interface (encoded; empty when it has problems), the
-modules it imports, its problems, and with `fields` the annotations and the fields. `collected` is what the code rules need to know
-about the module (Rules.Run.collect; empty when it has problems).
+modules it imports, the type aliases of records it has, its problems, and with `fields` the annotations and the fields. `collected` is what the code rules need to know
+about the module (`Nothing` when it has problems).
 -}
 type alias Checked =
     { hash : Int
     , interface : Bytes
     , imports : List String
+    , aliases : List Code.Fields.KnownAlias
     , problems : List Problem
     , inferred : Dict String Code.Annotate.Inferred
     , fields : List Compiler.Checker.FieldSite
-    , collected : Bytes
+    , collected : Maybe Rules.Run.Collected
     }
 
 
@@ -82,6 +86,37 @@ check job =
         (Rules.Check.typed ifaces text)
 
 
+{-| A module of which only the top level values `names` need checking: the others were checked
+before, and `text` has only their annotations (TypeCheck.Changes).
+-}
+type alias DeclarationsJob =
+    { text : String
+    , imports : List ( String, Bytes )
+    , names : List String
+    }
+
+
+{-| As `check`, but of those values only, and without the interface.
+-}
+checkDeclarations : DeclarationsJob -> Checked
+checkDeclarations job =
+    let
+        text : String
+        text =
+            Formatter.flat job.text
+
+        ifaces : Rules.Check.Interfaces
+        ifaces =
+            interfaces job.imports
+    in
+    toChecked { text = job.text, imports = job.imports, fields = True }
+        (Compiler.Checker.checkDeclarations Compiler.Parse.Module.Application applicationPackage ifaces (Set.fromList job.names) text)
+        (Rules.Check.typed ifaces text)
+
+
+{-| Every interface a check can use: the packages', and those (encoded) of the Elm OS modules it
+imports.
+-}
 interfaces : List ( String, Bytes ) -> Rules.Check.Interfaces
 interfaces imports =
     List.foldl
@@ -108,6 +143,11 @@ toChecked job checked toTree =
             Nothing ->
                 empty
     , imports = checked.result.imports
+    , aliases =
+        Maybe.map2 (\source interface -> Code.Fields.aliasesOfInterface (Compiler.IR.Source.getName source) interface)
+            checked.result.source
+            checked.result.interface
+            |> Maybe.withDefault []
     , problems = List.map toProblem checked.result.problems
     , inferred =
         if job.fields then
@@ -123,10 +163,10 @@ toChecked job checked toTree =
             []
     , collected =
         if List.isEmpty checked.result.problems then
-            toTree checked |> Maybe.map Rules.Run.collect |> Maybe.withDefault empty
+            toTree checked |> Maybe.map Rules.Run.collect
 
         else
-            empty
+            Nothing
     }
 
 
@@ -140,7 +180,7 @@ the module `shown`, with its text and the interfaces of the modules it imports a
 or in all of them.
 -}
 type alias RulesJob =
-    { collected : List ( String, Bytes )
+    { collected : List ( String, Rules.Run.Collected )
     , shown : Maybe { module_ : String, text : String, imports : List ( String, Bytes ) }
     }
 

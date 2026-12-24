@@ -44,6 +44,8 @@
 #   make migration  after changing the Model's types: freeze the program as the next version
 #                   (elm/src/Evergreen/V<n>) and write the migration to fill in (Evergreen/Migrate);
 #                   again after filling it in, to copy the code it calls
+#   make migration <type>  add the function for one type to that migration
+#                   (make migration <old name> <new name> if it was renamed)
 #   make check-migration  fail if the Model's types changed with no migration (make check,
 #                   make release and make usb run it; make and make run only warn)
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
@@ -306,8 +308,15 @@ $(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio $(BUILD)/k
 # decoders for the Model added by tools/wire (for Persist.elm), and the
 # program's entry module, ElmOs.elm. Errors still name src/<Module>.elm and the
 # original line numbers.
-$(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/eco-setting $(BUILD)/eco-backend | check-deps
+$(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/checked/.done tools/rules/ship.js $(BUILD)/eco-setting $(BUILD)/eco-backend | check-deps
+	$(SHIP_CHECKED_CODE)
 	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm --output=$(abspath $@)
+
+# What the type check and the code rules found in every module (`make rules`), and putting it in
+# the program: one that isn't of quite the same code is fine, as the Code app checks the modules
+# that differ. So `make dev` takes the last one there is.
+CHECKED_CODE := $(BUILD)/checked/code
+SHIP_CHECKED_CODE = node tools/rules/ship.js $(CHECKED_CODE) elm/src/CheckedCode.elm $(BUILD)/wire/src $(BUILD)/assets/assets
 
 WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
               --config Main.persistConfig --model Main.Model --msg Main.Msg
@@ -323,7 +332,7 @@ WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
 # .started's time so they don't count as a change to elm/src) and the files, named by their
 # SHA-256, into $(BUILD)/assets/assets, which the program reads them from.
 $(BUILD)/wire/.done: $(BUILD)/wire-tool elm/elm.json $(shell find elm/src -name "*.elm" -o -type d) \
-                     $(shell find elm/assets 2>/dev/null) $(BUILD)/BuildInfo.elm tools/assets/gen.js
+                     $(shell find elm/assets 2>/dev/null) $(BUILD)/BuildInfo.elm $(wildcard tools/assets/*.js)
 	@mkdir -p $(BUILD)/wire
 	@touch $@.started
 	node tools/assets/gen.js elm/assets elm/src $(BUILD)/assets/assets
@@ -372,7 +381,8 @@ endef
 # it needs someone to fill it in. The migration can call any of the copied code, such as
 # Evergreen.V<n>.HackerNews.init, and goes on compiling whatever happens to the code later.
 # Only what's needed is copied: the Model's types and what the migration uses, and, while
-# the migration still says `Unimplemented` anywhere, the starting values of the types that
+# the migration still says `Unimplemented` anywhere or gives a field of the Model no value,
+# the starting values of the types that
 # changed or are new (an app's `init : Model`), ready for it to use. So run
 # `make migration` again after writing the migration: while the newest version isn't
 # committed, it's copied again from the code as it is now, with what the migration uses
@@ -386,7 +396,26 @@ endef
 # deleted on its own while a newer one may import it. Versions are never deleted: devices'
 # data must always carry over (there was a `make migration-reset`, removed 2026-12-12), and
 # LargeData files of an old version are read through that version's codecs and migrations.
+#
+# `make migration Ui.ElementState` adds the function for one type (and for the types in it) to
+# the migration being written, if that hasn't got it: what holds the type changed into something
+# else, say, so nothing in the migration as first written used it. For a type that was renamed
+# or moved, give both names, the old one first: `make migration History.Types.UiId Git.Types.UiId`.
+# With only one, it lists the types it could have been, by their structure.
+MIGRATION_TYPES := $(if $(filter migration,$(firstword $(MAKECMDGOALS))),$(wordlist 2,99,$(MAKECMDGOALS)))
+ifneq ($(MIGRATION_TYPES),)
+.PHONY: $(MIGRATION_TYPES)
+$(MIGRATION_TYPES): migration ; @:
+endif
 migration: $(BUILD)/wire-tool $(BUILD)/format.js
+ifneq ($(MIGRATION_TYPES),)
+	@latest=$$(tools/latest-version.sh); \
+	if [ -z "$$latest" ] || [ -z "$$(git status --porcelain -- elm/src/Evergreen/V$$latest)" ]; then \
+	  echo "There's no migration being written (version $$latest is committed): run make migration first."; exit 1; \
+	fi; \
+	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --version "$$latest" --migration-of "$(MIGRATION_TYPES)" && \
+	$(FORMAT) --yes "elm/src/Evergreen/Migrate/V$$latest.elm"
+else
 	@latest=$$(tools/latest-version.sh); \
 	if [ -n "$$latest" ] && [ -n "$$(git status --porcelain -- elm/src/Evergreen/V$$latest)" ]; then \
 	  echo "Version $$latest isn't committed: copying it again from the code as it is now (Migrate/V$$latest.elm stays as it is)."; \
@@ -396,6 +425,7 @@ migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	  $(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --freeze yes; \
 	fi
 	$(FORMAT) --yes elm/src/Evergreen
+endif
 
 # Until then, `make` (and so `make run` and `make test`) still builds, with a warning: a
 # draft build, whose Model is called version n + 1 and is read from version n's as it
@@ -498,9 +528,23 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	grep -q "^one : " $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	! grep -q "^leaf : \|^hidden : " $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
+	# `make migration <type>`: a function taken out of the migration is written again as it
+	# was, and a type that's the same in both versions needs none.
+	cp $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm $(BUILD)/wire-freeze-test/migration
+	sed -i '/^migrate_Nest_Inner_Inner :/,$$d' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	$(WIRE_FREEZE_TEST) --version 2 --migration-of Nest.Inner.Inner
+	cmp $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm $(BUILD)/wire-freeze-test/migration
+	! $(WIRE_FREEZE_TEST) --version 2 --migration-of Nest.Leaf.Leaf
+	mv $(BUILD)/wire-freeze-test/migration $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	# Freezing version 2 again keeps it while the migration has a hole to fill in.
 	cp $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm $(BUILD)/wire-freeze-test/migration
-	sed -i 's/leaf = old.leaf/leaf = Unimplemented {- a hole -}/' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	# (The formatter puts the hole's comment on a line of its own.)
+	sed -i 's/leaf = old.leaf/leaf = Unimplemented\n\n    {- a hole -}/' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	rm -r $(BUILD)/wire-freeze-test/src/Evergreen/V2
+	$(WIRE_FREEZE_TEST) --version 2
+	grep -q "^start : Inner" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
+	# And while it gives a field of the Model no value, as one added since it was written.
+	sed -i '/leaf = Unimplemented/,/a hole/d' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	rm -r $(BUILD)/wire-freeze-test/src/Evergreen/V2
 	$(WIRE_FREEZE_TEST) --version 2
 	grep -q "^start : Inner" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
@@ -990,7 +1034,8 @@ DEV_SRC  := $(HOST_SRC) $(shell find host/dev -name '*.rs' -o -name '*.js' -o -n
 # --optimize halves the time Elm takes a frame in JavaScript, but refuses Debug.log
 # and the rest of Debug (DEBUG REMNANTS), so then it's built again without. (Not
 # decided by grepping for "Debug.": comments and strings have it.)
-$(BUILD)/elm.js: $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
+$(BUILD)/elm.js: $(BUILD)/wire/.done tools/rules/ship.js $(BUILD)/eco-setting | check-deps
+	$(SHIP_CHECKED_CODE)
 	cd $(BUILD)/wire && { $(ECO) make src/ElmOs.elm --optimize --output=$(abspath $@) > $(abspath $(BUILD)/elm.js.log) 2>&1 \
 	  || { grep -q 'DEBUG REMNANTS' $(abspath $(BUILD)/elm.js.log) && $(ECO) make src/ElmOs.elm --output=$(abspath $@); } \
 	  || { cat $(abspath $(BUILD)/elm.js.log); exit 1; }; }
@@ -1102,13 +1147,12 @@ test-typecheck: $(BUILD)/typecheck.js
 
 # ---- code rules: Elm OS's own, which are to replace elm-review's (elm/src/Rules, see
 # tools/rules/README.md), run in node over elm/src. They use the type checker, so this
-# takes a few minutes.
+# takes a few minutes, but only the first time: after that only what changed is checked again.
 
-RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src
-RULES_SRC := tools/rules/elm.json $(shell find elm/src tools/rules/cli -name "*.elm")
+RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src --saved=$(CHECKED_CODE)
 
-$(BUILD)/rules.js: $(RULES_SRC) $(BUILD)/eco-setting | check-deps
-	@mkdir -p $(BUILD)
+# From build/wire, where the encoders of what the rules collect are.
+$(BUILD)/rules.js: tools/rules/elm.json $(wildcard tools/rules/cli/*.elm) $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
 	cd tools/rules && $(ECO) make cli/RulesCli.elm --output=$(abspath $@)
 
 rules: $(BUILD)/rules.js
@@ -1117,6 +1161,12 @@ rules: $(BUILD)/rules.js
 
 rules-fix: $(BUILD)/rules.js
 	$(RULES) --fix
+
+# What they found in every module, for the build: the Code app starts from it.
+$(BUILD)/checked/.done: $(BUILD)/rules.js tools/rules/rules.js
+	@mkdir -p $(@D)
+	$(RULES) --only-save
+	@touch $@
 
 # ---- new apps: the Code app's "New app" button (elm/src/Code/NewApp.elm), run in node.
 

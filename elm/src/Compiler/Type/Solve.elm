@@ -1,4 +1,4 @@
-module Compiler.Type.Solve exposing (run)
+module Compiler.Type.Solve exposing (run, runShared)
 
 {-| Type checking a module produces a tree of constraints, and this module
 solves that tree: it decides whether all of them can hold at once and, if they
@@ -39,7 +39,7 @@ The result is the environment of names captured where the tree says
 
 # Solving
 
-@docs run, runWithIds
+@docs run, runShared
 
 -}
 
@@ -83,12 +83,19 @@ the alias, so with an error it is all solved again without sharing.
 -}
 run : Constraint -> IO (Result (NE.Nonempty Error.Error) (Dict Name.Name (Can.Annotation Name)))
 run constraint state =
-    case runUnshared constraint { state | aliases = Just Dict.empty } of
+    case runShared constraint state of
         ( solved, Ok annotations ) ->
             ( solved, Ok annotations )
 
         ( _, Err _ ) ->
             runUnshared constraint state
+
+
+{-| `run` without solving it again after an error, so some errors may be missing.
+-}
+runShared : Constraint -> IO (Result (NE.Nonempty Error.Error) (Dict Name.Name (Can.Annotation Name)))
+runShared constraint state =
+    runUnshared constraint { state | aliases = Just Dict.empty }
 
 
 runUnshared : Constraint -> IO (Result (NE.Nonempty Error.Error) (Dict Name.Name (Can.Annotation Name)))

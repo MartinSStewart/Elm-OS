@@ -42,6 +42,7 @@ import Chess.Types
 import Clock
 import Code
 import Code.GitHub
+import Code.Module
 import Code.Types
 import CodeEditor
 import Color exposing (Color)
@@ -120,6 +121,7 @@ import TicTacToe.Types
 import Time
 import TypeCheck
 import TypeCheck.Run
+import TypeCheck.Saved
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -527,7 +529,7 @@ type alias Model =
     , -- The Code app's type check: never saved (tools/wire saves it as empty)...
       typeCheck : TypeCheck.TypeCheckCache
     , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
-      typeCheckSaved : Bytes
+      typeCheckSaved : Maybe TypeCheck.Saved.Saved
     , shift : Bool
     , ctrl : Bool
     , alt : Bool
@@ -611,6 +613,9 @@ type alias Model =
     -- How the data disk is (the host says): low on space, or not written to.
     , storage : HostMessage.StorageState
     , showAppList : Bool
+
+    -- The key that opens the app list, besides the left Windows key.
+    , appListShortcut : AppList.Shortcut
     , chess : Chess.Model
     , bluesky : Bluesky.Model
     , blogs : Blogs.Model
@@ -710,7 +715,7 @@ init =
     , imageCache = ImageCache.empty
     , videoStreams = VideoStream.noStreams
     , typeCheck = TypeCheck.emptyCache
-    , typeCheckSaved = Bytes.Encode.encode (Bytes.Encode.sequence [])
+    , typeCheckSaved = Nothing
     , shift = False
     , ctrl = False
     , alt = False
@@ -771,6 +776,7 @@ init =
     , memoryLow = False
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     , showAppList = True
+    , appListShortcut = AppList.shortcutInit
     , chess = Chess.init
     , bluesky = Bluesky.init
     , blogs = Blogs.init
@@ -816,10 +822,7 @@ in memory. A frame that is slow to replay changes too much to keep one of each.
 -}
 remember : Msg -> Model -> Model -> MsgHistory
 remember msg before after =
-    if after.memoryLow then
-        MsgHistory.clear after.msgHistory
-
-    else if MsgHistory.isRecording before.msgHistory && not (isSlowToReplay msg before) then
+    if MsgHistory.isRecording before.msgHistory && not (isSlowToReplay msg before) then
         let
             kept : Model -> Model
             kept model =
@@ -945,7 +948,7 @@ updateModel msg model =
     -- A module's check also depends on the modules it imports: when one of them is saved
     -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
     -- was saved, which == sees at once.)
-    ( if updated.code.saved == model.code.saved then
+    ( if Code.Module.sameTexts updated.code.saved model.code.saved then
         { updated | asyncJobs = trackJobs msg effects updated.asyncJobs }
 
       else
@@ -1072,7 +1075,13 @@ updateHelp msg model =
             )
 
         SnapshotWritten bytes ->
-            ( { model | lastSnapshot = Just { bytes = bytes, time = model.time } }, [] )
+            ( { model
+                | lastSnapshot = Just { bytes = bytes, time = model.time }
+                , msgHistory = MsgHistory.snapshotSaved model.msgHistory
+                , replay = Replay.snapshotSaved model.replay
+              }
+            , []
+            )
 
         GotInput value ->
             case value of
@@ -1745,6 +1754,7 @@ step event unnoted =
                 in
                 ( { model
                     | memoryLow = low
+                    , msgHistory = MsgHistory.shorten model.msgHistory
                     , notifications = Notifications.notify DebugInfo.memoryLowNotice model.notifications
                   }
                 , if droppedMiB > 0 then
@@ -1843,6 +1853,12 @@ step event unnoted =
                             else
                                 model.gameBoy
                         , chess = chess
+                        , code =
+                            if appIsOpen UiId.CodeApp model then
+                                Code.readModules model.code
+
+                            else
+                                model.code
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
@@ -2080,8 +2096,9 @@ step event unnoted =
                                     Err error ->
                                         Err (Effect.httpErrorToString error)
                                 )
+                                model.uiState
                                 model.code
-                                |> Tuple.mapFirst (\code -> { model | code = code })
+                                |> (\( code, uiState, effects ) -> ( { model | code = code, uiState = uiState }, effects ))
 
                         CodeDeployedCheck ->
                             -- Back to following the deployed builds, if the push is in them
@@ -2572,14 +2589,22 @@ step event unnoted =
                     else
                         model
             in
-            if key == Keyboard.Windows && down && not repeat then
-                ( if model2.showAppList then
-                    { model2 | showAppList = False }
+            if choosingAppListKey model2 && down && not (isModifier code) then
+                if repeat then
+                    ( model2, [] )
 
-                  else
-                    { model2 | showAppList = True } |> setAppListText ""
-                , []
-                )
+                else
+                    ( chooseAppListKey code model2, [] )
+
+            else if AppList.opens code model2.appListShortcut && down then
+                if repeat then
+                    ( model2, [] )
+
+                else if model2.showAppList then
+                    ( { model2 | showAppList = False }, [] )
+
+                else
+                    ( { model2 | showAppList = True } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
 
             else if key == Keyboard.PrintScreen then
                 if repeat then
@@ -2710,10 +2735,24 @@ step event unnoted =
                 ( started, codeUiState ) =
                     Code.programStarted info.build model.uiState model.code
 
+                -- Pictures that are committed and in this build are in elm/assets now.
+                paint =
+                    model.paint
+
+                vectorEditor =
+                    model.vectorEditor
+
+                kept : Model
+                kept =
+                    { model
+                        | paint = { paint | saved = Drawing.uncommitted Drawing.Painted Drawing.builtIn (Code.headDrawings started) paint.saved }
+                        , vectorEditor = { vectorEditor | saved = Drawing.uncommitted Drawing.Vector Drawing.builtIn (Code.headDrawings started) vectorEditor.saved }
+                    }
+
                 code =
-                    Code.withPictures (drawingEntries model) started
+                    Code.withPictures (drawingEntries kept) started
             in
-            ( { model
+            ( { kept
                 | system = Just info
                 , code = code
                 , uiState = Code.reloadShown codeUiState code
@@ -3164,6 +3203,18 @@ click model id =
         UiId.AppListText ->
             ( model, [] )
 
+        UiId.AppListChooseKey ->
+            ( setAppListChooser
+                (if choosingAppListKey model then
+                    AppList.NotChoosing
+
+                 else
+                    AppList.Choosing
+                )
+                model
+            , []
+            )
+
         UiId.AppListStart app ->
             let
                 display =
@@ -3332,6 +3383,9 @@ elementChanged elementEvent id model =
             ( model, [] )
 
         UiId.AppListText ->
+            ( model, [] )
+
+        UiId.AppListChooseKey ->
             ( model, [] )
 
         UiId.AppListStart _ ->
@@ -3595,6 +3649,9 @@ appOf id =
             Nothing
 
         UiId.AppListText ->
+            Nothing
+
+        UiId.AppListChooseKey ->
             Nothing
 
         UiId.AppListStart _ ->
@@ -4475,13 +4532,14 @@ saved it), which then list where code uses it. Nothing if neither has it saved.
 openDrawing : String -> Model -> Maybe ( Model, List Effect )
 openDrawing function model =
     let
-        named : List { a | name : String } -> Maybe String
-        named saved =
-            List.filter (\picture -> Drawing.identifier picture.name == function) saved
+        named : Drawing.Kind -> Maybe String
+        named kind =
+            listedDrawings kind model
+                |> List.filter (\picture -> Drawing.identifier picture.name == function)
                 |> List.head
                 |> Maybe.map .name
     in
-    case ( named model.paint.saved, named model.vectorEditor.saved ) of
+    case ( named Drawing.Painted, named Drawing.Vector ) of
         ( Just name, _ ) ->
             let
                 ( opened, openEffects ) =
@@ -4571,23 +4629,125 @@ a saved picture puts its name there, and so does Save), if there is one.
 shownDrawing : Drawing.Kind -> Model -> Maybe String
 shownDrawing kind model =
     let
-        ( nameId, saved ) =
+        nameId : UiId
+        nameId =
             case kind of
                 Drawing.Painted ->
-                    ( UiId.Paint Paint.Types.NameInput, List.map .name model.paint.saved )
+                    UiId.Paint Paint.Types.NameInput
 
                 Drawing.Vector ->
-                    ( UiId.VectorEditor VectorEditor.Types.NameInput, List.map .name model.vectorEditor.saved )
+                    UiId.VectorEditor VectorEditor.Types.NameInput
 
         typed : String
         typed =
             String.trim (Ui.getTextInput nameId model.uiState |> .current |> .text)
     in
-    if List.member typed saved then
+    if List.any (\picture -> picture.name == typed) (listedDrawings kind model) then
         Just typed
 
     else
         Nothing
+
+
+{-| The pictures an editor of this kind lists.
+-}
+listedDrawings : Drawing.Kind -> Model -> List Drawing.Listed
+listedDrawings kind model =
+    let
+        ( saved, elsewhere ) =
+            case kind of
+                Drawing.Painted ->
+                    ( model.paint.saved, model.vectorEditor.saved )
+
+                Drawing.Vector ->
+                    ( model.vectorEditor.saved, model.paint.saved )
+    in
+    Drawing.listed kind
+        { saved = saved
+        , elsewhere = elsewhere
+        , assets = Drawing.builtIn
+        , current = Code.currentDrawings model.code
+        , head = Code.headDrawings model.code
+        }
+
+
+{-| What an editor's view needs of the pictures: `deleting` is the one whose delete button was
+pressed once.
+-}
+editorPictures : Drawing.Kind -> Maybe String -> Model -> { listed : List Drawing.Listed, deletingUsed : Bool }
+editorPictures kind deleting model =
+    { listed = listedDrawings kind model
+    , deletingUsed =
+        case deleting of
+            Just name ->
+                Code.drawingUsed (Drawing.identifier name) model.code
+
+            Nothing ->
+                False
+    }
+
+
+{-| An editor deleted the picture with this name: Assets.Drawings has it no longer, so the next
+commit takes its file out of elm/assets. (A picture of the same function name that the other
+editor saved takes its place.)
+-}
+deletedDrawing : String -> Model -> Model
+deletedDrawing name model =
+    let
+        function : String
+        function =
+            Drawing.identifier name
+    in
+    showDrawings
+        (\entries ->
+            List.take 1 (List.filter (\entry -> entry.function == function) (drawingEntries model))
+                ++ List.filter (\entry -> entry.function /= function) entries
+        )
+        model
+
+
+{-| Goes back to the picture as the last commit has it.
+-}
+revertDrawing : String -> Model -> Model
+revertDrawing name model =
+    let
+        function : String
+        function =
+            Drawing.identifier name
+    in
+    case List.filter (\entry -> entry.function == function) (Code.headDrawings model.code) of
+        committed :: _ ->
+            let
+                keep : List Drawing.Saved -> List Drawing.Saved
+                keep =
+                    List.filter (\saved -> Drawing.identifier saved.name /= function || saved.key == committed.key)
+
+                paint =
+                    model.paint
+
+                vectorEditor =
+                    model.vectorEditor
+            in
+            showDrawings (Drawing.withSaved committed)
+                { model
+                    | paint = { paint | saved = keep paint.saved }
+                    , vectorEditor = { vectorEditor | saved = keep vectorEditor.saved }
+                }
+
+        [] ->
+            model
+
+
+{-| Changes the pictures of Assets.Drawings, and shows it again if the Code app is open on it.
+-}
+showDrawings : (List Drawing.Entry -> List Drawing.Entry) -> Model -> Model
+showDrawings change model =
+    let
+        code : Code.Model
+        code =
+            Code.changeDrawings change model.code
+    in
+    { model | code = code, uiState = Code.reloadShown model.uiState code }
 
 
 {-| What an editor of this kind lists: where code uses the picture it has open.
@@ -4602,8 +4762,8 @@ shownUsages kind model =
 -}
 drawingEntries : Model -> List Drawing.Entry
 drawingEntries model =
-    List.map (Drawing.entryOf Drawing.Painted) model.paint.saved
-        ++ List.map (Drawing.entryOf Drawing.Vector) model.vectorEditor.saved
+    List.map (Drawing.entryOf Drawing.Painted) (Drawing.firstByName model.paint.saved)
+        ++ List.map (Drawing.entryOf Drawing.Vector) (Drawing.firstByName model.vectorEditor.saved)
 
 
 {-| After Paint or the Vector editor saved or deleted pictures (`before` to `after`): the
@@ -4630,12 +4790,8 @@ drawingsChanged kind before after model =
                 List.foldr (\saved -> Drawing.withSaved (Drawing.entryOf kind saved))
                     (List.foldl Drawing.without entries removed)
                     added
-
-            code : Code.Model
-            code =
-                Code.changeDrawings change model.code
         in
-        { model | code = code, uiState = Code.reloadShown model.uiState code }
+        showDrawings change model
 
 
 {-| The mouse dragging in a one-line text box with this style: it selects.
@@ -4970,6 +5126,9 @@ dragSelect focus mouse position model =
         UiId.AtChat _ ->
             model
 
+        UiId.Replay Replay.Types.SearchInput ->
+            dragSelectSingleLine Replay.searchInputStyle focus mouse position model
+
         UiId.Replay _ ->
             model
 
@@ -4992,6 +5151,9 @@ dragSelect focus mouse position model =
             model
 
         UiId.AppListText ->
+            model
+
+        UiId.AppListChooseKey ->
             model
 
         UiId.AppListStart _ ->
@@ -5198,7 +5360,11 @@ uiSourceMapPanel model display =
     case model.uiSourceMap of
         Just clicked ->
             if clicked.display == display.id then
-                Just (Ui.bottomRight { size = Display.uiSize display } (uiSourceMapList clicked.sources))
+                Just
+                    (Ui.bottomRight
+                        { size = Display.uiSize display }
+                        (uiSourceMapList (Code.wrongSourceLinks model.uiState model.code clicked.sources) clicked.sources)
+                    )
 
             else
                 Nothing
@@ -5216,10 +5382,11 @@ uiSourceMapLines =
 
 {-| The clicked element and the ones it is in, innermost first: the Ui function that
 made each, and the module and line it was called on. Each is a button that opens the
-Code app there.
+Code app there. Those that would open the wrong place (`wrong`, one for each source, see
+Code.wrongSourceLinks) are marked, with a warning under the list.
 -}
-uiSourceMapList : List Ui.Source -> Ui.Element UiId
-uiSourceMapList sources =
+uiSourceMapList : List Bool -> List Ui.Source -> Ui.Element UiId
+uiSourceMapList wrong sources =
     let
         shown : List Ui.Source
         shown =
@@ -5231,14 +5398,31 @@ uiSourceMapList sources =
 
         lines : List String
         lines =
-            List.map
-                (\source ->
+            List.map2
+                (\isWrong source ->
                     String.padRight (functionWidth + 5) ' ' ("Ui." ++ source.function)
                         ++ source.module_
                         ++ ":"
                         ++ String.fromInt source.line
+                        ++ (if isWrong then
+                                " *"
+
+                            else
+                                ""
+                           )
                 )
+                wrong
                 shown
+
+        warning : List (Ui.Element UiId)
+        warning =
+            if List.any identity (List.take uiSourceMapLines wrong) then
+                [ Ui.colorText Color.errorColor "* The Code app's code differs from the running program's here,"
+                , Ui.colorText Color.errorColor "  so these links open the wrong line."
+                ]
+
+            else
+                []
 
         -- Every button as wide as the longest line.
         width : Int
@@ -5257,6 +5441,7 @@ uiSourceMapList sources =
                             (Ui.monoText (String.padRight width ' ' line))
                     )
                     lines
+                ++ warning
             )
         )
 
@@ -6305,6 +6490,87 @@ appListKey key model =
 
 {-| What is typed in the app list, to find an app.
 -}
+isModifier : Int -> Bool
+isModifier code =
+    Keyboard.isShift code || Keyboard.isCtrl code || Keyboard.isAlt code || Keyboard.isCapsLock code
+
+
+choosingAppListKey : Model -> Bool
+choosingAppListKey model =
+    model.showAppList
+        && (case model.appListShortcut.chooser of
+                AppList.NotChoosing ->
+                    False
+
+                AppList.Choosing ->
+                    True
+
+                AppList.Refused _ ->
+                    True
+           )
+
+
+setAppListChooser : AppList.Chooser -> Model -> Model
+setAppListChooser chooser model =
+    let
+        shortcut : AppList.Shortcut
+        shortcut =
+            model.appListShortcut
+    in
+    { model | appListShortcut = { shortcut | chooser = chooser } }
+
+
+chooseAppListKey : Int -> Model -> Model
+chooseAppListKey code model =
+    case AppList.choose code of
+        AppList.Chosen chosen ->
+            { model | appListShortcut = { code = chosen, chooser = AppList.NotChoosing } }
+
+        AppList.Cancelled ->
+            setAppListChooser AppList.NotChoosing model
+
+        AppList.NotUsable reason ->
+            setAppListChooser (AppList.Refused reason) model
+
+
+{-| Which key opens the app list, and the button to choose another.
+-}
+appListKeyChooser : AppList.Shortcut -> Ui.Element UiId
+appListKeyChooser shortcut =
+    let
+        status : Ui.Element UiId
+        status =
+            case shortcut.chooser of
+                AppList.NotChoosing ->
+                    Ui.colorText Color.dimTextColor ("This list opens with: " ++ AppList.keyName shortcut.code)
+
+                AppList.Choosing ->
+                    Ui.bigText "Press the key to open this list with (Escape cancels)"
+
+                AppList.Refused reason ->
+                    Ui.colorText Color.errorColor ("That key " ++ reason ++ ". Press another (Escape cancels)")
+    in
+    Ui.row
+        12
+        [ Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } status
+        , Ui.elWithId
+            UiId.AppListChooseKey
+            { pad = Ui.padXY 12 4, style = Ui.defaultElBorderAndFill }
+            (Ui.text
+                (case shortcut.chooser of
+                    AppList.NotChoosing ->
+                        "Change key"
+
+                    AppList.Choosing ->
+                        "Cancel"
+
+                    AppList.Refused _ ->
+                        "Cancel"
+                )
+            )
+        ]
+
+
 appListText : Model -> String
 appListText model =
     (Ui.getTextInput UiId.AppListText model.uiState).current.text
@@ -7025,13 +7291,24 @@ paintApp _ =
                 _ ->
                     Nothing
     , get = .paint
-    , set = \paint model -> drawingsChanged Drawing.Painted model.paint.saved paint.saved { model | paint = paint }
+    , set =
+        \paint model ->
+            drawingsChanged Drawing.Painted
+                model.paint.saved
+                paint.saved
+                { model | paint = { paint | saved = Drawing.keepCommitted Drawing.Painted (Code.headDrawings model.code) model.paint.saved paint.saved } }
     , noOutMsg = Paint.NoOutMsg
     , perform =
         \outMsg model ->
             case outMsg of
                 Paint.NoOutMsg ->
                     ( model, [] )
+
+                Paint.Deleted name ->
+                    ( deletedDrawing name model, [] )
+
+                Paint.Revert name ->
+                    ( revertDrawing name model, [] )
 
                 Paint.OpenUsage index ->
                     openUsage Drawing.Painted index model
@@ -7068,13 +7345,22 @@ vectorEditorApp _ =
     , get = .vectorEditor
     , set =
         \vectorEditor model ->
-            drawingsChanged Drawing.Vector model.vectorEditor.saved vectorEditor.saved { model | vectorEditor = vectorEditor }
+            drawingsChanged Drawing.Vector
+                model.vectorEditor.saved
+                vectorEditor.saved
+                { model | vectorEditor = { vectorEditor | saved = Drawing.keepCommitted Drawing.Vector (Code.headDrawings model.code) model.vectorEditor.saved vectorEditor.saved } }
     , noOutMsg = VectorEditor.NoOutMsg
     , perform =
         \outMsg model ->
             case outMsg of
                 VectorEditor.NoOutMsg ->
                     ( model, [] )
+
+                VectorEditor.Deleted name ->
+                    ( deletedDrawing name model, [] )
+
+                VectorEditor.Revert name ->
+                    ( revertDrawing name model, [] )
 
                 VectorEditor.OpenUsage index ->
                     openUsage Drawing.Vector index model
@@ -8230,13 +8516,14 @@ appConfig app model =
                             mouseInWindow UiId.PaintApp model
                         )
                         (shownUsages Drawing.Painted model)
+                        (editorPictures Drawing.Painted model.paint.deleting model)
                         model.paint
             , sizes = Paint.windowSizes
             }
 
         UiId.VectorEditorApp ->
             { name = "Vector editor"
-            , view = \size -> VectorEditor.view size (shownUsages Drawing.Vector model) model.vectorEditor
+            , view = \size -> VectorEditor.view size (shownUsages Drawing.Vector model) (editorPictures Drawing.Vector model.vectorEditor.deleting model) model.vectorEditor
             , sizes = VectorEditor.windowSizes
             }
 
@@ -8472,7 +8759,7 @@ draw msg beforeDraw =
                     in
                     ( case TypeCheck.toSave checked of
                         Just ( saved, cache ) ->
-                            { stepped | typeCheck = cache, typeCheckSaved = saved }
+                            { stepped | typeCheck = cache, typeCheckSaved = Just saved }
 
                         Nothing ->
                             { stepped | typeCheck = checked }
@@ -9001,6 +9288,7 @@ appOpenList display model width =
         |> (\state -> row state.currentRow :: state.rows |> List.reverse)
         |> (::) (Ui.centerX width hint)
         |> (::) (Ui.centerX width typedLine)
+        |> (\items -> items ++ [ Ui.centerX width (appListKeyChooser model.appListShortcut) ])
         |> Ui.column 4
 
 

@@ -8,6 +8,7 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 
 -}
 
+import AppList
 import AsciiCollab
 import AsciiCollab.Types
 import AtChat
@@ -32,6 +33,7 @@ import Chess.Rules
 import Chess.Sounds
 import Chess.Types
 import Code.Types
+import Code.Undo
 import DebugInfo.Types
 import Editor.Types
 import Effect
@@ -64,6 +66,7 @@ import PictureZoom
 import Reddit.Api
 import Reddit.Types
 import Replay.Types
+import Rules.Config
 import SavedPictures
 import Spreadsheet.Types
 import Sprite
@@ -73,6 +76,7 @@ import Syncthing
 import Syncthing.Types
 import TicTacToe
 import TicTacToe.Types
+import TypeCheck.Saved
 import Ui
 import UiId
 import VectorEditor.Types
@@ -111,6 +115,58 @@ field_About_Types_SystemInfo put value i =
 
         _ ->
             ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "at", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "why", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | why = x1 })) value1.why ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | restarts = x })) value.restarts
+
+
+tree_AppList_Chooser put value =
+    case value of
+        AppList.NotChoosing ->
+            ModelTree.variant "NotChoosing" 0 (args_AppList_Chooser put value) names_AppList_Chooser (choose_AppList_Chooser put)
+
+        AppList.Choosing ->
+            ModelTree.variant "Choosing" 0 (args_AppList_Chooser put value) names_AppList_Chooser (choose_AppList_Chooser put)
+
+        AppList.Refused _ ->
+            ModelTree.variant "Refused" 1 (args_AppList_Chooser put value) names_AppList_Chooser (choose_AppList_Chooser put)
+
+
+args_AppList_Chooser put value i =
+    case value of
+        AppList.NotChoosing ->
+            ModelTree.noChild i
+
+        AppList.Choosing ->
+            ModelTree.noChild i
+
+        AppList.Refused a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AppList.Refused new))) a0
+
+
+names_AppList_Chooser =
+    [ "NotChoosing"
+    , "Choosing"
+    ]
+
+
+choose_AppList_Chooser put i =
+    case i of
+        0 ->
+            ModelTree.apply put AppList.NotChoosing
+
+        _ ->
+            ModelTree.apply put AppList.Choosing
+
+
+tree_AppList_Shortcut put value =
+    ModelTree.record [ "code", "chooser" ] (field_AppList_Shortcut put value)
+
+
+field_AppList_Shortcut put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | code = x })) value.code
+
+        _ ->
+            tree_AppList_Chooser (ModelTree.Put (\x -> ModelTree.apply put { value | chooser = x })) value.chooser
 
 
 tree_AsciiCollab_Connection put value =
@@ -4965,7 +5021,7 @@ choose_Chess_Types_UiId put i =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion" ] (field_Code_Model put value)
+    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion", "histories", "shared", "confirmUndo" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -4977,7 +5033,7 @@ field_Code_Model put value i =
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | module_ = x })) value.module_
 
         2 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+            ModelTree.seqDict ModelTree.string (ModelTree.opaqueTree "Code.Module.Module") (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         3 ->
             ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
@@ -5042,8 +5098,55 @@ field_Code_Model put value i =
         23 ->
             ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
-        _ ->
+        24 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
+
+        25 ->
+            ModelTree.seqDict ModelTree.string tree_CodeEditor_History (ModelTree.Put (\x -> ModelTree.apply put { value | histories = x })) value.histories
+
+        26 ->
+            ModelTree.seqDict ModelTree.int tree_Code_Undo_Shared (ModelTree.Put (\x -> ModelTree.apply put { value | shared = x })) value.shared
+
+        _ ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | confirmUndo = x })) value.confirmUndo
+
+
+tree_Code_Annotate_Inferred put value =
+    ModelTree.record [ "line", "annotation", "imports", "importLine" ] (field_Code_Annotate_Inferred put value)
+
+
+field_Code_Annotate_Inferred put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | line = x })) value.line
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | annotation = x })) value.annotation
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | importLine = x })) value.importLine
+
+
+tree_Code_Fields_KnownAlias put value =
+    ModelTree.record [ "module_", "alias", "fields", "closed" ] (field_Code_Fields_KnownAlias put value)
+
+
+field_Code_Fields_KnownAlias put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | module_ = x })) value.module_
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | alias = x })) value.alias
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | fields = x })) value.fields
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | closed = x })) value.closed
 
 
 tree_Code_Index_Usage put value =
@@ -5095,6 +5198,9 @@ tree_Code_Types_ActionsStep put value =
         Code.Types.Renaming ->
             ModelTree.variant "Renaming" 0 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
+        Code.Types.WritingMigration _ _ ->
+            ModelTree.variant "WritingMigration" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
+
         Code.Types.ActionMessage _ _ ->
             ModelTree.variant "ActionMessage" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
@@ -5114,6 +5220,14 @@ args_Code_Types_ActionsStep put value i =
 
         Code.Types.Renaming ->
             ModelTree.noChild i
+
+        Code.Types.WritingMigration a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.WritingMigration new a1))) a0
+
+                _ ->
+                    ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string) (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.WritingMigration a0 new))) a1
 
         Code.Types.ActionMessage a0 a1 ->
             case i of
@@ -5340,7 +5454,7 @@ field_Code_Types_Head put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
 
         _ ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
+            ModelTree.seqDict ModelTree.string (ModelTree.opaqueTree "Code.Module.Module") (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
 
 
 tree_Code_Types_Place put value =
@@ -5375,13 +5489,13 @@ field_Code_Types_Stash put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
 
         3 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+            ModelTree.seqDict ModelTree.string (ModelTree.opaqueTree "Code.Module.Module") (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         4 ->
             ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
 
         5 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
+            ModelTree.seqDict ModelTree.string (ModelTree.opaqueTree "Code.Module.Module") (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
 
         6 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | baseKnown = x })) value.baseKnown
@@ -5505,6 +5619,9 @@ tree_Code_Types_UiId put value =
 
         Code.Types.RenameInput ->
             ModelTree.variant "RenameInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.MigrationTypeInput ->
+            ModelTree.variant "MigrationTypeInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.NewAppButton ->
             ModelTree.variant "NewAppButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
@@ -5638,6 +5755,9 @@ args_Code_Types_UiId put value i =
         Code.Types.RenameInput ->
             ModelTree.noChild i
 
+        Code.Types.MigrationTypeInput ->
+            ModelTree.noChild i
+
         Code.Types.NewAppButton ->
             ModelTree.noChild i
 
@@ -5689,6 +5809,7 @@ names_Code_Types_UiId =
     , "FixButton"
     , "MoveTargetInput"
     , "RenameInput"
+    , "MigrationTypeInput"
     , "NewAppButton"
     , "NewAppViewport"
     , "NewAppInput"
@@ -5802,15 +5923,18 @@ choose_Code_Types_UiId put i =
             ModelTree.apply put Code.Types.RenameInput
 
         34 ->
-            ModelTree.apply put Code.Types.NewAppButton
+            ModelTree.apply put Code.Types.MigrationTypeInput
 
         35 ->
-            ModelTree.apply put Code.Types.NewAppViewport
+            ModelTree.apply put Code.Types.NewAppButton
 
         36 ->
-            ModelTree.apply put Code.Types.NewAppInput
+            ModelTree.apply put Code.Types.NewAppViewport
 
         37 ->
+            ModelTree.apply put Code.Types.NewAppInput
+
+        38 ->
             ModelTree.apply put Code.Types.NewAppCreateButton
 
         _ ->
@@ -5831,6 +5955,40 @@ field_Code_Types_UsageList put value i =
 
         _ ->
             ModelTree.list tree_Code_Index_Usage (ModelTree.Put (\x -> ModelTree.apply put { value | found = x })) value.found
+
+
+tree_Code_Undo_Change put value =
+    case value of
+        Code.Undo.Renamed _ ->
+            ModelTree.variant "Renamed" 1 (args_Code_Undo_Change put value) [] (ModelTree.unchanged put value)
+
+        Code.Undo.Moved _ ->
+            ModelTree.variant "Moved" 1 (args_Code_Undo_Change put value) [] (ModelTree.unchanged put value)
+
+
+args_Code_Undo_Change put value i =
+    case value of
+        Code.Undo.Renamed a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "module_", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | module_ = x1 })) value1.module_ ), ( "from", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Code.Undo.Renamed new))) a0
+
+        Code.Undo.Moved a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ), ( "from", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Code.Undo.Moved new))) a0
+
+
+tree_Code_Undo_Shared put value =
+    ModelTree.record [ "change", "modules", "undone" ] (field_Code_Undo_Shared put value)
+
+
+field_Code_Undo_Shared put value i =
+    case i of
+        0 ->
+            tree_Code_Undo_Change (ModelTree.Put (\x -> ModelTree.apply put { value | change = x })) value.change
+
+        1 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | undone = x })) value.undone
 
 
 tree_CodeEditor_Change put value =
@@ -5863,6 +6021,28 @@ field_CodeEditor_Changes put value i =
 
         _ ->
             ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | ranges = x })) value.ranges
+
+
+tree_CodeEditor_History put value =
+    ModelTree.record [ "text", "undoHistory", "redoHistory", "revision", "nextRevision" ] (field_CodeEditor_History put value)
+
+
+field_CodeEditor_History put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        1 ->
+            ModelTree.list tree_CodeEditor_Step (ModelTree.Put (\x -> ModelTree.apply put { value | undoHistory = x })) value.undoHistory
+
+        2 ->
+            ModelTree.list tree_CodeEditor_Step (ModelTree.Put (\x -> ModelTree.apply put { value | redoHistory = x })) value.redoHistory
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revision = x })) value.revision
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextRevision = x })) value.nextRevision
 
 
 tree_CodeEditor_Model put value =
@@ -5940,7 +6120,7 @@ field_CodeEditor_Selection put value i =
 
 
 tree_CodeEditor_Step put value =
-    ModelTree.record [ "changes", "before", "after", "revisionBefore", "revisionAfter", "time" ] (field_CodeEditor_Step put value)
+    ModelTree.record [ "changes", "before", "after", "revisionBefore", "revisionAfter", "time", "shared" ] (field_CodeEditor_Step put value)
 
 
 field_CodeEditor_Step put value i =
@@ -5960,8 +6140,11 @@ field_CodeEditor_Step put value i =
         4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revisionAfter = x })) value.revisionAfter
 
-        _ ->
+        5 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | time = x })) value.time
+
+        _ ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | shared = x })) value.shared
 
 
 tree_CodeEditor_Style put value =
@@ -8872,7 +9055,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -8926,7 +9109,7 @@ field_Main_Model put value i =
             ModelTree.opaqueTree "TypeCheck.TypeCheckCache (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheck = x })) value.typeCheck
 
         16 ->
-            ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheckSaved = x })) value.typeCheckSaved
+            ModelTree.maybe tree_TypeCheck_Saved_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheckSaved = x })) value.typeCheckSaved
 
         17 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | shift = x })) value.shift
@@ -9088,39 +9271,42 @@ field_Main_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
 
         70 ->
-            tree_Chess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | chess = x })) value.chess
+            tree_AppList_Shortcut (ModelTree.Put (\x -> ModelTree.apply put { value | appListShortcut = x })) value.appListShortcut
 
         71 ->
-            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
+            tree_Chess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | chess = x })) value.chess
 
         72 ->
-            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
+            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
 
         73 ->
-            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
+            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
 
         74 ->
-            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
+            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
 
         75 ->
-            tree_WorldMap_Model (ModelTree.Put (\x -> ModelTree.apply put { value | worldMap = x })) value.worldMap
+            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
 
         76 ->
-            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
+            tree_WorldMap_Model (ModelTree.Put (\x -> ModelTree.apply put { value | worldMap = x })) value.worldMap
 
         77 ->
-            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
+            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
 
         78 ->
-            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
+            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
 
         79 ->
-            tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
+            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
 
         80 ->
-            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
+            tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
 
         81 ->
+            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
+
+        82 ->
             tree_Replay_Model (ModelTree.Put (\x -> ModelTree.apply put { value | replay = x })) value.replay
 
         _ ->
@@ -11047,6 +11233,9 @@ tree_Paint_Types_UiId put value =
         Paint.Types.SavedButton _ ->
             ModelTree.variant "SavedButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
+        Paint.Types.RevertButton _ ->
+            ModelTree.variant "RevertButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
         Paint.Types.DeleteButton _ ->
             ModelTree.variant "DeleteButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
@@ -11129,6 +11318,9 @@ args_Paint_Types_UiId put value i =
 
         Paint.Types.SavedButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SavedButton new))) a0
+
+        Paint.Types.RevertButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.RevertButton new))) a0
 
         Paint.Types.DeleteButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.DeleteButton new))) a0
@@ -11941,7 +12133,7 @@ choose_Reddit_Types_UiId put i =
 
 
 tree_Replay_Model put value =
-    ModelTree.record [ "selected", "showRoutine", "expanded", "isStepping", "places", "openLines", "stepper" ] (field_Replay_Model put value)
+    ModelTree.record [ "selected", "showRoutine", "expanded", "stepping", "places", "openLines", "wanted", "stepper" ] (field_Replay_Model put value)
 
 
 field_Replay_Model put value i =
@@ -11956,13 +12148,16 @@ field_Replay_Model put value i =
             ModelTree.set (ModelTree.list ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | expanded = x })) value.expanded
 
         3 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isStepping = x })) value.isStepping
+            ModelTree.maybe tree_Replay_Types_Root (ModelTree.Put (\x -> ModelTree.apply put { value | stepping = x })) value.stepping
 
         4 ->
             ModelTree.list tree_Replay_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | places = x })) value.places
 
         5 ->
             ModelTree.set ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | openLines = x })) value.openLines
+
+        6 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | wanted = x })) value.wanted
 
         _ ->
             ModelTree.opaqueTree "Replay.Stepper.Stepper (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | stepper = x })) value.stepper
@@ -11980,6 +12175,9 @@ tree_Replay_Types_Place put value =
         Replay.Types.InnerCall _ _ ->
             ModelTree.variant "InnerCall" 2 (args_Replay_Types_Place put value) [] (ModelTree.unchanged put value)
 
+        Replay.Types.FoundCall _ ->
+            ModelTree.variant "FoundCall" 1 (args_Replay_Types_Place put value) [] (ModelTree.unchanged put value)
+
 
 args_Replay_Types_Place put value i =
     case value of
@@ -11993,6 +12191,36 @@ args_Replay_Types_Place put value i =
 
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.InnerCall a0 new))) a1
+
+        Replay.Types.FoundCall a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.FoundCall new))) a0
+
+
+tree_Replay_Types_Root put value =
+    case value of
+        Replay.Types.UpdateRoot ->
+            ModelTree.variant "UpdateRoot" 0 (args_Replay_Types_Root put value) names_Replay_Types_Root (choose_Replay_Types_Root put)
+
+        Replay.Types.DrawRoot _ ->
+            ModelTree.variant "DrawRoot" 1 (args_Replay_Types_Root put value) names_Replay_Types_Root (choose_Replay_Types_Root put)
+
+
+args_Replay_Types_Root put value i =
+    case value of
+        Replay.Types.UpdateRoot ->
+            ModelTree.noChild i
+
+        Replay.Types.DrawRoot a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.DrawRoot new))) a0
+
+
+names_Replay_Types_Root =
+    [ "UpdateRoot"
+    ]
+
+
+choose_Replay_Types_Root put _ =
+    ModelTree.apply put Replay.Types.UpdateRoot
 
 
 tree_Replay_Types_UiId put value =
@@ -12015,8 +12243,8 @@ tree_Replay_Types_UiId put value =
         Replay.Types.ValueButton _ ->
             ModelTree.variant "ValueButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
 
-        Replay.Types.StepButton ->
-            ModelTree.variant "StepButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+        Replay.Types.StepButton _ ->
+            ModelTree.variant "StepButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
 
         Replay.Types.StopSteppingButton ->
             ModelTree.variant "StopSteppingButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
@@ -12029,6 +12257,9 @@ tree_Replay_Types_UiId put value =
 
         Replay.Types.LineButton _ ->
             ModelTree.variant "LineButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.SearchInput ->
+            ModelTree.variant "SearchInput" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
 
 
 args_Replay_Types_UiId put value i =
@@ -12051,8 +12282,8 @@ args_Replay_Types_UiId put value i =
         Replay.Types.ValueButton a0 ->
             ModelTree.list ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.ValueButton new))) a0
 
-        Replay.Types.StepButton ->
-            ModelTree.noChild i
+        Replay.Types.StepButton a0 ->
+            tree_Replay_Types_Root (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.StepButton new))) a0
 
         Replay.Types.StopSteppingButton ->
             ModelTree.noChild i
@@ -12066,14 +12297,17 @@ args_Replay_Types_UiId put value i =
         Replay.Types.LineButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.LineButton new))) a0
 
+        Replay.Types.SearchInput ->
+            ModelTree.noChild i
+
 
 names_Replay_Types_UiId =
     [ "MsgsViewport"
     , "ShowRoutineCheckbox"
     , "RecordButton"
     , "DetailsViewport"
-    , "StepButton"
     , "StopSteppingButton"
+    , "SearchInput"
     ]
 
 
@@ -12092,10 +12326,155 @@ choose_Replay_Types_UiId put i =
             ModelTree.apply put Replay.Types.DetailsViewport
 
         4 ->
-            ModelTree.apply put Replay.Types.StepButton
+            ModelTree.apply put Replay.Types.StopSteppingButton
 
         _ ->
-            ModelTree.apply put Replay.Types.StopSteppingButton
+            ModelTree.apply put Replay.Types.SearchInput
+
+
+tree_Rules_Ast_Region put value =
+    ModelTree.record [ "start", "end" ] (field_Rules_Ast_Region put value)
+
+
+field_Rules_Ast_Region put value i =
+    case i of
+        0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "row", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | row = x1 })) value1.row ), ( "column", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | column = x1 })) value1.column ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
+
+        _ ->
+            (\put1 value1 -> ModelTree.fields [ ( "row", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | row = x1 })) value1.row ), ( "column", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | column = x1 })) value1.column ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | end = x })) value.end
+
+
+tree_Rules_Config_FromDeclaration put value =
+    case value of
+        Rules.Config.OnlyOwnUiIds _ ->
+            ModelTree.variant "OnlyOwnUiIds" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
+        Rules.Config.QualifiedImports _ ->
+            ModelTree.variant "QualifiedImports" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
+
+args_Rules_Config_FromDeclaration put value i =
+    case value of
+        Rules.Config.OnlyOwnUiIds a0 ->
+            tree_Rules_OnlyOwnUiIds_Collected (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.OnlyOwnUiIds new))) a0
+
+        Rules.Config.QualifiedImports a0 ->
+            tree_Rules_QualifiedImports_FromDeclaration (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.QualifiedImports new))) a0
+
+
+tree_Rules_Config_FromImports put value =
+    case value of
+        Rules.Config.OnlyOwnUiIdsImports ->
+            ModelTree.variant "OnlyOwnUiIdsImports" 0 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
+
+        Rules.Config.QualifiedImportsImports _ ->
+            ModelTree.variant "QualifiedImportsImports" 1 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
+
+
+args_Rules_Config_FromImports put value i =
+    case value of
+        Rules.Config.OnlyOwnUiIdsImports ->
+            ModelTree.noChild i
+
+        Rules.Config.QualifiedImportsImports a0 ->
+            ModelTree.list tree_Rules_QualifiedImports_FromImport (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.QualifiedImportsImports new))) a0
+
+
+names_Rules_Config_FromImports =
+    [ "OnlyOwnUiIdsImports"
+    ]
+
+
+choose_Rules_Config_FromImports put _ =
+    ModelTree.apply put Rules.Config.OnlyOwnUiIdsImports
+
+
+tree_Rules_OnlyOwnUiIds_Collected put value =
+    ModelTree.record [ "apps", "uses" ] (field_Rules_OnlyOwnUiIds_Collected put value)
+
+
+field_Rules_OnlyOwnUiIds_Collected put value i =
+    case i of
+        0 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | apps = x })) value.apps
+
+        _ ->
+            ModelTree.list tree_Rules_OnlyOwnUiIds_Use (ModelTree.Put (\x -> ModelTree.apply put { value | uses = x })) value.uses
+
+
+tree_Rules_OnlyOwnUiIds_Use put value =
+    ModelTree.record [ "moduleName", "name", "isId", "region" ] (field_Rules_OnlyOwnUiIds_Use put value)
+
+
+field_Rules_OnlyOwnUiIds_Use put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moduleName = x })) value.moduleName
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isId = x })) value.isId
+
+        _ ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+
+tree_Rules_Project_Collected tree_imports tree_declaration put value =
+    ModelTree.record [ "imports", "declarations" ] (field_Rules_Project_Collected tree_imports tree_declaration put value)
+
+
+field_Rules_Project_Collected tree_imports tree_declaration put value i =
+    case i of
+        0 ->
+            ModelTree.list (ModelTree.maybe tree_imports) (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        _ ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ), ( "moved", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | moved = x1 })) value1.moved ), ( "found", \() -> ModelTree.list (ModelTree.maybe tree_declaration) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | found = x1 })) value1.found ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | declarations = x })) value.declarations
+
+
+tree_Rules_QualifiedImports_FromDeclaration put value =
+    ModelTree.record [ "wrong", "types", "constructors" ] (field_Rules_QualifiedImports_FromDeclaration put value)
+
+
+field_Rules_QualifiedImports_FromDeclaration put value i =
+    case i of
+        0 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | wrong = x })) value.wrong
+
+        1 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | types = x })) value.types
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | constructors = x })) value.constructors
+
+
+tree_Rules_QualifiedImports_FromImport put value =
+    ModelTree.record [ "region", "moduleName", "hasAlias", "exposes", "exposesOperator" ] (field_Rules_QualifiedImports_FromImport put value)
+
+
+field_Rules_QualifiedImports_FromImport put value i =
+    case i of
+        0 ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moduleName = x })) value.moduleName
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | hasAlias = x })) value.hasAlias
+
+        3 ->
+            ModelTree.maybe (ModelTree.opaqueTree "Rules.QualifiedImports.ExposesOwnType") (ModelTree.Put (\x -> ModelTree.apply put { value | exposes = x })) value.exposes
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | exposesOperator = x })) value.exposesOperator
+
+
+tree_Rules_Run_Collected put value =
+    tree_Rules_Project_Collected tree_Rules_Config_FromImports tree_Rules_Config_FromDeclaration put value
 
 
 tree_SavedPictures_Model put value =
@@ -13261,6 +13640,22 @@ choose_TicTacToe_Types_UiId put i =
             ModelTree.apply put TicTacToe.Types.Panel
 
 
+tree_TypeCheck_Run_DeclarationsJob put value =
+    ModelTree.record [ "text", "imports", "names" ] (field_TypeCheck_Run_DeclarationsJob put value)
+
+
+field_TypeCheck_Run_DeclarationsJob put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        1 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | names = x })) value.names
+
+
 tree_TypeCheck_Run_Job put value =
     ModelTree.record [ "text", "imports", "fields" ] (field_TypeCheck_Run_Job put value)
 
@@ -13277,6 +13672,31 @@ field_TypeCheck_Run_Job put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fields = x })) value.fields
 
 
+tree_TypeCheck_Run_Problem put value =
+    ModelTree.record [ "title", "startLine", "startColumn", "endLine", "endColumn", "message" ] (field_TypeCheck_Run_Problem put value)
+
+
+field_TypeCheck_Run_Problem put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startLine = x })) value.startLine
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startColumn = x })) value.startColumn
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | endLine = x })) value.endLine
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | endColumn = x })) value.endColumn
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | message = x })) value.message
+
+
 tree_TypeCheck_Run_RulesJob put value =
     ModelTree.record [ "collected", "shown" ] (field_TypeCheck_Run_RulesJob put value)
 
@@ -13284,10 +13704,110 @@ tree_TypeCheck_Run_RulesJob put value =
 field_TypeCheck_Run_RulesJob put value i =
     case i of
         0 ->
-            ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | collected = x })) value.collected
+            ModelTree.list (ModelTree.tuple2 ModelTree.string tree_Rules_Run_Collected) (ModelTree.Put (\x -> ModelTree.apply put { value | collected = x })) value.collected
 
         _ ->
             ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "module_", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | module_ = x1 })) value1.module_ ), ( "text", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ), ( "imports", \() -> ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | imports = x1 })) value1.imports ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x })) value.shown
+
+
+tree_TypeCheck_Saved_Check put value =
+    ModelTree.record [ "revision", "problems", "inferred", "rules" ] (field_TypeCheck_Saved_Check put value)
+
+
+field_TypeCheck_Saved_Check put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revision = x })) value.revision
+
+        1 ->
+            ModelTree.list tree_TypeCheck_Run_Problem (ModelTree.Put (\x -> ModelTree.apply put { value | problems = x })) value.problems
+
+        2 ->
+            ModelTree.dict ModelTree.string tree_Code_Annotate_Inferred (ModelTree.Put (\x -> ModelTree.apply put { value | inferred = x })) value.inferred
+
+        _ ->
+            tree_TypeCheck_Saved_RulesCheck (ModelTree.Put (\x -> ModelTree.apply put { value | rules = x })) value.rules
+
+
+tree_TypeCheck_Saved_Module put value =
+    ModelTree.record [ "hash", "length", "imports", "stamp", "interface", "aliases", "collected", "problems" ] (field_TypeCheck_Saved_Module put value)
+
+
+field_TypeCheck_Saved_Module put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | hash = x })) value.hash
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | length = x })) value.length
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | stamp = x })) value.stamp
+
+        4 ->
+            ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | interface = x })) value.interface
+
+        5 ->
+            ModelTree.list tree_Code_Fields_KnownAlias (ModelTree.Put (\x -> ModelTree.apply put { value | aliases = x })) value.aliases
+
+        6 ->
+            ModelTree.maybe tree_Rules_Run_Collected (ModelTree.Put (\x -> ModelTree.apply put { value | collected = x })) value.collected
+
+        _ ->
+            ModelTree.list tree_TypeCheck_Run_Problem (ModelTree.Put (\x -> ModelTree.apply put { value | problems = x })) value.problems
+
+
+tree_TypeCheck_Saved_Modules put value =
+    ModelTree.record [ "version", "stamps", "modules" ] (field_TypeCheck_Saved_Modules put value)
+
+
+field_TypeCheck_Saved_Modules put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | version = x })) value.version
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | stamps = x })) value.stamps
+
+        _ ->
+            ModelTree.dict ModelTree.string tree_TypeCheck_Saved_Module (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
+
+
+tree_TypeCheck_Saved_RulesCheck put value =
+    case value of
+        TypeCheck.Saved.RulesWaiting _ ->
+            ModelTree.variant "RulesWaiting" 1 (args_TypeCheck_Saved_RulesCheck put value) [] (ModelTree.unchanged put value)
+
+        TypeCheck.Saved.RulesDone _ ->
+            ModelTree.variant "RulesDone" 1 (args_TypeCheck_Saved_RulesCheck put value) [] (ModelTree.unchanged put value)
+
+
+args_TypeCheck_Saved_RulesCheck put value i =
+    case value of
+        TypeCheck.Saved.RulesWaiting a0 ->
+            tree_Rules_Run_Collected (ModelTree.Put (\new -> ModelTree.apply put (TypeCheck.Saved.RulesWaiting new))) a0
+
+        TypeCheck.Saved.RulesDone a0 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (TypeCheck.Saved.RulesDone new))) a0
+
+
+tree_TypeCheck_Saved_Saved put value =
+    ModelTree.record [ "commit", "modules", "results" ] (field_TypeCheck_Saved_Saved put value)
+
+
+field_TypeCheck_Saved_Saved put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
+
+        1 ->
+            tree_TypeCheck_Saved_Modules (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
+
+        _ ->
+            ModelTree.dict ModelTree.string tree_TypeCheck_Saved_Check (ModelTree.Put (\x -> ModelTree.apply put { value | results = x })) value.results
 
 
 tree_Ui_ElementCompact put value =
@@ -13972,6 +14492,9 @@ tree_UiId_UiId put value =
         UiId.AppListStart _ ->
             ModelTree.variant "AppListStart" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.AppListChooseKey ->
+            ModelTree.variant "AppListChooseKey" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.AppListText ->
             ModelTree.variant "AppListText" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -14131,6 +14654,9 @@ args_UiId_UiId put value i =
         UiId.AppListStart a0 ->
             tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.AppListStart new))) a0
 
+        UiId.AppListChooseKey ->
+            ModelTree.noChild i
+
         UiId.AppListText ->
             ModelTree.noChild i
 
@@ -14148,6 +14674,7 @@ names_UiId_UiId =
     , "TestSoundButton"
     , "PictureZoomOverlay"
     , "AppListOverlay"
+    , "AppListChooseKey"
     , "AppListText"
     ]
 
@@ -14190,6 +14717,9 @@ choose_UiId_UiId put i =
         11 ->
             ModelTree.apply put UiId.AppListOverlay
 
+        12 ->
+            ModelTree.apply put UiId.AppListChooseKey
+
         _ ->
             ModelTree.apply put UiId.AppListText
 
@@ -14228,7 +14758,7 @@ field_VectorEditor_Layer put value i =
 
 
 tree_VectorEditor_Model put value =
-    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved" ] (field_VectorEditor_Model put value)
+    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved", "deleting" ] (field_VectorEditor_Model put value)
 
 
 field_VectorEditor_Model put value i =
@@ -14266,8 +14796,11 @@ field_VectorEditor_Model put value i =
         10 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | iconSize = x })) value.iconSize
 
-        _ ->
+        11 ->
             ModelTree.list tree_Drawing_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
 
 
 tree_VectorEditor_Node put value =
@@ -14368,6 +14901,9 @@ tree_VectorEditor_Types_UiId put value =
         VectorEditor.Types.DeleteSavedButton _ ->
             ModelTree.variant "DeleteSavedButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
+        VectorEditor.Types.RevertButton _ ->
+            ModelTree.variant "RevertButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
         VectorEditor.Types.UsagesViewport ->
             ModelTree.variant "UsagesViewport" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
@@ -14430,6 +14966,9 @@ args_VectorEditor_Types_UiId put value i =
 
         VectorEditor.Types.DeleteSavedButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.DeleteSavedButton new))) a0
+
+        VectorEditor.Types.RevertButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.RevertButton new))) a0
 
         VectorEditor.Types.UsagesViewport ->
             ModelTree.noChild i
@@ -15320,6 +15859,9 @@ tree_Workers_Job put value =
         Workers.TypeCheck _ ->
             ModelTree.variant "TypeCheck" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.TypeCheckDeclarations _ ->
+            ModelTree.variant "TypeCheckDeclarations" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
         Workers.TypeCheckRules _ ->
             ModelTree.variant "TypeCheckRules" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
@@ -15343,6 +15885,9 @@ args_Workers_Job put value i =
 
         Workers.TypeCheck a0 ->
             tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0
+
+        Workers.TypeCheckDeclarations a0 ->
+            tree_TypeCheck_Run_DeclarationsJob (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheckDeclarations new))) a0
 
         Workers.TypeCheckRules a0 ->
             tree_TypeCheck_Run_RulesJob (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheckRules new))) a0

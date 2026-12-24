@@ -59,7 +59,7 @@ suite =
                             , base = "base1"
                             , branch = "dev"
                             , modules = modules
-                            , removed = []
+                            , removed = [ "elm/assets/Drawings/sprite_b.json" ]
                             , files = [ ( "elm/assets/Drawings/sprite_a.png", LargeData.set (Bytes.Encode.encode (Bytes.Encode.string "Man")) ) ]
                             }
                             git
@@ -88,7 +88,7 @@ suite =
                     ( Just ( api ++ "/git/blobs", Just """{"content":"TWFu","encoding":"base64"}""" )
                     , Just
                         ( api ++ "/git/trees"
-                        , Just """{"base_tree":"tree1","tree":[{"path":"elm/src/Code/Types.elm","mode":"100644","type":"blob","content":"module Code.Types\\n"},{"path":"elm/assets/Drawings/sprite_a.png","mode":"100644","type":"blob","sha":"blob1"}]}"""
+                        , Just """{"base_tree":"tree1","tree":[{"path":"elm/src/Code/Types.elm","mode":"100644","type":"blob","content":"module Code.Types\\n"},{"path":"elm/assets/Drawings/sprite_b.json","mode":"100644","type":"blob","sha":null},{"path":"elm/assets/Drawings/sprite_a.png","mode":"100644","type":"blob","sha":"blob1"}]}"""
                         )
                     )
             )

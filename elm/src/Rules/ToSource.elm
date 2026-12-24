@@ -13,12 +13,19 @@ import Common.Format
 import Compiler.Core.Annotation
 import Compiler.Core.Snippet
 import Compiler.IR.Source
+import Compiler.IR.Source.Shader
 import Compiler.Parse.Declaration
+import Data.Map
 import Rules.Ast
 
 
 print : Rules.Ast.Module region info -> String
 print module_ =
+    let
+        texts : List String
+        texts =
+            List.filterMap unparsedText module_.declarations
+    in
     Common.Format.render
         { initialComments = module_.frame.initialComments
         , header = module_.frame.header
@@ -26,6 +33,51 @@ print module_ =
         , infixes = []
         , decls = List.map fromDeclaration module_.declarations
         }
+        |> (\printed -> List.foldl (\text soFar -> replaceFirst unparsedPlace text soFar) printed texts)
+
+
+{-| The text of a declaration that is only that.
+-}
+unparsedText : Rules.Ast.Declaration region info -> Maybe String
+unparsedText declaration =
+    case declaration of
+        Rules.Ast.UnparsedDeclaration data ->
+            Just data.text
+
+        Rules.Ast.ValueDeclaration _ ->
+            Nothing
+
+        Rules.Ast.CustomTypeDeclaration _ ->
+            Nothing
+
+        Rules.Ast.AliasDeclaration _ ->
+            Nothing
+
+        Rules.Ast.PortDeclaration _ ->
+            Nothing
+
+
+{-| What is printed for each of those first, for its text to go in the place of, as the
+formatter would lay the text out.
+-}
+unparsedPlace : String
+unparsedPlace =
+    unparsedPlaceName ++ " =\n    ()"
+
+
+unparsedPlaceName : String
+unparsedPlaceName =
+    "declarationThatIsOnlyText"
+
+
+replaceFirst : String -> String -> String -> String
+replaceFirst old new text =
+    case String.indexes old text of
+        index :: _ ->
+            String.left index text ++ new ++ String.dropLeft (index + String.length old) text
+
+        [] ->
+            text
 
 
 at : a -> Compiler.Core.Annotation.Located a
@@ -201,7 +253,19 @@ fromDeclaration declaration =
             )
 
         Rules.Ast.UnparsedDeclaration data ->
-            ( comments2 data.comments, Compiler.Parse.Declaration.BadSyntax (at data.text) )
+            ( comments2 data.comments
+            , Compiler.Parse.Declaration.Value Nothing
+                (at
+                    (Compiler.IR.Source.Value
+                        { comments = []
+                        , name = ( [], at unparsedPlaceName )
+                        , args = []
+                        , body = ( [], at Compiler.IR.Source.Unit )
+                        , tipe = Nothing
+                        }
+                    )
+                )
+            )
 
 
 fromDefinitionAnnotation : Rules.Ast.Definition region info -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type))
@@ -404,8 +468,8 @@ fromExpr row (Rules.Ast.Expr data) =
         Rules.Ast.Tuple layout first second rest ->
             node layout (Compiler.IR.Source.Tuple (expr2 row first) (expr2 row second) (List.map (expr2 row) rest))
 
-        Rules.Ast.Shader source types ->
-            node Rules.Ast.OneLine (Compiler.IR.Source.Shader source types)
+        Rules.Ast.Shader source ->
+            node Rules.Ast.OneLine (Compiler.IR.Source.Shader source (Compiler.IR.Source.Shader.Types Data.Map.empty Data.Map.empty Data.Map.empty))
 
         Rules.Ast.UnparsedExpr text ->
             node Rules.Ast.OneLine (Compiler.IR.Source.BadSyntax text)

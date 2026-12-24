@@ -148,7 +148,7 @@ typedModule env nodes text module_ =
         Just
             (Rules.Ast.mapModule
                 { region = identity
-                , info = Maybe.withDefault { tipe = \() -> Compiler.IR.Canonical.TUnit, origin = Rules.Ast.Local }
+                , info = \_ -> Maybe.withDefault { tipe = \() -> Compiler.IR.Canonical.TUnit, origin = Rules.Ast.Local }
                 , reference = \_ _ reference -> reference
                 , expr = \_ -> Nothing
                 }

@@ -34,4 +34,24 @@ suite =
                 [ AppList.key Keyboard.Enter "", AppList.key Keyboard.Enter "ne" ]
                     |> Expect.equal [ AppList.Ignored, AppList.OpenFirst ]
             )
+        , Test.test "the chosen key opens the list, and the left Windows key still does"
+            (\_ ->
+                [ 125, 127, 30 ]
+                    |> List.map (\code -> AppList.opens code { code = 127, chooser = AppList.NotChoosing })
+                    |> Expect.equal [ True, True, False ]
+            )
+        , Test.test "keys used for typing or something else can't be chosen"
+            (\_ ->
+                -- a, Spacebar, volume up, Escape, Fn, Menu
+                [ 30, 57, 115, 1, 464, 127 ]
+                    |> List.map AppList.choose
+                    |> Expect.equal
+                        [ AppList.NotUsable "is used for typing"
+                        , AppList.NotUsable "is used for typing"
+                        , AppList.NotUsable "already does something else"
+                        , AppList.Cancelled
+                        , AppList.Chosen 464
+                        , AppList.Chosen 127
+                        ]
+            )
         ]

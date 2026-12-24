@@ -114,6 +114,31 @@ pub fn large_data_ram() -> u64 {
     (total_kb * 1024 / 4).max(64 << 20)
 }
 
+/// Where the Elm program's garbage collector settings are, if `elm_cgroup` could write them
+/// (ECO_HEAP_CONFIG, set by elm.rs).
+pub const ELM_HEAP_CONFIG: &str = "/run/elm-heap.json";
+
+/// eco's settings for a program that may use `ram` bytes of memory and `swap` bytes of swap.
+///
+/// By default eco takes it that the program has 20 GiB for the values that lived for a while,
+/// and lets garbage among them grow until about 70% of them are new. The Elm program then went
+/// over its limit, into the swap, with most of what it had there being garbage. So eco is told
+/// the limit, and looks for that garbage whenever they take half of `ram`. A program that needs
+/// more still gets it: eco stops one that needs more than its maximum, so that is all the kernel
+/// lets it have.
+fn heap_config(ram: u64, swap: u64) -> String {
+    let mib = |bytes: u64| bytes >> 20 << 20; // eco wants whole pages
+    // eco doesn't start with less than some hundred MiB for new values, so at least 1 GiB each.
+    let old = mib(ram + swap).max(1 << 30);
+    // Address space for new values, only reserved. eco wants at most half of the total; 4 GiB is its default.
+    let nursery = old.min(4 << 30);
+    format!(
+        r#"{{"max_heap_size":{},"nursery_region_bytes":{nursery},"major_gc_global_pressure_fraction":{:.3}}}"#,
+        old + nursery,
+        (ram / 2) as f64 / old as f64
+    )
+}
+
 /// Sets up the zram swap and starts watching memory, on a thread of its own.
 pub fn start() {
     if !crate::sys::is_pid1() {
@@ -190,6 +215,8 @@ fn elm_cgroup() -> Result<(), String> {
     std::fs::write(dir.join("memory.max"), ram.to_string()).map_err(|e| format!("memory.max: {e}"))?;
     // Not there without swap support; the limit above holds anyway.
     let _ = std::fs::write(dir.join("memory.swap.max"), swap.to_string());
+    let _ = std::fs::create_dir_all("/run");
+    std::fs::write(ELM_HEAP_CONFIG, heap_config(ram, swap)).map_err(|e| format!("{ELM_HEAP_CONFIG}: {e}"))?;
     log!("memory", "the Elm program may use {} MiB of the RAM and {} MiB of swap", ram >> 20, swap >> 20);
     Ok(())
 }
@@ -298,6 +325,20 @@ mod tests {
     fn the_elm_program_gets_most_of_the_ram() {
         let gib = 1u64 << 30;
         assert_eq!(elm_limits(8 * gib), (5 * gib, 2 * gib));
+    }
+
+    #[test]
+    fn heap_config_collects_at_half_the_limit() {
+        let gib = 1 << 30;
+        assert_eq!(
+            heap_config(5 * gib, 2 * gib),
+            r#"{"max_heap_size":11811160064,"nursery_region_bytes":4294967296,"major_gc_global_pressure_fraction":0.357}"#
+        );
+        // On a computer with 512 MiB of RAM, room enough for eco to start.
+        assert_eq!(
+            heap_config(320 << 20, 128 << 20),
+            r#"{"max_heap_size":2147483648,"nursery_region_bytes":1073741824,"major_gc_global_pressure_fraction":0.156}"#
+        );
     }
 
     #[test]

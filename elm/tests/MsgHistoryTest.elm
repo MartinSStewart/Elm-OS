@@ -7,8 +7,9 @@ import Expect
 import HostMessage
 import Inspect
 import Main
-import MsgHistory
+import MsgHistory exposing (MsgHistory)
 import Test exposing (Test)
+import Time
 
 
 run : List HostMessage.ToElm -> List MsgHistory.Entry
@@ -85,6 +86,44 @@ suite =
                 in
                 ( List.length kept >= 5000, List.length kept <= 10000, List.head kept |> Maybe.map .number )
                     |> Expect.equal ( True, True, Just 20000 )
+            )
+        , Test.test "msgs are forgotten after two minutes, however few came since"
+            (\_ ->
+                List.foldl
+                    (\second -> MsgHistory.record { time = Just (Time.millisToPosix (second * 1000)), isRoutine = False, msg = Inspect.IntValue second, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                    MsgHistory.empty
+                    (List.range 1 200)
+                    |> MsgHistory.entries
+                    |> List.map .number
+                    |> (\numbers -> ( List.minimum numbers |> Maybe.map (\oldest -> oldest >= 80 && oldest <= 140), List.maximum numbers ))
+                    |> Expect.equal ( Just True, Just 200 )
+            )
+        , Test.test "each time memory runs low there is room for a tenth, down to 100"
+            (\_ ->
+                let
+                    recordMany : MsgHistory -> MsgHistory
+                    recordMany history =
+                        List.foldl
+                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                            history
+                            (List.range 1 5010)
+
+                    numbers : MsgHistory -> List Int
+                    numbers history =
+                        MsgHistory.entries history |> List.map .number
+
+                    once : MsgHistory
+                    once =
+                        recordMany MsgHistory.empty |> MsgHistory.shorten
+
+                    often : MsgHistory
+                    often =
+                        List.foldl (\_ -> MsgHistory.shorten) once (List.range 1 5)
+                in
+                ( numbers once
+                , [ List.length (numbers (recordMany once)) <= 1000, List.length (numbers (recordMany often)) <= 100, List.length (numbers often) == 50 ]
+                )
+                    |> Expect.equal ( List.reverse (List.range 4511 5010), [ True, True, True ] )
             )
         , Test.test "nothing is kept while it doesn't record"
             (\_ ->

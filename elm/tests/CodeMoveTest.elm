@@ -1,6 +1,7 @@
 module CodeMoveTest exposing (suite)
 
 import Code.Move
+import Code.Tree
 import Expect
 import Formatter
 import Test exposing (Test)
@@ -324,20 +325,20 @@ x =
             )
         , Test.test "renames a type everywhere, keeping its constructors"
             (\_ ->
-                Code.Move.rename { module_ = "History", name = "Page", newName = "Screen" } modules
+                Code.Tree.renameTexts { module_ = "History", name = "Page", newName = "Screen" } modules
                     |> Result.map (List.map Tuple.first)
                     |> Expect.equal (Ok [ "History" ])
             )
         , Test.test "renames a type alias in the modules that use it"
             (\_ ->
-                Code.Move.rename { module_ = "History", name = "Model", newName = "State" } modules
+                Code.Tree.renameTexts { module_ = "History", name = "Model", newName = "State" } modules
                     |> Result.map List.sort
                     |> Result.map (List.map (\( name, text ) -> ( name, List.length (String.indexes "State" text), List.length (String.indexes "Model" text) )))
                     |> Expect.equal (Ok [ ( "History", 6, 0 ), ( "Main", 1, 2 ), ( "Other", 2, 0 ) ])
             )
         , Test.test "renames a function, qualified and exposed uses"
             (\_ ->
-                Code.Move.rename { module_ = "A", name = "f", newName = "g" }
+                Code.Tree.renameTexts { module_ = "A", name = "f", newName = "g" }
                     [ ( "A", "module A exposing (f, h)\n\n\n{-| f -}\nf : Int\nf =\n    1\n\n\nh : Int\nh =\n    f + 1\n" )
                     , ( "B", "module B exposing (b)\n\nimport A exposing (f)\n\n\nb : Int\nb =\n    f + A.f\n" )
                     , ( "C", "module C exposing (c)\n\nimport A as X\n\n\nc : Int\nc =\n    X.f\n" )
@@ -352,7 +353,7 @@ x =
             )
         , Test.test "refuses a name the module has"
             (\_ ->
-                Code.Move.rename { module_ = "History", name = "init", newName = "update" } modules
+                Code.Tree.renameTexts { module_ = "History", name = "init", newName = "update" } modules
                     |> Expect.err
             )
         ]

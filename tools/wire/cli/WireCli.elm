@@ -55,6 +55,10 @@ type alias Flags =
     -- and write those files into --src. For a build made on the computer.
     , freezeLocal : Maybe String
 
+    -- `--migration-of "<type>"`, with `--version <n>`: add the function for a type (or for
+    -- "<old name> <new name>") to that version's migration (`make migration <type>`).
+    , migrationOf : Maybe String
+
     -- `--cache <file>`: what was parsed before (Generate.Parsed).
     , cache : Maybe String
     }
@@ -111,6 +115,35 @@ run env =
 
 runOther : Flags -> System.Environment -> String -> List Generate.SourceFile -> Task FileSystem.Error (List String)
 runOther f env runtime sources =
+    case f.migrationOf of
+        Just types ->
+            addToMigration f env types sources
+
+        Nothing ->
+            freezeOrGenerate f env runtime sources
+
+
+addToMigration : Flags -> System.Environment -> String -> List Generate.SourceFile -> Task FileSystem.Error (List String)
+addToMigration f env types sources =
+    case
+        Generate.migrationOf
+            { migration = "Evergreen.Migrate.V" ++ (Maybe.map String.fromInt f.version |> Maybe.withDefault "")
+            , model = f.options.model
+            , types = String.words types
+            }
+            sources
+    of
+        Err { text, renames } ->
+            Task.succeed [ String.join "\n" (text :: List.map (\( old, new ) -> "    make migration " ++ old ++ " " ++ new) renames) ]
+
+        Ok { path, source, added } ->
+            writeIfChanged f.src { path = path, source = source }
+                |> Task.andThen (\_ -> Stream.logLine ("wire: added " ++ String.join ", " added ++ " to " ++ f.src ++ "/" ++ path) env.stdout)
+                |> Task.map (\_ -> [])
+
+
+freezeOrGenerate : Flags -> System.Environment -> String -> List Generate.SourceFile -> Task FileSystem.Error (List String)
+freezeOrGenerate f env runtime sources =
     if f.freeze then
         case Generate.freeze f.options f.version sources of
             Err problems ->
@@ -279,6 +312,7 @@ flags args =
                                     , freeze = Dict.get "freeze" d == Just "yes"
                                     , version = Dict.get "version" d |> Maybe.andThen String.toInt
                                     , freezeLocal = Dict.get "freeze-local" d
+                                    , migrationOf = Dict.get "migration-of" d
                                     , cache = Dict.get "cache" d
                                     }
                                 )

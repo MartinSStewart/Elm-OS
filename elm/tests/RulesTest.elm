@@ -129,7 +129,7 @@ indirect function apps =
 qualifiedImports : Test
 qualifiedImports =
     let
-        rule : Rules.Rule.AnyRule Rules.QualifiedImports.Collected
+        rule : Rules.Rule.AnyRule (List Rules.QualifiedImports.FromImport) Rules.QualifiedImports.FromDeclaration
         rule =
             Rules.Rule.CheckedRule Rules.QualifiedImports.rule
 
@@ -220,30 +220,28 @@ fixes : Test
 fixes =
     let
         -- `f <| x` is `f (x)`: only the last one of a chain is fixed at a time.
-        noPizza : Rules.Rule.AnyRule (List ( String, Rules.Ast.Region ))
+        noPizza : Rules.Rule.AnyRule () (List Rules.Ast.Region)
         noPizza =
             Rules.Rule.ParsedRule
                 { name = "NoPizza"
-                , collect =
-                    \module_ ->
-                        List.concatMap
-                            (\declaration ->
-                                Rules.Ast.expressions declaration
-                                    |> List.concatMap pizzas
-                                    |> List.map (Tuple.pair (Rules.Ast.declarationName declaration))
-                            )
-                            module_.declarations
+                , collectImports = \_ -> ()
+                , collectDeclaration = \_ declaration -> List.concatMap pizzas (Rules.Ast.expressions declaration)
                 , check =
                     List.concatMap
-                        (\( name, found ) ->
-                            List.map
-                                (\( declaration, region ) ->
-                                    { moduleName = name
-                                    , error = { region = region, message = "No <|", details = [] }
-                                    , fix = Just (Rules.Rule.FixDeclaration declaration (Rules.Ast.replace withoutPizza))
-                                    }
+                        (\( name, { declarations } ) ->
+                            List.concatMap
+                                (\( declaration, regions ) ->
+                                    List.map
+                                        (\region ->
+                                            { moduleName = name
+                                            , declaration = Just declaration
+                                            , error = { region = region, message = "No <|", details = [] }
+                                            , fix = Just (Rules.Rule.FixDeclaration declaration (Rules.Ast.replace withoutPizza))
+                                            }
+                                        )
+                                        regions
                                 )
-                                found
+                                declarations
                         )
                 }
     in
@@ -291,15 +289,17 @@ fixes =
         , Test.test "a fix that makes code with a type error isn't used"
             (\() ->
                 let
-                    toText : Rules.Rule.AnyRule ()
+                    toText : Rules.Rule.AnyRule () ()
                     toText =
                         Rules.Rule.CheckedRule
                             { name = "ToText"
-                            , collect = \_ -> ()
+                            , collectImports = \_ -> ()
+                            , collectDeclaration = \_ _ -> ()
                             , check =
                                 List.map
-                                    (\( name, () ) ->
+                                    (\( name, _ ) ->
                                         { moduleName = name
+                                        , declaration = Nothing
                                         , error = { region = { start = { row = 1, column = 1 }, end = { row = 1, column = 1 } }, message = "", details = [] }
                                         , fix = Just (Rules.Rule.FixDeclaration "a" (Rules.Ast.replace (\_ -> Just (Rules.Ast.value "" "True"))))
                                         }
@@ -361,12 +361,12 @@ moduleText header imports body =
 
 {-| Adds modules, each after those it imports, and gives the titles of the problems found.
 -}
-addAll : Rules.Rule.AnyRule collected -> List String -> ( List String, Rules.Project.Project collected )
+addAll : Rules.Rule.AnyRule imports declaration -> List String -> ( List String, Rules.Project.Project imports declaration )
 addAll rule modules =
     List.foldl
         (\text ( problems, soFar ) ->
             let
-                added : { project : Rules.Project.Project collected, problems : List Rules.Check.Problem, interfaceChanged : Bool }
+                added : { project : Rules.Project.Project imports declaration, problems : List Rules.Check.Problem, interfaceChanged : Bool }
                 added =
                     Rules.Project.add text soFar
             in
@@ -376,7 +376,7 @@ addAll rule modules =
         modules
 
 
-project : Rules.Rule.AnyRule collected -> List String -> Result (List String) (Rules.Project.Project collected)
+project : Rules.Rule.AnyRule imports declaration -> List String -> Result (List String) (Rules.Project.Project imports declaration)
 project rule modules =
     case addAll rule modules of
         ( [], checked ) ->
@@ -393,7 +393,7 @@ summary report =
 
 {-| What is reported, and the text of the last module once it is fixed.
 -}
-fixAll : Rules.Rule.AnyRule collected -> List String -> Result (List String) { reports : List String, text : String }
+fixAll : Rules.Rule.AnyRule imports declaration -> List String -> Result (List String) { reports : List String, text : String }
 fixAll rule modules =
     project rule modules
         |> Result.andThen

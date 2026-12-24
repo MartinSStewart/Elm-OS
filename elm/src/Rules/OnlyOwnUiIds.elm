@@ -31,6 +31,7 @@ import Dict exposing (Dict)
 import Rules.Ast
 import Rules.Rule
 import Set exposing (Set)
+import TypeCheck.Packages
 
 
 {-| A module that makes ids that aren't an app's, with the variants it makes.
@@ -39,25 +40,23 @@ type alias SystemIds =
     { moduleName : String, variants : List String }
 
 
+{-| What a declaration uses. `apps`, for the type `UiId`: its variants that hold the ids of the app
+they are named after.
+-}
 type alias Collected =
-    { -- UiId.elm's variants that hold the ids of the app they are named after.
-      apps : List String
-
-    -- What each top level value uses.
-    , declarations : List { name : String, uses : List Use }
-    }
+    { apps : List String, uses : List Use }
 
 
-{-| A top level value used. `isId` is for a constructor of `UiId`, or anything else of UiId.elm
+{-| A top level value of Elm OS's used (not a package's). `isId` is for a constructor of `UiId`, or anything else of UiId.elm
 that could make one: everything but the constructors of its other types (`UiId.CodeApp`).
 -}
 type alias Use =
     { moduleName : String, name : String, isId : Bool, region : Rules.Ast.Region }
 
 
-rule : List SystemIds -> Rules.Rule.Rule Collected Rules.Ast.Region Rules.Ast.Typed
+rule : List SystemIds -> Rules.Rule.Rule () Collected Rules.Ast.Region Rules.Ast.Typed
 rule systemIds =
-    { name = "OnlyOwnUiIds", collect = collect, check = check systemIds }
+    { name = "OnlyOwnUiIds", collectImports = \_ -> (), collectDeclaration = collect, check = check systemIds }
 
 
 {-| The module every id's type is in, and the type's name.
@@ -71,22 +70,15 @@ uiId =
 -- COLLECTING
 
 
-collect : Rules.Ast.CheckedModule -> Collected
-collect module_ =
+collect : String -> Rules.Ast.Declaration Rules.Ast.Region Rules.Ast.Typed -> Collected
+collect moduleName declaration =
     { apps =
-        if module_.name == uiId then
-            List.concatMap appsOf module_.declarations
+        if moduleName == uiId then
+            appsOf declaration
 
         else
             []
-    , declarations =
-        List.map
-            (\declaration ->
-                { name = Rules.Ast.declarationName declaration
-                , uses = List.filterMap toUse (Rules.Ast.declarationNames declaration)
-                }
-            )
-            module_.declarations
+    , uses = List.filterMap toUse (Rules.Ast.declarationNames declaration)
     }
 
 
@@ -139,7 +131,12 @@ toUse { region, info, kind, reference } =
                     Nothing
 
                 Rules.Ast.DefinedIn home ->
-                    Just { moduleName = home, name = reference.name, isId = home == uiId, region = region }
+                    if Dict.member home TypeCheck.Packages.interfaces then
+                        -- A package can't make an id.
+                        Nothing
+
+                    else
+                        Just { moduleName = home, name = reference.name, isId = home == uiId, region = region }
 
                 Rules.Ast.ConstructorOf { moduleName, typeName } ->
                     if moduleName == uiId && typeName == uiId then
@@ -164,22 +161,31 @@ type alias Value =
     ( String, String )
 
 
-check : List SystemIds -> List ( String, Collected ) -> List (Rules.Rule.Found region info)
+type alias Module =
+    Rules.Rule.Collected () Collected
+
+
+check : List SystemIds -> List ( String, Module ) -> List (Rules.Rule.Found region info)
 check systemIds all =
     let
         apps : Set String
         apps =
-            List.concatMap (\( _, collected ) -> collected.apps) all |> Set.fromList
+            List.concatMap (\( _, { declarations } ) -> declarations) all
+                |> List.concatMap (\( _, collected ) -> collected.apps)
+                |> Set.fromList
 
         makes : Dict Value (Set String)
         makes =
             whatEachMakes systemIds apps all
     in
     List.concatMap
-        (\( moduleName, collected ) ->
-            List.concatMap .uses collected.declarations
-                |> List.filterMap (useError systemIds apps makes moduleName)
-                |> List.map (\error -> { moduleName = moduleName, error = error, fix = Nothing })
+        (\( moduleName, { declarations } ) ->
+            List.concatMap
+                (\( declaration, { uses } ) ->
+                    List.filterMap (useError systemIds apps makes moduleName) uses
+                        |> List.map (\error -> { moduleName = moduleName, declaration = Just declaration, error = error, fix = Nothing })
+                )
+                declarations
         )
         all
 
@@ -187,19 +193,19 @@ check systemIds all =
 {-| The top level values that make apps' ids, themselves or through what they use, with those
 apps.
 -}
-whatEachMakes : List SystemIds -> Set String -> List ( String, Collected ) -> Dict Value (Set String)
+whatEachMakes : List SystemIds -> Set String -> List ( String, Module ) -> Dict Value (Set String)
 whatEachMakes systemIds apps all =
     let
         eachUse : (Value -> Use -> soFar -> soFar) -> soFar -> soFar
         eachUse add start =
             List.foldl
-                (\( moduleName, collected ) inModules ->
+                (\( moduleName, { declarations } ) inModules ->
                     List.foldl
-                        (\declaration inDeclarations ->
-                            List.foldl (add ( moduleName, declaration.name )) inDeclarations declaration.uses
+                        (\( name, { uses } ) inDeclarations ->
+                            List.foldl (add ( moduleName, name )) inDeclarations uses
                         )
                         inModules
-                        collected.declarations
+                        declarations
                 )
                 start
                 all

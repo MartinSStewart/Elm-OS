@@ -102,7 +102,7 @@ safeLargeData =
     SafeLargeData.rule
         |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/", "src/WireGen/", "src/Assets/", "tests/" ]
         |> Review.Rule.ignoreErrorsForFiles
-            [ "src/Wire.elm", "src/Drawing.elm", "src/HostMessage.elm", "src/AudioFile.elm", "src/Pieces.elm", "src/Persist.elm", "src/Main.elm" ]
+            [ "src/Wire.elm", "src/Drawing.elm", "src/HostMessage.elm", "src/AudioFile.elm", "src/Pieces.elm", "src/Persist.elm", "src/Main.elm", "src/Interpreter/Native.elm" ]
 
 
 {-| Not held to the list of ignored directories either. The ones left out turn a Kv into something

@@ -42,6 +42,9 @@ source name =
         "Kv" ->
             Just kv
 
+        "LargeData" ->
+            Just largeData
+
         "SeqDict" ->
             Just seqdict
 
@@ -700,14 +703,14 @@ map4 f a b c d =
 map5 f a b c d e =
     andThen (\\x -> map4 (f x) b c d e) a
 
-map6 f a b c d e f =
-    andThen (\\x -> map5 (f x) b c d e f) a
+map6 make a b c d e f =
+    andThen (\\x -> map5 (make x) b c d e f) a
 
-map7 f a b c d e f g =
-    andThen (\\x -> map6 (f x) b c d e f g) a
+map7 make a b c d e f g =
+    andThen (\\x -> map6 (make x) b c d e f g) a
 
-map8 f a b c d e f g h =
-    andThen (\\x -> map7 (f x) b c d e f g h) a
+map8 make a b c d e f g h =
+    andThen (\\x -> map7 (make x) b c d e f g h) a
 """
 
 
@@ -1034,4 +1037,58 @@ orderedEquals first second =
 
 unorderedEquals first second =
     SeqDict.unorderedEquals first second
+"""
+
+
+largeData : String
+largeData =
+    """module LargeData exposing (..)
+
+import Bytes
+import Bytes.Decode
+
+get data =
+    Elm.Kernel.Shim.largeDataGet data
+
+set value =
+    Elm.Kernel.Shim.largeDataSet value
+
+asset _ read key =
+    case read (Elm.Kernel.Shim.assetBytes key) of
+        Just value ->
+            set value
+
+        Nothing ->
+            Debug.todo "a file of the program can't be read"
+
+decodeBytes decoder data =
+    Bytes.Decode.decode decoder (get data)
+
+width data =
+    Bytes.width (get data)
+
+slice start end data =
+    let
+        total =
+            width data
+
+        place index =
+            if index < 0 then
+                max 0 (total + index)
+
+            else
+                min total index
+
+        from =
+            place start
+
+        length =
+            max 0 (place end - from)
+    in
+    get data
+        |> Bytes.Decode.decode (Bytes.Decode.map2 (\\_ bytes -> bytes) (Bytes.Decode.bytes from) (Bytes.Decode.bytes length))
+        |> Maybe.withDefault (get data)
+
+evict _ =
+    0
 """

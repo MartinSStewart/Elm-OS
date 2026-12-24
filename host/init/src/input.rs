@@ -100,6 +100,9 @@ const MOMENTUM_STILL: f64 = 0.05;
 /// The fastest glide, in UI pixels a second: a flick shouldn't fly off to the end.
 const MOMENTUM_MAX: f64 = 8000.0;
 const KEY_POWER: u16 = 116;
+/// The Fn key, on the few keyboards that report it: the one key above the buttons' codes
+/// that Elm is told about.
+const KEY_FN: u16 = 0x1d0;
 /// Ctrl, Shift, Alt and Super (left and right): held for Ctrl+click and the like, so
 /// pressing one isn't typing.
 const MODIFIERS: [u16; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
@@ -890,7 +893,7 @@ impl Inputs {
             }
             EV_KEY if ev.value == 2 => {
                 // autorepeat: for typing
-                if ev.code < BTN_MISC && ev.code != KEY_POWER {
+                if (ev.code < BTN_MISC && ev.code != KEY_POWER) || ev.code == KEY_FN {
                     if !MODIFIERS.contains(&ev.code) {
                         self.typed_at = event_time;
                     }
@@ -1010,7 +1013,7 @@ impl Inputs {
                         log!("host", "power button: powering off");
                         sys::reboot(true);
                     }
-                } else if ev.code < BTN_MISC {
+                } else if ev.code < BTN_MISC || ev.code == KEY_FN {
                     if down && !MODIFIERS.contains(&ev.code) {
                         self.typed_at = event_time;
                     }

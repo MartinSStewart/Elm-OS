@@ -27,6 +27,8 @@ type Job
       SelfTest (List Int)
       -- The Code app's type check of one module (TypeCheck.elm).
     | TypeCheck TypeCheck.Run.Job
+      -- The same, but of only some of its top level values.
+    | TypeCheckDeclarations TypeCheck.Run.DeclarationsJob
       -- The code rules (Rules.Config), over what they collected from modules (TypeCheck.elm).
     | TypeCheckRules TypeCheck.Run.RulesJob
       -- A picture an app fetched (a PNG, JPEG or WebP file), to decode and shrink to at most
@@ -61,6 +63,9 @@ run job =
 
         TypeCheck check ->
             TypeChecked (TypeCheck.Run.check check)
+
+        TypeCheckDeclarations check ->
+            TypeChecked (TypeCheck.Run.checkDeclarations check)
 
         TypeCheckRules rules ->
             TypeCheckedRules (TypeCheck.Run.checkRules rules)

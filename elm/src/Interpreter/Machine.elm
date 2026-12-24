@@ -1,4 +1,4 @@
-module Interpreter.Machine exposing (Call, Key, Machine, Opened, State, Status(..), advance, call, canOpen, keyOf, open)
+module Interpreter.Machine exposing (Call, Found, Key, Machine, Opened, State, Status(..), advance, call, canOpen, find, keyOf, open, valueOf)
 
 {-| Runs Elm code a little at a time. What it is doing is a value, as everything in Elm, so it can
 do some steps for each frame, and the rest of Elm OS keeps running meanwhile.
@@ -18,6 +18,10 @@ type alias Machine =
 
     -- The code whose expressions are looked at: the function's of `open`.
     , home : Maybe Interpreter.Types.Code
+
+    -- The function whose calls are kept, for `find`, and those calls in the order they were made.
+    , wanted : Maybe String
+    , found : Dict Int Found
     }
 
 
@@ -32,6 +36,12 @@ type Status
 -}
 type alias Call =
     { function : Interpreter.Types.Value, arguments : List Interpreter.Types.Value }
+
+
+{-| A call, and what it gave if it is done.
+-}
+type alias Found =
+    { call : Call, result : Maybe Interpreter.Types.Value }
 
 
 {-| An expression by where it is in its module's text.
@@ -82,6 +92,8 @@ type Next
     | FieldsLeft (Dict String Interpreter.Types.Value) String (List ( String, Interpreter.Types.Expression )) Interpreter.Types.Scope Next
     | ItemsLeft IsList (List Interpreter.Types.Expression) Interpreter.Types.Scope (List Interpreter.Types.Value) Next
     | KeepGlobal String Next
+      -- The call that `find` found, by its number, gives this.
+    | GaveResult Int Next
 
 
 type IsList
@@ -99,6 +111,8 @@ type Pause
     | SawCall Key Interpreter.Types.Value (List Interpreter.Types.Value) Next
     | SawRest Interpreter.Types.Expression Interpreter.Types.Value (List Interpreter.Types.Value) Next
     | SawInner Interpreter.Types.Code Interpreter.Types.Value (List Interpreter.Types.Value) Next
+    | FoundCall Interpreter.Types.Value (List Interpreter.Types.Value) Next
+    | FoundResult Int Interpreter.Types.Value Next
     | Ended Interpreter.Types.Value
     | Failed String
 
@@ -112,7 +126,27 @@ nothingSeen =
 -}
 call : Interpreter.Program.Program -> Call -> Machine
 call program { function, arguments } =
-    { program = program, status = Running (Apply function arguments Done), steps = 0, opened = nothingSeen, home = Nothing }
+    { program = program, status = Running (Apply function arguments Done), steps = 0, opened = nothingSeen, home = Nothing, wanted = Nothing, found = Dict.empty }
+
+
+{-| Runs the call, keeping the calls of the function with this name, such as "Paint.onClick", or
+"onClick" for those of any module.
+-}
+find : String -> Interpreter.Program.Program -> Call -> Machine
+find name program from =
+    let
+        machine : Machine
+        machine =
+            call program from
+    in
+    { machine | wanted = Just name }
+
+
+{-| How many calls `find` keeps.
+-}
+mostFound : Int
+mostFound =
+    1000
 
 
 {-| Runs the call, keeping the value of each expression in the function.
@@ -136,7 +170,41 @@ open program { function, arguments } =
 
             _ ->
                 Nothing
+    , wanted = Nothing
+    , found = Dict.empty
     }
+
+
+{-| A top-level value, worked out here and now: for small ones.
+-}
+valueOf : String -> String -> Interpreter.Program.Program -> Maybe ( Interpreter.Program.Program, Interpreter.Types.Value )
+valueOf module_ name program =
+    let
+        go : Int -> Machine -> Maybe ( Interpreter.Program.Program, Interpreter.Types.Value )
+        go times machine =
+            case machine.status of
+                Finished value ->
+                    Just ( machine.program, value )
+
+                Running _ ->
+                    if times == 0 then
+                        Nothing
+
+                    else
+                        go (times - 1) (advance 1000 machine)
+
+                Stuck _ ->
+                    Nothing
+    in
+    go 100
+        { program = program
+        , status = Running (Paused (NeedsGlobal module_ name Done))
+        , steps = 0
+        , opened = nothingSeen
+        , home = Nothing
+        , wanted = Nothing
+        , found = Dict.empty
+        }
 
 
 {-| Whether there is Elm code to look at: not for a kernel function, or one that needs more arguments.
@@ -159,7 +227,7 @@ advance budget machine =
         Running state ->
             let
                 ( left, pause ) =
-                    run machine.program.globals budget state
+                    run machine.wanted machine.program.globals budget state
 
                 after : Machine
                 after =
@@ -254,6 +322,31 @@ advance budget machine =
                                     |> Running
                         }
 
+                FoundCall function arguments next ->
+                    let
+                        number : Int
+                        number =
+                            Dict.size machine.found
+                    in
+                    advance left
+                        { after
+                            | found = Dict.insert number { call = { function = function, arguments = arguments }, result = Nothing } machine.found
+                            , wanted =
+                                if number + 1 < mostFound then
+                                    machine.wanted
+
+                                else
+                                    Nothing
+                            , status = invoke False function arguments (GaveResult number next) |> applied |> Running
+                        }
+
+                FoundResult number value next ->
+                    advance left
+                        { after
+                            | found = Dict.update number (Maybe.map (\found -> { found | result = Just value })) machine.found
+                            , status = Running (Give value next)
+                        }
+
                 Ended value ->
                     { after | status = Finished value }
 
@@ -272,8 +365,8 @@ keyOf { row, column, endRow, endColumn } =
     ( ( row, column ), ( endRow, endColumn ) )
 
 
-run : Dict String Interpreter.Types.Value -> Int -> State -> ( Int, Pause )
-run globals left state =
+run : Maybe String -> Dict String Interpreter.Types.Value -> Int -> State -> ( Int, Pause )
+run wanted globals left state =
     case state of
         Paused pause ->
             ( left, pause )
@@ -283,11 +376,11 @@ run globals left state =
                 ( 0, OutOfSteps state )
 
             else
-                run globals (left - 1) (step globals state)
+                run wanted globals (left - 1) (step wanted globals state)
 
 
-step : Dict String Interpreter.Types.Value -> State -> State
-step globals state =
+step : Maybe String -> Dict String Interpreter.Types.Value -> State -> State
+step wanted globals state =
     case state of
         Evaluate { region, node } scope next ->
             evaluate globals
@@ -309,10 +402,29 @@ step globals state =
                     Paused (SawInner code function arguments next)
 
                 Nothing ->
-                    applied (invoke False function arguments next)
+                    case wanted of
+                        Just name ->
+                            if isCalled name function && canOpen { function = function, arguments = arguments } then
+                                Paused (FoundCall function arguments next)
+
+                            else
+                                applied (invoke False function arguments next)
+
+                        Nothing ->
+                            applied (invoke False function arguments next)
 
         Paused _ ->
             state
+
+
+isCalled : String -> Interpreter.Types.Value -> Bool
+isCalled wanted function =
+    case function of
+        Interpreter.Types.Function (Interpreter.Types.Closure { name }) _ ->
+            name == wanted || String.endsWith ("." ++ wanted) name
+
+        _ ->
+            False
 
 
 applied : Result String State -> State
@@ -549,6 +661,9 @@ give value next =
 
         KeepGlobal name after ->
             Paused (StoreGlobal name value after)
+
+        GaveResult number after ->
+            Paused (FoundResult number value after)
 
         ArgumentsOf arguments scope key after ->
             argumentsNext value arguments scope [] key after

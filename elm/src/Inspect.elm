@@ -9,6 +9,7 @@ module Inspect exposing
     , changed
     , changesByWire
     , children
+    , codeDeclarations
     , date
     , dict
     , float
@@ -18,6 +19,7 @@ module Inspect exposing
     , interner
     , json
     , kv
+    , largeData
     , list
     , maybe
     , opaque
@@ -26,11 +28,13 @@ module Inspect exposing
     , preview
     , quantity
     , refine
+    , refineAll
     , result
     , seqDict
     , seqSet
     , set
     , string
+    , withoutLargeData
     )
 
 {-| Any value of the program as a `Value`: what it is made of, without its Elm type, for the
@@ -57,6 +61,7 @@ import Dict exposing (Dict)
 import Interned
 import Json.Encode
 import Kv exposing (Kv)
+import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -83,6 +88,9 @@ type Value
     | ItemsValue String (List Value)
       -- A value that isn't looked into: what to say instead.
     | OpaqueValue String
+      -- What a LargeData keeps, perhaps in a file. Reading it stops the program if the file is gone: see
+      -- `withoutLargeData`.
+    | LargeDataValue (() -> Value)
     | Lazy (() -> Value)
 
 
@@ -128,6 +136,15 @@ force value =
 
         _ ->
             value
+
+
+{-| What a text editor knows of the code in it isn't looked into, as it is never saved (WireGen.Generate), but
+`update` uses it. The interpreter gets it as not built yet, which is what it starts as when the
+Model is loaded: so what it is after a msg can't be compared.
+-}
+codeDeclarations : String
+codeDeclarations =
+    "CodeEditor.Declarations.Declarations"
 
 
 
@@ -211,6 +228,11 @@ kv _ _ items =
     OpaqueValue ("Kv of " ++ String.fromInt (Kv.size items))
 
 
+largeData : Show a -> LargeData a -> Value
+largeData (Show f) data =
+    LargeDataValue (\() -> f (LargeData.get data))
+
+
 maybe : Show a -> Maybe a -> Value
 maybe (Show f) value =
     case value of
@@ -274,6 +296,66 @@ inField name changes =
     List.map (\change -> { change | path = name :: change.path }) changes
 
 
+{-| The value without what its LargeData keep: after a snapshot of the Model is saved, the files of those
+that aren't in it any more are gone.
+-}
+withoutLargeData : Value -> Value
+withoutLargeData value =
+    let
+        all : List Value -> List Value
+        all =
+            List.map withoutLargeData
+    in
+    case value of
+        LargeDataValue _ ->
+            OpaqueValue "LargeData, which can't be read any more as the Model was saved after this msg"
+
+        Lazy make ->
+            Lazy (\() -> withoutLargeData (make ()))
+
+        TupleValue items ->
+            TupleValue (all items)
+
+        RecordValue fields ->
+            RecordValue (List.map (Tuple.mapSecond withoutLargeData) fields)
+
+        VariantValue name args ->
+            VariantValue name (all args)
+
+        ListValue items ->
+            ListValue (all items)
+
+        EntriesValue kind pairs ->
+            EntriesValue kind (List.map (Tuple.mapBoth withoutLargeData withoutLargeData) pairs)
+
+        ItemsValue name items ->
+            ItemsValue name (all items)
+
+        IntValue _ ->
+            value
+
+        FloatValue _ ->
+            value
+
+        BoolValue _ ->
+            value
+
+        CharValue _ ->
+            value
+
+        StringValue _ ->
+            value
+
+        BytesValue _ ->
+            value
+
+        UnitValue ->
+            value
+
+        OpaqueValue _ ->
+            value
+
+
 
 -- LOOKING AT A VALUE
 
@@ -325,6 +407,9 @@ children value =
         OpaqueValue _ ->
             []
 
+        LargeDataValue contents ->
+            [ ( "value", Lazy contents ) ]
+
         Lazy _ ->
             []
 
@@ -370,6 +455,9 @@ previewTo depth value =
 
         OpaqueValue name ->
             "<" ++ String.left previewLength name ++ ">"
+
+        LargeDataValue _ ->
+            "LargeData"
 
         TupleValue items ->
             inBrackets "( " " )" (List.map (previewTo (depth - 1)) items)
@@ -483,12 +571,26 @@ quoted text =
 out to be the same. A part that is too big to go through is given whole.
 -}
 refine : List Change -> List Change
-refine changes =
-    List.foldl (\change found -> refineOne 40 change found) [] changes |> List.reverse
+refine =
+    refineTo 1000
 
 
-refineOne : Int -> Change -> List Change -> List Change
-refineOne depth change found =
+{-| `refine` that goes through big parts too, for a comparison that is only done once.
+-}
+refineAll : List Change -> List Change
+refineAll =
+    refineTo 200000
+
+
+{-| Goes through the collections with at most this many items.
+-}
+refineTo : Int -> List Change -> List Change
+refineTo most changes =
+    List.foldl (\change found -> refineOne most 40 change found) [] changes |> List.reverse
+
+
+refineOne : Int -> Int -> Change -> List Change -> List Change
+refineOne most depth change found =
     let
         before : Value
         before =
@@ -509,7 +611,7 @@ refineOne depth change found =
 
             else
                 List.map2 (\( name, a ) ( _, b ) -> { path = change.path ++ [ name ], before = a, after = b }) old new
-                    |> List.foldl (refineOne (depth - 1)) found
+                    |> List.foldl (refineOne most (depth - 1)) found
 
         sameShape : Bool
         sameShape =
@@ -524,13 +626,13 @@ refineOne depth change found =
                     a == b
 
                 ( ListValue a, ListValue b ) ->
-                    sameLength a b
+                    sameLength most a b
 
                 ( ItemsValue _ a, ItemsValue _ b ) ->
-                    sameLength a b
+                    sameLength most a b
 
                 ( EntriesValue _ a, EntriesValue _ b ) ->
-                    sameLength a b && List.map (\( key, _ ) -> preview key) a == List.map (\( key, _ ) -> preview key) b
+                    sameLength most a b && List.map (\( key, _ ) -> keyText key) a == List.map (\( key, _ ) -> keyText key) b
 
                 _ ->
                     False
@@ -547,9 +649,9 @@ refineOne depth change found =
     else if depth > 0 then
         case ( before, after ) of
             ( EntriesValue _ old, EntriesValue _ new ) ->
-                case entryChanges change.path old new of
+                case entryChanges most change.path old new of
                     Just changes ->
-                        List.foldl (refineOne (depth - 1)) found changes
+                        List.foldl (refineOne most (depth - 1)) found changes
 
                     Nothing ->
                         whole
@@ -584,19 +686,19 @@ inOrderOf old new =
 
 {-| What differs between two collections with keys, key by key, when they are small enough.
 -}
-entryChanges : List String -> List ( Value, Value ) -> List ( Value, Value ) -> Maybe (List Change)
-entryChanges path old new =
-    if List.isEmpty (List.drop 1000 old) && List.isEmpty (List.drop 1000 new) then
+entryChanges : Int -> List String -> List ( Value, Value ) -> List ( Value, Value ) -> Maybe (List Change)
+entryChanges most path old new =
+    if List.isEmpty (List.drop most old) && List.isEmpty (List.drop most new) then
         let
-            keyed : List ( Value, Value ) -> Dict String Value
+            keyed : List ( Value, Value ) -> Dict String ( String, Value )
             keyed pairs =
-                List.map (\( key, item ) -> ( preview key, item )) pairs |> Dict.fromList
+                List.map (\( key, item ) -> ( keyText key, ( preview key, item ) )) pairs |> Dict.fromList
 
-            before : Dict String Value
+            before : Dict String ( String, Value )
             before =
                 keyed old
 
-            after : Dict String Value
+            after : Dict String ( String, Value )
             after =
                 keyed new
 
@@ -605,12 +707,12 @@ entryChanges path old new =
                 OpaqueValue "not there"
         in
         if Dict.size before == List.length old && Dict.size after == List.length new then
-            Dict.keys (Dict.union before after)
+            Dict.toList (Dict.union before after)
                 |> List.map
-                    (\key ->
-                        { path = path ++ [ key ]
-                        , before = Dict.get key before |> Maybe.withDefault missing
-                        , after = Dict.get key after |> Maybe.withDefault missing
+                    (\( key, ( name, _ ) ) ->
+                        { path = path ++ [ name ]
+                        , before = Dict.get key before |> Maybe.map Tuple.second |> Maybe.withDefault missing
+                        , after = Dict.get key after |> Maybe.map Tuple.second |> Maybe.withDefault missing
                         }
                     )
                 |> Just
@@ -622,11 +724,40 @@ entryChanges path old new =
         Nothing
 
 
+{-| A key as text, the same for the same key: the interpreter has a record's fields in another order.
+-}
+keyText : Value -> String
+keyText key =
+    let
+        all : List Value -> String
+        all items =
+            List.map keyText items |> String.join ","
+    in
+    case force key of
+        RecordValue fields ->
+            "{" ++ (List.map (\( name, field ) -> name ++ "=" ++ keyText field) fields |> List.sort |> String.join ",") ++ "}"
+
+        TupleValue items ->
+            "(" ++ all items ++ ")"
+
+        ListValue items ->
+            "[" ++ all items ++ "]"
+
+        VariantValue name args ->
+            name ++ "(" ++ all args ++ ")"
+
+        StringValue text ->
+            text
+
+        _ ->
+            preview key
+
+
 {-| Whether two lists have as many items, and few enough to compare one by one.
 -}
-sameLength : List a -> List b -> Bool
-sameLength a b =
-    List.isEmpty (List.drop 1000 a) && List.length a == List.length b
+sameLength : Int -> List a -> List b -> Bool
+sameLength most a b =
+    List.isEmpty (List.drop most a) && List.length a == List.length b
 
 
 sameLeaf : Value -> Value -> Bool
@@ -662,6 +793,13 @@ sameLeaf before after =
 
         ( OpaqueValue a, OpaqueValue b ) ->
             a == b
+
+        ( LargeDataValue _, LargeDataValue _ ) ->
+            -- Not compared, as that would read them.
+            True
+
+        ( OpaqueValue name, _ ) ->
+            name == codeDeclarations
 
         _ ->
             False

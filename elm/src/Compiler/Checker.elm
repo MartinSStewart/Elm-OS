@@ -1,4 +1,4 @@
-module Compiler.Checker exposing (FieldSite, Problem, RecordType, Result, Typed, WithTypes, check, checkWithTypes, decodeInterface, encodeInterface, fieldSites, packageName)
+module Compiler.Checker exposing (FieldSite, Problem, RecordType, Result, Typed, WithTypes, check, checkDeclarations, checkWithTypes, decodeInterface, encodeInterface, fieldSites, packageName)
 
 import Array exposing (Array)
 import Bytes.Decode
@@ -17,6 +17,7 @@ import Compiler.IR.Typed.TypeVars as Vars
 import Compiler.Lexer.Primitives as P
 import Compiler.Nitpick.Error as PatternError
 import Compiler.Nitpick.PatternMatches as PatternMatches
+import Compiler.Parse.Declaration as Declaration
 import Compiler.Parse.Error as SyntaxError
 import Compiler.Parse.Module as Parse
 import Compiler.Reporting.Doc as D
@@ -26,6 +27,7 @@ import Compiler.Reporting.Report as Report
 import Compiler.Reporting.Result as ReportingResult
 import Compiler.Type.Constrain.Erased.Module as TypeErased
 import Compiler.Type.Constrain.Typed.Module as TypeRecording
+import Compiler.Type.Declarations as Declarations
 import Compiler.Type.Error as TypeError
 import Compiler.Type.Solve as Solve
 import Compiler.Type.State.IO as IO exposing (IO)
@@ -36,6 +38,7 @@ import Data.NonEmptyList as NE
 import Data.OneOrMore as OneOrMore
 import Data.Set as EverySet
 import Dict exposing (Dict)
+import Set exposing (Set)
 
 
 type alias Problem =
@@ -56,7 +59,16 @@ type alias Result =
 
 check : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> Result
 check projectType pkg ifaces text =
-    (checkWith False projectType pkg ifaces text).result
+    (checkWith Whole projectType pkg ifaces text).result
+
+
+{-| `checkWithTypes`, but of only the top level values `names`: the others are taken to be what
+their annotations say (each needs one), and no interface is made. Much faster for a big module, when
+the others were checked before.
+-}
+checkDeclarations : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> Set Name.Name -> String -> WithTypes
+checkDeclarations projectType pkg ifaces names text =
+    checkWith (Only names) projectType pkg ifaces text
 
 
 {-| `check`, and also every record field the module names, with its record's type (see
@@ -84,7 +96,7 @@ type alias Typed =
 
 checkWithTypes : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> WithTypes
 checkWithTypes =
-    checkWith True
+    checkWith WithFieldsAndTypes
 
 
 untyped : Result -> WithTypes
@@ -92,8 +104,17 @@ untyped result =
     { result = result, fields = [], typed = Nothing }
 
 
-checkWith : Bool -> Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> WithTypes
-checkWith recording projectType pkg ifaces text =
+{-| What to check: all of the module, also for the fields and types in `WithTypes`, or those of only
+these values.
+-}
+type Work
+    = Whole
+    | WithFieldsAndTypes
+    | Only (Set Name.Name)
+
+
+checkWith : Work -> Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> WithTypes
+checkWith work projectType pkg ifaces text =
     let
         source =
             Code.toSource text
@@ -118,7 +139,7 @@ checkWith recording projectType pkg ifaces text =
                     let
                         checked : WithTypes
                         checked =
-                            checkParsed recording pkg ifaces text source problems Nothing modul
+                            checkParsed work pkg ifaces text source problems Nothing modul
 
                         result : Result
                         result =
@@ -130,10 +151,10 @@ checkWith recording projectType pkg ifaces text =
                     untyped { name = "", imports = [], problems = syntaxProblems, interface = Nothing, annotations = Dict.empty, source = Nothing }
 
         Ok modul ->
-            checkParsed recording pkg ifaces text source problems (Result.toMaybe parsed) modul
+            checkParsed work pkg ifaces text source problems (Result.toMaybe parsed) modul
 
 
-checkParsed recording pkg ifaces text source problems parsed modul =
+checkParsed work pkg ifaces text source problems parsed modul =
     let
         base =
             { name = Src.getName modul, imports = List.map Src.getImportName (srcImports modul), problems = [], interface = Nothing, annotations = Dict.empty, source = Just modul }
@@ -143,15 +164,41 @@ checkParsed recording pkg ifaces text source problems parsed modul =
             untyped { base | problems = problems (NE.map (ImportError.toReport source) (NE.Nonempty first others)) }
 
         [] ->
-            canonicalizeAndCheck recording text source problems base pkg ifaces parsed modul
+            canonicalizeAndCheck work text source problems base pkg ifaces parsed modul
 
 
-canonicalizeAndCheck recording text source problems base pkg ifaces parsed modul =
+type alias Recorded =
+    { solved : Result.Result (NE.Nonempty TypeError.Error) (Dict Name.Name (Can.Annotation Name.Name))
+    , fields : List FieldSite
+    , typed : Maybe Typed
+    }
+
+
+{-| The module as parsed, with only these values of its declarations.
+-}
+onlyParsed : Set Name.Name -> Parse.Module -> Parse.Module
+onlyParsed names module_ =
+    { module_
+        | decls =
+            List.filter
+                (\( _, declaration ) ->
+                    case declaration of
+                        Declaration.Value _ (A.At _ (Src.Value { name })) ->
+                            Set.member (A.toValue (Tuple.second name)) names
+
+                        _ ->
+                            False
+                )
+                module_.decls
+    }
+
+
+canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
     case ReportingResult.run (Canonicalize.canonicalize pkg ifaces modul) of
         Err errs ->
             untyped { base | problems = problems (NE.map (CanonicalizeError.toReport source) (OneOrMore.destruct NE.Nonempty errs)) }
 
-        Ok ((Can.Module canData) as canonical) ->
+        Ok canonical ->
             let
                 patterns =
                     case PatternMatches.check canonical of
@@ -161,37 +208,88 @@ canonicalizeAndCheck recording text source problems base pkg ifaces parsed modul
                         Err errs ->
                             problems (NE.map (PatternError.toReport source) errs)
 
-                recorded =
-                    if recording then
-                        TypeRecording.constrainRecording canonical
-                            |> IO.andThen
-                                (\( constraint, nodeIds ) ->
-                                    Solve.run constraint
-                                        |> IO.andThen
-                                            (\answer ->
-                                                IO.traverseList (readSite nodeIds.mapping) (sitesOfDecls (Array.fromList (String.lines text)) canData.decls [])
-                                                    |> IO.andThen
-                                                        (\found ->
-                                                            readTypes answer parsed canonical nodeIds.mapping
-                                                                |> IO.map (\typed -> { solved = answer, fields = List.filterMap identity found, typed = typed })
-                                                        )
-                                            )
-                                )
-                            |> IO.unsafePerformIO
+                record : { module_ : Can.Module, others : Type.Constraint -> Type.Constraint } -> Maybe Parse.Module -> Recorded
+                record { module_, others } parsedPart =
+                    let
+                        (Can.Module { decls }) =
+                            module_
+                    in
+                    TypeRecording.constrainRecording module_
+                        |> IO.andThen
+                            (\( constraint, nodeIds ) ->
+                                Solve.runShared (others constraint)
+                                    |> IO.andThen
+                                        (\answer ->
+                                            IO.traverseList (readSite nodeIds.mapping) (sitesOfDecls (Array.fromList (String.lines text)) decls [])
+                                                |> IO.andThen
+                                                    (\found ->
+                                                        readTypes answer parsedPart module_ nodeIds.mapping
+                                                            |> IO.map (\typed -> { solved = answer, fields = List.filterMap identity found, typed = typed })
+                                                    )
+                                        )
+                            )
+                        |> IO.unsafePerformIO
 
-                    else
-                        { solved = TypeErased.constrain canonical |> IO.andThen Solve.run |> IO.unsafePerformIO, fields = [], typed = Nothing }
+                recorded : Recorded
+                recorded =
+                    case work of
+                        Only names ->
+                            record (Declarations.only names canonical) (Maybe.map (onlyParsed names) parsed)
+
+                        WithFieldsAndTypes ->
+                            record { module_ = canonical, others = identity } parsed
+
+                        Whole ->
+                            { solved = TypeErased.constrain canonical |> IO.andThen Solve.runShared |> IO.unsafePerformIO, fields = [], typed = Nothing }
             in
             { result =
                 case recorded.solved of
                     Ok annotations ->
-                        { base | problems = patterns, interface = Just (I.fromModule pkg canonical annotations), annotations = annotations }
+                        { base
+                            | problems = patterns
+                            , interface =
+                                case work of
+                                    Only _ ->
+                                        Nothing
+
+                                    Whole ->
+                                        Just (I.fromModule pkg canonical annotations)
+
+                                    WithFieldsAndTypes ->
+                                        Just (I.fromModule pkg canonical annotations)
+                            , annotations = annotations
+                        }
 
                     Err errs ->
-                        { base | problems = problems (NE.map (TypeError.toReport source (Localizer.fromModule modul)) errs) ++ patterns }
+                        let
+                            allErrs =
+                                case work of
+                                    Only names ->
+                                        everyError (\name -> Set.member name names) canonical errs
+
+                                    Whole ->
+                                        everyError (\_ -> True) canonical errs
+
+                                    WithFieldsAndTypes ->
+                                        everyError (\_ -> True) canonical errs
+                        in
+                        { base | problems = problems (NE.map (TypeError.toReport source (Localizer.fromModule modul)) allErrs) ++ patterns }
             , fields = recorded.fields
             , typed = recorded.typed
             }
+
+
+{-| The type errors of a module that Solve.runShared found some in: it can miss those that are about
+the same type alias as another.
+-}
+everyError : (Name.Name -> Bool) -> Can.Module -> NE.Nonempty TypeError.Error -> NE.Nonempty TypeError.Error
+everyError wanted canonical found =
+    case Declarations.check wanted canonical of
+        Err errs ->
+            errs
+
+        Ok _ ->
+            found
 
 
 readTypes : Result.Result error answer -> Maybe Parse.Module -> Can.Module -> Array (Maybe Vars.Variable) -> IO (Maybe Typed)
@@ -307,7 +405,7 @@ isn't defined...); a type error elsewhere doesn't stop it.
 -}
 fieldSites : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> List FieldSite
 fieldSites projectType pkg ifaces text =
-    (checkWith True projectType pkg ifaces text).fields
+    (checkWith WithFieldsAndTypes projectType pkg ifaces text).fields
 
 
 {-| A field where it is in the code, and the node whose type is its record's (or, for `.name`,
