@@ -1021,8 +1021,9 @@ type alias Range =
 -}
 inverse : List Change -> List Range
 inverse changes =
-    List.sortBy .at changes
-        |> List.foldl
+    -- Not sorted by place: two changes can be at the same one, in this order.
+    changes
+        |> List.foldr
             (\made ( moved, ranges ) ->
                 let
                     from : Int
