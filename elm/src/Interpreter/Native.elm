@@ -17,6 +17,7 @@ import Json.Decode
 import Json.Encode
 import LargeData
 import SourceCode
+import Wire
 
 
 {-| Modules that may use kernel code.
@@ -1274,7 +1275,7 @@ others =
         )
     , one "Elm.Kernel.Shim.largeDataSet" (\value -> Ok (Interpreter.Types.Variant "LargeData" [ value ]))
     , ofText "Elm.Kernel.Shim.assetBytes"
-        (\key -> Interpreter.Types.Shared (Inspect.Lazy (\() -> Inspect.BytesValue (LargeData.get (LargeData.asset "Interpreter.Native.AssetBytes" Just key)))))
+        (\key -> Interpreter.Types.Shared (Inspect.Lazy (\() -> Inspect.BytesValue (LargeData.get (Wire.assetAsSaved key)))))
     , { name = "SourceCode.sourceCode"
       , arity = 0
       , run = \_ -> Ok (Interpreter.Types.Shared (Inspect.seqDict (Inspect.Show Inspect.string) (Inspect.Show Inspect.string) SourceCode.sourceCode))

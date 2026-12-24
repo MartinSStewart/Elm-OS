@@ -22,7 +22,6 @@ import NoConfusingPrefixOperator
 import NoDebug.TodoOrToString
 import NoExposingEverything
 import NoImportingEverything
-import NoKvFold
 import NoMissingTypeAnnotation
 import NoMissingTypeConstructor
 import NoMissingTypeExpose
@@ -41,7 +40,6 @@ import QualifiedImports
 import Review.Rule exposing (Rule)
 import ReviewPipelineStyles
 import ReviewPipelineStyles.Fixes
-import SafeLargeData
 import Simplify
 import SimplifyUi
 
@@ -64,7 +62,7 @@ config =
             [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/", "src/AtChat/" ]
         )
         rules
-        ++ [ onlyOwnUiIds, safeLargeData, noKvFold, noDebug ]
+        ++ [ onlyOwnUiIds, noDebug ]
 
 
 {-| Not held to the list of ignored directories, as some are apps' code (src/AtChat). Main
@@ -92,27 +90,6 @@ onlyOwnUiIds =
         ]
         |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/", "tests/" ]
         |> Review.Rule.ignoreErrorsForFiles [ "src/Main.elm" ]
-
-
-{-| Not held to the list of ignored directories either, for the same reason: only the OS's own
-modules that need the rest of LargeData are left out, by name.
--}
-safeLargeData : Rule
-safeLargeData =
-    SafeLargeData.rule
-        |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/", "src/WireGen/", "src/Assets/", "tests/" ]
-        |> Review.Rule.ignoreErrorsForFiles
-            [ "src/Wire.elm", "src/Drawing.elm", "src/HostMessage.elm", "src/AudioFile.elm", "src/Pieces.elm", "src/Persist.elm", "src/Main.elm", "src/Interpreter/Native.elm" ]
-
-
-{-| Not held to the list of ignored directories either. The ones left out turn a Kv into something
-that is read back as the same Kv, or show it as a tree.
--}
-noKvFold : Rule
-noKvFold =
-    NoKvFold.rule
-        |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/" ]
-        |> Review.Rule.ignoreErrorsForFiles [ "src/Wire.elm", "src/Pieces.elm", "src/ModelTree.elm" ]
 
 
 {-| Debug.toString shows what is in an opaque type, such as the text boxes of every app

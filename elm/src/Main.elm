@@ -136,6 +136,7 @@ import WebViewer.Picture
 import WebViewer.Types
 import Wikipedia
 import Wikipedia.Types
+import Wire
 import Workers
 import WorldMap
 import WorldMap.Api
@@ -1750,7 +1751,7 @@ step event unnoted =
                 let
                     -- Saved LargeData values wait in their files until `get` reads them again.
                     droppedMiB =
-                        LargeData.evict 0 // 1048576
+                        Wire.evict 0 // 1048576
                 in
                 ( { model
                     | memoryLow = low

@@ -275,10 +275,15 @@ placeholder options files =
 
 
 {-| Parses the files, and gives `next` the modules and the Model's, Msg's and
-config's names.
+config's names. Err if they use what they can't (`forbiddenNamesUsed`).
 -}
 withModules : Options -> Parsed -> List SourceFile -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a) -> ( Parsed, Result (List String) a )
-withModules options before files next =
+withModules options =
+    withUncheckedModules (forbiddenNamesUsed options) options
+
+
+withUncheckedModules : (List ( SourceFile, File ) -> Result (List String) ()) -> Options -> Parsed -> List SourceFile -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a) -> ( Parsed, Result (List String) a )
+withUncheckedModules checkNames options before files next =
     case parseModulesWith before "" files of
         Err problems ->
             ( before, Err problems )
@@ -289,7 +294,7 @@ withModules options before files next =
                     parsedOf "" parsed.files
             in
             -- `Ui.lazy`'s calls rewritten (Lazy.elm), and the files it changed parsed again.
-            case generatedNamesUsed options parsed.files |> Result.andThen (\() -> Lazy.rewrite (lazyTypeText parsed.modules) parsed.files) of
+            case checkNames parsed.files |> Result.andThen (\() -> Lazy.rewrite (lazyTypeText parsed.modules) parsed.files) of
                 Err problems ->
                     ( known, Err problems )
 
@@ -307,29 +312,35 @@ withModules options before files next =
                             )
 
 
-{-| Err if the code as written uses what is only for the code written here. The functions written
-for a type are in the type's module, so they see into an opaque type: with one, an app could read
-every app's text boxes from the `Ui.UiState` it is given, or make another app's `UiId` from bytes.
-So no module can name one (`w3_encode_T`), or import a module that is written here, and only the
-Model's own module, which no app can import, can have a function written with `Inspect.byWire`.
+{-| Err if the code as written uses a function it can't. An ordinary function can't look inside a
+value of an opaque type, as it doesn't know the type; these can, or make one from nothing. With one,
+an app could read every app's text boxes from the `Ui.UiState` it is given, say, or make another
+app's `UiId`. So this is the whole list, checked in every build (`make` and the device's Build and
+run); a new function that can do such a thing goes in it:
+
+  - The functions written here for a type (`w3_encode_T`), which are in the type's module, and
+    the modules written here, which use them. No module can name them.
+  - `restricted`'s, which only some modules can use.
+  - Debug, without `options.debug`.
+
+`==` is left. It only tells whether two values are the same, so an app learns nothing more with it
+unless it is given a function that makes such a value from what the app chooses.
 
 WireCodecs' functions can be called from anywhere: their types are the ones that module lists.
-Without `options.debug`, no module can use Debug either, the frozen ones included.
-
-For the rest the frozen modules (Evergreen) are left out. Their types aren't the ones the program runs with, and
-the migrations written here have variables with such names.
+The frozen modules (Evergreen) can use all but Debug. Their types aren't the ones the program runs
+with, and the migrations written here have variables with such names.
 
 -}
-generatedNamesUsed : Options -> List ( SourceFile, File ) -> Result (List String) ()
-generatedNamesUsed options files =
+forbiddenNamesUsed : Options -> List ( SourceFile, File ) -> Result (List String) ()
+forbiddenNamesUsed options files =
     let
-        modelModule : String
-        modelModule =
-            splitName options.model |> Maybe.map Tuple.first |> Maybe.withDefault ""
-
         written : List String
         written =
             [ options.entry, largeDataModule, fuzzModule ]
+
+        restrictions : List Restricted
+        restrictions =
+            restricted options
 
         problems : ( SourceFile, File ) -> List String
         problems ( sourceFile, file ) =
@@ -361,15 +372,11 @@ generatedNamesUsed options files =
 
                 used : List String
                 used =
-                    -- Looked for in the text first, as few modules have any.
-                    if String.contains "w3" sourceFile.source || String.contains "yWire" sourceFile.source then
+                    if String.contains "w3" sourceFile.source then
                         List.filterMap
-                            (\( range, ( qualifier, used_ ) ) ->
+                            (\( range, ( _, used_ ) ) ->
                                 if String.startsWith "w3_" used_ || String.startsWith "w3l_" used_ then
                                     Just (at range (used_ ++ " is written by tools/wire, for the code it writes: it would see into an opaque type"))
-
-                                else if qualifier == [ "Inspect" ] && (used_ == "byWire" || used_ == "changesByWire") && name /= modelModule then
-                                    Just (at range ("Inspect." ++ used_ ++ " can only be used in " ++ modelModule ++ ": it would see into an opaque type"))
 
                                 else
                                     Nothing
@@ -378,12 +385,47 @@ generatedNamesUsed options files =
 
                     else
                         []
+
+                ofRestricted : Restricted -> List String
+                ofRestricted one =
+                    let
+                        problem : String -> Range -> String
+                        problem used_ range =
+                            at range
+                                (used_
+                                    ++ (case one.allowedIn of
+                                            [] ->
+                                                " can't be used"
+
+                                            _ ->
+                                                " can only be used in " ++ String.join ", " one.allowedIn
+                                       )
+                                    ++ ": "
+                                    ++ one.why
+                                )
+                    in
+                    if List.member name one.allowedIn || name == one.moduleName then
+                        []
+
+                    else
+                        case one.what of
+                            WholeModule ->
+                                importsOf one.moduleName file |> List.map (Syntax.range >> problem one.moduleName)
+
+                            Names isRestricted ->
+                                namesFrom one.moduleName file
+                                    |> List.filter (\( _, used_ ) -> used_ == "(..)" || isRestricted used_)
+                                    |> List.map (\( range, used_ ) -> problem (one.moduleName ++ "." ++ used_) range)
             in
             if isFrozen name then
                 debugUsed options sourceFile file
 
-            else
+            else if String.startsWith "Generated." name || String.startsWith "Assets." name then
+                -- Written by tools/wire and tools/assets, with these functions in them.
                 imported ++ used ++ debugUsed options sourceFile file
+
+            else
+                imported ++ used ++ List.concatMap ofRestricted restrictions ++ debugUsed options sourceFile file
     in
     case List.concatMap problems files of
         [] ->
@@ -391,6 +433,123 @@ generatedNamesUsed options files =
 
         found ->
             Err found
+
+
+{-| What only some modules can use of a module.
+-}
+type alias Restricted =
+    { moduleName : String, what : RestrictedPart, allowedIn : List String, why : String }
+
+
+type RestrictedPart
+    = WholeModule
+    | Names (String -> Bool)
+
+
+{-| The packages' functions that defeat an opaque type are only used in Wire, so that this is short;
+and Wire, whose functions pass some of them on, only in the OS's own modules.
+-}
+restricted : Options -> List Restricted
+restricted options =
+    [ -- LargeData's others read or write a file by any key, or change the values every app has, though
+      -- they look like pure functions. `store` and `stored` also take the name of the value's type as
+      -- any String, so a value can be read back as one of another type. What is allowed is listed,
+      -- so a function added to LargeData isn't until it is added here.
+      { moduleName = "LargeData"
+      , what = Names (\name -> not (List.member name [ "set", "get", "decodeBytes", "slice", "width" ]))
+      , allowedIn = [ "Wire" ]
+      , why = "it could read or lose another app's data, or turn a value into one of another type"
+      }
+    , { moduleName = "Kv"
+      , what = Names (\name -> name == "foldUnordered")
+      , allowedIn = [ "Wire" ]
+      , why = "its order comes from the keys' hashes, which can change, and give away what is in an opaque type. Use a SeqDict to go through the entries"
+      }
+    , { moduleName = "Wire"
+      , what = WholeModule
+      , allowedIn = [ "Async", "AudioFile", "Drawing", "Effect", "HostMessage", "Interpreter.Native", "Main", "ModelTree", "Persist", "Pieces", "TypeCheck", "WireCodecs" ]
+      , why = "it has functions that would see into an opaque type. WireCodecs has codecs for what an app sends"
+      }
+    , -- These two pass on a Kv's order, for the code written here.
+      { moduleName = "Pieces"
+      , what = WholeModule
+      , allowedIn = [ "Effect", "Persist" ]
+      , why = "it is for the code tools/wire writes"
+      }
+    , { moduleName = "ModelTree"
+      , what = Names (\name -> name == "kv")
+      , allowedIn = []
+      , why = "it is for the code tools/wire writes"
+      }
+    , -- The function that shows what is in a type is written in their place. No app can import Main.
+      { moduleName = "Inspect"
+      , what = Names (\name -> List.member name [ "byWire", "changesByWire" ])
+      , allowedIn = [ splitName options.model |> Maybe.map Tuple.first |> Maybe.withDefault "" ]
+      , why = "it would see into an opaque type"
+      }
+    ]
+
+
+importsOf : String -> File -> List (Node Import)
+importsOf moduleName file =
+    List.filter (\import_ -> String.join "." (Syntax.value (Syntax.value import_).moduleName) == moduleName) file.imports
+
+
+{-| The names of the module's that the file uses, with where: qualified with its name or its alias,
+or exposed by the import (where the import is; `(..)` for all of them).
+-}
+namesFrom : String -> File -> List ( Range, String )
+namesFrom moduleName file =
+    let
+        imports : List Import
+        imports =
+            List.map Syntax.value (importsOf moduleName file)
+
+        qualifiers : List (List String)
+        qualifiers =
+            List.map (\import_ -> Maybe.withDefault import_.moduleName import_.moduleAlias |> Syntax.value) imports
+
+        exposed : Import -> List ( Range, String )
+        exposed import_ =
+            case Maybe.map Syntax.value import_.exposingList of
+                Just (All range) ->
+                    [ ( range, "(..)" ) ]
+
+                Just (Explicit items) ->
+                    List.filterMap
+                        (\(Node range item) ->
+                            case item of
+                                FunctionExpose name ->
+                                    Just ( range, name )
+
+                                InfixExpose _ ->
+                                    Nothing
+
+                                TypeOrAliasExpose _ ->
+                                    Nothing
+
+                                TypeExpose _ ->
+                                    Nothing
+                        )
+                        items
+
+                Nothing ->
+                    []
+    in
+    if List.isEmpty imports then
+        []
+
+    else
+        List.concatMap exposed imports
+            ++ List.filterMap
+                (\( range, ( qualifier, name ) ) ->
+                    if List.member qualifier qualifiers then
+                        Just ( range, name )
+
+                    else
+                        Nothing
+                )
+                (Source.namesIn file)
 
 
 {-| Where the module uses Debug, if this build can't have it. (Every module has Debug without
@@ -5234,8 +5393,9 @@ freezeLocal options running program =
                         |> List.map .name
                         |> Set.fromList
             in
-            -- The running build was made already, so if it uses Debug, that's fine here.
-            withModules { options | debug = True }
+            -- The running build was made already, so what it uses is fine here.
+            withUncheckedModules (\_ -> Ok ())
+                options
                 Dict.empty
                 running
                 (\_ modules modelKey _ _ ->

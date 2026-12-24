@@ -102,7 +102,6 @@ import Ui
 import UiId exposing (UiId)
 import Units
 import WebViewer.Picture
-import Wire
 import WireCodecs
 
 
@@ -548,7 +547,7 @@ send toBackend model =
             Bytes.Encode.encode
                 (Bytes.Encode.sequence
                     [ Bytes.Encode.unsignedInt8 0
-                    , Wire.encodeInt appVersion
+                    , WireCodecs.encodeInt appVersion
                     , WireCodecs.encodeAtChatToBackend toBackend
                     ]
                 )
@@ -590,7 +589,7 @@ decodeFromServer length =
             (\tag ->
                 case tag of
                     0 ->
-                        Wire.decodeInt
+                        WireCodecs.decodeInt
                             |> Bytes.Decode.andThen
                                 (\version ->
                                     -- What is left, read once the version is known to be ours.
@@ -609,7 +608,7 @@ decodeFromServer length =
 -}
 varIntLength : Int -> Int
 varIntLength n =
-    Bytes.width (Bytes.Encode.encode (Wire.encodeInt n))
+    Bytes.width (Bytes.Encode.encode (WireCodecs.encodeInt n))
 
 
 host : List Effect -> OutMsg

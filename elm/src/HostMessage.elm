@@ -707,7 +707,7 @@ largeBody =
                         Bytes.Decode.map (\body -> Just (LargeData.set body)) Postcard.decodeBytes
 
                     1 ->
-                        Bytes.Decode.map (LargeData.stored { typeName = "Bytes.Bytes", current = True } (Bytes.Decode.decode Wire.decodeBytes)) Postcard.decodeString
+                        Bytes.Decode.map Wire.storedBytes Postcard.decodeString
 
                     _ ->
                         Bytes.Decode.fail

@@ -93,7 +93,6 @@ import Dict
 import Eco.GC
 import Effect exposing (Effect)
 import HostMessage
-import LargeData
 import Pieces
 import Process
 import Set exposing (Set)
@@ -1039,7 +1038,7 @@ writeSnapshot config codecs app pending since =
         -- length, so that it is called once the Model is encoded.
         large : List String
         large =
-            LargeData.afterSnapshot before
+            Wire.afterSnapshot before
 
         ( noted, noteEffects ) =
             config.update (config.snapshotWritten (Bytes.width before + model.width + Bytes.width after)) app

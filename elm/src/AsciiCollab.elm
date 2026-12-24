@@ -92,7 +92,6 @@ import Time
 import Ui
 import UiId exposing (UiId)
 import Units
-import Wire
 import WireCodecs
 
 
@@ -473,7 +472,7 @@ send toBackend model =
             Bytes.Encode.encode
                 (Bytes.Encode.sequence
                     [ Bytes.Encode.unsignedInt8 0
-                    , Wire.encodeInt model.appVersion
+                    , WireCodecs.encodeInt model.appVersion
                     , WireCodecs.encodeToBackend toBackend
                     ]
                 )
@@ -511,7 +510,7 @@ decodeFromServer =
             (\tag ->
                 case tag of
                     0 ->
-                        Bytes.Decode.map2 ToFrontend Wire.decodeInt WireCodecs.decodeToFrontend
+                        Bytes.Decode.map2 ToFrontend WireCodecs.decodeInt WireCodecs.decodeToFrontend
 
                     4 ->
                         Bytes.Decode.map Ack (Bytes.Decode.unsignedInt32 Bytes.BE)

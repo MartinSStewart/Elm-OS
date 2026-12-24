@@ -219,7 +219,7 @@ sampleCount (AudioFile file) =
 
 
 {-| The file for the audio process. With a data disk (`onDisk`) that is the name of the file
-that has the bytes (LargeData.store writes it now, if no snapshot has yet), so the audio
+that has the bytes (Wire.storeBytes writes it now, if no snapshot has yet), so the audio
 process reads what it plays from there; without one, the bytes.
 -}
 encode : { onDisk : Bool } -> AudioFile -> Bytes.Encode.Encoder
@@ -254,8 +254,7 @@ encode { onDisk } (AudioFile file) =
 encodeLarge : Bool -> LargeData Bytes -> Bytes.Encode.Encoder
 encodeLarge onDisk large =
     if onDisk then
-        -- Format 0 is a file that every version reads the same way, as the host's.
-        Postcard.variant 1 [ Postcard.string (LargeData.store bytesType 0 (\bytes -> Bytes.Encode.encode (Wire.encodeBytes bytes)) Wire.decodeBytes large) ]
+        Postcard.variant 1 [ Postcard.string (Wire.storeBytes large) ]
 
     else
         Postcard.variant 0 [ Postcard.bytes (LargeData.get large) ]
@@ -267,7 +266,7 @@ decodeLarge =
         |> Bytes.Decode.andThen
             (\tag ->
                 if tag == 1 then
-                    Bytes.Decode.map (LargeData.stored { typeName = bytesType, current = True } (Bytes.Decode.decode Wire.decodeBytes)) Postcard.decodeString
+                    Bytes.Decode.map Wire.storedBytes Postcard.decodeString
 
                 else
                     Bytes.Decode.map (\bytes -> Just (LargeData.set bytes)) Postcard.decodeBytes
@@ -303,13 +302,6 @@ decode =
                             decodeLarge
                 )
         )
-
-
-{-| The name tools/wire has for Bytes (as in HostMessage.elm).
--}
-bytesType : String
-bytesType =
-    "Bytes.Bytes"
 
 
 

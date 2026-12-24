@@ -53,6 +53,7 @@ import Kv exposing (Kv)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Set exposing (Set)
+import Wire
 
 
 {-| How big pieces are, in bytes.
@@ -335,7 +336,7 @@ seqDict encodeLength key value =
 -}
 kv : (Int -> Bytes.Encode.Encoder) -> Splitter k -> Splitter v -> Splitter (Kv k v)
 kv encodeLength key value =
-    items encodeLength (\entries -> Array.fromList (Kv.foldUnordered (\k v rest -> ( k, v ) :: rest) [] entries)) (tuple2 key value)
+    items encodeLength (\entries -> Array.fromList (Wire.kvEntries entries)) (tuple2 key value)
 
 
 
