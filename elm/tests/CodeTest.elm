@@ -1022,7 +1022,17 @@ checkingOut =
                 effects
     in
     Test.describe "Going to a commit"
-        [ Test.test "the changes go in a stash, and the modules are the commit's"
+        [ Test.test "no build is said to have failed once its note is closed"
+            (\_ ->
+                let
+                    view : Code.Model -> Ui.Element UiId
+                    view model =
+                        Code.view Ui.noLazyCache (Replay.tabs Replay.init) (Coord.xy 1920 1035) (CodeEditor.withText "") "" "" "" Nothing False TypeCheck.emptyCache model
+                in
+                view { checkedOut | showErrors = False }
+                    |> Expect.equal (view { checkedOut | showErrors = False, build = Nothing })
+            )
+        , Test.test "the changes go in a stash, and the modules are the commit's"
             (\_ ->
                 ( List.map (\stash -> SeqDict.keys stash.saved) checkedOut.stashes, SeqDict.keys checkedOut.saved, checkedOut.head.commit )
                     |> Expect.equal ( [ [ "Ui" ] ], [], String.repeat 40 "a" )

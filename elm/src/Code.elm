@@ -2680,6 +2680,24 @@ goingBack =
     "Going back to the deployed build"
 
 
+{-| `checkoutCommit` and `applyStashOn` say what they did where a build's errors show, as a
+`BuildFailed` with one of these steps. No build failed, so only that text is shown (`isNote`).
+-}
+goingToCommit : String
+goingToCommit =
+    "Going to a commit"
+
+
+applyingStash : String
+applyingStash =
+    "Applying a stash"
+
+
+isNote : String -> Bool
+isNote step =
+    step == goingToCommit || step == applyingStash
+
+
 {-| Makes the texts of the modules again, which aren't saved with the Model (Code.Module.restored).
 -}
 restored : Model -> Model
@@ -2970,7 +2988,7 @@ checkoutCommit sha files uiState model =
             , showErrors = True
             , build =
                 Just
-                    (Code.Types.BuildFailed "Going to a commit"
+                    (Code.Types.BuildFailed goingToCommit
                         ("The Code app is at commit "
                             ++ String.left 7 sha
                             ++ " now, exactly as it was committed."
@@ -3058,7 +3076,7 @@ applyStash id uiState model =
 
                         else
                             Just
-                                (Code.Types.BuildFailed "Applying a stash"
+                                (Code.Types.BuildFailed applyingStash
                                     ("The stash clashed with changes made since in "
                                         ++ String.fromInt conflicts
                                         ++ (if conflicts == 1 then
@@ -5075,7 +5093,10 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                         [ segment Color.textColor ("   Building: " ++ step ++ "...") ]
 
                 Just (Code.Types.BuildFailed step _) ->
-                    if step == goingBack then
+                    if isNote step then
+                        []
+
+                    else if step == goingBack then
                         [ segment Color.errorColor "   Couldn't go back to the deployed build" ]
 
                     else
@@ -5231,7 +5252,11 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
         errors =
             case model.build of
                 Just (Code.Types.BuildFailed step output) ->
-                    "The build stopped at: " ++ step ++ "\n\n" ++ output
+                    if isNote step then
+                        output
+
+                    else
+                        "The build stopped at: " ++ step ++ "\n\n" ++ output
 
                 _ ->
                     ""
