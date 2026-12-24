@@ -10,6 +10,7 @@ import ClipMp4
 import Duration
 import Expect
 import LargeData
+import SoundOgg
 import Test exposing (Test)
 import Time
 import ToneMp3
@@ -43,6 +44,40 @@ suite =
                 AudioFile.fromBytes (LargeData.set (Bytes.Encode.encode (Bytes.Encode.string (String.repeat 500 "Not a song. "))))
                     |> Result.map AudioFile.duration
                     |> Expect.err
+            )
+        , Test.test "an Ogg file is as long as it says, and has its names"
+            (\_ ->
+                AudioFile.fromBytes (LargeData.set SoundOgg.tone)
+                    |> Result.map (\file -> ( Duration.inMilliseconds (AudioFile.duration file), AudioFile.tags file ))
+                    |> Expect.equal (Ok ( 1000, { title = "Tone", artist = "Tester" } ))
+            )
+        , Test.test "an Ogg file plays with the samples ffmpeg decodes it to"
+            (\_ ->
+                AudioFile.fromBytes (LargeData.set SoundOgg.tone)
+                    |> Result.map (\file -> play 0 8000 file |> pick [ 0, 1, 10, 1000, 4001, 7990 ])
+                    |> expectNear [ 601, 3130, -2730, -17, 262, 2467 ]
+            )
+        , Test.test "an Ogg file with two channels and blocks of both sizes does too"
+            (\_ ->
+                AudioFile.fromBytes (LargeData.set SoundOgg.clicks)
+                    |> Result.map (\file -> playAt 44100 0 13230 file |> pick [ 0, 1, 100, 5513, 5530, 5600, 9000, 11050, 13000 ])
+                    |> expectNear [ 4930, -6856, -3970, 21277, 5714, 841, 6624, -2129, 8135 ]
+            )
+        , Test.test "an Ogg file started from the middle has the same samples as when it got there from the start"
+            (\_ ->
+                let
+                    clicks : Result String AudioFile
+                    clicks =
+                        AudioFile.fromBytes (LargeData.set SoundOgg.clicks)
+                in
+                Result.map (playAt 44100 200 100) clicks
+                    |> Expect.equal (Result.map (\file -> playAt 44100 0 13230 file |> List.drop 8820 |> List.take 100) clicks)
+            )
+        , Test.test "an Ogg file cut short plays up to there"
+            (\_ ->
+                AudioFile.fromBytes (LargeData.set (firstBytes 5000 SoundOgg.clicks))
+                    |> Result.map (\file -> Duration.inMilliseconds (AudioFile.duration file) < 300)
+                    |> Expect.equal (Ok True)
             )
         , Test.test "the AAC sound of an MP4 file plays with the samples ffmpeg decodes it to"
             (\_ ->

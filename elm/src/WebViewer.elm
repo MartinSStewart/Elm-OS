@@ -41,7 +41,7 @@ sends. Pictures are PNG, JPEG and WebP (Png.elm, Jpeg.elm, WebP.elm), fetched on
 address once, however often the page shows it), decoded in a worker process
 (Workers.elm), as that takes a while, and kept as LargeData.
 
-A link to an MP3 or M4A file gets a player (one to a video opens in the Media viewer): the file stays on the disk, and the audio process
+A link to an MP3, M4A or Ogg file gets a player (one to a video opens in the Media viewer): the file stays on the disk, and the audio process
 decodes it as it plays (AudioFile.elm).
 
 -}

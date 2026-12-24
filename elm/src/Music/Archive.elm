@@ -1,7 +1,7 @@
 module Music.Archive exposing (Album, Track, albumUrl, decodeSearch, decodeTracks, fileName, licenceName, searchUrl)
 
 {-| Music from the Internet Archive's netlabels collection, whose labels publish under
-Creative Commons licences: searching it, and listing an album's MP3s.
+Creative Commons licences: searching it, and listing an album's songs.
 <https://archive.org/developers/md-read.html>
 -}
 
@@ -117,36 +117,39 @@ decodeFile =
         (text "size" |> Json.Decode.map (\size -> String.toInt size |> Maybe.withDefault 0))
 
 
-{-| The MP3s of an album that are small enough to download, one for each song: an album
-often has a song at several bit rates, and the biggest that fits is taken.
+{-| The songs of an album that are small enough to download. An album often has a song at
+several bit rates, as MP3s and Ogg files, and the biggest that fits is taken. The archive makes the Ogg
+files itself, and only the one a song was made from has its names.
 -}
 decodeTracks : Album -> Json.Decode.Decoder (List Track)
 decodeTracks album =
     Json.Decode.field "files" (Json.Decode.list decodeFile)
         |> Json.Decode.map
             (\files ->
-                List.filter (\file -> String.endsWith ".mp3" (String.toLower file.name) && file.size <= maxSize) files
-                    |> List.foldl
-                        (\file songs ->
-                            Dict.update (songKey file.name)
-                                (\existing ->
-                                    case existing of
-                                        Just other ->
-                                            if other.size >= file.size then
-                                                Just other
-
-                                            else
-                                                Just file
-
-                                        Nothing ->
-                                            Just file
-                                )
-                                songs
-                        )
-                        Dict.empty
+                List.filter (\file -> List.any (\ending -> String.endsWith ending (String.toLower file.name)) [ ".mp3", ".ogg" ]) files
+                    |> List.foldl (\file songs -> Dict.update (songKey file.name) (\others -> Just (file :: Maybe.withDefault [] others)) songs) Dict.empty
                     |> Dict.values
-                    |> List.map (toTrack album)
+                    |> List.filterMap
+                        (\versions ->
+                            List.filter (\file -> file.size <= maxSize) versions
+                                |> List.sortBy .size
+                                |> List.reverse
+                                |> List.head
+                                |> Maybe.map
+                                    (\file ->
+                                        toTrack album
+                                            { file
+                                                | title = firstNonEmpty (file.title :: List.map .title versions)
+                                                , artist = firstNonEmpty (file.artist :: List.map .artist versions)
+                                            }
+                                    )
+                        )
             )
+
+
+firstNonEmpty : List String -> String
+firstNonEmpty strings =
+    List.filter (\string -> string /= "") strings |> List.head |> Maybe.withDefault ""
 
 
 {-| A file's name without what tells its bit rates apart, as in "song\_64kb.mp3".

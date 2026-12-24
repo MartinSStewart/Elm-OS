@@ -39,7 +39,9 @@ import FlatArray exposing (FlatArray)
 import LargeData exposing (LargeData)
 import Mp3
 import Mp4
+import Ogg
 import Postcard
+import Vorbis
 import Wire
 
 
@@ -56,6 +58,7 @@ type AudioFile
 type Format
     = Mp3Format Mp3.Info
     | AacFormat AacTrack
+    | OggFormat Vorbis.Info
 
 
 {-| The AAC sound of an MP4 file.
@@ -72,7 +75,7 @@ type alias AacTrack =
 
 
 {-| Whether some bytes start as a sound file does: with an ID3 tag (the song's name and so on)
-or an MP3 frame, or as an MP4 file, which can have only a video too. Text and pictures don't. `fromBytes` is the
+or an MP3 frame, or as an Ogg file, or an MP4 one, which can have only a video too. Text and pictures don't. `fromBytes` is the
 real check.
 -}
 isSoundFile : LargeData Bytes -> Bool
@@ -86,14 +89,14 @@ isSoundFile bytes =
             second >= 0xE0 && modBy 32 second // 8 /= 1 && modBy 8 second // 2 == 1
 
         _ ->
-            Mp4.isMp4 bytes
+            Mp4.isMp4 bytes || Ogg.isOgg (read bytes)
 
 
 {-| What the names of the files that `fromBytes` reads end with, in small letters.
 -}
 fileEndings : List String
 fileEndings =
-    [ ".mp3", ".m4a" ]
+    [ ".mp3", ".m4a", ".ogg", ".oga" ]
 
 
 {-| A sound file's name without its ending; any other name as it is.
@@ -108,7 +111,7 @@ withoutEnding name =
             name
 
 
-{-| Checks a sound file: an MP3, or an MP4 (`.m4a`, `.mp4`) with AAC sound. This goes through all of it, without decoding it,
+{-| Checks a sound file: an MP3, an MP4 (`.m4a`, `.mp4`) with AAC sound, or an Ogg file with Vorbis sound. This goes through all of it, without decoding it,
 which takes some milliseconds for a song. The error says what is wrong with it, as in "it isn't an MP3
 file".
 -}
@@ -118,6 +121,10 @@ fromBytes bytes =
         Mp4.tracks bytes
             |> Result.andThen (\tracks -> tracks.audio |> Maybe.withDefault (Err "it has no sound"))
             |> Result.andThen (fromTrack bytes)
+
+    else if Ogg.isOgg (read bytes) then
+        Vorbis.info (read bytes)
+            |> Result.map (\info -> AudioFile { id = contentId bytes, bytes = bytes, format = OggFormat info })
 
     else
         Mp3.info (read bytes)
@@ -165,7 +172,7 @@ fromTrack bytes track =
             )
 
 
-read : LargeData Bytes -> Mp3.Read
+read : LargeData Bytes -> Int -> Int -> Bytes
 read bytes from to =
     LargeData.slice from to bytes
 
@@ -193,6 +200,9 @@ tags (AudioFile file) =
 
         AacFormat _ ->
             { title = "", artist = "" }
+
+        OggFormat info ->
+            Vorbis.tags (read file.bytes) info
 
 
 {-| A number worked out from the file's length and 64 parts of it, evenly spread, by which the
@@ -230,6 +240,9 @@ sampleRate (AudioFile file) =
         AacFormat track ->
             track.info.sampleRate
 
+        OggFormat info ->
+            info.sampleRate
+
 
 channels : AudioFile -> Int
 channels (AudioFile file) =
@@ -239,6 +252,9 @@ channels (AudioFile file) =
 
         AacFormat track ->
             track.info.channels
+
+        OggFormat info ->
+            info.channels
 
 
 {-| How many samples each channel has.
@@ -251,6 +267,9 @@ sampleCount (AudioFile file) =
 
         AacFormat track ->
             track.samples
+
+        OggFormat info ->
+            info.samples
 
 
 
@@ -286,6 +305,16 @@ encode { onDisk } (AudioFile file) =
                     , Postcard.unsigned track.samples
                     , Postcard.unsigned track.frames
                     , encodeLarge onDisk track.table
+                    ]
+
+            OggFormat info ->
+                Postcard.variant 2
+                    [ Postcard.unsigned info.sampleRate
+                    , Postcard.unsigned info.channels
+                    , Postcard.unsigned info.stream
+                    , Postcard.unsigned info.skip
+                    , Postcard.unsigned info.samples
+                    , Postcard.list (\point -> Bytes.Encode.sequence [ Postcard.unsigned point.page, Postcard.unsigned point.samples ]) info.points
                     ]
         ]
 
@@ -331,6 +360,14 @@ decode =
                             Postcard.decodeUnsigned
                             (Postcard.decodeTuple Postcard.decodeUnsigned (Postcard.decodeList Postcard.decodeUnsigned))
 
+                    else if tag == 2 then
+                        Bytes.Decode.map5 (\rate channelCount stream skip ( samples, points ) -> Just (OggFormat (Vorbis.Info rate channelCount stream skip samples points)))
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            (Postcard.decodeTuple Postcard.decodeUnsigned (Postcard.decodeList (Bytes.Decode.map2 Vorbis.Point Postcard.decodeUnsigned Postcard.decodeUnsigned)))
+
                     else
                         Bytes.Decode.map5
                             (\info skip samples frames table -> Maybe.map (\found -> AacFormat { info = info, skip = skip, samples = samples, frames = frames, table = found }) table)
@@ -351,6 +388,7 @@ type Decoder
     = Mp3Decoder Mp3.Decoder
       -- The frame it decodes next, and what the one before left for it.
     | AacDecoder Int Aac.State
+    | OggDecoder Vorbis.Decoder
 
 
 {-| The block a sample is in, and where in it.
@@ -369,6 +407,14 @@ blockAt sample (AudioFile file) =
         AacFormat track ->
             { block = (sample + track.skip) // Aac.samplesPerFrame, index = modBy Aac.samplesPerFrame (sample + track.skip) }
 
+        OggFormat info ->
+            let
+                size : Int
+                size =
+                    Vorbis.samplesPerBlock info.sampleRate
+            in
+            { block = (sample + info.skip) // size, index = modBy size (sample + info.skip) }
+
 
 {-| A decoder whose next block is this one.
 -}
@@ -385,6 +431,9 @@ decoderAt block (AudioFile file) =
 
             else
                 AacDecoder block (Aac.decodeFrame track.info (block - 1) (aacFrame file.bytes track (block - 1)) Aac.silent |> Tuple.second)
+
+        OggFormat info ->
+            OggDecoder (Vorbis.startAt (read file.bytes) info block)
 
 
 aacFrame : LargeData Bytes -> AacTrack -> Int -> Bytes
@@ -411,6 +460,9 @@ nextBlock (AudioFile file) decoder =
                 AacDecoder _ _ ->
                     Nothing
 
+                OggDecoder _ ->
+                    Nothing
+
         AacFormat track ->
             case decoder of
                 AacDecoder index state ->
@@ -423,4 +475,18 @@ nextBlock (AudioFile file) decoder =
                             |> Just
 
                 Mp3Decoder _ ->
+                    Nothing
+
+                OggDecoder _ ->
+                    Nothing
+
+        OggFormat info ->
+            case decoder of
+                OggDecoder ogg ->
+                    Vorbis.next (read file.bytes) info ogg |> Maybe.map (Tuple.mapSecond OggDecoder)
+
+                Mp3Decoder _ ->
+                    Nothing
+
+                AacDecoder _ _ ->
                     Nothing

@@ -531,7 +531,7 @@ gotHttpRequest now requestId result model =
                                     , loading = Nothing
                                     , error =
                                         if List.isEmpty tracks then
-                                            "This album has no MP3 under 16 MB."
+                                            "This album has no song under 16 MB."
 
                                         else
                                             ""
