@@ -10,6 +10,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Hex
+import OneOrGreater
 import Sha256
 
 
@@ -63,20 +64,11 @@ short id =
 toText : String -> String
 toText id =
     base32 0 0 (hexToList id) []
-        |> chunks 13
+        |> OneOrGreater.chunksOf (OneOrGreater.atLeastOne 13)
         |> List.concatMap (\chunk -> chunk ++ [ checkDigit chunk ])
-        |> chunks 7
+        |> OneOrGreater.chunksOf (OneOrGreater.atLeastOne 7)
         |> List.map (\chunk -> String.fromList (List.map letter chunk))
         |> String.join "-"
-
-
-chunks : Int -> List a -> List (List a)
-chunks size list =
-    if List.isEmpty list then
-        []
-
-    else
-        List.take size list :: chunks size (List.drop size list)
 
 
 {-| The bytes as numbers of 5 bits, the last filled out with zeros. `bits` holds the `count` bits

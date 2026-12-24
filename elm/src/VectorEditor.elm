@@ -56,6 +56,7 @@ import Keyboard
 import LargeData
 import Layout
 import Nonempty exposing (Nonempty(..))
+import OneOrGreater
 import Quantity
 import Sprite
 import TextInput
@@ -1410,7 +1411,7 @@ sidebar windowSize usages pictures model =
         colorRows =
             Color.paintPalette
                 |> List.indexedMap colorButton
-                |> chunksOf 7
+                |> OneOrGreater.chunksOf (OneOrGreater.atLeastOne 7)
                 |> List.map (Ui.row 4)
     in
     Ui.left
@@ -1603,15 +1604,6 @@ tiled windowSize model =
                     )
                     (List.range 0 (rows - 1))
         }
-
-
-chunksOf : Int -> List a -> List (List a)
-chunksOf n list =
-    if List.isEmpty list then
-        []
-
-    else
-        List.take n list :: chunksOf n (List.drop n list)
 
 
 canvasView : Coord Units.UiPixels -> Model -> Ui.Element UiId

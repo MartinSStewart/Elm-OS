@@ -67,6 +67,7 @@ import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
+import OneOrGreater
 import Paint.ColorSpace
 import Paint.Types
 import Set exposing (Set)
@@ -1890,13 +1891,6 @@ sidebar usages model =
     let
         row3 =
             List.range 0 2 |> List.map (colorSlider model)
-
-        chunksOf n list =
-            if List.isEmpty list then
-                []
-
-            else
-                List.take n list :: chunksOf n (List.drop n list)
     in
     Ui.left (Units.ui sidebarWidth)
         (Ui.column gap
@@ -1910,7 +1904,7 @@ sidebar usages model =
              ]
                 ++ row3
                 ++ List.map (Ui.row 4)
-                    (chunksOf 8 (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
+                    (OneOrGreater.chunksOf (OneOrGreater.atLeastOne 8) (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
                 ++ [ Ui.row
                         4
                         (List.map (toolButton model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ]

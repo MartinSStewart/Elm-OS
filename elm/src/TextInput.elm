@@ -674,7 +674,7 @@ wordAt text index =
 
         wordEndFrom : Int -> Int
         wordEndFrom i =
-            if isWordAt i then
+            if i < String.length text && isWordAt i then
                 wordEndFrom (i + 1)
 
             else
