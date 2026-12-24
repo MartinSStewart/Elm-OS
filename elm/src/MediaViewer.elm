@@ -5,6 +5,7 @@ module MediaViewer exposing
     , audio
     , dragged
     , init
+    , isPlayingAt
     , itemAdded
     , itemRemoved
     , keepInSight
@@ -996,6 +997,13 @@ onFrame now items model =
 
         Nothing ->
             model
+
+
+{-| Whether this is where a recording or video plays now.
+-}
+isPlayingAt : MediaViewer.Types.UiId -> Model -> Bool
+isPlayingAt id model =
+    id == MediaViewer.Types.ImageArea && model.playingSince /= Nothing
 
 
 {-| The recording or video goes to this level (0 to 1) of it, and goes on playing if it was.

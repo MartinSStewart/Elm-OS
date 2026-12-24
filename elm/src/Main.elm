@@ -5542,6 +5542,26 @@ cursorColor model =
         Color.white
 
 
+{-| How long the cursor stays over a video that plays after it moved: as long as YouTube's controls.
+-}
+cursorShownFor : Duration
+cursorShownFor =
+    Duration.seconds 2
+
+
+isVideoPlayingAt : UiId -> Model -> Bool
+isVideoPlayingAt uiId model =
+    case uiId of
+        UiId.YouTube id ->
+            YouTube.isPlayingAt id model.youTube
+
+        UiId.MediaViewer id ->
+            MediaViewer.isPlayingAt id model.mediaViewer
+
+        _ ->
+            False
+
+
 {-| The mouse cursor's shape: a crosshair while picking what to screenshot, otherwise
 whatever the UI under the mouse asks for (`Ui.cursorAt`). `uis` is each display's UI, as
 `draw` built them.
@@ -5576,8 +5596,18 @@ cursorShape model uis =
                         ( UiId.AsciiCollab AsciiCollab.Types.GridArea, _ ) :: _ ->
                             AsciiCollab.mouseCursor (appUiSize UiId.AsciiCollabApp model) model.asciiCollab
 
-                        _ ->
-                            Ui.cursorAt model.uiState mouse ui
+                        ( id, _ ) :: _ ->
+                            if
+                                isVideoPlayingAt id model
+                                    && (model.uiState.mouseStill.seconds |> Quantity.greaterThanOrEqualTo cursorShownFor)
+                            then
+                                Cursor.Hidden
+
+                            else
+                                Ui.cursorAt model.uiState mouse ui
+
+                        [] ->
+                            Cursor.Arrow
 
                 [] ->
                     Cursor.Arrow

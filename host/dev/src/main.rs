@@ -876,7 +876,12 @@ impl Runner {
             }
         }
         let hot = (picture.hot[0] as u16, picture.hot[1] as u16);
-        if w == 0 || h == 0 {
+        // An empty picture is no cursor.
+        let is_visible = w > 0 && h > 0;
+        for screen in &self.screens {
+            screen.window.set_cursor_visible(is_visible);
+        }
+        if !is_visible {
             return;
         }
         match CustomCursor::from_rgba(bytes, w as u16, h as u16, hot.0, hot.1) {

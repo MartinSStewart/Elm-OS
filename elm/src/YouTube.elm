@@ -14,6 +14,7 @@ module YouTube exposing
     , gotHttpRequest
     , gotPicture
     , init
+    , isPlayingAt
     , onAppClose
     , onAppOpen
     , onClick
@@ -932,6 +933,13 @@ fetchSubtitles model =
 onFrame : Time.Posix -> Model -> ( Model, List Effect )
 onFrame now model =
     changePlayer (YouTube.Player.onFrame now) (Just now) model
+
+
+{-| Whether this is where a video plays now.
+-}
+isPlayingAt : YouTube.Types.UiId -> Model -> Bool
+isPlayingAt id model =
+    id == YouTube.Types.Picture && (Maybe.map YouTube.Player.isPlaying model.player |> Maybe.withDefault False)
 
 
 {-| For Main.videoFiles.
