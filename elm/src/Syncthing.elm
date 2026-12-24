@@ -55,6 +55,7 @@ isn't worked out again here.
 -}
 
 import App
+import AudioFile
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color
@@ -263,7 +264,7 @@ kindOf path =
     if String.startsWith "." (fileName path) then
         Nothing
 
-    else if is [ ".mp3", ".m4a" ] then
+    else if is AudioFile.fileEndings then
         Just Song
 
     else if is [ ".mp4", ".m4v", ".mov" ] then

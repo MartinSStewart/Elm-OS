@@ -5,6 +5,7 @@ Creative Commons licences: searching it, and listing an album's MP3s.
 <https://archive.org/developers/md-read.html>
 -}
 
+import AudioFile
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
@@ -190,7 +191,7 @@ toTrack album file =
     }
 
 
-{-| The last part of an address or a path, without ".mp3".
+{-| The last part of an address or a path, without the ".mp3" or so of a sound file.
 -}
 fileName : String -> String
 fileName url =
@@ -202,16 +203,8 @@ fileName url =
         name : String
         name =
             String.split "/" path |> List.reverse |> List.head |> Maybe.withDefault url
-
-        decoded : String
-        decoded =
-            String.replace "%20" " " name
     in
-    if String.endsWith ".mp3" (String.toLower decoded) then
-        String.dropRight 4 decoded
-
-    else
-        decoded
+    AudioFile.withoutEnding (String.replace "%20" " " name)
 
 
 {-| "<http://creativecommons.org/licenses/by-nc-sa/4.0/>" is "CC BY-NC-SA 4.0".

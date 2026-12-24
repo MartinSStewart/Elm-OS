@@ -641,7 +641,7 @@ gotPage count url result =
                         )
 
                     Nothing ->
-                        ( Failed { url = url, error = "The page isn't text, a picture or an MP3 file (" ++ String.fromInt data.status ++ ")." }
+                        ( Failed { url = url, error = "The page isn't text, a picture or a sound file (" ++ String.fromInt data.status ++ ")." }
                         , []
                         )
 

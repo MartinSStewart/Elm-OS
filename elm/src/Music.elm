@@ -24,7 +24,7 @@ module Music exposing
     , windowSizes
     )
 
-{-| The Music app: a library of MP3s, which it plays one after another, and songs to add to
+{-| The Music app: a library of songs (AudioFile.elm has the kinds of files), which it plays one after another, and songs to add to
 it from the Internet Archive (Music/Archive.elm) or from an address.
 
 A song's bytes are LargeData, so the library is on the disk and not in memory. While a song
@@ -560,13 +560,22 @@ gotHttpRequest now requestId result model =
                                 rebased : Model
                                 rebased =
                                     rebase now rest
+
+                                names : AudioFile.Tags
+                                names =
+                                    -- One from an album has the names the album was listed with.
+                                    if String.isEmpty item.artist then
+                                        orElse { title = item.title, artist = "" } (AudioFile.tags file)
+
+                                    else
+                                        { title = item.title, artist = item.artist }
                             in
                             { rebased
                                 | songs =
                                     List.sortBy .id
                                         ({ id = item.number
-                                         , title = item.title
-                                         , artist = item.artist
+                                         , title = names.title
+                                         , artist = names.artist
                                          , licence = item.licence
                                          , url = item.url
                                          , file = file
@@ -595,19 +604,39 @@ addFile now { url, name } bytes model =
                     rest =
                         rebase now (removeFile now url model)
 
-                    ( artist, title ) =
+                    fromName : AudioFile.Tags
+                    fromName =
                         case String.split " - " (withoutExtension name) of
                             by :: first :: others ->
-                                ( by, String.join " - " (first :: others) )
+                                { title = String.join " - " (first :: others), artist = by }
 
                             _ ->
-                                ( "", withoutExtension name )
+                                { title = withoutExtension name, artist = "" }
+
+                    names : AudioFile.Tags
+                    names =
+                        orElse fromName (AudioFile.tags file)
                 in
                 { rest
-                    | songs = rest.songs ++ [ { id = rest.requests + 1, title = title, artist = artist, licence = "", url = url, file = file } ]
+                    | songs = rest.songs ++ [ { id = rest.requests + 1, title = names.title, artist = names.artist, licence = "", url = url, file = file } ]
                     , requests = rest.requests + 1
                 }
             )
+
+
+{-| A song's names, from its file. Without a title there the others are used for both, as
+the artist alone may not go with them.
+-}
+orElse : AudioFile.Tags -> AudioFile.Tags -> AudioFile.Tags
+orElse others tags =
+    if String.isEmpty tags.title then
+        others
+
+    else if String.isEmpty tags.artist then
+        { title = tags.title, artist = others.artist }
+
+    else
+        tags
 
 
 withoutExtension : String -> String
@@ -1054,7 +1083,7 @@ libraryView now model =
             Ui.row
                 gap
                 [ Ui.textInput { id = addressInputId, style = textInputStyle, isValid = True }
-                , button Music.Types.AddButton "Add MP3"
+                , button Music.Types.AddButton "Add song"
                 ]
          ]
             ++ errorView model
@@ -1065,7 +1094,7 @@ libraryView now model =
                     (Ui.column2
                         2
                         (if List.isEmpty model.songs then
-                            [ dimText "No songs yet. Find music, or type an MP3's address above (up to 16 MB)." ]
+                            [ dimText "No songs yet. Find music, or type a sound file's address above (up to 16 MB)." ]
 
                          else
                             List.map (songRow found model.removing) model.songs

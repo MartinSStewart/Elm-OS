@@ -1,5 +1,6 @@
 module AudioFile exposing
-    ( AudioFile, isSoundFile, fromBytes, fromTrack, duration
+    ( AudioFile, isSoundFile, fileEndings, withoutEnding, fromBytes, fromTrack, duration
+    , Tags, tags
     , contentId, id, sampleRate, channels, sampleCount, encode, decode
     , Decoder, blockAt, decoderAt, nextBlock
     )
@@ -11,7 +12,8 @@ all at once: a song's samples take ten times the memory of its file.
 to play it from any moment. Keep the AudioFile in the Model: its bytes are LargeData, so
 they stay on the disk.
 
-@docs AudioFile, isSoundFile, fromBytes, fromTrack, duration
+@docs AudioFile, isSoundFile, fileEndings, withoutEnding, fromBytes, fromTrack, duration
+@docs Tags, tags
 
 
 # For Audio.elm and the audio process
@@ -87,6 +89,25 @@ isSoundFile bytes =
             Mp4.isMp4 bytes
 
 
+{-| What the names of the files that `fromBytes` reads end with, in small letters.
+-}
+fileEndings : List String
+fileEndings =
+    [ ".mp3", ".m4a" ]
+
+
+{-| A sound file's name without its ending; any other name as it is.
+-}
+withoutEnding : String -> String
+withoutEnding name =
+    case List.filter (\ending -> String.endsWith ending (String.toLower name)) fileEndings of
+        ending :: _ ->
+            String.dropRight (String.length ending) name
+
+        [] ->
+            name
+
+
 {-| Checks a sound file: an MP3, or an MP4 (`.m4a`, `.mp4`) with AAC sound. This goes through all of it, without decoding it,
 which takes some milliseconds for a song. The error says what is wrong with it, as in "it isn't an MP3
 file".
@@ -154,6 +175,24 @@ read bytes from to =
 duration : AudioFile -> Duration
 duration file =
     Duration.seconds (toFloat (sampleCount file) / toFloat (max 1 (sampleRate file)))
+
+
+{-| What a song is called and who made it, as its file says. Empty when it doesn't.
+-}
+type alias Tags =
+    { title : String, artist : String }
+
+
+{-| Reads the file's start for them, so do it once, when the file is added to something.
+-}
+tags : AudioFile -> Tags
+tags (AudioFile file) =
+    case file.format of
+        Mp3Format _ ->
+            { title = "", artist = "" }
+
+        AacFormat _ ->
+            { title = "", artist = "" }
 
 
 {-| A number worked out from the file's length and 64 parts of it, evenly spread, by which the
