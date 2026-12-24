@@ -91,6 +91,12 @@ fn run(req: &Request) -> Result<(u16, Body, u64), Failure> {
     Ok((status, stored(body), len))
 }
 
+/// An address as the log shows it: without its query, which can be over a thousand letters long
+/// (YouTube's), or hold a key.
+fn logged(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
 pub fn request(req: Request) {
     elm::http_started(&req.id);
     std::thread::Builder::new()
@@ -102,7 +108,7 @@ pub fn request(req: Request) {
                         "http",
                         "{} {} -> {} ({} bytes)",
                         req.method,
-                        req.url,
+                        logged(&req.url),
                         status,
                         len
                     );
@@ -114,7 +120,7 @@ pub fn request(req: Request) {
                         Failure::Timeout => (HttpFailure::Timeout, "the server took too long".to_owned()),
                         Failure::Network(m) => (HttpFailure::Network, m),
                     };
-                    log!("http", "{} {} failed: {:?} {}", req.method, req.url, error, message);
+                    log!("http", "{} {} failed: {:?} {}", req.method, logged(&req.url), error, message);
                     ToElm::HttpError { id: req.id.clone(), error, message }
                 }
             };
@@ -229,6 +235,12 @@ fn wire_length(len: usize) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn logged_addresses() {
+        assert_eq!(super::logged("https://a.example/b/c?key=1&d=2#e"), "https://a.example/b/c");
+        assert_eq!(super::logged("https://a.example/b"), "https://a.example/b");
+    }
+
     /// A long body's file is the one `store` would write.
     #[test]
     fn long_bodies() {

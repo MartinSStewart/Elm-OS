@@ -311,6 +311,7 @@ impl Host {
             log!("host", "no display; input only");
             self.hw_cursor = false;
         }
+        sys::hide_console_text(!matches!(self.renderer, Renderer::Nothing));
         if self.displays.is_empty() {
             self.displays.push(Display {
                 id: 0,
@@ -799,6 +800,8 @@ pub fn run() -> ! {
     // The first frame is asked for once the Elm program has started (FromElm::Connected).
     elm::start();
     let mut last_scan = now();
+    // It moves the mouse, and mostly waits.
+    common::priority::before_others();
 
     loop {
         let gpu_fd = match &host.renderer {
