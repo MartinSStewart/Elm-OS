@@ -3,6 +3,8 @@ module PersistTest exposing (suite)
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
+import Code
+import Code.Module
 import Coord
 import Dict exposing (Dict)
 import Effect exposing (Effect)
@@ -15,6 +17,7 @@ import Network
 import Network.Types
 import Persist
 import Pieces
+import SeqDict exposing (SeqDict)
 import Test exposing (Test)
 import Time
 import Unsafe
@@ -103,7 +106,12 @@ logMessage message host =
 everything already waiting.
 -}
 run : Int -> List (Persist.Msg Main.Msg) -> ( State, Host ) -> ( State, Host )
-run upto queue ( state, host ) =
+run =
+    runWith Main.persistConfig
+
+
+runWith : Persist.Config Main.Model Main.Msg -> Int -> List (Persist.Msg Main.Msg) -> ( State, Host ) -> ( State, Host )
+runWith config upto queue ( state, host ) =
     case queue of
         [] ->
             ( state, host )
@@ -111,12 +119,12 @@ run upto queue ( state, host ) =
         msg :: rest ->
             let
                 ( next, effects ) =
-                    Persist.update Main.persistConfig ElmOs.codecs msg state
+                    Persist.update config ElmOs.codecs msg state
 
                 ( answers, nextHost ) =
                     List.foldl (hostEffect upto) ( [], host ) effects
             in
-            run upto (rest ++ answers) ( next, nextHost )
+            runWith config upto (rest ++ answers) ( next, nextHost )
 
 
 hostEffect : Int -> Effect -> ( List (Persist.Msg Main.Msg), Host ) -> ( List (Persist.Msg Main.Msg), Host )
@@ -361,6 +369,38 @@ suite =
                     |> Tuple.first
                     |> appModel
                     |> Expect.equal (Just (afterRestart (List.take 15 session)))
+            )
+        , Test.test "the Code app's modules have their texts again before the log is replayed, which would print them for each message"
+            (\_ ->
+                let
+                    modules : SeqDict String Code.Module.Module
+                    modules =
+                        SeqDict.fromList [ ( "A", Code.Module.read (Code.Module.fromText "module A exposing (x)\n\nimport B\n\n\nx =\n    1\n") ) ]
+
+                    init : Main.Model
+                    init =
+                        Main.persistConfig.init
+
+                    code : Code.Model
+                    code =
+                        init.code
+
+                    config : Persist.Config Main.Model Main.Msg
+                    config =
+                        Main.persistConfig
+
+                    start : List (Persist.Msg Main.Msg)
+                    start =
+                        [ Persist.DataDisk (Just "/data") [] [] ]
+
+                    ( _, host ) =
+                        runWith { config | init = { init | code = { code | saved = modules } } } 0 start ( Tuple.first Persist.init, emptyHost )
+                in
+                run 0 start ( Tuple.first Persist.init, host )
+                    |> Tuple.first
+                    |> Persist.appModel
+                    |> Maybe.map (\model -> model.code.saved)
+                    |> Expect.equal (Just modules)
             )
         , Test.test "the Model notes how big the snapshot it just wrote was"
             (\_ ->

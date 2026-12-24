@@ -9,7 +9,8 @@ text. So `text (fromText x) == x` for every text, code or not.
 
 A module starts as its text, and the Code app reads it into a tree soon after (`read`), as
 reading every module of a commit at once would take seconds. The text made from a tree is
-kept too, but never saved with the Model: `restored` makes it again when a program starts.
+kept too, but never saved with the Model: `restored` makes it again when a program starts, before the log is
+replayed.
 
 -}
 

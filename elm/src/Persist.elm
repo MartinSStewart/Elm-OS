@@ -116,6 +116,10 @@ type alias Config model msg =
     -- The answer to a request that was cut off by a restart or a power cut.
     , httpInterrupted : String -> msg
 
+    -- Fills in what the Model keeps but isn't saved with it. Called once with the Model from the
+    -- snapshot, before the log is replayed on it, as `update` may need it for every message.
+    , restored : model -> model
+
     -- The jobs for workers (Effect.Async) the Model is waiting for, to start again once
     -- it is restored: the host isn't running them any more (after a restart or a power
     -- cut, or a switch to another build). Given the ids the host is still running, which
@@ -683,7 +687,7 @@ update config codecs msg model =
                             else
                                 restore config codecs snapshot.data
                     in
-                    ( Replaying disk restored early
+                    ( Replaying disk { restored | model = config.restored restored.model } early
                     , [ Effect.ReplayLog { after = Maybe.withDefault 0 restored.seq } ]
                     )
 

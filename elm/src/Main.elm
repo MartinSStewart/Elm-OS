@@ -9304,6 +9304,7 @@ persistConfig =
     , fromHost = fromHost
     , httpAnswered = httpAnswered
     , httpInterrupted = \id -> GotInput (Ok (HttpResponse id (Err Effect.Interrupted)))
+    , restored = \model -> { model | code = Code.restored model.code }
     , restartJobs = restartJobs
     , runJob = Async.runJob
     , audio = audio

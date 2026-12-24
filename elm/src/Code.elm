@@ -50,6 +50,7 @@ module Code exposing
     , programStarted
     , readModules
     , reloadShown
+    , restored
     , rulesAnswer
     , runningCommit
     , save
@@ -2679,6 +2680,25 @@ goingBack =
     "Going back to the deployed build"
 
 
+{-| Makes the texts of the modules again, which aren't saved with the Model (Code.Module.restored).
+-}
+restored : Model -> Model
+restored model =
+    { model
+        | head = { commit = model.head.commit, branch = model.head.branch, files = Code.Module.restored shippedTexts model.head.files }
+        , saved = Code.Module.restored shippedTexts model.saved
+        , stashes =
+            List.map
+                (\stash ->
+                    { stash
+                        | saved = Code.Module.restored shippedTexts stash.saved
+                        , base = Code.Module.restored shippedTexts stash.base
+                    }
+                )
+                model.stashes
+    }
+
+
 {-| A program has started, running `build` (About.Types.SystemInfo): what was said about
 another build, or about going back to the deployed one, is over. (The Model outlives
 builds, so without this the line under the code kept naming a build long gone.)
@@ -2690,24 +2710,7 @@ modules are that program's exactly, like a checkout.
 
 -}
 programStarted : String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
-programStarted build uiState before =
-    let
-        model : Model
-        model =
-            { before
-                | head = { commit = before.head.commit, branch = before.head.branch, files = Code.Module.restored shippedTexts before.head.files }
-                , saved = Code.Module.restored shippedTexts before.saved
-                , stashes =
-                    List.map
-                        (\stash ->
-                            { stash
-                                | saved = Code.Module.restored shippedTexts stash.saved
-                                , base = Code.Module.restored shippedTexts stash.base
-                            }
-                        )
-                        before.stashes
-            }
-    in
+programStarted build uiState model =
     if build == model.program then
         ( programStartedHelp build model, uiState )
 
@@ -5459,15 +5462,15 @@ typeCheckFrame isOpen elapsed saved uiState model typeCheck =
 
         ( shownChecked, shownJobs ) =
             if toBuild == Nothing then
-                shownFrame isOpen elapsed uiState model (restored ())
+                shownFrame isOpen elapsed uiState model (checked ())
 
             else
                 -- No look for a field's uses meanwhile: it checks the module shown as it is in
                 -- the text box, the build as saved.
-                shownFrame isOpen elapsed uiState { model | usages = Nothing } (restored ())
+                shownFrame isOpen elapsed uiState { model | usages = Nothing } (checked ())
 
-        restored : () -> TypeCheck.TypeCheckCache
-        restored () =
+        checked : () -> TypeCheck.TypeCheckCache
+        checked () =
             if toBuild /= Nothing || (isOpen && problemsShown model) then
                 TypeCheck.restore { moduleText = \module_ -> moduleText module_ model, saved = saved, shipped = CheckedCode.modules } typeCheck
 

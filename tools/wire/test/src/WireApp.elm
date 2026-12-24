@@ -126,6 +126,7 @@ config =
     , fromHost = \_ -> NoOp
     , httpAnswered = \_ -> Nothing
     , httpInterrupted = \_ -> NoOp
+    , restored = identity
     , restartJobs = \_ _ -> []
     , runJob = identity
     , audio = \_ -> Audio.silence
