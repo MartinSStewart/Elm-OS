@@ -18,6 +18,7 @@ import AtChat.Types
 import Blogs.Types
 import Bluesky.Types
 import Calculator.Types
+import Calendar.Types
 import Chess.Types
 import Code.Types
 import DebugInfo.Types
@@ -94,6 +95,7 @@ type UiId
     | Syncthing Syncthing.Types.UiId
     | AtChat AtChat.Types.UiId
     | Replay Replay.Types.UiId
+    | Calendar Calendar.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
       -- A web picture, which a click zooms, and its Save button (SavedPictures.saveable).
     | SaveablePicture { address : String, description : String }
@@ -145,6 +147,7 @@ type App
     | SpreadsheetApp
     | SyncthingApp
     | AtChatApp
+    | CalendarApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

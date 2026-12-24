@@ -32,7 +32,7 @@ withForecast wired =
         , weather =
             Weather.GotWeather
                 { latitude = 1, longitude = 2, name = "Here" }
-                { temperature = 1, humidity = 2, wind = 3, code = 0, time = "2026-12-21T18:15", days = [], utcOffsetSeconds = Nothing }
+                { temperature = 1, humidity = 2, wind = 3, code = 0, time = "2026-12-21T18:15", days = [], utcOffsetSeconds = Nothing, timeZone = Nothing }
     }
 
 

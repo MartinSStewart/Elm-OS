@@ -35,6 +35,8 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Calculator
 import Calculator.Types
+import Calendar
+import Calendar.Types
 import Chess
 import Chess.Board
 import Chess.Computer
@@ -545,6 +547,7 @@ type alias Model =
     , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix } -- the newest snapshot: its size, and when it was written
     , time : Maybe Time.Posix -- the wall clock, from each Frame and the host's Tick each second
     , utcOffsetMinutes : Maybe Int -- where this computer is, from the forecast; kept when the weather goes
+    , timeZone : Maybe String -- its name, such as "Europe/Stockholm", from the forecast too
     , geoUrl : String
     , weatherUrl : String
     , system : Maybe About.Types.SystemInfo
@@ -635,6 +638,7 @@ type alias Model =
     , replay : Replay.Model
     , -- The last msgs, for the Code app's Msgs tab: never saved (tools/wire saves it as empty).
       msgHistory : MsgHistory
+    , calendar : Calendar.Model
     }
 
 
@@ -688,6 +692,7 @@ allApps =
     , UiId.SpreadsheetApp
     , UiId.SyncthingApp
     , UiId.AtChatApp
+    , UiId.CalendarApp
     ]
 
 
@@ -732,6 +737,7 @@ init =
     , lastSnapshot = Nothing
     , time = Nothing
     , utcOffsetMinutes = Nothing
+    , timeZone = Nothing
     , geoUrl = Weather.defaultGeoUrl
     , weatherUrl = Weather.defaultWeatherUrl
     , system = Nothing
@@ -795,6 +801,7 @@ init =
     , atChat = AtChat.init
     , replay = Replay.init
     , msgHistory = MsgHistory.empty
+    , calendar = Calendar.init
     }
 
 
@@ -1039,8 +1046,24 @@ updateHelp msg model =
 
                 ( weatherModel, weatherEffects ) =
                     refreshWeather time synced
+
+                ( calendar, reminders, calendarOutMsg ) =
+                    Calendar.tick
+                        { time = time
+                        , utcOffsetMinutes = model.utcOffsetMinutes
+                        , timeZone = model.timeZone
+                        , online = Network.isOnline model.network
+                        }
+                        model.calendar
+
+                ( calendarModel, calendarEffects ) =
+                    (calendarApp weatherModel).perform calendarOutMsg
+                        { weatherModel
+                            | calendar = calendar
+                            , notifications = List.foldl Notifications.notify weatherModel.notifications reminders
+                        }
             in
-            ( { weatherModel
+            ( { calendarModel
                 | bootInfo = bootInfo
                 , time = Just time
                 , midiViewer = MidiViewer.expire time model.midiViewer
@@ -1070,6 +1093,7 @@ updateHelp msg model =
                 ++ chessEffects
                 ++ syncthingEffects
                 ++ weatherEffects
+                ++ calendarEffects
                 ++ (case Code.awaitedCommit model.code of
                         Just commit ->
                             -- Every five minutes: is what runs here in the deployed builds yet?
@@ -2071,6 +2095,9 @@ step event unnoted =
                             ( { model | hackerNews = HackerNews.gotHttpRequest request2 result model.hackerNews }
                             , []
                             )
+
+                        CalendarRequest linkId ->
+                            ( { model | calendar = Calendar.httpResponse linkId result model.calendar }, [] )
 
                         MusicRequest request ->
                             ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
@@ -3092,6 +3119,13 @@ gotForecast place forecast model =
 
                 Nothing ->
                     model.utcOffsetMinutes
+        , timeZone =
+            case forecast.timeZone of
+                Just name ->
+                    Just name
+
+                Nothing ->
+                    model.timeZone
     }
 
 
@@ -3219,6 +3253,9 @@ click model id =
 
         UiId.Replay appId ->
             elementApp (replayApp model) Clicked appId model
+
+        UiId.Calendar appId ->
+            elementApp (calendarApp model) Clicked appId model
 
         UiId.SaveablePicture source ->
             clickZoom source model
@@ -3436,6 +3473,9 @@ elementChanged elementEvent id model =
 
         UiId.Replay appId ->
             elementApp (replayApp model) elementEvent appId model
+
+        UiId.Calendar appId ->
+            elementApp (calendarApp model) elementEvent appId model
 
         UiId.SaveablePicture _ ->
             ( model, [] )
@@ -3744,6 +3784,9 @@ appOf id =
 
         UiId.Replay _ ->
             Just UiId.CodeApp
+
+        UiId.Calendar _ ->
+            Just UiId.CalendarApp
 
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
@@ -4453,6 +4496,8 @@ type HttpRequestId
     | GitRequest Int Int
       -- The Chess app's (Chess.httpResponse), by its tag.
     | ChessRequest String
+      -- One of the Calendar app's online calendars, by its link's id.
+    | CalendarRequest Int
 
 
 httpRequestIdToString : HttpRequestId -> String
@@ -4533,6 +4578,9 @@ httpRequestIdToString request =
         ChessRequest tag ->
             "chess_" ++ tag
 
+        CalendarRequest linkId ->
+            "calendar_" ++ String.fromInt linkId
+
 
 stringToHttpRequestId : String -> Maybe HttpRequestId
 stringToHttpRequestId string =
@@ -4581,6 +4629,9 @@ stringToHttpRequestId string =
 
         [ "video", number ] ->
             String.toInt number |> Maybe.map VideoRequest
+
+        [ "calendar", number ] ->
+            String.toInt number |> Maybe.map CalendarRequest
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest
@@ -5266,6 +5317,15 @@ dragSelect focus mouse position model =
             model
 
         UiId.Replay _ ->
+            model
+
+        UiId.Calendar Calendar.Types.EventInput ->
+            dragSelectSingleLine Calendar.eventInputStyle focus mouse position model
+
+        UiId.Calendar Calendar.Types.LinkInput ->
+            dragSelectSingleLine Calendar.linkInputStyle focus mouse position model
+
+        UiId.Calendar _ ->
             model
 
         UiId.SaveablePicture _ ->
@@ -6843,6 +6903,9 @@ signalApp signal app model =
 
         UiId.AtChatApp ->
             runSignal (atChatApp model) signal model
+
+        UiId.CalendarApp ->
+            runSignal (calendarApp model) signal model
 
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
@@ -8593,6 +8656,58 @@ openCodeEditor model =
     ensureOpen UiId.CodeApp (showCodeEditor model)
 
 
+calendarApp : Model -> AppWiring Calendar.Model Calendar.Types.UiId Calendar.OutMsg
+calendarApp main_ =
+    { app = UiId.CalendarApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Calendar appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .calendar
+    , set = \calendar model -> { model | calendar = calendar }
+    , noOutMsg = Calendar.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Calendar.NoOutMsg ->
+                    ( model, [] )
+
+                Calendar.ClearTextBox id ->
+                    ( { model
+                        | uiState =
+                            Ui.insertElement (UiId.Calendar id) (Ui.TextInputState (TextInput.withText "")) model.uiState
+                      }
+                    , []
+                    )
+
+                Calendar.LinkAdded linkId url ->
+                    ( { model
+                        | uiState =
+                            Ui.insertElement
+                                (UiId.Calendar Calendar.Types.LinkInput)
+                                (Ui.TextInputState (TextInput.withText ""))
+                                model.uiState
+                      }
+                    , [ httpGet (CalendarRequest linkId) url ]
+                    )
+
+                Calendar.Fetch links ->
+                    ( model, List.map (\( linkId, url ) -> httpGet (CalendarRequest linkId) url) links )
+    , handlers =
+        { onAppOpen = Calendar.onAppOpen
+        , onAppClose = Calendar.onAppClose
+        , onClick = Calendar.onClick main_.utcOffsetMinutes
+        , onKey = Calendar.onKey main_.utcOffsetMinutes
+        , onSlide = Calendar.onSlide
+        , onTextInput = Calendar.onTextInput
+        }
+    }
+
+
 {-| Where the at-chat app's conversation is scrolled to after a change: the model before the
 change is drawn too, to see how its height changed.
 -}
@@ -8944,6 +9059,12 @@ appConfig app model =
             { name = "at-chat"
             , view = \size -> AtChat.view size model.utcOffsetMinutes model.atChat
             , sizes = AtChat.windowSizes
+            }
+
+        UiId.CalendarApp ->
+            { name = "Calendar"
+            , view = \size -> Calendar.view model.time model.utcOffsetMinutes model.timeZone size model.calendar
+            , sizes = Calendar.windowSizes
             }
 
 
