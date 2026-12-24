@@ -16,7 +16,7 @@ kept too, but never saved with the Model: `restored` makes it again when a progr
 import Formatter
 import LargeData exposing (LargeData)
 import Rules.Ast
-import Rules.Check
+import Rules.FromSource
 import Rules.ToSource
 import SeqDict exposing (SeqDict)
 
@@ -305,7 +305,7 @@ printsBack text_ =
 
 parse : String -> Maybe Rules.Ast.NewModule
 parse text_ =
-    Rules.Check.parse text_ |> Result.toMaybe |> Maybe.map Rules.Ast.uncheckModule
+    Rules.FromSource.parse text_ |> Result.toMaybe |> Maybe.map Rules.Ast.uncheckModule
 
 
 {-| Tells a module's texts apart (not against someone who wants them mistaken).

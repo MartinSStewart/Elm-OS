@@ -6,12 +6,13 @@ returns its syntax tree (`Debug.toString` of it), which format.js compares befor
 formatting.
 -}
 
-import Common.Format
 import Compiler.Elm.Package as Pkg
 import Compiler.Lexer.Primitives as P
 import Compiler.Parse.Error as E
 import Compiler.Parse.Module as M
 import Formatter
+import Rules.FromSource
+import Rules.ToSource
 
 
 type alias Request =
@@ -35,13 +36,17 @@ main =
                     (if request.syntaxTree then
                         syntaxTree request.source
 
-                     else if request.breakLongLines then
-                        Formatter.format request.source
-                            |> Maybe.map (\text -> { ok = True, text = text })
-                            |> Maybe.withDefault (format request.source)
-
                      else
-                        format request.source
+                        formatted
+                            (if request.breakLongLines then
+                                Formatter.format request.source
+
+                             else
+                                Rules.FromSource.parse (Formatter.flat request.source)
+                                    |> Result.toMaybe
+                                    |> Maybe.map Rules.ToSource.print
+                            )
+                            request.source
                     )
                 )
         , subscriptions = \() -> formatRequest identity
@@ -58,11 +63,11 @@ syntaxTree source =
             { ok = False, text = Debug.toString error }
 
 
-format : String -> { ok : Bool, text : String }
-format source =
-    case Common.Format.format (M.Package Pkg.core) source of
-        Ok text ->
+formatted : Maybe String -> String -> { ok : Bool, text : String }
+formatted maybeText source =
+    case maybeText of
+        Just text ->
             { ok = True, text = text }
 
-        Err error ->
-            { ok = False, text = Debug.toString error }
+        Nothing ->
+            { ok = False, text = (syntaxTree source).text }

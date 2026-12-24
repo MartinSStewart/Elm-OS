@@ -20,8 +20,6 @@ import Compiler.Elm.Package
 import Compiler.IR.Canonical
 import Compiler.IR.Canonical.Interface
 import Compiler.IR.Source
-import Compiler.Lexer.Primitives
-import Compiler.Parse.Error
 import Compiler.Parse.Module
 import Compiler.Reporting.Result
 import Data.Map
@@ -38,19 +36,9 @@ type alias Problem =
     Compiler.Checker.Problem
 
 
-projectType : Compiler.Parse.Module.ProjectType
-projectType =
-    Compiler.Parse.Module.Application
-
-
 package : Compiler.Elm.Package.Name
 package =
     Compiler.Checker.packageName "author" "project"
-
-
-parseSource : String -> Result Compiler.Parse.Error.Module Compiler.Parse.Module.Module
-parseSource text =
-    Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule projectType) Compiler.Parse.Error.ModuleBadEnd text
 
 
 {-| The module's problems, for a text that doesn't parse or check.
@@ -69,17 +57,12 @@ problems result =
 -}
 parse : String -> Result (List Problem) Rules.Ast.ParsedModule
 parse text =
-    case parseSource text of
+    case Rules.FromSource.parse text of
         Ok module_ ->
-            Ok
-                (Rules.FromSource.convert
-                    { expr = \_ _ -> (), pattern = \_ _ -> (), annotation = \_ -> (), resolve = \_ -> Nothing }
-                    text
-                    module_
-                )
+            Ok module_
 
         Err _ ->
-            Err (problems (Compiler.Checker.check projectType package Dict.empty text))
+            Err (problems (Compiler.Checker.check Rules.FromSource.projectType package Dict.empty text))
 
 
 {-| `text` (in one piece: Formatter.flat) as a tree with types, and its interface, given those
@@ -90,7 +73,7 @@ check interfaces text =
     let
         checked : Compiler.Checker.WithTypes
         checked =
-            Compiler.Checker.checkWithTypes projectType package interfaces text
+            Compiler.Checker.checkWithTypes Rules.FromSource.projectType package interfaces text
     in
     case ( typed interfaces text checked, checked.result.interface ) of
         ( Just tree, Just interface ) ->

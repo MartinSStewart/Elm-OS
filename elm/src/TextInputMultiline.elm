@@ -1001,9 +1001,8 @@ view scale viewport style offset hasFocus model =
                     Color.textColor
                     textArea
                     (Coord.xy
-                        (-- Spaces a row ends with can go past its edge.
-                         textLeft + min (innerWidth style) (rowX style cursorRowText state.cursorPosition) - caretWidth style
-                        )
+                        -- Spaces a row ends with can go past its edge.
+                        (textLeft + min (innerWidth style) (rowX style cursorRowText state.cursorPosition) - caretWidth style)
                         (top cursorRow)
                     )
                     (Coord.xy (caretWidth style) height)

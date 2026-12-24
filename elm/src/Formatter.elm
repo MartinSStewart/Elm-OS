@@ -1,19 +1,19 @@
 module Formatter exposing (flat, format)
 
-{-| Formats Elm code as elm-format 0.8.8 does, with eco's parser and its port of
-elm-format's printer (src/Compiler, src/Common: see tools/format/README.md), and then
-breaks lines longer than `maxLineLength` where it can.
+{-| Formats Elm code by reading it into a tree (Rules.Ast), the one the Code app keeps modules
+as, and printing that (Rules.ToSource): what the tree doesn't have, such as parentheses that
+change nothing, goes. The rest is laid out as elm-format 0.8.8 does it (tools/format/README.md).
 -}
 
-import Common.Format
 import Compiler.Core.Annotation
-import Compiler.Elm.Package
 import Compiler.IR.Source
 import Compiler.Lexer.Primitives
 import Compiler.Parse.Declaration
 import Compiler.Parse.Error
 import Compiler.Parse.Module
 import Dict exposing (Dict)
+import Rules.FromSource
+import Rules.ToSource
 import Set exposing (Set)
 
 
@@ -34,8 +34,7 @@ elm-format leave it as it is.
 -}
 format : String -> Maybe String
 format text =
-    Common.Format.format projectType (flat text)
-        |> Result.toMaybe
+    formatKeepingLines text
         |> Maybe.map
             (\formatted ->
                 let
@@ -47,7 +46,7 @@ format text =
                     broken =
                         breakLongLines maxRounds plain
                 in
-                if broken == plain || Result.map flat (Common.Format.format projectType broken) == Ok broken then
+                if broken == plain || Maybe.map flat (formatKeepingLines broken) == Just broken then
                     broken
 
                 else
@@ -57,10 +56,11 @@ format text =
             )
 
 
-projectType : Compiler.Parse.Module.ProjectType
-projectType =
-    -- As elm/core's modules are parsed: no default imports are added.
-    Compiler.Parse.Module.Package Compiler.Elm.Package.core
+{-| `format` without breaking long lines.
+-}
+formatKeepingLines : String -> Maybe String
+formatKeepingLines text =
+    Rules.FromSource.parse (flat text) |> Result.toMaybe |> Maybe.map Rules.ToSource.print
 
 
 {-| The longest line `format` leaves as it is, in characters, when it can break it.
@@ -115,9 +115,9 @@ breakLongLines roundsLeft text =
         text
 
     else
-        -- positions on the text's own rows (Common.Format's parse counts only the rows
+        -- positions on the text's own rows (the parse for the tree counts only the rows
         -- between tokens, not those inside a block comment or a """ string)
-        case Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule projectType) Compiler.Parse.Error.ModuleBadEnd text of
+        case Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule Rules.FromSource.projectType) Compiler.Parse.Error.ModuleBadEnd text of
             Ok modu ->
                 let
                     breaks : Dict Int Int
@@ -128,8 +128,8 @@ breakLongLines roundsLeft text =
                     text
 
                 else
-                    case Common.Format.format projectType (flat (insertLineBreaks breaks lines)) of
-                        Ok formatted ->
+                    case formatKeepingLines (insertLineBreaks breaks lines) of
+                        Just formatted ->
                             let
                                 again : String
                                 again =
@@ -141,7 +141,7 @@ breakLongLines roundsLeft text =
                             else
                                 breakLongLines (roundsLeft - 1) again
 
-                        Err _ ->
+                        Nothing ->
                             -- can't happen (see breakLongLines), but the text so far is fine
                             text
 

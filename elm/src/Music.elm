@@ -613,7 +613,7 @@ addFile now { url, name } bytes model =
 withoutExtension : String -> String
 withoutExtension name =
     case List.reverse (String.split "." name) of
-        _ :: (first :: others) ->
+        _ :: first :: others ->
             String.join "." (List.reverse (first :: others))
 
         _ ->
