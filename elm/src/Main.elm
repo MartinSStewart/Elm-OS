@@ -58,6 +58,8 @@ import Editor.Types
 import Effect exposing (Effect)
 import Email
 import Email.Types
+import FilePicker
+import FilePicker.Types
 import GameBoy
 import GameBoy.Types
 import Generated.ModelTree
@@ -73,7 +75,7 @@ import Install.Types
 import Json.Decode
 import Json.Encode
 import Keyboard
-import LargeData
+import LargeData exposing (LargeData)
 import Layout
 import MediaViewer
 import MediaViewer.Types
@@ -589,6 +591,8 @@ type alias Model =
     , savedPictures : SavedPictures.Model
     , -- The picture that fills an app's window, if any.
       pictureZoom : PictureZoom.Model
+    , -- The file picker, over the window of an app that asked for a file (FilePicker.elm).
+      filePicker : FilePicker.Model
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
@@ -768,6 +772,7 @@ init =
     , media = []
     , savedPictures = SavedPictures.init
     , pictureZoom = PictureZoom.init
+    , filePicker = FilePicker.init
     , testFacts = Nothing
     , testSoundAt = Nothing
     , startupSound = StartupSound.init
@@ -1377,6 +1382,9 @@ step event unnoted =
                                         Ok (Workers.ChessMoved _) ->
                                             Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
 
+                                        Ok (Workers.ShieldedFile _) ->
+                                            Json.Encode.object [ ( "error", Json.Encode.string "an encrypted file" ) ]
+
                                         Ok (Workers.StudiedPicture _) ->
                                             Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
 
@@ -1411,6 +1419,9 @@ step event unnoted =
                                 Ok (Workers.ChessMoved _) ->
                                     typeChecked (Err "the answer wasn't a type check's")
 
+                                Ok (Workers.ShieldedFile _) ->
+                                    typeChecked (Err "the answer wasn't a type check's")
+
                                 Ok (Workers.StudiedPicture _) ->
                                     typeChecked (Err "the answer wasn't a type check's")
 
@@ -1435,6 +1446,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ShieldedFile _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.StudiedPicture _) ->
@@ -1476,6 +1490,9 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             wrongAnswer
 
+                        Ok (Workers.ShieldedFile _) ->
+                            wrongAnswer
+
                         Ok (Workers.StudiedPicture _) ->
                             wrongAnswer
 
@@ -1499,11 +1516,62 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.ShieldedFile _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Ok (Workers.StudiedPicture _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Err error ->
                             ( { model | worldMap = WorldMap.gotTile tile (Err error) model.worldMap }, [ asyncBug id error ] )
+
+                Just (AtChatShieldJob upload) ->
+                    let
+                        wrong : Result String (Maybe (LargeData Bytes))
+                        wrong =
+                            Err "the answer wasn't an encrypted file"
+
+                        shielded : Result String (Maybe (LargeData Bytes))
+                        shielded =
+                            case result of
+                                Ok (Workers.ShieldedFile file) ->
+                                    Ok (Maybe.map LargeData.set file)
+
+                                Ok (Workers.SelfTestDone _) ->
+                                    wrong
+
+                                Ok (Workers.TypeChecked _) ->
+                                    wrong
+
+                                Ok (Workers.TypeCheckedRules _) ->
+                                    wrong
+
+                                Ok (Workers.PictureDecoded _) ->
+                                    wrong
+
+                                Ok (Workers.StudiedPicture _) ->
+                                    wrong
+
+                                Ok (Workers.ChessMoved _) ->
+                                    wrong
+
+                                Err error ->
+                                    Err error
+
+                        ( atChat, outMsg ) =
+                            AtChat.gotShieldedFile upload (Result.withDefault Nothing shielded) model.atChat
+
+                        ( model2, effects ) =
+                            (atChatApp model).perform outMsg { model | atChat = atChat }
+                    in
+                    ( model2
+                    , case shielded of
+                        Ok _ ->
+                            effects
+
+                        Err error ->
+                            asyncBug id error :: effects
+                    )
 
                 Just (AtChatJob number) ->
                     case result of
@@ -1524,6 +1592,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ShieldedFile _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.StudiedPicture _) ->
@@ -1554,6 +1625,9 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.ShieldedFile _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Ok (Workers.StudiedPicture _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -1580,6 +1654,9 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.ShieldedFile _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Ok (Workers.StudiedPicture _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -1592,6 +1669,9 @@ step event unnoted =
                             ( { model | chess = Chess.computerMoved job move model.chess }, [] )
 
                         Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                        Ok (Workers.ShieldedFile _) ->
                             ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
                         Ok (Workers.TypeChecked _) ->
@@ -1630,6 +1710,9 @@ step event unnoted =
                                     ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                                 Ok (Workers.ChessMoved _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Ok (Workers.ShieldedFile _) ->
                                     ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                                 Err error ->
@@ -1691,6 +1774,9 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
 
+                        Ok (Workers.ShieldedFile _) ->
+                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
                         Err error ->
                             -- The full-size file may be too much for the worker's memory: the
                             -- small one is tried next.
@@ -1714,6 +1800,9 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.ShieldedFile _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Ok (Workers.StudiedPicture _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -1735,6 +1824,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ShieldedFile _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.StudiedPicture _) ->
@@ -2047,6 +2139,13 @@ step event unnoted =
                             let
                                 ( atChat, outMsg ) =
                                     AtChat.gotPictureResponse number result model.atChat
+                            in
+                            (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                        AtChatUploadRequest upload ->
+                            let
+                                ( atChat, outMsg ) =
+                                    AtChat.gotUploadResponse upload result model.atChat
                             in
                             (atChatApp model).perform outMsg { model | atChat = atChat }
 
@@ -3130,6 +3229,9 @@ click model id =
         UiId.PictureZoomOverlay ->
             ( model, [] )
 
+        UiId.FilePicker filePickerId ->
+            clickFilePicker filePickerId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -3344,6 +3446,9 @@ elementChanged elementEvent id model =
         UiId.PictureZoomOverlay ->
             ( model, [] )
 
+        UiId.FilePicker _ ->
+            ( model, [] )
+
         UiId.PowerOffButton ->
             ( model, [] )
 
@@ -3446,6 +3551,7 @@ closeApp app model =
             ({ model
                 | appDisplays = SeqDict.remove app model.appDisplays
                 , pictureZoom = PictureZoom.closeIn app model.pictureZoom
+                , filePicker = FilePicker.closeIn app model.filePicker
                 , uiState =
                     if Maybe.andThen appOf model.uiState.focus == Just app then
                         Ui.setFocus Nothing model.uiState
@@ -3647,6 +3753,9 @@ appOf id =
             Nothing
 
         UiId.PictureZoomOverlay ->
+            Nothing
+
+        UiId.FilePicker _ ->
             Nothing
 
         UiId.UiSourceMapLine _ ->
@@ -4156,6 +4265,8 @@ type AsyncRequestId
       -- A picture the Bluesky app fetched, to decode.
     | BlueskyJob Bluesky.RequestId
     | AtChatJob Int
+      -- A file for an encrypted at-chat message, to encrypt (by its upload's number).
+    | AtChatShieldJob Int
       -- A picture the Reddit app fetched, to decode.
     | RedditJob Reddit.RequestId
       -- A game's picture in the Game Boy app, to decode.
@@ -4193,6 +4304,9 @@ asyncRequestIdToString request =
 
         AtChatJob number ->
             "async_atchat_" ++ String.fromInt number
+
+        AtChatShieldJob upload ->
+            "async_atchatshield_" ++ String.fromInt upload
 
         RedditJob picture ->
             "async_reddit_" ++ Reddit.requestIdToString picture
@@ -4243,6 +4357,9 @@ stringToAsyncRequestId string =
 
         [ "async", "atchat", number ] ->
             String.toInt number |> Maybe.map AtChatJob
+
+        [ "async", "atchatshield", upload ] ->
+            String.toInt upload |> Maybe.map AtChatShieldJob
 
         "async" :: "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditJob
@@ -4309,6 +4426,8 @@ type HttpRequestId
     | WebViewerRequest WebViewer.RequestId
     | BlueskyRequest Bluesky.RequestId
     | AtChatPictureRequest Int
+      -- A file sent to at-chat's server, by its upload's number.
+    | AtChatUploadRequest Int
     | WorldMapRequest WorldMap.RequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
@@ -4362,6 +4481,9 @@ httpRequestIdToString request =
 
         AtChatPictureRequest number ->
             "atchat_picture_" ++ String.fromInt number
+
+        AtChatUploadRequest upload ->
+            "atchat_upload_" ++ String.fromInt upload
 
         RedditRequest request2 ->
             "reddit_" ++ Reddit.requestIdToString request2
@@ -4435,6 +4557,9 @@ stringToHttpRequestId string =
 
         [ "atchat", "picture", number ] ->
             String.toInt number |> Maybe.map AtChatPictureRequest
+
+        [ "atchat", "upload", upload ] ->
+            String.toInt upload |> Maybe.map AtChatUploadRequest
 
         "worldMap" :: rest ->
             WorldMap.stringToRequestId rest |> Maybe.map WorldMapRequest
@@ -5150,6 +5275,9 @@ dragSelect focus mouse position model =
             model
 
         UiId.PictureZoomOverlay ->
+            model
+
+        UiId.FilePicker _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -8103,7 +8231,56 @@ windowView app model size =
                 ]
 
         Nothing ->
-            (appConfig app model).view size
+            case FilePicker.openIn app model.filePicker of
+                Just picking ->
+                    Ui.inFront
+                        [ ( Coord.origin, (appConfig app model).view size )
+                        , ( Coord.origin, FilePicker.view size (filePickerSources model) picking )
+                        ]
+
+                Nothing ->
+                    (appConfig app model).view size
+
+
+{-| Where the file picker finds files: what the apps keep.
+-}
+filePickerSources : Model -> FilePicker.Sources
+filePickerSources model =
+    { media = model.media
+    , paintings = model.paint.saved
+    , vectorDrawings = model.vectorEditor.saved
+    , songs = model.music.songs
+    , syncthing = model.syncthing
+    }
+
+
+{-| A click in the file picker: a file picked goes to the app that asked for it.
+-}
+clickFilePicker : FilePicker.Types.UiId -> Model -> ( Model, List Effect )
+clickFilePicker id model =
+    let
+        ( filePicker, picked ) =
+            FilePicker.click id (filePickerSources model) model.filePicker
+
+        model2 : Model
+        model2 =
+            { model | filePicker = filePicker }
+    in
+    case picked of
+        Just ( app, file ) ->
+            case app of
+                UiId.AtChatApp ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.filePicked file model2.atChat
+                    in
+                    (atChatApp model2).perform outMsg { model2 | atChat = atChat }
+
+                _ ->
+                    ( model2, [] )
+
+        Nothing ->
+            ( model2, [] )
 
 
 {-| What the Syncthing app asks for, with its new Model: the files that came go to their apps.
@@ -8334,8 +8511,16 @@ atChatApp main_ =
                                 Nothing ->
                                     ( withDraft, [] )
                     in
-                    ( { opened | uiState = atChatScroll actions.scroll opened }
-                    , actions.effects ++ List.map atChatRequest actions.requests ++ draftEffects ++ linkEffects
+                    ( { opened
+                        | uiState = atChatScroll actions.scroll opened
+                        , filePicker =
+                            if List.member AtChat.PickFile actions.requests then
+                                FilePicker.open UiId.AtChatApp opened.filePicker
+
+                            else
+                                opened.filePicker
+                      }
+                    , actions.effects ++ List.concatMap atChatRequest actions.requests ++ draftEffects ++ linkEffects
                     )
     , handlers =
         { onAppOpen = AtChat.onAppOpen
@@ -8459,14 +8644,14 @@ atChatScroll scroll model =
                     model.uiState
 
 
-atChatRequest : AtChat.Request -> Effect
+atChatRequest : AtChat.Request -> List Effect
 atChatRequest request =
     case request of
         AtChat.FetchPicture number url ->
-            httpGet (AtChatPictureRequest number) url
+            [ httpGet (AtChatPictureRequest number) url ]
 
         AtChat.DecodePicture number maybeKey body ->
-            Async.run
+            [ Async.run
                 (asyncRequestIdToString (AtChatJob number))
                 (case maybeKey of
                     Just key ->
@@ -8475,6 +8660,26 @@ atChatRequest request =
                     Nothing ->
                         Workers.DecodePicture AtChat.picturePixels body
                 )
+            ]
+
+        AtChat.PickFile ->
+            -- `atChatApp` opens the file picker.
+            []
+
+        AtChat.ShieldFile upload keys file ->
+            [ Async.run (asyncRequestIdToString (AtChatShieldJob upload)) (Workers.ShieldFile keys file) ]
+
+        AtChat.Upload upload { url, headers, body } ->
+            [ Effect.Http
+                { id = httpRequestIdToString (AtChatUploadRequest upload)
+                , method = "POST"
+                , url = url
+                , headers = headers
+                , body = LargeData.get body
+                , timeoutMs = Just (Duration.minutes 5)
+                , maxBytes = Nothing
+                }
+            ]
 
 
 {-| What the OS needs of an app: its name, the sizes its window can be, and a view that takes the

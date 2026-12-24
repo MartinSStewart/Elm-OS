@@ -1,0 +1,455 @@
+module FilePicker exposing
+    ( Chosen
+    , Model
+    , Sources
+    , click
+    , closeIn
+    , init
+    , open
+    , openIn
+    , view
+    )
+
+{-| Picking one of the files Elm OS has, for an app to send somewhere (at-chat's attachments).
+Elm OS has no folders of files, so the picker lists what the apps keep: pictures saved in the Media
+viewer (those from Syncthing too), Paint and Vector editor pictures, songs in Music, videos, and
+the text files Syncthing brought.
+
+It goes over the window of the app that asked, and only the file picked goes to that app: the
+app never sees the others.
+
+-}
+
+import App
+import AudioFile
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Color
+import Coord exposing (Coord)
+import Drawing
+import FilePicker.Types
+import LargeData exposing (LargeData)
+import MediaViewer
+import MediaViewer.Videos
+import Music
+import PictureInfo
+import Syncthing
+import Ui
+import UiId exposing (UiId)
+import Units
+import VectorEditor.Shape
+import VideoFile
+import WebPEncode
+
+
+{-| Which app it picks a file for, and the kind of file it lists; Nothing when it isn't open.
+-}
+type alias Model =
+    Maybe { for : UiId.App, tab : FilePicker.Types.Tab }
+
+
+{-| Where the files are: the apps' own Models, as Main has them.
+-}
+type alias Sources =
+    { media : List MediaViewer.Item
+    , paintings : List Drawing.Saved
+    , vectorDrawings : List Drawing.Saved
+    , songs : List Music.Song
+    , syncthing : Syncthing.Model
+    }
+
+
+{-| A file the picker lists. `id` tells it apart from the others of its tab.
+-}
+type alias File =
+    { id : String, name : String, detail : String, contents : Contents }
+
+
+type Contents
+    = Ready { mimeType : String, bytes : LargeData Bytes, imageSize : Maybe ( Int, Int ) }
+      -- A Vector editor drawing (its file, VectorEditor.Shape's text): drawn into a WebP picture
+      -- when it is picked.
+    | VectorDrawing (LargeData Bytes)
+
+
+{-| The file picked: its name, its MIME type, the file itself and, for a picture, its size in
+pixels.
+-}
+type alias Chosen =
+    { name : String, mimeType : String, bytes : LargeData Bytes, imageSize : Maybe ( Int, Int ) }
+
+
+init : Model
+init =
+    Nothing
+
+
+open : UiId.App -> Model -> Model
+open app _ =
+    Just { for = app, tab = FilePicker.Types.Pictures }
+
+
+{-| Closes it if it is over this app's window (the app closed).
+-}
+closeIn : UiId.App -> Model -> Model
+closeIn app model =
+    case model of
+        Just picking ->
+            if picking.for == app then
+                Nothing
+
+            else
+                model
+
+        Nothing ->
+            model
+
+
+{-| What it shows over this app's window, if it is open there.
+-}
+openIn : UiId.App -> Model -> Maybe { for : UiId.App, tab : FilePicker.Types.Tab }
+openIn app model =
+    case model of
+        Just picking ->
+            if picking.for == app then
+                Just picking
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| A click on one of its elements: with the file picked, and the app it is for, when it was
+a file.
+-}
+click : FilePicker.Types.UiId -> Sources -> Model -> ( Model, Maybe ( UiId.App, Chosen ) )
+click id sources model =
+    case model of
+        Just picking ->
+            case id of
+                FilePicker.Types.TabButton tab ->
+                    ( Just { picking | tab = tab }, Nothing )
+
+                FilePicker.Types.ChooseButton fileId ->
+                    case List.filter (\file -> file.id == fileId) (files picking.tab sources) of
+                        file :: _ ->
+                            ( Nothing, Maybe.map (Tuple.pair picking.for) (chosen file) )
+
+                        [] ->
+                            ( model, Nothing )
+
+                FilePicker.Types.CancelButton ->
+                    ( Nothing, Nothing )
+
+                FilePicker.Types.Viewport ->
+                    ( model, Nothing )
+
+                FilePicker.Types.Overlay ->
+                    ( model, Nothing )
+
+        Nothing ->
+            ( model, Nothing )
+
+
+chosen : File -> Maybe Chosen
+chosen file =
+    case file.contents of
+        Ready ready ->
+            Just { name = file.name, mimeType = ready.mimeType, bytes = ready.bytes, imageSize = ready.imageSize }
+
+        VectorDrawing text ->
+            LargeData.decodeBytes (Bytes.Decode.string (LargeData.width text)) text
+                |> Maybe.andThen VectorEditor.Shape.decode
+                |> Maybe.map
+                    (\layers ->
+                        { name = file.name
+                        , mimeType = "image/webp"
+                        , bytes = LargeData.set (WebPEncode.encode { width = vectorPixels, height = vectorPixels, pixels = VectorEditor.Shape.pixels vectorPixels layers })
+                        , imageSize = Just ( vectorPixels, vectorPixels )
+                        }
+                    )
+
+
+{-| How big a Vector editor drawing is made, across and down.
+-}
+vectorPixels : Int
+vectorPixels =
+    512
+
+
+files : FilePicker.Types.Tab -> Sources -> List File
+files tab sources =
+    case tab of
+        FilePicker.Types.Pictures ->
+            List.filterMap
+                (\item ->
+                    case item of
+                        MediaViewer.SavedPicture saved ->
+                            let
+                                ( mimeType, extension ) =
+                                    case saved.info.format of
+                                        PictureInfo.Jpeg ->
+                                            ( "image/jpeg", ".jpg" )
+
+                                        PictureInfo.Png ->
+                                            ( "image/png", ".png" )
+
+                                        PictureInfo.WebP ->
+                                            ( "image/webp", ".webp" )
+                            in
+                            Just
+                                { id = saved.shownAt
+                                , name = withExtension extension saved.name
+                                , detail = String.fromInt saved.info.width ++ " x " ++ String.fromInt saved.info.height ++ ", " ++ size saved.fileSize
+                                , contents = Ready { mimeType = mimeType, bytes = saved.file, imageSize = Just ( saved.info.width, saved.info.height ) }
+                                }
+
+                        MediaViewer.Recording _ ->
+                            Nothing
+
+                        MediaViewer.Video _ ->
+                            Nothing
+                )
+                sources.media
+
+        FilePicker.Types.Drawings ->
+            List.map
+                (\saved ->
+                    { id = "paint/" ++ saved.name
+                    , name = saved.name ++ ".webp"
+                    , detail = "Paint, " ++ String.fromInt saved.width ++ " x " ++ String.fromInt saved.height
+                    , contents = Ready { mimeType = "image/webp", bytes = saved.file, imageSize = Just ( saved.width, saved.height ) }
+                    }
+                )
+                sources.paintings
+                ++ List.map
+                    (\saved ->
+                        { id = "vector/" ++ saved.name
+                        , name = saved.name ++ ".webp"
+                        , detail = "Vector editor, made " ++ String.fromInt vectorPixels ++ " x " ++ String.fromInt vectorPixels
+                        , contents = VectorDrawing saved.file
+                        }
+                    )
+                    sources.vectorDrawings
+
+        FilePicker.Types.Songs ->
+            List.map
+                (\song ->
+                    let
+                        file : { bytes : LargeData Bytes, mimeType : String }
+                        file =
+                            AudioFile.contents song.file
+
+                        extension : String
+                        extension =
+                            case file.mimeType of
+                                "audio/mpeg" ->
+                                    ".mp3"
+
+                                "audio/ogg" ->
+                                    ".ogg"
+
+                                "audio/xm" ->
+                                    ".xm"
+
+                                _ ->
+                                    ".m4a"
+                    in
+                    { id = String.fromInt song.id
+                    , name =
+                        withExtension
+                            extension
+                            (if String.isEmpty song.artist then
+                                song.title
+
+                             else
+                                song.artist ++ " - " ++ song.title
+                            )
+                    , detail = size (LargeData.width file.bytes)
+                    , contents = Ready { mimeType = file.mimeType, bytes = file.bytes, imageSize = Nothing }
+                    }
+                )
+                sources.songs
+
+        FilePicker.Types.Videos ->
+            List.filterMap
+                (\item ->
+                    case item of
+                        MediaViewer.Video video ->
+                            Just (videoFile video)
+
+                        MediaViewer.SavedPicture _ ->
+                            Nothing
+
+                        MediaViewer.Recording _ ->
+                            Nothing
+                )
+                sources.media
+
+        FilePicker.Types.TextFiles ->
+            List.map
+                (\text ->
+                    { id = text.file.address
+                    , name = text.file.name
+                    , detail = "From Syncthing, " ++ size text.size
+                    , contents = Ready { mimeType = textMimeType text.file.name, bytes = text.bytes, imageSize = Nothing }
+                    }
+                )
+                (Syncthing.textFiles sources.syncthing)
+
+
+videoFile : MediaViewer.Videos.Video -> File
+videoFile video =
+    let
+        bytes : LargeData Bytes
+        bytes =
+            VideoFile.contents video.file
+
+        { width, height } =
+            VideoFile.size video.file
+    in
+    { id = video.url
+    , name = withExtension ".mp4" video.title
+    , detail = String.fromInt width ++ " x " ++ String.fromInt height ++ ", " ++ size (LargeData.width bytes)
+    , contents = Ready { mimeType = "video/mp4", bytes = bytes, imageSize = Nothing }
+    }
+
+
+textMimeType : String -> String
+textMimeType name =
+    if String.endsWith ".md" (String.toLower name) then
+        "text/markdown"
+
+    else if String.endsWith ".csv" (String.toLower name) then
+        "text/csv"
+
+    else if String.endsWith ".json" (String.toLower name) then
+        "application/json"
+
+    else
+        "text/plain"
+
+
+withExtension : String -> String -> String
+withExtension extension name =
+    if String.endsWith extension (String.toLower name) || (extension == ".jpg" && String.endsWith ".jpeg" (String.toLower name)) then
+        name
+
+    else
+        name ++ extension
+
+
+size : Int -> String
+size bytes =
+    if bytes < 1024 then
+        String.fromInt bytes ++ " B"
+
+    else if bytes < 1024 * 1024 then
+        String.fromInt (bytes // 1024) ++ " KB"
+
+    else
+        String.fromFloat (toFloat (round (toFloat bytes / (1024 * 1024) * 10)) / 10) ++ " MB"
+
+
+
+-- VIEW
+
+
+gap : Int
+gap =
+    6
+
+
+view : Coord Units.UiPixels -> Sources -> { for : UiId.App, tab : FilePicker.Types.Tab } -> Ui.Element UiId
+view window sources picking =
+    let
+        listed : List File
+        listed =
+            files picking.tab sources
+    in
+    App.smallWindow2
+        { title = "Attach a file" }
+        (Ui.columnFromTop
+            gap
+            [ Ui.rowFromRight gap
+                [ Ui.row2 gap (List.map (tabView picking.tab) [ FilePicker.Types.Pictures, FilePicker.Types.Drawings, FilePicker.Types.Songs, FilePicker.Types.Videos, FilePicker.Types.TextFiles ])
+                , button FilePicker.Types.CancelButton "Cancel"
+                ]
+            , Ui.viewport2
+                (UiId.FilePicker FilePicker.Types.Viewport)
+                (Ui.column2
+                    gap
+                    (if List.isEmpty listed then
+                        [ Ui.colorText2 Color.dimTextColor (emptyText picking.tab) ]
+
+                     else
+                        List.map fileView listed
+                    )
+                )
+            ]
+        )
+        { width = Just (Coord.xRaw window), height = Just (Coord.yRaw window) }
+        |> Ui.elWithId (UiId.FilePicker FilePicker.Types.Overlay) { pad = Ui.padXY 0 0, style = Ui.NoBorderOrFill }
+
+
+tabView : FilePicker.Types.Tab -> FilePicker.Types.Tab -> Ui.TargetSize -> Ui.Element UiId
+tabView selected tab =
+    if tab == selected then
+        Ui.fixed2 (Ui.el { pad = Ui.padXY 8 2, style = Ui.FillOnly Color.highlightColor } (Ui.text (tabName tab)))
+
+    else
+        button (FilePicker.Types.TabButton tab) (tabName tab)
+
+
+tabName : FilePicker.Types.Tab -> String
+tabName tab =
+    case tab of
+        FilePicker.Types.Pictures ->
+            "Pictures"
+
+        FilePicker.Types.Drawings ->
+            "Drawings"
+
+        FilePicker.Types.Songs ->
+            "Music"
+
+        FilePicker.Types.Videos ->
+            "Videos"
+
+        FilePicker.Types.TextFiles ->
+            "Text"
+
+
+emptyText : FilePicker.Types.Tab -> String
+emptyText tab =
+    case tab of
+        FilePicker.Types.Pictures ->
+            "No pictures yet. Save one with the Save button on a picture in an app, or get some with Syncthing."
+
+        FilePicker.Types.Drawings ->
+            "No drawings yet. Save one in Paint or the Vector editor."
+
+        FilePicker.Types.Songs ->
+            "No songs yet. Add some in Music, or get some with Syncthing."
+
+        FilePicker.Types.Videos ->
+            "No videos yet. Add some in the Media viewer, or get some with Syncthing."
+
+        FilePicker.Types.TextFiles ->
+            "No text files yet. Text files come with Syncthing."
+
+
+fileView : File -> Ui.TargetSize -> Ui.Element UiId
+fileView file =
+    Ui.rowFromRight
+        gap
+        [ Ui.column2 0 [ Ui.text2 file.name, Ui.colorText2 Color.dimTextColor file.detail ]
+        , button (FilePicker.Types.ChooseButton file.id) "Attach"
+        ]
+
+
+button : FilePicker.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId
+button id label =
+    Ui.fixed2 (Ui.button { id = UiId.FilePicker id, pad = Ui.padXY 8 2 } (Ui.text label))

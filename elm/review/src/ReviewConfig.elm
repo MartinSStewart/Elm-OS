@@ -85,6 +85,7 @@ onlyOwnUiIds =
                 ]
           }
         , { moduleName = "Notifications", variants = [ "NotificationButton" ] }
+        , { moduleName = "FilePicker", variants = [ "FilePicker" ] }
         , { moduleName = "PictureZoom", variants = [ "PictureZoomOverlay" ] }
         , { moduleName = "SavedPictures", variants = [ "SaveablePicture", "SavePictureButton" ] }
         ]

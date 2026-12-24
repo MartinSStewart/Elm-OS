@@ -25,6 +25,7 @@ module Syncthing exposing
     , onTextInput
     , pictureRejected
     , rejected
+    , textFiles
     , textInputStyle
     , tick
     , tlsClosed
@@ -312,6 +313,40 @@ mebibyte =
 fileName : String -> String
 fileName path =
     String.split "/" path |> List.reverse |> List.head |> Maybe.withDefault path
+
+
+{-| The text files that have come and wait here to be opened, with their contents, newest first.
+-}
+textFiles : Model -> List { file : File, size : Int, bytes : LargeData Bytes }
+textFiles model =
+    SeqDict.toList model.folders
+        |> List.concatMap
+            (\( folderId, folder ) ->
+                SeqDict.toList folder.files
+                    |> List.filterMap
+                        (\( path, entry ) ->
+                            case entry.state of
+                                Synced (Just bytes) ->
+                                    Just ( entry.modified, { file = fileOf folderId path, size = entry.size, bytes = bytes } )
+
+                                Synced Nothing ->
+                                    Nothing
+
+                                Deleted ->
+                                    Nothing
+
+                                Skipped _ ->
+                                    Nothing
+
+                                Waiting ->
+                                    Nothing
+
+                                Failed _ ->
+                                    Nothing
+                        )
+            )
+        |> List.sortBy (\( modified, _ ) -> -modified)
+        |> List.map Tuple.second
 
 
 fileOf : String -> String -> File

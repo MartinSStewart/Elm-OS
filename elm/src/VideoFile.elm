@@ -1,5 +1,5 @@
 module VideoFile exposing
-    ( VideoFile, fromBytes, isVideoAddress, duration, size, audio
+    ( VideoFile, fromBytes, isVideoAddress, duration, size, audio, contents
     , id, turns, colors, startingAt, picturesUntil, Picture
     )
 
@@ -9,7 +9,7 @@ and play its sound with `Audio.fromFile`.
 `fromBytes` reads what is where in the file, once. Keep the VideoFile in the Model: its bytes are
 LargeData, so they stay on the disk.
 
-@docs VideoFile, fromBytes, isVideoAddress, duration, size, audio
+@docs VideoFile, fromBytes, isVideoAddress, duration, size, audio, contents
 
 
 # For VideoStream.elm and Sprite.elm
@@ -106,6 +106,13 @@ audio (VideoFile file) =
 id : VideoFile -> Int
 id (VideoFile file) =
     file.id
+
+
+{-| The MP4 file itself: to send it somewhere.
+-}
+contents : VideoFile -> LargeData Bytes
+contents (VideoFile file) =
+    file.bytes
 
 
 {-| How many quarter turns clockwise its pictures are to be shown with.

@@ -40,6 +40,7 @@ import Effect
 import ElmSyntax
 import Email
 import Email.Types
+import FilePicker.Types
 import GameBoy
 import GameBoy.Types
 import Git.Types
@@ -1000,7 +1001,7 @@ tree_AtChat_Content put value =
 
 
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -1071,8 +1072,11 @@ field_AtChat_Model put value i =
         21 ->
             ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "key", \() -> ModelTree.maybe ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | key = x1 })) value1.key ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
-        _ ->
+        22 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pictureCounter = x })) value.pictureCounter
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uploadCounter = x })) value.uploadCounter
 
 
 tree_AtChat_PictureState put value =
@@ -2128,6 +2132,12 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.RequestE2eeButton ->
             ModelTree.variant "RequestE2eeButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
+        AtChat.Types.AttachButton ->
+            ModelTree.variant "AttachButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.RemoveAttachmentButton _ ->
+            ModelTree.variant "RemoveAttachmentButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
 
 args_AtChat_Types_UiId put value i =
     case value of
@@ -2255,6 +2265,12 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.RequestE2eeButton ->
             ModelTree.noChild i
 
+        AtChat.Types.AttachButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.RemoveAttachmentButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.RemoveAttachmentButton new))) a0
+
 
 names_AtChat_Types_UiId =
     [ "EmailInput"
@@ -2280,6 +2296,7 @@ names_AtChat_Types_UiId =
     , "DeclineE2eeButton"
     , "CancelE2eeButton"
     , "RequestE2eeButton"
+    , "AttachButton"
     ]
 
 
@@ -2351,8 +2368,11 @@ choose_AtChat_Types_UiId put i =
         21 ->
             ModelTree.apply put AtChat.Types.CancelE2eeButton
 
-        _ ->
+        22 ->
             ModelTree.apply put AtChat.Types.RequestE2eeButton
+
+        _ ->
+            ModelTree.apply put AtChat.Types.AttachButton
 
 
 tree_AtChat_Url_Protocol put value =
@@ -7405,6 +7425,110 @@ choose_Email_Types_UiId put i =
             ModelTree.apply put Email.Types.MessageLink
 
 
+tree_FilePicker_Model put value =
+    ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "for", \() -> tree_UiId_App (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | for = x1 })) value1.for ), ( "tab", \() -> tree_FilePicker_Types_Tab (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | tab = x1 })) value1.tab ) ]) put value
+
+
+tree_FilePicker_Types_Tab put value =
+    case value of
+        FilePicker.Types.Pictures ->
+            ModelTree.variant "Pictures" 0 ModelTree.noChild names_FilePicker_Types_Tab (choose_FilePicker_Types_Tab put)
+
+        FilePicker.Types.Drawings ->
+            ModelTree.variant "Drawings" 0 ModelTree.noChild names_FilePicker_Types_Tab (choose_FilePicker_Types_Tab put)
+
+        FilePicker.Types.Songs ->
+            ModelTree.variant "Songs" 0 ModelTree.noChild names_FilePicker_Types_Tab (choose_FilePicker_Types_Tab put)
+
+        FilePicker.Types.Videos ->
+            ModelTree.variant "Videos" 0 ModelTree.noChild names_FilePicker_Types_Tab (choose_FilePicker_Types_Tab put)
+
+        FilePicker.Types.TextFiles ->
+            ModelTree.variant "TextFiles" 0 ModelTree.noChild names_FilePicker_Types_Tab (choose_FilePicker_Types_Tab put)
+
+
+names_FilePicker_Types_Tab =
+    [ "Pictures"
+    , "Drawings"
+    , "Songs"
+    , "Videos"
+    , "TextFiles"
+    ]
+
+
+choose_FilePicker_Types_Tab put i =
+    case i of
+        0 ->
+            ModelTree.apply put FilePicker.Types.Pictures
+
+        1 ->
+            ModelTree.apply put FilePicker.Types.Drawings
+
+        2 ->
+            ModelTree.apply put FilePicker.Types.Songs
+
+        3 ->
+            ModelTree.apply put FilePicker.Types.Videos
+
+        _ ->
+            ModelTree.apply put FilePicker.Types.TextFiles
+
+
+tree_FilePicker_Types_UiId put value =
+    case value of
+        FilePicker.Types.TabButton _ ->
+            ModelTree.variant "TabButton" 1 (args_FilePicker_Types_UiId put value) names_FilePicker_Types_UiId (choose_FilePicker_Types_UiId put)
+
+        FilePicker.Types.ChooseButton _ ->
+            ModelTree.variant "ChooseButton" 1 (args_FilePicker_Types_UiId put value) names_FilePicker_Types_UiId (choose_FilePicker_Types_UiId put)
+
+        FilePicker.Types.CancelButton ->
+            ModelTree.variant "CancelButton" 0 (args_FilePicker_Types_UiId put value) names_FilePicker_Types_UiId (choose_FilePicker_Types_UiId put)
+
+        FilePicker.Types.Viewport ->
+            ModelTree.variant "Viewport" 0 (args_FilePicker_Types_UiId put value) names_FilePicker_Types_UiId (choose_FilePicker_Types_UiId put)
+
+        FilePicker.Types.Overlay ->
+            ModelTree.variant "Overlay" 0 (args_FilePicker_Types_UiId put value) names_FilePicker_Types_UiId (choose_FilePicker_Types_UiId put)
+
+
+args_FilePicker_Types_UiId put value i =
+    case value of
+        FilePicker.Types.TabButton a0 ->
+            tree_FilePicker_Types_Tab (ModelTree.Put (\new -> ModelTree.apply put (FilePicker.Types.TabButton new))) a0
+
+        FilePicker.Types.ChooseButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (FilePicker.Types.ChooseButton new))) a0
+
+        FilePicker.Types.CancelButton ->
+            ModelTree.noChild i
+
+        FilePicker.Types.Viewport ->
+            ModelTree.noChild i
+
+        FilePicker.Types.Overlay ->
+            ModelTree.noChild i
+
+
+names_FilePicker_Types_UiId =
+    [ "CancelButton"
+    , "Viewport"
+    , "Overlay"
+    ]
+
+
+choose_FilePicker_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put FilePicker.Types.CancelButton
+
+        1 ->
+            ModelTree.apply put FilePicker.Types.Viewport
+
+        _ ->
+            ModelTree.apply put FilePicker.Types.Overlay
+
+
 tree_GameBoy_Catalogue put value =
     case value of
         GameBoy.NotLoaded ->
@@ -9055,7 +9179,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -9247,66 +9371,69 @@ field_Main_Model put value i =
             tree_PictureZoom_Model (ModelTree.Put (\x -> ModelTree.apply put { value | pictureZoom = x })) value.pictureZoom
 
         62 ->
-            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
+            tree_FilePicker_Model (ModelTree.Put (\x -> ModelTree.apply put { value | filePicker = x })) value.filePicker
 
         63 ->
-            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
+            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
 
         64 ->
-            tree_StartupSound_Model (ModelTree.Put (\x -> ModelTree.apply put { value | startupSound = x })) value.startupSound
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
 
         65 ->
-            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
+            tree_StartupSound_Model (ModelTree.Put (\x -> ModelTree.apply put { value | startupSound = x })) value.startupSound
 
         66 ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
+            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
 
         67 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
 
         68 ->
-            tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
 
         69 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
+            tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
 
         70 ->
-            tree_AppList_Shortcut (ModelTree.Put (\x -> ModelTree.apply put { value | appListShortcut = x })) value.appListShortcut
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
 
         71 ->
-            tree_Chess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | chess = x })) value.chess
+            tree_AppList_Shortcut (ModelTree.Put (\x -> ModelTree.apply put { value | appListShortcut = x })) value.appListShortcut
 
         72 ->
-            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
+            tree_Chess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | chess = x })) value.chess
 
         73 ->
-            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
+            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
 
         74 ->
-            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
+            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
 
         75 ->
-            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
+            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
 
         76 ->
-            tree_WorldMap_Model (ModelTree.Put (\x -> ModelTree.apply put { value | worldMap = x })) value.worldMap
+            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
 
         77 ->
-            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
+            tree_WorldMap_Model (ModelTree.Put (\x -> ModelTree.apply put { value | worldMap = x })) value.worldMap
 
         78 ->
-            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
+            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
 
         79 ->
-            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
+            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
 
         80 ->
-            tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
+            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
 
         81 ->
-            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
+            tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
 
         82 ->
+            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
+
+        83 ->
             tree_Replay_Model (ModelTree.Put (\x -> ModelTree.apply put { value | replay = x })) value.replay
 
         _ ->
@@ -14552,6 +14679,9 @@ tree_UiId_UiId put value =
         UiId.PictureZoomOverlay ->
             ModelTree.variant "PictureZoomOverlay" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.FilePicker _ ->
+            ModelTree.variant "FilePicker" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -14713,6 +14843,9 @@ args_UiId_UiId put value i =
 
         UiId.PictureZoomOverlay ->
             ModelTree.noChild i
+
+        UiId.FilePicker a0 ->
+            tree_FilePicker_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.FilePicker new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
@@ -15946,6 +16079,9 @@ tree_Workers_Job put value =
         Workers.UnlockPicture _ _ _ ->
             ModelTree.variant "UnlockPicture" 3 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.ShieldFile _ _ ->
+            ModelTree.variant "ShieldFile" 2 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
         Workers.WorkOutChessMove _ ->
             ModelTree.variant "WorkOutChessMove" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
@@ -15985,6 +16121,14 @@ args_Workers_Job put value i =
 
                 _ ->
                     ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.UnlockPicture a0 a1 new))) a2
+
+        Workers.ShieldFile a0 a1 ->
+            case i of
+                0 ->
+                    (\put1 value1 -> ModelTree.fields [ ( "key", \() -> ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | key = x1 })) value1.key ), ( "iv", \() -> ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | iv = x1 })) value1.iv ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Workers.ShieldFile new a1))) a0
+
+                _ ->
+                    ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.ShieldFile a0 new))) a1
 
         Workers.WorkOutChessMove a0 ->
             tree_Chess_Bot_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.WorkOutChessMove new))) a0

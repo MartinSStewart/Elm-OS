@@ -1,5 +1,5 @@
 module AudioFile exposing
-    ( AudioFile, isSoundFile, fileEndings, withoutEnding, fromBytes, fromTrack, duration
+    ( AudioFile, isSoundFile, fileEndings, withoutEnding, fromBytes, fromTrack, duration, contents
     , Tags, tags
     , contentId, id, sampleRate, channels, sampleCount, encode, decode
     , Decoder, blockAt, decoderAt, nextBlock
@@ -12,7 +12,7 @@ all at once: a song's samples take ten times the memory of its file.
 to play it from any moment. Keep the AudioFile in the Model: its bytes are LargeData, so
 they stay on the disk.
 
-@docs AudioFile, isSoundFile, fileEndings, withoutEnding, fromBytes, fromTrack, duration
+@docs AudioFile, isSoundFile, fileEndings, withoutEnding, fromBytes, fromTrack, duration, contents
 @docs Tags, tags
 
 
@@ -240,6 +240,27 @@ contentId bytes =
 id : AudioFile -> Int
 id (AudioFile file) =
     file.id
+
+
+{-| The file itself, and what kind of file it is (its MIME type): to send it somewhere.
+-}
+contents : AudioFile -> { bytes : LargeData Bytes, mimeType : String }
+contents (AudioFile data) =
+    { bytes = data.bytes
+    , mimeType =
+        case data.format of
+            Mp3Format _ ->
+                "audio/mpeg"
+
+            AacFormat _ ->
+                "audio/mp4"
+
+            OggFormat _ ->
+                "audio/ogg"
+
+            XmFormat _ ->
+                "audio/xm"
+    }
 
 
 sampleRate : AudioFile -> Int

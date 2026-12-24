@@ -23,6 +23,7 @@ import Code.Types
 import DebugInfo.Types
 import Editor.Types
 import Email.Types
+import FilePicker.Types
 import GameBoy.Types
 import Git.Types
 import HackerNews.Types
@@ -99,6 +100,8 @@ type UiId
     | SavePictureButton { address : String, description : String }
       -- What a zoomed picture covers a window with (PictureZoom.elm).
     | PictureZoomOverlay
+      -- The file picker, over the window of the app that asked for a file (FilePicker.elm).
+    | FilePicker FilePicker.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.

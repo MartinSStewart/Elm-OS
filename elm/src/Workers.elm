@@ -41,6 +41,9 @@ type Job
       -- with this key, then decoded as DecodePicture does. (Named to come after SelfTest,
       -- whose number host/protocol/examples.json holds.)
     | UnlockPicture Int Bytes (LargeData Bytes)
+      -- A file to send in one of at-chat's end-to-end encrypted direct messages: AES-256-GCM with
+      -- this key and IV, as the IV, the ciphertext and the tag. (Named to come after SelfTest.)
+    | ShieldFile { key : Bytes, iv : Bytes } (LargeData Bytes)
       -- The computer's next move in a chess game. (Named to come last in the alphabet, as
       -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
     | WorkOutChessMove Chess.Bot.Job
@@ -53,6 +56,8 @@ type Answer
     | PictureDecoded (Result String WebViewer.Picture.Picture)
     | StudiedPicture (Result String WebViewer.Picture.Studied)
     | ChessMoved (Maybe Chess.Rules.Move)
+      -- ShieldFile's file, encrypted, or Nothing for a key that isn't 32 bytes.
+    | ShieldedFile (Maybe Bytes)
 
 
 run : Job -> Answer
@@ -83,6 +88,9 @@ run job =
 
                 Nothing ->
                     PictureDecoded (Err "This picture couldn't be decrypted.")
+
+        ShieldFile { key, iv } file ->
+            ShieldedFile (AesGcm.key key |> Maybe.map (\aes -> AesGcm.encrypt aes iv (LargeData.get file)))
 
         WorkOutChessMove chess ->
             ChessMoved (Chess.Bot.choose chess)
