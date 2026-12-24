@@ -4,15 +4,21 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import ClipMp4
+import Coord
 import Dict
+import Duration
 import Effect
 import Expect
 import Json.Decode
 import LargeData
 import Test exposing (Test)
 import Time
+import Ui
+import UiId
+import YouTube
 import YouTube.Api
 import YouTube.Player
+import YouTube.Types
 
 
 suite : Test
@@ -194,6 +200,32 @@ suite =
                 run 200 (\_ _ -> Just ( 403, noBytes )) playing
                     |> .asked
                     |> Expect.equal [ "player" ]
+            )
+        , Test.test "a video that fills the window has its controls while the mouse moves"
+            (\_ ->
+                let
+                    model : YouTube.Model
+                    model =
+                        YouTube.init
+                            |> (\init ->
+                                    { init
+                                        | player = Just (YouTube.Player.start { id = "aqz-KE-bpKQ", quality = 720, position = 0 })
+                                        , fillsWindow = True
+                                    }
+                               )
+
+                    hasButton : YouTube.Types.UiId -> Float -> Bool
+                    hasButton id secondsStill =
+                        YouTube.view (Coord.xy 1920 1080) Nothing (Duration.seconds secondsStill) model
+                            |> Ui.findInput Ui.init (UiId.YouTube id)
+                            |> (/=) Nothing
+                in
+                [ hasButton YouTube.Types.PlayButton 0.5
+                , hasButton YouTube.Types.PlayButton 3
+                , hasButton YouTube.Types.Picture 0.5
+                , hasButton YouTube.Types.Picture 3
+                ]
+                    |> Expect.equal [ True, False, True, True ]
             )
         , Test.test "after the computer was off it goes on from where it was"
             (\_ ->

@@ -43,7 +43,7 @@ import Bytes exposing (Bytes)
 import Clock
 import Color exposing (Color)
 import Coord exposing (Coord)
-import Duration
+import Duration exposing (Duration)
 import Effect
 import Json.Decode
 import Keyboard
@@ -51,6 +51,7 @@ import LargeData exposing (LargeData)
 import Layout
 import Links
 import Nonempty exposing (Nonempty(..))
+import Quantity
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Sprite
@@ -1260,8 +1261,49 @@ windowSizes =
     Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
-view : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view windowSize time model =
+{-| When a video fills the window, its controls show for this long after the mouse moved.
+-}
+controlsShownFor : Duration
+controlsShownFor =
+    Duration.seconds 2
+
+
+{-| `mouseStill` is how long ago the mouse moved.
+-}
+view : Coord Units.UiPixels -> Maybe Time.Posix -> Duration -> Model -> Ui.Element UiId
+view windowSize time mouseStill model =
+    case ( model.fillsWindow, model.player ) of
+        ( True, Just player ) ->
+            filledView windowSize time mouseStill model player
+
+        _ ->
+            windowView windowSize time model
+
+
+{-| Only the video, and its controls in front of it while the mouse moves.
+-}
+filledView : Coord Units.UiPixels -> Maybe Time.Posix -> Duration -> Model -> YouTube.Player.Player -> Ui.Element UiId
+filledView size time mouseStill model player =
+    let
+        controls : Ui.Element UiId
+        controls =
+            Ui.el
+                { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+                (controlsView (Coord.xRaw size - 2 * windowPadding) time model player)
+    in
+    Ui.inFrontClipped size
+        (( Coord.origin, screenView size time player )
+            :: (if mouseStill |> Quantity.lessThan controlsShownFor then
+                    [ ( Coord.xy 0 (Coord.yRaw size - Coord.yRaw (Ui.size controls)), controls ) ]
+
+                else
+                    []
+               )
+        )
+
+
+windowView : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+windowView windowSize time model =
     let
         inside : Coord Units.UiPixels
         inside =
@@ -1278,15 +1320,11 @@ view windowSize time model =
     in
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
-        (if model.fillsWindow && model.player /= Nothing then
-            \_ -> page inside
-
-         else
-            Ui.columnFromTop
-                gap
-                [ headerView model
-                , \target -> page (Coord.xy (Coord.xRaw inside) (Maybe.withDefault 0 target.height))
-                ]
+        (Ui.columnFromTop
+            gap
+            [ headerView model
+            , \target -> page (Coord.xy (Coord.xRaw inside) (Maybe.withDefault 0 target.height))
+            ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
@@ -1664,63 +1702,54 @@ watchView : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> YouTube.Api.Vid
 watchView size time model video player =
     let
         controls : Int -> Ui.Element UiId
-        controls width =
-            controlsView width time model player
+        controls inWidth =
+            controlsView inWidth time model player
 
         controlsHeight : Int
         controlsHeight =
             Coord.yRaw (Ui.size (controls (Coord.xRaw size)))
+
+        isWide : Bool
+        isWide =
+            Coord.xRaw size >= wideWindow
+
+        width : Int
+        width =
+            if isWide then
+                Coord.xRaw size - besideWidth - gap
+
+            else
+                Coord.xRaw size
+
+        -- At least a third of the height is for what is under it.
+        screen : Coord Units.UiPixels
+        screen =
+            Coord.xy width (min (width * 9 // 16) ((Coord.yRaw size - controlsHeight - 2 * gap) * 4 // 5))
+
+        described : Int -> List (Ui.TargetSize -> Ui.Element UiId) -> Ui.Element UiId
+        described height more =
+            pageViewport (Coord.xy width height) (Ui.column2 cardGap (aboutView time model video player :: more)) model
+
+        under : Int
+        under =
+            Coord.yRaw size - Coord.yRaw screen - controlsHeight - 2 * gap
+
+        related : Int -> Ui.Element UiId
+        related inWidth =
+            gridView inWidth time model model.visit.items
     in
-    if model.fillsWindow then
-        Ui.column
+    if isWide then
+        Ui.row
             gap
-            [ screenView (Coord.xy (Coord.xRaw size) (Coord.yRaw size - controlsHeight - gap)) time player
-            , controls (Coord.xRaw size)
+            [ Ui.column gap [ screenView screen time player, controls width, described under [] ]
+            , Ui.viewport2
+                (UiId.YouTube YouTube.Types.RelatedViewport)
+                (Ui.el2 { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill } (Ui.fixed2 (related (Coord.xRaw pictureSize))))
+                { width = Just besideWidth, height = Just (Coord.yRaw size) }
             ]
 
     else
-        let
-            isWide : Bool
-            isWide =
-                Coord.xRaw size >= wideWindow
-
-            width : Int
-            width =
-                if isWide then
-                    Coord.xRaw size - besideWidth - gap
-
-                else
-                    Coord.xRaw size
-
-            -- At least a third of the height is for what is under it.
-            screen : Coord Units.UiPixels
-            screen =
-                Coord.xy width (min (width * 9 // 16) ((Coord.yRaw size - controlsHeight - 2 * gap) * 4 // 5))
-
-            described : Int -> List (Ui.TargetSize -> Ui.Element UiId) -> Ui.Element UiId
-            described height more =
-                pageViewport (Coord.xy width height) (Ui.column2 cardGap (aboutView time model video player :: more)) model
-
-            under : Int
-            under =
-                Coord.yRaw size - Coord.yRaw screen - controlsHeight - 2 * gap
-
-            related : Int -> Ui.Element UiId
-            related inWidth =
-                gridView inWidth time model model.visit.items
-        in
-        if isWide then
-            Ui.row
-                gap
-                [ Ui.column gap [ screenView screen time player, controls width, described under [] ]
-                , Ui.viewport2
-                    (UiId.YouTube YouTube.Types.RelatedViewport)
-                    (Ui.el2 { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill } (Ui.fixed2 (related (Coord.xRaw pictureSize))))
-                    { width = Just besideWidth, height = Just (Coord.yRaw size) }
-                ]
-
-        else
-            Ui.column gap [ screenView screen time player, controls width, described under [ Ui.fixed2 (related (width - scrolledPadding)) ] ]
+        Ui.column gap [ screenView screen time player, controls width, described under [ Ui.fixed2 (related (width - scrolledPadding)) ] ]
 
 
 {-| The video's title, channel and description.
@@ -1891,7 +1920,7 @@ controlsView width time model player =
                 gap
                 (Ui.left (Coord.x (Ui.size (timeText length))) (timeText position)
                     :: List.map quality (YouTube.Player.qualities player)
-                    ++ [ Ui.checkbox { id = UiId.YouTube YouTube.Types.WideButton, pad = Ui.padXY 6 1, isChecked = model.fillsWindow } (Ui.text "Fill window (F)") ]
+                    ++ [ Ui.checkbox { id = UiId.YouTube YouTube.Types.WideButton, pad = Ui.padXY 6 1, isChecked = model.fillsWindow } (App.hotkeyLabel "" "F" "ill window") ]
                 )
 
         height : Int

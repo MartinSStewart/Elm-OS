@@ -9277,7 +9277,7 @@ appConfig app model =
 
         UiId.YouTubeApp ->
             { name = "YouTube"
-            , view = \size -> YouTube.view size model.time model.youTube
+            , view = \size -> YouTube.view size model.time model.uiState.mouseStill.seconds model.youTube
             , sizes = YouTube.windowSizes
             }
 
