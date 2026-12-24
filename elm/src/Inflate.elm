@@ -153,7 +153,7 @@ blocks context state =
                             Nothing
 
                 else
-                    blocks context next
+                    blocks context { next | pos = max (state.pos + 1) next.pos }
 
             Finished acc ->
                 Just acc
@@ -184,7 +184,7 @@ flush context cur curLen out =
 
 rowsOut : Context acc -> Out acc -> Out acc
 rowsOut context out =
-    if out.rowLength > 0 && out.rowStart + out.rowLength <= out.size then
+    if out.rowLength > 0 && out.rowStart < out.size && out.rowStart + out.rowLength <= out.size then
         let
             acc =
                 context.rows.row (ringSlice context.slots out.ring out.rowStart (out.rowStart + out.rowLength)) out.acc
@@ -214,7 +214,7 @@ ringSliceHelp slots ring start page end done =
         first =
             page * pageSize
     in
-    if first + pageSize <= start then
+    if page < 0 || first + pageSize <= start then
         done
 
     else
@@ -260,7 +260,7 @@ copy context distance left cur curLen out =
 
             -- Up to the end of the page they are in, of the pages, or of the one being filled.
             count =
-                min (min left (pageSize - curLen)) (min (pageSize - offset) (distance - curLen))
+                max 1 (min (min left (pageSize - curLen)) (min (pageSize - offset) (distance - curLen)))
 
             copied =
                 case Array.get (modBy context.slots (from // pageSize)) out.ring of
@@ -601,7 +601,7 @@ readLengths words table pos n reversed =
                 previous :: _ ->
                     let
                         repeat =
-                            3 + peek words pos2 2
+                            3 + max 0 (peek words pos2 2)
                     in
                     readLengths words table (pos2 + 2) (n - repeat) (List.repeat repeat previous ++ reversed)
 
@@ -611,14 +611,14 @@ readLengths words table pos n reversed =
         else if symbol == 17 then
             let
                 repeat =
-                    3 + peek words pos2 3
+                    3 + max 0 (peek words pos2 3)
             in
             readLengths words table (pos2 + 3) (n - repeat) (List.repeat repeat 0 ++ reversed)
 
         else
             let
                 repeat =
-                    11 + peek words pos2 7
+                    11 + max 0 (peek words pos2 7)
             in
             readLengths words table (pos2 + 7) (n - repeat) (List.repeat repeat 0 ++ reversed)
 
@@ -662,8 +662,12 @@ codes context lengths distances pos cur curLen out =
             symbol =
                 Bitwise.and found 1023
 
+            -- However broken the file, each code is at least a bit.
+            nextPos =
+                pos + 1
+
             pos2 =
-                pos + Bitwise.shiftRightBy 10 found
+                pos + max 1 (Bitwise.shiftRightBy 10 found)
         in
         if found < 0 then
             Broken
@@ -712,7 +716,7 @@ codes context lengths distances pos cur curLen out =
             else
                 case copy context back length cur curLen out of
                     Going copied ->
-                        codes context lengths distances (pos3 + distanceExtra) copied.cur copied.curLen copied.out
+                        codes context lengths distances (max nextPos (pos3 + distanceExtra)) copied.cur copied.curLen copied.out
 
                     done ->
                         done

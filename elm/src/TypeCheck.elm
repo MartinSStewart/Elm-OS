@@ -1121,27 +1121,37 @@ textOrGenerated moduleText module_ =
             TypeCheck.Saved.generated module_
 
 
+{-| How many modules can import one another in a row, more than there are.
+-}
+maxDepth : Int
+maxDepth =
+    10000
+
+
 {-| The modules the shown module's check needs, each after the modules it imports:
 those of Elm OS's own modules that it imports, directly or not.
 -}
 dependencies : (String -> Maybe String) -> String -> String -> List String
 dependencies moduleText name text =
     let
-        visit : String -> ( Set String, List String ) -> ( Set String, List String )
-        visit module_ ( seen, order ) =
-            if Set.member module_ seen then
+        visit : Int -> String -> ( Set String, List String ) -> ( Set String, List String )
+        visit stepsLeft module_ ( seen, order ) =
+            if stepsLeft <= 0 then
+                ( seen, order )
+
+            else if Set.member module_ seen then
                 ( seen, order )
 
             else
                 case moduleText module_ of
                     Just moduleSource ->
-                        List.foldl visit ( Set.insert module_ seen, order ) (importNames moduleSource)
+                        List.foldl (visit (stepsLeft - 1)) ( Set.insert module_ seen, order ) (importNames moduleSource)
                             |> Tuple.mapSecond ((::) module_)
 
                     Nothing ->
                         ( Set.insert module_ seen, order )
     in
-    List.foldl visit ( Set.singleton name, [] ) (importNames text)
+    List.foldl (visit maxDepth) ( Set.singleton name, [] ) (importNames text)
         |> Tuple.second
         |> List.reverse
 

@@ -165,6 +165,8 @@ type alias Branch root =
     }
 
 
+{-| SkipHaltCheck: a value has only so many inside each other.
+-}
 show : Node root -> Shown root
 show node =
     case node of

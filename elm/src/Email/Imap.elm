@@ -69,32 +69,36 @@ nextResponse buffer =
 
 collect : List Piece -> String -> Maybe ( List Piece, String )
 collect before buffer =
-    case String.indexes "\u{000D}\n" buffer |> List.head of
-        Nothing ->
-            Nothing
+    if String.isEmpty buffer then
+        Nothing
 
-        Just end ->
-            let
-                line : String
-                line =
-                    String.left end buffer
+    else
+        case String.indexes "\u{000D}\n" buffer |> List.head of
+            Nothing ->
+                Nothing
 
-                rest : String
-                rest =
-                    String.dropLeft (end + 2) buffer
-            in
-            case literalSize line of
-                Just ( start, size ) ->
-                    if String.length rest < size then
-                        Nothing
+            Just end ->
+                let
+                    line : String
+                    line =
+                        String.left end buffer
 
-                    else
-                        collect
-                            (Literal (String.left size rest) :: Text start :: before)
-                            (String.dropLeft size rest)
+                    rest : String
+                    rest =
+                        String.dropLeft (max 2 (end + 2)) buffer
+                in
+                case literalSize line of
+                    Just ( start, size ) ->
+                        if String.length rest < size then
+                            Nothing
 
-                Nothing ->
-                    Just ( List.reverse (Text line :: before), rest )
+                        else
+                            collect
+                                (Literal (String.left size rest) :: Text start :: before)
+                                (String.dropLeft size rest)
+
+                    Nothing ->
+                        Just ( List.reverse (Text line :: before), rest )
 
 
 {-| A line that ends in `{12}`: what comes before that, and the 12.
@@ -498,7 +502,7 @@ decodeBody headers body =
     let
         parts : List Part
         parts =
-            leaves headers body
+            leaves maxDepth headers body
 
         first : (Part -> Maybe String) -> Maybe String
         first get =
@@ -570,77 +574,88 @@ htmlPart part =
             Nothing
 
 
+{-| How many parts can be inside each other. Real emails have about three.
+-}
+maxDepth : Int
+maxDepth =
+    50
+
+
 {-| The parts that have no parts of their own, in order: text, and files with a name.
 -}
-leaves : List ( String, String ) -> String -> List Part
-leaves headers body =
-    let
-        contentType : String
-        contentType =
-            case headerValue "content-type" headers of
-                "" ->
-                    "text/plain"
-
-                value ->
-                    value
-
-        disposition : String
-        disposition =
-            headerValue "content-disposition" headers
-
-        kind : String
-        kind =
-            String.split ";" contentType |> List.head |> Maybe.withDefault "" |> String.trim |> String.toLower
-    in
-    if String.startsWith "multipart/" kind then
-        case parameter "boundary" contentType of
-            Just boundary ->
-                List.concatMap
-                    (\part ->
-                        let
-                            ( partHeader, partBody ) =
-                                splitHeaderAndBody part
-                        in
-                        leaves (parseHeaders partHeader) partBody
-                    )
-                    (splitParts boundary body)
-
-            Nothing ->
-                []
-
-    else if String.startsWith "text/" kind && not (String.contains "attachment" (String.toLower disposition)) then
-        let
-            decoded : String
-            decoded =
-                case String.toLower (headerValue "content-transfer-encoding" headers) of
-                    "base64" ->
-                        base64 body
-
-                    "quoted-printable" ->
-                        quotedPrintable False body
-
-                    _ ->
-                        body
-        in
-        [ displayText (String.replace "\u{000D}\n" "\n" decoded)
-            |> (if kind == "text/html" then
-                    HtmlPart
-
-                else
-                    PlainPart
-               )
-        ]
+leaves : Int -> List ( String, String ) -> String -> List Part
+leaves stepsLeft headers body =
+    if stepsLeft <= 0 then
+        []
 
     else
-        case ( parameter "filename" disposition, parameter "name" contentType ) of
-            ( Just name, _ ) ->
-                [ Attachment (displayHeader name) ]
+        let
+            contentType : String
+            contentType =
+                case headerValue "content-type" headers of
+                    "" ->
+                        "text/plain"
 
-            ( Nothing, Just name ) ->
-                [ Attachment (displayHeader name) ]
+                    value ->
+                        value
 
-            ( Nothing, Nothing ) ->
-                []
+            disposition : String
+            disposition =
+                headerValue "content-disposition" headers
+
+            kind : String
+            kind =
+                String.split ";" contentType |> List.head |> Maybe.withDefault "" |> String.trim |> String.toLower
+        in
+        if String.startsWith "multipart/" kind then
+            case parameter "boundary" contentType of
+                Just boundary ->
+                    List.concatMap
+                        (\part ->
+                            let
+                                ( partHeader, partBody ) =
+                                    splitHeaderAndBody part
+                            in
+                            leaves (stepsLeft - 1) (parseHeaders partHeader) partBody
+                        )
+                        (splitParts boundary body)
+
+                Nothing ->
+                    []
+
+        else if String.startsWith "text/" kind && not (String.contains "attachment" (String.toLower disposition)) then
+            let
+                decoded : String
+                decoded =
+                    case String.toLower (headerValue "content-transfer-encoding" headers) of
+                        "base64" ->
+                            base64 body
+
+                        "quoted-printable" ->
+                            quotedPrintable False body
+
+                        _ ->
+                            body
+            in
+            [ displayText (String.replace "\u{000D}\n" "\n" decoded)
+                |> (if kind == "text/html" then
+                        HtmlPart
+
+                    else
+                        PlainPart
+                   )
+            ]
+
+        else
+            case ( parameter "filename" disposition, parameter "name" contentType ) of
+                ( Just name, _ ) ->
+                    [ Attachment (displayHeader name) ]
+
+                ( Nothing, Just name ) ->
+                    [ Attachment (displayHeader name) ]
+
+                ( Nothing, Nothing ) ->
+                    []
 
 
 {-| The value of a `name=value` or `name="value"` parameter of a header.

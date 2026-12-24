@@ -127,110 +127,120 @@ in the text.
 -}
 tokensOfLine : Line -> List Token
 tokensOfLine line =
-    scan (String.toList (ElmSyntax.codeOnly line.state line.text)) { offset = line.start, line = line.number, column = 0 } False []
+    let
+        chars : List Char
+        chars =
+            String.toList (ElmSyntax.codeOnly line.state line.text)
+    in
+    scan (List.length chars) chars { offset = line.start, line = line.number, column = 0 } False []
         |> List.reverse
 
 
 {-| `afterDot` is whether the character just before was a dot, which makes a name after it
-a field. Tokens are collected newest first.
+a field. Tokens are collected newest first. Each step takes at least one
+character off.
 -}
-scan : List Char -> Scan -> Bool -> List Token -> List Token
-scan chars at afterDot acc =
-    case chars of
-        [] ->
-            acc
+scan : Int -> List Char -> Scan -> Bool -> List Token -> List Token
+scan stepsLeft chars at afterDot acc =
+    if stepsLeft <= 0 then
+        acc
 
-        '\n' :: rest ->
-            scan rest { offset = at.offset + 1, line = at.line + 1, column = 0 } False acc
+    else
+        case chars of
+            [] ->
+                acc
 
-        '-' :: '-' :: _ ->
-            let
-                ( skipped, rest ) =
-                    span (\c -> c /= '\n') chars
-            in
-            scan rest (advance skipped at) False acc
+            '\n' :: rest ->
+                scan (stepsLeft - 1) rest { offset = at.offset + 1, line = at.line + 1, column = 0 } False acc
 
-        '{' :: '-' :: rest ->
-            let
-                ( skipped, after ) =
-                    blockComment 1 rest [ '-', '{' ]
-            in
-            scan after (advance skipped at) False acc
-
-        '"' :: '"' :: '"' :: rest ->
-            let
-                ( skipped, after ) =
-                    tripleQuoted rest [ '"', '"', '"' ]
-            in
-            scan after (advance skipped at) False acc
-
-        '"' :: rest ->
-            let
-                ( skipped, after ) =
-                    quoted rest [ '"' ]
-            in
-            scan after (advance skipped at) False acc
-
-        '\'' :: '\\' :: rest ->
-            let
-                ( skipped, after ) =
-                    charEscape rest [ '\\', '\'' ]
-            in
-            scan after (advance skipped at) False acc
-
-        '\'' :: _ :: '\'' :: rest ->
-            scan rest (advance [ '\'', '\'', '\'' ] at) False acc
-
-        c :: rest ->
-            if Char.isAlpha c || c == '_' then
+            '-' :: '-' :: _ ->
                 let
-                    ( segments, after ) =
-                        chain c rest
-
-                    length : Int
-                    length =
-                        List.sum (List.map String.length segments) + List.length segments - 1
-
-                    name : String
-                    name =
-                        List.reverse segments |> List.head |> Maybe.withDefault ""
-
-                    qualifier : List String
-                    qualifier =
-                        List.take (List.length segments - 1) segments
+                    ( skipped, rest ) =
+                        span (\c -> c /= '\n') chars
                 in
-                scan
-                    after
-                    { at | offset = at.offset + length, column = at.column + length }
-                    False
-                    (NameToken
-                        { qualifier = qualifier
-                        , name = name
-                        , start = at.offset
-                        , nameStart = at.offset + length - String.length name
-                        , end = at.offset + length
-                        , line = at.line
-                        , column = at.column
-                        , accessor = afterDot
-                        }
-                        :: acc
-                    )
+                scan (stepsLeft - 1) rest (advance skipped at) False acc
 
-            else if Char.isDigit c then
+            '{' :: '-' :: rest ->
                 let
-                    ( number, after ) =
-                        span (\d -> Char.isAlphaNum d || d == '.') rest
+                    ( skipped, after ) =
+                        blockComment 1 rest [ '-', '{' ]
                 in
-                scan after (advance (c :: number) at) False acc
+                scan (stepsLeft - 1) after (advance skipped at) False acc
 
-            else if c == '.' then
-                scan rest (advance [ c ] at) True acc
+            '"' :: '"' :: '"' :: rest ->
+                let
+                    ( skipped, after ) =
+                        tripleQuoted rest [ '"', '"', '"' ]
+                in
+                scan (stepsLeft - 1) after (advance skipped at) False acc
 
-            else if c == '=' || c == '|' || c == '(' || c == ')' then
-                scan rest (advance [ c ] at) False (SymbolToken c :: acc)
+            '"' :: rest ->
+                let
+                    ( skipped, after ) =
+                        quoted rest [ '"' ]
+                in
+                scan (stepsLeft - 1) after (advance skipped at) False acc
 
-            else
-                scan rest (advance [ c ] at) False acc
+            '\'' :: '\\' :: rest ->
+                let
+                    ( skipped, after ) =
+                        charEscape rest [ '\\', '\'' ]
+                in
+                scan (stepsLeft - 1) after (advance skipped at) False acc
+
+            '\'' :: _ :: '\'' :: rest ->
+                scan (stepsLeft - 1) rest (advance [ '\'', '\'', '\'' ] at) False acc
+
+            c :: rest ->
+                if Char.isAlpha c || c == '_' then
+                    let
+                        ( segments, after ) =
+                            chain maxNameParts c rest
+
+                        length : Int
+                        length =
+                            List.sum (List.map String.length segments) + List.length segments - 1
+
+                        name : String
+                        name =
+                            List.reverse segments |> List.head |> Maybe.withDefault ""
+
+                        qualifier : List String
+                        qualifier =
+                            List.take (List.length segments - 1) segments
+                    in
+                    scan (stepsLeft - 1)
+                        after
+                        { at | offset = at.offset + length, column = at.column + length }
+                        False
+                        (NameToken
+                            { qualifier = qualifier
+                            , name = name
+                            , start = at.offset
+                            , nameStart = at.offset + length - String.length name
+                            , end = at.offset + length
+                            , line = at.line
+                            , column = at.column
+                            , accessor = afterDot
+                            }
+                            :: acc
+                        )
+
+                else if Char.isDigit c then
+                    let
+                        ( number, after ) =
+                            span (\d -> Char.isAlphaNum d || d == '.') rest
+                    in
+                    scan (stepsLeft - 1) after (advance (c :: number) at) False acc
+
+                else if c == '.' then
+                    scan (stepsLeft - 1) rest (advance [ c ] at) True acc
+
+                else if c == '=' || c == '|' || c == '(' || c == ')' then
+                    scan (stepsLeft - 1) rest (advance [ c ] at) False (SymbolToken c :: acc)
+
+                else
+                    scan (stepsLeft - 1) rest (advance [ c ] at) False acc
 
 
 {-| Where the scan is after these characters.
@@ -249,34 +259,45 @@ advance chars at =
         chars
 
 
+{-| No module's name has more.
+-}
+maxNameParts : Int
+maxNameParts =
+    100
+
+
 {-| The parts of a dotted name: `Ui.Sprite.text` is `Ui`, `Sprite`, `text`. A part that
 starts with a capital can be followed by more; a lowercase one ends it. `first` and `rest`
 are the characters from the name's start.
 -}
-chain : Char -> List Char -> ( List String, List Char )
-chain first rest =
-    let
-        ( more, after ) =
-            span isNameChar rest
+chain : Int -> Char -> List Char -> ( List String, List Char )
+chain stepsLeft first rest =
+    if stepsLeft <= 0 then
+        ( [], first :: rest )
 
-        part : String
-        part =
-            String.fromList (first :: more)
-    in
-    case after of
-        '.' :: next :: afterDot ->
-            if Char.isUpper first && (Char.isAlpha next || next == '_') then
-                let
-                    ( parts, end ) =
-                        chain next afterDot
-                in
-                ( part :: parts, end )
+    else
+        let
+            ( more, after ) =
+                span isNameChar rest
 
-            else
+            part : String
+            part =
+                String.fromList (first :: more)
+        in
+        case after of
+            '.' :: next :: afterDot ->
+                if Char.isUpper first && (Char.isAlpha next || next == '_') then
+                    let
+                        ( parts, end ) =
+                            chain (stepsLeft - 1) next afterDot
+                    in
+                    ( part :: parts, end )
+
+                else
+                    ( [ part ], after )
+
+            _ ->
                 ( [ part ], after )
-
-        _ ->
-            ( [ part ], after )
 
 
 isNameChar : Char -> Bool
@@ -416,37 +437,46 @@ are read).
 -}
 declarations : String -> List Declaration
 declarations text =
-    declarationsOfLines (lines text) []
+    let
+        all : List Line
+        all =
+            lines text
+    in
+    declarationsOfLines (List.length all) all []
 
 
-declarationsOfLines : List Line -> List Declaration -> List Declaration
-declarationsOfLines ls acc =
-    case ls of
-        [] ->
-            List.reverse acc
+declarationsOfLines : Int -> List Line -> List Declaration -> List Declaration
+declarationsOfLines stepsLeft ls acc =
+    if stepsLeft <= 0 then
+        List.reverse acc
 
-        line :: rest ->
-            let
-                ( block, after ) =
-                    spanLines (\next -> next.text == "" || String.startsWith " " next.text) rest
+    else
+        case ls of
+            [] ->
+                List.reverse acc
 
-                first : String
-                first =
-                    firstWord line.text
-            in
-            if line.state /= normalState then
-                declarationsOfLines after acc
+            line :: rest ->
+                let
+                    ( block, after ) =
+                        spanLines (\next -> next.text == "" || String.startsWith " " next.text) rest
 
-            else if first == "type" || first == "port" then
-                declarationsOfLines
-                    after
-                    (declarationsHelp Outside 0 Nothing (List.concatMap tokensOfLine (line :: block)) [] ++ acc)
+                    first : String
+                    first =
+                        firstWord line.text
+                in
+                if line.state /= normalState then
+                    declarationsOfLines (stepsLeft - 1) after acc
 
-            else if isLowerName first && not (isKeyword first) then
-                declarationsOfLines after ({ name = first, start = line.start } :: acc)
+                else if first == "type" || first == "port" then
+                    declarationsOfLines (stepsLeft - 1)
+                        after
+                        (declarationsHelp Outside 0 Nothing (List.concatMap tokensOfLine (line :: block)) [] ++ acc)
 
-            else
-                declarationsOfLines after acc
+                else if isLowerName first && not (isKeyword first) then
+                    declarationsOfLines (stepsLeft - 1) after ({ name = first, start = line.start } :: acc)
+
+                else
+                    declarationsOfLines (stepsLeft - 1) after acc
 
 
 {-| Lines while they satisfy `keep`, and the rest.
@@ -596,39 +626,43 @@ imports text =
     lines text
         |> List.filter .header
         |> List.concatMap tokensOfLine
-        |> importsOfTokens
+        |> (\found -> importsOfTokens (List.length found) found)
 
 
-importsOfTokens : List Token -> List Import
-importsOfTokens toks =
-    case toks of
-        [] ->
-            []
+importsOfTokens : Int -> List Token -> List Import
+importsOfTokens stepsLeft toks =
+    if stepsLeft <= 0 then
+        []
 
-        (NameToken word) :: rest ->
-            if word.column == 0 && word.name == "import" && List.isEmpty word.qualifier then
-                let
-                    ( block, after ) =
-                        splitBlock rest
-                in
-                case block of
-                    (NameToken moduleName) :: tail ->
-                        importTail
-                            { module_ = String.join "." (moduleName.qualifier ++ [ moduleName.name ])
-                            , alias_ = Nothing
-                            , exposing_ = ExposesNone
-                            }
-                            tail
-                            :: importsOfTokens after
+    else
+        case toks of
+            [] ->
+                []
 
-                    _ ->
-                        importsOfTokens after
+            (NameToken word) :: rest ->
+                if word.column == 0 && word.name == "import" && List.isEmpty word.qualifier then
+                    let
+                        ( block, after ) =
+                            splitBlock rest
+                    in
+                    case block of
+                        (NameToken moduleName) :: tail ->
+                            importTail
+                                { module_ = String.join "." (moduleName.qualifier ++ [ moduleName.name ])
+                                , alias_ = Nothing
+                                , exposing_ = ExposesNone
+                                }
+                                tail
+                                :: importsOfTokens (stepsLeft - 1) after
 
-            else
-                importsOfTokens rest
+                        _ ->
+                            importsOfTokens (stepsLeft - 1) after
 
-        (SymbolToken _) :: rest ->
-            importsOfTokens rest
+                else
+                    importsOfTokens (stepsLeft - 1) rest
+
+            (SymbolToken _) :: rest ->
+                importsOfTokens (stepsLeft - 1) rest
 
 
 {-| The tokens up to the next name at the start of a line, and the rest.

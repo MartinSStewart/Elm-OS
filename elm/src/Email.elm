@@ -697,24 +697,35 @@ tlsData id bytes model =
 -}
 process : Model -> ( Model, List Effect )
 process model =
-    case model.session of
-        Just session ->
-            case Email.Imap.nextResponse session.buffer of
-                Just ( response, rest ) ->
-                    let
-                        ( model2, effects ) =
-                            respond response { model | session = Just { session | buffer = rest } }
+    processHelp (Maybe.map (\session -> String.length session.buffer) model.session |> Maybe.withDefault 0) model
 
-                        ( model3, more ) =
-                            process model2
-                    in
-                    ( model3, effects ++ more )
 
-                Nothing ->
-                    ( model, [] )
+{-| A response has at least a character.
+-}
+processHelp : Int -> Model -> ( Model, List Effect )
+processHelp stepsLeft model =
+    if stepsLeft <= 0 then
+        ( model, [] )
 
-        Nothing ->
-            ( model, [] )
+    else
+        case model.session of
+            Just session ->
+                case Email.Imap.nextResponse session.buffer of
+                    Just ( response, rest ) ->
+                        let
+                            ( model2, effects ) =
+                                respond response { model | session = Just { session | buffer = rest } }
+
+                            ( model3, more ) =
+                                processHelp (stepsLeft - 1) model2
+                        in
+                        ( model3, effects ++ more )
+
+                    Nothing ->
+                        ( model, [] )
+
+            Nothing ->
+                ( model, [] )
 
 
 command : Session -> String -> Effect

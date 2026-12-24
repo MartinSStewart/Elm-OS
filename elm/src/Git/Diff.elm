@@ -17,6 +17,13 @@ type Op
     | Skipped
 
 
+{-| How many times to compare what is between lines that are the same.
+-}
+maxDepth : Int
+maxDepth =
+    1000
+
+
 {-| Past this many cells the comparison of the changed middle isn't worth the time: it
 is shown all removed then all added.
 -}
@@ -36,7 +43,7 @@ diff before after =
         b =
             String.lines after
     in
-    between a b |> withContext |> List.map toLine
+    between maxDepth a b |> withContext |> List.map toLine
 
 
 {-| What was done to the lines `a` to make them `b`, line by line (no `Skipped`), for
@@ -44,14 +51,14 @@ Code.Merge.
 -}
 lineOps : List String -> List String -> List Op
 lineOps =
-    between
+    between maxDepth
 
 
 {-| What was done to the lines `a` to make them `b`, with the lines they start and end with in
 common left out of the comparison.
 -}
-between : List String -> List String -> List Op
-between a b =
+between : Int -> List String -> List String -> List Op
+between stepsLeft a b =
     let
         prefix : Int
         prefix =
@@ -78,7 +85,7 @@ between a b =
             List.take (List.length bRest - suffix) bRest
     in
     List.map Same (List.take prefix a)
-        ++ middle middleA middleB
+        ++ middle stepsLeft middleA middleB
         ++ List.map Same (List.drop (List.length aRest - suffix) aRest)
 
 
@@ -96,8 +103,8 @@ commonPrefix xs ys count =
             count
 
 
-middle : List String -> List String -> List Op
-middle a b =
+middle : Int -> List String -> List String -> List Op
+middle stepsLeft a b =
     let
         n : Int
         n =
@@ -107,7 +114,7 @@ middle a b =
         m =
             List.length b
     in
-    if n == 0 || m == 0 then
+    if stepsLeft <= 0 || n == 0 || m == 0 then
         List.map Removed a ++ List.map Added b
 
     else if n * m > maxCells then
@@ -136,13 +143,13 @@ middle a b =
                         ( i
                         , j
                         , Same (Array.get i aArray |> Maybe.withDefault "")
-                            :: between (slice aArray (i + 1) iEnd) (slice bArray (j + 1) jEnd)
+                            :: between (stepsLeft - 1) (slice aArray (i + 1) iEnd) (slice bArray (j + 1) jEnd)
                             ++ ops
                         )
                     )
                     ( n, m, [] )
                     found
-                    |> (\( i, j, ops ) -> between (slice aArray 0 i) (slice bArray 0 j) ++ ops)
+                    |> (\( i, j, ops ) -> between (stepsLeft - 1) (slice aArray 0 i) (slice bArray 0 j) ++ ops)
 
     else
         walk (Array.fromList a) (Array.fromList b) (lengths (Array.fromList a) (Array.fromList b)) 0 0 []
@@ -356,7 +363,7 @@ Lines that moved far (past what the comparison below can match) count as changed
 -}
 changedLines : List String -> List String -> List Int
 changedLines before after =
-    changedIn (Array.fromList before) (Array.fromList after) 0 (List.length before) 0 (List.length after)
+    changedIn maxDepth (Array.fromList before) (Array.fromList after) 0 (List.length before) 0 (List.length after)
         |> List.sort
         |> dedupeSorted
 
@@ -378,86 +385,92 @@ dedupeSorted list =
 {-| The changed lines of `after` between `bFrom` and `bTo` when `before` is only taken
 between `aFrom` and `aTo`.
 -}
-changedIn : Array String -> Array String -> Int -> Int -> Int -> Int -> List Int
-changedIn a b aFrom aTo bFrom bTo =
-    let
-        same : Int -> Int -> Bool
-        same i j =
-            Array.get i a == Array.get j b
-
-        prefix : Int
-        prefix =
-            countWhile (\k -> aFrom + k < aTo && bFrom + k < bTo && same (aFrom + k) (bFrom + k)) 0
-
-        aStart : Int
-        aStart =
-            aFrom + prefix
-
-        bStart : Int
-        bStart =
-            bFrom + prefix
-
-        suffix : Int
-        suffix =
-            countWhile (\k -> aTo - 1 - k >= aStart && bTo - 1 - k >= bStart && same (aTo - 1 - k) (bTo - 1 - k)) 0
-
-        aEnd : Int
-        aEnd =
-            aTo - suffix
-
-        bEnd : Int
-        bEnd =
-            bTo - suffix
-
-        n : Int
-        n =
-            aEnd - aStart
-
-        m : Int
-        m =
-            bEnd - bStart
-    in
-    if m <= 0 && n <= 0 then
-        []
-
-    else if m <= 0 then
-        -- Only removed: the line after them.
-        [ bEnd ]
-
-    else if n <= 0 then
-        List.range bStart (bEnd - 1)
-
-    else if n * m <= maxCells then
-        let
-            slice arr from to =
-                Array.toList (Array.slice from to arr)
-        in
-        opsChanged (middle (slice a aStart aEnd) (slice b bStart bEnd)) bStart []
+changedIn : Int -> Array String -> Array String -> Int -> Int -> Int -> Int -> List Int
+changedIn stepsLeft a b aFrom aTo bFrom bTo =
+    if stepsLeft <= 0 then
+        List.range bFrom (bTo - 1)
 
     else
-        case anchors a b aStart aEnd bStart bEnd of
-            [] ->
-                List.range bStart (bEnd - 1)
+        let
+            same : Int -> Int -> Bool
+            same i j =
+                Array.get i a == Array.get j b
 
-            found ->
-                -- Between the lines that are the same and only once in each side.
-                let
-                    gaps : List ( Int, Int ) -> Int -> Int -> List Int
-                    gaps remaining aAt bAt =
-                        case remaining of
-                            ( i, j ) :: rest ->
-                                changedIn a b aAt i bAt j ++ gaps rest (i + 1) (j + 1)
+            prefix : Int
+            prefix =
+                countWhile (min (aTo - aFrom) (bTo - bFrom)) (\k -> same (aFrom + k) (bFrom + k)) 0
 
-                            [] ->
-                                changedIn a b aAt aEnd bAt bEnd
-                in
-                gaps found aStart bStart
+            aStart : Int
+            aStart =
+                aFrom + prefix
+
+            bStart : Int
+            bStart =
+                bFrom + prefix
+
+            suffix : Int
+            suffix =
+                countWhile (min (aTo - aStart) (bTo - bStart)) (\k -> same (aTo - 1 - k) (bTo - 1 - k)) 0
+
+            aEnd : Int
+            aEnd =
+                aTo - suffix
+
+            bEnd : Int
+            bEnd =
+                bTo - suffix
+
+            n : Int
+            n =
+                aEnd - aStart
+
+            m : Int
+            m =
+                bEnd - bStart
+        in
+        if m <= 0 && n <= 0 then
+            []
+
+        else if m <= 0 then
+            -- Only removed: the line after them.
+            [ bEnd ]
+
+        else if n <= 0 then
+            List.range bStart (bEnd - 1)
+
+        else if n * m <= maxCells then
+            let
+                slice arr from to =
+                    Array.toList (Array.slice from to arr)
+            in
+            opsChanged (middle maxDepth (slice a aStart aEnd) (slice b bStart bEnd)) bStart []
+
+        else
+            case anchors a b aStart aEnd bStart bEnd of
+                [] ->
+                    List.range bStart (bEnd - 1)
+
+                found ->
+                    -- Between the lines that are the same and only once in each side.
+                    let
+                        gaps : List ( Int, Int ) -> Int -> Int -> List Int
+                        gaps remaining aAt bAt =
+                            case remaining of
+                                ( i, j ) :: rest ->
+                                    changedIn (stepsLeft - 1) a b aAt i bAt j ++ gaps rest (i + 1) (j + 1)
+
+                                [] ->
+                                    changedIn (stepsLeft - 1) a b aAt aEnd bAt bEnd
+                    in
+                    gaps found aStart bStart
 
 
-countWhile : (Int -> Bool) -> Int -> Int
-countWhile test k =
-    if test k then
-        countWhile test (k + 1)
+{-| Counts from `k` while it passes the test, up to `limit`.
+-}
+countWhile : Int -> (Int -> Bool) -> Int -> Int
+countWhile limit test k =
+    if k < limit && test k then
+        countWhile limit test (k + 1)
 
     else
         k
@@ -587,7 +600,7 @@ longestIncreasing pairs =
                 let
                     mid : Int
                     mid =
-                        (low + high) // 2
+                        low + (high - low) // 2
                 in
                 case Array.get mid tails of
                     Just ( tail, _ ) ->
@@ -611,20 +624,25 @@ longestIncreasing pairs =
         pairsArray =
             Array.fromList pairs
 
-        walkBack : Maybe Int -> List ( Int, Int ) -> List ( Int, Int )
-        walkBack index acc =
-            case index of
-                Just i ->
-                    walkBack (Dict.get i links |> Maybe.andThen identity)
-                        (case Array.get i pairsArray of
-                            Just pair ->
-                                pair :: acc
+        walkBack : Int -> Maybe Int -> List ( Int, Int ) -> List ( Int, Int )
+        walkBack stepsLeft index acc =
+            if stepsLeft <= 0 then
+                acc
 
-                            Nothing ->
-                                acc
-                        )
+            else
+                case index of
+                    Just i ->
+                        walkBack (stepsLeft - 1)
+                            (Dict.get i links |> Maybe.andThen identity)
+                            (case Array.get i pairsArray of
+                                Just pair ->
+                                    pair :: acc
 
-                Nothing ->
-                    acc
+                                Nothing ->
+                                    acc
+                            )
+
+                    Nothing ->
+                        acc
     in
-    walkBack (Array.get (Array.length finalTails - 1) finalTails |> Maybe.map Tuple.second) []
+    walkBack (List.length pairs) (Array.get (Array.length finalTails - 1) finalTails |> Maybe.map Tuple.second) []

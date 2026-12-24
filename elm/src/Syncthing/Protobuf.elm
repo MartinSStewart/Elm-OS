@@ -217,17 +217,20 @@ getFlag field fields =
 
 encodeVarint : Long -> Bytes.Encode.Encoder
 encodeVarint value =
-    Bytes.Encode.sequence (varintBytes value)
+    Bytes.Encode.sequence (varintBytes 10 value)
 
 
-varintBytes : Long -> List Bytes.Encode.Encoder
-varintBytes ( high, low ) =
-    if high == 0 && low < 128 then
+varintBytes : Int -> Long -> List Bytes.Encode.Encoder
+varintBytes stepsLeft ( high, low ) =
+    if stepsLeft <= 0 then
+        []
+
+    else if high == 0 && low < 128 then
         [ Bytes.Encode.unsignedInt8 low ]
 
     else
         -- The 7 lowest bits, and the rest moved down.
-        Bytes.Encode.unsignedInt8 (128 + modBy 128 low) :: varintBytes ( high // 128, low // 128 + modBy 128 high * 2097152 )
+        Bytes.Encode.unsignedInt8 (128 + modBy 128 low) :: varintBytes (stepsLeft - 1) ( high // 128, low // 128 + modBy 128 high * 2097152 )
 
 
 long : Int -> Long -> Bytes.Encode.Encoder

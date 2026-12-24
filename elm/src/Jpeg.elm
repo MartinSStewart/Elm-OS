@@ -155,7 +155,7 @@ markers limit data pos state =
                 FlatArray.initialize (length - 2) (\i -> byte data (pos + 4 + i))
 
             next =
-                pos + 2 + length
+                max (pos + 1) (pos + 2 + length)
         in
         if marker == 0xFF then
             -- Fill bytes.
@@ -189,7 +189,7 @@ markers limit data pos state =
             if state.progressive then
                 case progressiveScan data segment next state of
                     Ok ( state2, end ) ->
-                        markers limit data end state2
+                        markers limit data (max (pos + 1) end) state2
 
                     Err error ->
                         Err error
@@ -271,7 +271,7 @@ huffmanTables segment pos state =
                 else
                     { state | ac = Dict.insert id table state.ac }
         in
-        huffmanTables segment (pos + 17 + total) state2
+        huffmanTables segment (pos + 17 + max 0 total) state2
 
 
 frame : FlatArray Int -> Maybe Frame
@@ -637,16 +637,20 @@ decodeFrame limit found components restart parts =
 
         -- A row of MCUs: each component's strips of blocks.
         mcuRow : Int -> Reader -> List (List Strip) -> Result String ( Reader, List (List Strip) )
-        mcuRow left reader strips =
+        mcuRow left before strips =
             if left <= 0 then
-                Ok ( reader, strips )
-
-            else if reader.left <= 0 then
-                mcuRow left
-                    (startReader reader.rest |> Maybe.withDefault { reader | words = FlatArray.empty, left = perPart })
-                    strips
+                Ok ( before, strips )
 
             else
+                let
+                    reader : Reader
+                    reader =
+                        if before.left <= 0 then
+                            startReader before.rest |> Maybe.withDefault { before | words = FlatArray.empty, left = perPart }
+
+                        else
+                            before
+                in
                 case readMcu reader.words decoded reader.pos reader.predictions strips [] [] of
                     Just after ->
                         mcuRow (left - 1)
@@ -1737,7 +1741,7 @@ refineAc words table band k pos old done =
             refineAc words
                 table
                 band
-                (skipped.k + 1)
+                (max (k + 1) (skipped.k + 1))
                 skipped.pos
                 skipped.old
                 (if value /= 0 && skipped.k <= band.end then

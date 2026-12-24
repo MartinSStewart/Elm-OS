@@ -103,7 +103,7 @@ info read =
                         let
                             counted : Count
                             counted =
-                                count read setup packets { samples = 0, before = Nothing, shift = Nothing, end = 0, points = [] }
+                                count maxPackets read setup packets { samples = 0, before = Nothing, shift = Nothing, end = 0, points = [] }
 
                             skip : Int
                             skip =
@@ -179,62 +179,74 @@ type alias Count =
     }
 
 
-count : Ogg.Read -> Setup -> Ogg.Packets -> Count -> Count
-count read setup packets counted =
-    case Ogg.next read packets of
-        Just ( packet, after ) ->
-            case blockSize read setup packet of
-                Just size ->
-                    let
-                        samples : Int
-                        samples =
-                            counted.samples + samplesBetween counted.before size
+{-| How many packets to look through, more than a file has.
+-}
+maxPackets : Int
+maxPackets =
+    10000000
 
-                        shift : Maybe Int
-                        shift =
-                            case ( counted.shift, packet.samples ) of
-                                ( Nothing, Just numberInFile ) ->
-                                    if packet.isLastPage && numberInFile < samples then
-                                        -- The only page: it ends early.
-                                        Just 0
 
-                                    else
-                                        Just (numberInFile - samples)
+count : Int -> Ogg.Read -> Setup -> Ogg.Packets -> Count -> Count
+count stepsLeft read setup packets counted =
+    if stepsLeft <= 0 then
+        counted
 
-                                _ ->
-                                    counted.shift
-                    in
-                    count read
-                        setup
-                        after
-                        { samples = samples
-                        , before = Just size
-                        , shift = shift
-                        , end =
-                            case ( packet.samples, packet.isLastPage ) of
-                                ( Just numberInFile, True ) ->
-                                    clamp 0 samples (numberInFile - Maybe.withDefault 0 shift)
+    else
+        case Ogg.next read packets of
+            Just ( packet, after ) ->
+                case blockSize read setup packet of
+                    Just size ->
+                        let
+                            samples : Int
+                            samples =
+                                counted.samples + samplesBetween counted.before size
 
-                                _ ->
-                                    samples
-                        , points =
-                            case packet.page of
-                                Just page ->
-                                    if isFarEnough setup.sampleRate samples counted.points then
-                                        { page = page, samples = samples } :: counted.points
+                            shift : Maybe Int
+                            shift =
+                                case ( counted.shift, packet.samples ) of
+                                    ( Nothing, Just numberInFile ) ->
+                                        if packet.isLastPage && numberInFile < samples then
+                                            -- The only page: it ends early.
+                                            Just 0
 
-                                    else
+                                        else
+                                            Just (numberInFile - samples)
+
+                                    _ ->
+                                        counted.shift
+                        in
+                        count (stepsLeft - 1)
+                            read
+                            setup
+                            after
+                            { samples = samples
+                            , before = Just size
+                            , shift = shift
+                            , end =
+                                case ( packet.samples, packet.isLastPage ) of
+                                    ( Just numberInFile, True ) ->
+                                        clamp 0 samples (numberInFile - Maybe.withDefault 0 shift)
+
+                                    _ ->
+                                        samples
+                            , points =
+                                case packet.page of
+                                    Just page ->
+                                        if isFarEnough setup.sampleRate samples counted.points then
+                                            { page = page, samples = samples } :: counted.points
+
+                                        else
+                                            counted.points
+
+                                    Nothing ->
                                         counted.points
+                            }
 
-                                Nothing ->
-                                    counted.points
-                        }
+                    Nothing ->
+                        count (stepsLeft - 1) read setup after counted
 
-                Nothing ->
-                    count read setup after counted
-
-        Nothing ->
-            counted
+            Nothing ->
+                counted
 
 
 isFarEnough : Int -> Int -> List Point -> Bool
@@ -1095,7 +1107,7 @@ rowsOf width numbers rows =
         List.reverse rows
 
     else
-        rowsOf width (List.drop width numbers) (List.take width numbers :: rows)
+        rowsOf width (List.drop (max 1 width) numbers) (List.take (max 1 width) numbers :: rows)
 
 
 {-| Each number with all before it added.
@@ -1114,7 +1126,7 @@ rootOf power n root =
         isAtMost left product =
             product <= n && (left <= 0 || isAtMost (left - 1) (product * (root + 1)))
     in
-    if isAtMost power 1 then
+    if root < n && isAtMost power 1 then
         rootOf power n (root + 1)
 
     else
@@ -1821,7 +1833,7 @@ readFirst words total residue channelCount left pos done =
 
             parts : List Part
             parts =
-                takeTurns (List.reverse kinds)
+                takeTurns (residue.kindBook.width + 1) (List.reverse kinds)
                     |> List.map (\kind -> { lines = [], books = Array.get kind residue.books |> Maybe.withDefault [] })
 
             ( after, end ) =
@@ -1831,7 +1843,7 @@ readFirst words total residue channelCount left pos done =
             ( List.reverse done, kindsEnd )
 
         else
-            readFirst words total residue channelCount (left - residue.kindBook.width) end after
+            readFirst words total residue channelCount (left - max 1 residue.kindBook.width) end after
 
 
 {-| A number's digits in this base, the highest first.
@@ -1847,19 +1859,23 @@ digits n base value done =
 
 {-| The first of each list, the second of each...
 -}
-takeTurns : List (List a) -> List a
-takeTurns lists =
-    case lists of
-        [ only ] ->
-            only
+takeTurns : Int -> List (List a) -> List a
+takeTurns stepsLeft lists =
+    if stepsLeft <= 0 then
+        []
 
-        _ ->
-            case List.filterMap List.head lists of
-                [] ->
-                    []
+    else
+        case lists of
+            [ only ] ->
+                only
 
-                heads ->
-                    heads ++ takeTurns (List.map (List.drop 1) lists)
+            _ ->
+                case List.filterMap List.head lists of
+                    [] ->
+                        []
+
+                    heads ->
+                        heads ++ takeTurns (stepsLeft - 1) (List.map (List.drop 1) lists)
 
 
 {-| What the other books say (at most `left` for each part), going through all parts again for each.
@@ -1945,7 +1961,7 @@ addCoded words total book left lines pos done =
                         NoNumbers ->
                             addNumbers FlatArray.empty (min left book.width) 0 lines done
             in
-            addCoded words total book (left - book.width) after end added
+            addCoded words total book (left - max 1 book.width) after end added
 
 
 {-| Moves `left` lines to `done`, each with the next of `AllRows`' row `row` added.
@@ -2343,13 +2359,13 @@ startAt read file block =
                 point :: _ ->
                     case Ogg.fromPage read file.stream point.page of
                         Just packets ->
-                            Decoder (skipTo read setup target packets Nothing point.samples)
+                            Decoder (skipTo maxPackets read setup target packets Nothing point.samples)
 
                         Nothing ->
                             Broken
 
                 [] ->
-                    Decoder (skipTo read setup target firstPackets Nothing 0)
+                    Decoder (skipTo maxPackets read setup target firstPackets Nothing 0)
 
         Err _ ->
             Broken
@@ -2358,8 +2374,8 @@ startAt read file block =
 {-| Goes through packets up to the one that gives this sample, without decoding any but the last one before
 it. `samples` is how many there are before the end of `before`.
 -}
-skipTo : Ogg.Read -> Setup -> Int -> Ogg.Packets -> Maybe ( Ogg.Packet, Int ) -> Int -> State
-skipTo read setup target packets before samples =
+skipTo : Int -> Ogg.Read -> Setup -> Int -> Ogg.Packets -> Maybe ( Ogg.Packet, Int ) -> Int -> State
+skipTo stepsLeft read setup target packets before samples =
     let
         here : () -> State
         here () =
@@ -2370,26 +2386,30 @@ skipTo read setup target packets before samples =
             , skip = target - samples
             }
     in
-    case Ogg.next read packets of
-        Just ( packet, after ) ->
-            case blockSize read setup packet of
-                Just size ->
-                    let
-                        end : Int
-                        end =
-                            samples + samplesBetween (Maybe.map Tuple.second before) size
-                    in
-                    if end > target then
-                        here ()
+    if stepsLeft <= 0 then
+        here ()
 
-                    else
-                        skipTo read setup target after (Just ( packet, size )) end
+    else
+        case Ogg.next read packets of
+            Just ( packet, after ) ->
+                case blockSize read setup packet of
+                    Just size ->
+                        let
+                            end : Int
+                            end =
+                                samples + samplesBetween (Maybe.map Tuple.second before) size
+                        in
+                        if end > target then
+                            here ()
 
-                Nothing ->
-                    skipTo read setup target after before samples
+                        else
+                            skipTo (stepsLeft - 1) read setup target after (Just ( packet, size )) end
 
-        Nothing ->
-            here ()
+                    Nothing ->
+                        skipTo (stepsLeft - 1) read setup target after before samples
+
+            Nothing ->
+                here ()
 
 
 {-| The next block's samples (from -1 to 1, or a little past them, the channels interleaved), and the decoder
@@ -2410,7 +2430,7 @@ next read file decoder =
 
                 filled : State
                 filled =
-                    fill read end state
+                    fill maxPackets read end state
 
                 samples : FlatArray Float
                 samples =
@@ -2431,9 +2451,12 @@ next read file decoder =
 
 {-| Decodes packets until there are this many numbers in `ready`, or no more packets.
 -}
-fill : Ogg.Read -> Int -> State -> State
-fill read length state =
-    if FlatArray.length state.ready >= length then
+fill : Int -> Ogg.Read -> Int -> State -> State
+fill stepsLeft read length state =
+    if stepsLeft <= 0 then
+        state
+
+    else if FlatArray.length state.ready >= length then
         state
 
     else
@@ -2441,7 +2464,8 @@ fill read length state =
             Just ( packet, after ) ->
                 case decodePacket state.setup (Ogg.bytes read packet) of
                     Just block ->
-                        fill read
+                        fill (stepsLeft - 1)
+                            read
                             length
                             { state
                                 | packets = after
@@ -2456,7 +2480,7 @@ fill read length state =
                             }
 
                     Nothing ->
-                        fill read length { state | packets = after }
+                        fill (stepsLeft - 1) read length { state | packets = after }
 
             Nothing ->
                 state

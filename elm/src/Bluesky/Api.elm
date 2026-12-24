@@ -622,6 +622,8 @@ type Thread
     | Gone
 
 
+{-| SkipHaltCheck: the JSON it reads has only so many posts inside each other.
+-}
 decodeThreadNode : Json.Decode.Decoder Thread
 decodeThreadNode =
     Json.Decode.oneOf

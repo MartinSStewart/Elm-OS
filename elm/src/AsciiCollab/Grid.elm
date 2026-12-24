@@ -275,7 +275,7 @@ lineToChanges position line =
         -- How much of the line fits in this cell.
         room : Int
         room =
-            cellSize - modBy cellSize localPosition
+            max 1 (cellSize - modBy cellSize localPosition)
     in
     case List.take room line of
         first :: rest ->

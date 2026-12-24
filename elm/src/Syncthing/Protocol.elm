@@ -141,11 +141,11 @@ fed bytes before =
         Ok { left = { before | chunks = chunks, size = size }, hello = Nothing, messages = [] }
 
     else
-        read before.greeted Nothing [] (Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes (List.reverse chunks))))
+        read (before.size + Bytes.width bytes + 1) before.greeted Nothing [] (Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes (List.reverse chunks))))
 
 
-read : Bool -> Maybe Hello -> List Message -> Bytes -> Result String { left : Incoming, hello : Maybe Hello, messages : List Message }
-read greeted greeting messages buffer =
+read : Int -> Bool -> Maybe Hello -> List Message -> Bytes -> Result String { left : Incoming, hello : Maybe Hello, messages : List Message }
+read stepsLeft greeted greeting messages buffer =
     let
         waitFor : Int -> Result String { left : Incoming, hello : Maybe Hello, messages : List Message }
         waitFor needed =
@@ -159,7 +159,10 @@ read greeted greeting messages buffer =
         width =
             Bytes.width buffer
     in
-    if not greeted then
+    if stepsLeft <= 0 then
+        waitFor 6
+
+    else if not greeted then
         case at 0 (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt32 Bytes.BE) (Bytes.Decode.unsignedInt16 Bytes.BE)) buffer of
             Just ( found, length ) ->
                 if found /= magic then
@@ -171,7 +174,7 @@ read greeted greeting messages buffer =
                 else
                     case part 6 length buffer |> Syncthing.Protobuf.decode of
                         Just fields ->
-                            read True (Just { deviceName = Syncthing.Protobuf.getString 1 fields }) messages (part (6 + length) (width - 6 - length) buffer)
+                            read (stepsLeft - 1) True (Just { deviceName = Syncthing.Protobuf.getString 1 fields }) messages (part (6 + length) (width - 6 - length) buffer)
 
                         Nothing ->
                             Err "its greeting is broken"
@@ -198,7 +201,7 @@ read greeted greeting messages buffer =
                         else
                             case decodeMessage (part 2 headerLength buffer) (part start length buffer) of
                                 Just message ->
-                                    read True greeting (message :: messages) (part (start + length) (width - start - length) buffer)
+                                    read (stepsLeft - 1) True greeting (message :: messages) (part (start + length) (width - start - length) buffer)
 
                                 Nothing ->
                                     Err "it sent a broken message"

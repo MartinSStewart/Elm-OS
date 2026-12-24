@@ -188,7 +188,7 @@ valueOf module_ name program =
                     Just ( machine.program, value )
 
                 Running _ ->
-                    if times == 0 then
+                    if times <= 0 then
                         Nothing
 
                     else
@@ -224,141 +224,145 @@ canOpen { function, arguments } =
 -}
 advance : Int -> Machine -> Machine
 advance budget machine =
-    case machine.status of
-        Running state ->
-            let
-                ( left, pause ) =
-                    run machine.wanted machine.program.globals budget state
+    if budget <= 0 then
+        machine
 
-                after : Machine
-                after =
-                    { machine | steps = machine.steps + budget - left }
+    else
+        case machine.status of
+            Running state ->
+                let
+                    ( left, pause ) =
+                        run machine.wanted machine.program.globals budget state
 
-                opened : Opened
-                opened =
-                    machine.opened
-            in
-            case pause of
-                OutOfSteps next ->
-                    { after | status = Running next }
+                    after : Machine
+                    after =
+                        { machine | steps = machine.steps + budget - left }
 
-                NeedsGlobal module_ name next ->
-                    let
-                        -- Reading a big module takes a frame's time by itself.
-                        leftAfter : Interpreter.Program.Program -> Int
-                        leftAfter program =
-                            if Dict.size program.modules > Dict.size machine.program.modules then
-                                0
+                    opened : Opened
+                    opened =
+                        machine.opened
+                in
+                case pause of
+                    OutOfSteps next ->
+                        { after | status = Running next }
 
-                            else
-                                left
-                    in
-                    case Interpreter.Program.global module_ name machine.program of
-                        Interpreter.Program.Known program value ->
-                            advance (leftAfter program) { after | program = program, status = Running (Give value next) }
+                    NeedsGlobal module_ name next ->
+                        let
+                            -- Reading a big module takes a frame's time by itself.
+                            leftAfter : Interpreter.Program.Program -> Int
+                            leftAfter program =
+                                if Dict.size program.modules > Dict.size machine.program.modules then
+                                    0
 
-                        Interpreter.Program.ToEvaluate program body ->
-                            advance (leftAfter program)
-                                { after
-                                    | program = program
-                                    , status = Running (Evaluate body { locals = Dict.empty, isOpened = False } (KeepGlobal (module_ ++ "." ++ name) next))
-                                }
+                                else
+                                    left
+                        in
+                        case Interpreter.Program.global module_ name machine.program of
+                            Interpreter.Program.Known program value ->
+                                advance (min (budget - 1) (leftAfter program)) { after | program = program, status = Running (Give value next) }
 
-                        Interpreter.Program.Missing problem ->
-                            { after | status = Stuck problem }
-
-                StoreGlobal name value next ->
-                    advance left { after | program = Interpreter.Program.store name value machine.program, status = Running (Give value next) }
-
-                SawValue key value next ->
-                    advance left { after | opened = { opened | values = Dict.insert key value opened.values }, status = Running (Give value next) }
-
-                SawCall key function arguments next ->
-                    advance left
-                        { after
-                            | opened = { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
-                            , status = Running (Apply function arguments next)
-                        }
-
-                SawRest body function arguments next ->
-                    advance left
-                        { after
-                            | opened =
-                                case lastCall opened.values body of
-                                    Just key ->
-                                        { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
-
-                                    Nothing ->
-                                        opened
-                            , status = Running (Apply function arguments next)
-                        }
-
-                SawInner code function arguments next ->
-                    let
-                        key : Key
-                        key =
-                            keyOf code.body.region
-
-                        isHere : Bool
-                        isHere =
-                            Maybe.map (isInside code) machine.home |> Maybe.withDefault False
-                    in
-                    advance left
-                        { after
-                            | opened =
-                                if isHere then
-                                    { opened
-                                        | inner =
-                                            Dict.update key
-                                                (\calls -> Just ({ function = function, arguments = arguments } :: List.take 999 (Maybe.withDefault [] calls)))
-                                                opened.inner
+                            Interpreter.Program.ToEvaluate program body ->
+                                advance (min (budget - 1) (leftAfter program))
+                                    { after
+                                        | program = program
+                                        , status = Running (Evaluate body { locals = Dict.empty, isOpened = False } (KeepGlobal (module_ ++ "." ++ name) next))
                                     }
 
-                                else
-                                    opened
-                            , status =
-                                -- The values in it are kept for its first call.
-                                invoke (isHere && canOpen { function = function, arguments = arguments } && not (Dict.member key opened.inner)) function arguments next
-                                    |> applied
-                                    |> Running
-                        }
+                            Interpreter.Program.Missing problem ->
+                                { after | status = Stuck problem }
 
-                FoundCall function arguments next ->
-                    let
-                        number : Int
-                        number =
-                            Dict.size machine.found
-                    in
-                    advance left
-                        { after
-                            | found = Dict.insert number { call = { function = function, arguments = arguments }, result = Nothing } machine.found
-                            , wanted =
-                                if number + 1 < mostFound then
-                                    machine.wanted
+                    StoreGlobal name value next ->
+                        advance (min (budget - 1) left) { after | program = Interpreter.Program.store name value machine.program, status = Running (Give value next) }
 
-                                else
-                                    Nothing
-                            , status = invoke False function arguments (GaveResult number next) |> applied |> Running
-                        }
+                    SawValue key value next ->
+                        advance (min (budget - 1) left) { after | opened = { opened | values = Dict.insert key value opened.values }, status = Running (Give value next) }
 
-                FoundResult number value next ->
-                    advance left
-                        { after
-                            | found = Dict.update number (Maybe.map (\found -> { found | result = Just value })) machine.found
-                            , status = Running (Give value next)
-                        }
+                    SawCall key function arguments next ->
+                        advance (min (budget - 1) left)
+                            { after
+                                | opened = { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
+                                , status = Running (Apply function arguments next)
+                            }
 
-                Ended value ->
-                    { after | status = Finished value }
+                    SawRest body function arguments next ->
+                        advance (min (budget - 1) left)
+                            { after
+                                | opened =
+                                    case lastCall opened.values body of
+                                        Just key ->
+                                            { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
 
-                Failed problem ->
-                    { after | status = Stuck problem }
+                                        Nothing ->
+                                            opened
+                                , status = Running (Apply function arguments next)
+                            }
 
-        Finished _ ->
-            machine
+                    SawInner code function arguments next ->
+                        let
+                            key : Key
+                            key =
+                                keyOf code.body.region
 
-        Stuck _ ->
-            machine
+                            isHere : Bool
+                            isHere =
+                                Maybe.map (isInside code) machine.home |> Maybe.withDefault False
+                        in
+                        advance (min (budget - 1) left)
+                            { after
+                                | opened =
+                                    if isHere then
+                                        { opened
+                                            | inner =
+                                                Dict.update key
+                                                    (\calls -> Just ({ function = function, arguments = arguments } :: List.take 999 (Maybe.withDefault [] calls)))
+                                                    opened.inner
+                                        }
+
+                                    else
+                                        opened
+                                , status =
+                                    -- The values in it are kept for its first call.
+                                    invoke (isHere && canOpen { function = function, arguments = arguments } && not (Dict.member key opened.inner)) function arguments next
+                                        |> applied
+                                        |> Running
+                            }
+
+                    FoundCall function arguments next ->
+                        let
+                            number : Int
+                            number =
+                                Dict.size machine.found
+                        in
+                        advance (min (budget - 1) left)
+                            { after
+                                | found = Dict.insert number { call = { function = function, arguments = arguments }, result = Nothing } machine.found
+                                , wanted =
+                                    if number + 1 < mostFound then
+                                        machine.wanted
+
+                                    else
+                                        Nothing
+                                , status = invoke False function arguments (GaveResult number next) |> applied |> Running
+                            }
+
+                    FoundResult number value next ->
+                        advance (min (budget - 1) left)
+                            { after
+                                | found = Dict.update number (Maybe.map (\found -> { found | result = Just value })) machine.found
+                                , status = Running (Give value next)
+                            }
+
+                    Ended value ->
+                        { after | status = Finished value }
+
+                    Failed problem ->
+                        { after | status = Stuck problem }
+
+            Finished _ ->
+                machine
+
+            Stuck _ ->
+                machine
 
 
 keyOf : Interpreter.Types.Region -> Key
@@ -826,7 +830,9 @@ matching value branches locals =
             FitsNone
 
 
-{-| Whether the pattern looks into a value that is gone.
+{-| SkipHaltCheck: a pattern has only so many inside each other.
+
+Whether the pattern looks into a value that is gone.
 -}
 needsUnavailable : Interpreter.Types.Pattern -> Interpreter.Types.Value -> Bool
 needsUnavailable pattern value =

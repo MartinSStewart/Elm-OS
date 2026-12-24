@@ -364,24 +364,35 @@ afterId3 start =
         |> Maybe.withDefault 0
 
 
+{-| The most frames a file can have: 72 hours of sound.
+-}
+maxFrames : Int
+maxFrames =
+    10000000
+
+
 countFrames : Read -> Header -> Int -> Buffer -> Int -> List Int -> { frames : Int, seekPoints : List Int }
 countFrames read like pos buffer count seekPoints =
-    case findFrame read (Just like) pos buffer of
-        Just found ->
-            countFrames read
-                like
-                (found.at + found.header.size)
-                found.buffer
-                (count + 1)
-                (if modBy seekGap count == 0 then
-                    found.at :: seekPoints
+    if count >= maxFrames then
+        { frames = count, seekPoints = List.reverse seekPoints }
 
-                 else
-                    seekPoints
-                )
+    else
+        case findFrame read (Just like) pos buffer of
+            Just found ->
+                countFrames read
+                    like
+                    (found.at + found.header.size)
+                    found.buffer
+                    (count + 1)
+                    (if modBy seekGap count == 0 then
+                        found.at :: seekPoints
 
-        Nothing ->
-            { frames = count, seekPoints = List.reverse seekPoints }
+                     else
+                        seekPoints
+                    )
+
+            Nothing ->
+                { frames = count, seekPoints = List.reverse seekPoints }
 
 
 {-| The first frame of a file often has no sound but a tag: LAME's (which other encoders
@@ -541,7 +552,7 @@ startAt read fileInfo frame =
         , right = silentChannel
         }
         |> passFrames read warmUp
-        |> decodeFrames read frame
+        |> decodeFrames (frame - seekPoint * seekGap) read frame
 
 
 {-| How many frames to decode before one so that it comes out exactly: a frame of MPEG-1 is
@@ -586,15 +597,15 @@ passFrames read to (Decoder decoder) =
                 Decoder decoder
 
 
-decodeFrames : Read -> Int -> Decoder -> Decoder
-decodeFrames read to decoder =
-    if position decoder >= to then
+decodeFrames : Int -> Read -> Int -> Decoder -> Decoder
+decodeFrames stepsLeft read to decoder =
+    if stepsLeft <= 0 || position decoder >= to then
         decoder
 
     else
         case next read decoder of
             Just ( _, after ) ->
-                decodeFrames read to after
+                decodeFrames (stepsLeft - 1) read to after
 
             Nothing ->
                 decoder
@@ -1369,7 +1380,7 @@ readLines header intensityRight part words total before pos =
             |> readPairs words (codeTable firstTable) (escapeBits firstTable) (min big firstRegion)
             |> readPairs words (codeTable secondTable) (escapeBits secondTable) (min big secondRegion)
             |> readPairs words (codeTable thirdTable) (escapeBits thirdTable) big
-            |> readQuads words part.countTable end
+            |> readQuads 144 words part.countTable end
         , factors
         )
 
@@ -1482,60 +1493,64 @@ powers =
 {-| The lines after the big values, all 0, 1 or -1, four to a code, up to bit `end`. The
 ones after those are 0, and left out.
 -}
-readQuads : FlatArray Int -> Int -> Int -> Lines -> FlatArray Float
-readQuads words countTable end state =
-    let
-        entry : Int
-        entry =
-            if countTable == 1 then
-                4 + 32 * (15 - Bits.peek words state.pos 4)
-
-            else
-                at (Bits.peek words state.pos 6) quadCodes
-
-        value : Int
-        value =
-            Bitwise.shiftRightBy 5 entry
-
-        signsAt : Int
-        signsAt =
-            state.pos + Bitwise.and 31 entry
-
-        after : Int
-        after =
-            signsAt + ones value
-    in
-    if state.pos >= end || after > end || state.index > 572 then
+readQuads : Int -> FlatArray Int -> Int -> Int -> Lines -> FlatArray Float
+readQuads stepsLeft words countTable end state =
+    if stepsLeft <= 0 then
         FlatArray.fromList (List.reverse state.lines)
 
     else
         let
-            one : Int -> Lines -> Lines
-            one bit lines =
-                let
-                    ready : Lines
-                    ready =
-                        nextBand lines
-                in
-                if Bitwise.and bit value == 0 then
-                    { ready | index = ready.index + 1, left = ready.left - 1, lines = 0 :: ready.lines }
+            entry : Int
+            entry =
+                if countTable == 1 then
+                    4 + 32 * (15 - Bits.peek words state.pos 4)
 
                 else
-                    { ready
-                        | pos = ready.pos + 1
-                        , index = ready.index + 1
-                        , left = ready.left - 1
-                        , lines =
-                            (if Bits.peek words ready.pos 1 == 1 then
-                                -ready.gain
+                    at (Bits.peek words state.pos 6) quadCodes
 
-                             else
-                                ready.gain
-                            )
-                                :: ready.lines
-                    }
+            value : Int
+            value =
+                Bitwise.shiftRightBy 5 entry
+
+            signsAt : Int
+            signsAt =
+                state.pos + Bitwise.and 31 entry
+
+            after : Int
+            after =
+                signsAt + ones value
         in
-        readQuads words countTable end ({ state | pos = signsAt } |> one 8 |> one 4 |> one 2 |> one 1)
+        if state.pos >= end || after > end || state.index > 572 then
+            FlatArray.fromList (List.reverse state.lines)
+
+        else
+            let
+                one : Int -> Lines -> Lines
+                one bit lines =
+                    let
+                        ready : Lines
+                        ready =
+                            nextBand lines
+                    in
+                    if Bitwise.and bit value == 0 then
+                        { ready | index = ready.index + 1, left = ready.left - 1, lines = 0 :: ready.lines }
+
+                    else
+                        { ready
+                            | pos = ready.pos + 1
+                            , index = ready.index + 1
+                            , left = ready.left - 1
+                            , lines =
+                                (if Bits.peek words ready.pos 1 == 1 then
+                                    -ready.gain
+
+                                 else
+                                    ready.gain
+                                )
+                                    :: ready.lines
+                        }
+            in
+            readQuads (stepsLeft - 1) words countTable end ({ state | pos = signsAt } |> one 8 |> one 4 |> one 2 |> one 1)
 
 
 nextBand : Lines -> Lines

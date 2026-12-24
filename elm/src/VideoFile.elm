@@ -329,25 +329,29 @@ picturesUntil until first videoFile =
 
         InPieces file ->
             let
-                go : Int -> List Picture -> ( Int, List Picture )
-                go index done =
-                    case Dict.get (index // picturesPerPiece) file.have of
-                        Just piece ->
-                            case Array.get (modBy picturesPerPiece index) piece.pictures of
-                                Just found ->
-                                    if isUntil found then
-                                        go (index + 1) (picture (found.key == modBy picturesPerPiece index) piece.bytes found :: done)
+                go : Int -> Int -> List Picture -> ( Int, List Picture )
+                go stepsLeft index done =
+                    if stepsLeft <= 0 then
+                        ( index, List.reverse done )
 
-                                    else
-                                        ( index, List.reverse done )
+                    else
+                        case Dict.get (index // picturesPerPiece) file.have of
+                            Just piece ->
+                                case Array.get (modBy picturesPerPiece index) piece.pictures of
+                                    Just found ->
+                                        if isUntil found then
+                                            go (stepsLeft - 1) (index + 1) (picture (found.key == modBy picturesPerPiece index) piece.bytes found :: done)
 
-                                Nothing ->
-                                    go ((index // picturesPerPiece + 1) * picturesPerPiece) done
+                                        else
+                                            ( index, List.reverse done )
 
-                        Nothing ->
-                            ( index, List.reverse done )
+                                    Nothing ->
+                                        go (stepsLeft - 1) ((index // picturesPerPiece + 1) * picturesPerPiece) done
+
+                            Nothing ->
+                                ( index, List.reverse done )
             in
-            go first []
+            go (picturesPerPiece * Dict.size file.have + 1) first []
 
 
 {-| A picture's parts have their lengths in front of them in the file, and the decoder wants start codes there.

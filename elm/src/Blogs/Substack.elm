@@ -111,6 +111,8 @@ decodeComments =
         |> Json.Decode.map Blogs.Comments.tree
 
 
+{-| SkipHaltCheck: the JSON it reads has only so many comments inside each other.
+-}
 decodeComment : Json.Decode.Decoder Blogs.Comments.Raw
 decodeComment =
     Json.Decode.map5

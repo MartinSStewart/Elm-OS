@@ -904,7 +904,9 @@ changeRows width model path change =
         ++ rows width model 1 (path ++ [ 1 ]) "after" change.after
 
 
-{-| The row of a value, and those of what it holds if it is open.
+{-| SkipHaltCheck: it only goes into the values that are open, which are only so many.
+
+The row of a value, and those of what it holds if it is open.
 -}
 rows : Int -> Model -> Int -> List Int -> String -> Inspect.Value -> List (Ui.Element UiId)
 rows width model depth path label value =
@@ -1391,29 +1393,33 @@ linePieces runs links =
 wrappedPieces : Int -> List Piece -> List (List Piece)
 wrappedPieces room pieces =
     let
-        go : Int -> List Piece -> List (List Piece) -> List Piece -> List (List Piece)
-        go left row before rest =
-            case rest of
-                piece :: more ->
-                    let
-                        length : Int
-                        length =
-                            String.length (runsText piece.runs)
-                    in
-                    if length <= left then
-                        go (left - length) (piece :: row) before more
+        go : Int -> Int -> List Piece -> List (List Piece) -> List Piece -> List (List Piece)
+        go stepsLeft left row before rest =
+            if stepsLeft <= 0 then
+                List.reverse (List.reverse row :: before)
 
-                    else
+            else
+                case rest of
+                    piece :: more ->
                         let
-                            ( fits, over ) =
-                                splitRuns left piece.runs
+                            length : Int
+                            length =
+                                String.length (runsText piece.runs)
                         in
-                        go room [] (List.reverse ({ piece | runs = fits } :: row) :: before) ({ piece | runs = over } :: more)
+                        if length <= left then
+                            go (stepsLeft - 1) (left - length) (piece :: row) before more
 
-                [] ->
-                    List.reverse (List.reverse row :: before)
+                        else
+                            let
+                                ( fits, over ) =
+                                    splitRuns left piece.runs
+                            in
+                            go (stepsLeft - 1) room [] (List.reverse ({ piece | runs = fits } :: row) :: before) ({ piece | runs = over } :: more)
+
+                    [] ->
+                        List.reverse (List.reverse row :: before)
     in
-    go room [] [] pieces
+    go (List.length pieces + 2 * String.length (runsText (List.concatMap .runs pieces))) room [] [] pieces
 
 
 pieceView : Piece -> Ui.Element UiId

@@ -157,7 +157,7 @@ dechunk buffer done =
                     hex (String.left end buffer)
 
                 after =
-                    end + 2 + size + 2
+                    max 1 (end + 2 + size + 2)
             in
             if size > 0 && String.length buffer >= after then
                 dechunk (String.dropLeft after buffer) (String.slice (end + 2) (end + 2 + size) buffer :: done)

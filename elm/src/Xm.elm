@@ -150,8 +150,8 @@ goTo : LargeData Bytes -> Xm.File.Song -> Int -> Player -> Decoder
 goTo bytes song samples player =
     case playTick song player of
         Just tick ->
-            if samples >= tick.length then
-                goTo bytes song (samples - tick.length) tick.after
+            if samples > 0 && samples >= tick.length then
+                goTo bytes song (samples - max 1 tick.length) tick.after
 
             else
                 let
@@ -175,8 +175,23 @@ goTo bytes song samples player =
 Nothing when the song is over.
 -}
 next : Decoder -> Maybe ( FlatArray Float, Decoder )
-next (Decoder decoder) =
-    if FlatArray.length decoder.ready >= 2 * samplesPerBlock then
+next decoder =
+    nextHelper maxTicks decoder
+
+
+{-| The most ticks in a block: one is some hundreds of samples.
+-}
+maxTicks : Int
+maxTicks =
+    1000
+
+
+nextHelper : Int -> Decoder -> Maybe ( FlatArray Float, Decoder )
+nextHelper stepsLeft (Decoder decoder) =
+    if stepsLeft <= 0 then
+        Nothing
+
+    else if FlatArray.length decoder.ready >= 2 * samplesPerBlock then
         Just
             ( FlatArray.slice 0 (2 * samplesPerBlock) decoder.ready
             , Decoder { decoder | ready = FlatArray.slice (2 * samplesPerBlock) (FlatArray.length decoder.ready) decoder.ready }
@@ -194,7 +209,7 @@ next (Decoder decoder) =
                     mixed =
                         mix data tick.length tick.parts
                 in
-                next
+                nextHelper (stepsLeft - 1)
                     (Decoder
                         { decoder
                             | player = tick.after
@@ -486,9 +501,12 @@ unrolled sample samples =
             else
                 sample.length
 
-        at : Int -> Float
-        at i =
-            if i < 0 then
+        at : Int -> Int -> Float
+        at stepsLeft i =
+            if stepsLeft <= 0 then
+                0
+
+            else if i < 0 then
                 0
 
             else if i < sample.length then
@@ -498,12 +516,12 @@ unrolled sample samples =
                 FlatArray.get (2 * sample.length - 1 - i) samples |> Maybe.withDefault 0
 
             else if sample.loopLength > 0 then
-                at (i - end + sample.loopStart)
+                at (stepsLeft - 1) (i - end + sample.loopStart)
 
             else
                 0
     in
-    FlatArray.initialize (end + 4) (\i -> at (i - 1))
+    FlatArray.initialize (end + 4) (\i -> at 5 (i - 1))
 
 
 {-| Left and right in turn.

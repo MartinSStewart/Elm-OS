@@ -98,7 +98,7 @@ toCheck before after =
         names : Set String
         names =
             Set.union changed (Set.fromList (List.filterMap (\( name, value ) -> ifSo (value.annotation == Nothing) name) values))
-                |> Set.union (usersOf values (Set.toList retyped) Set.empty)
+                |> Set.union (usersOf (List.length values + Set.size retyped) values (Set.toList retyped) Set.empty)
                 |> constantsUsed values
     in
     if
@@ -366,21 +366,26 @@ withoutCode name value lines =
 their type may change too. A name is looked for in the text, so some that don't use it can be found
 as well: that only checks more than needed.
 -}
-usersOf : List ( String, Value ) -> List String -> Set String -> Set String
-usersOf values names found =
-    case names of
-        [] ->
-            found
+usersOf : Int -> List ( String, Value ) -> List String -> Set String -> Set String
+usersOf stepsLeft values names found =
+    if stepsLeft <= 0 then
+        found
 
-        name :: rest ->
-            let
-                users : List ( String, Value )
-                users =
-                    List.filter (\( user, value ) -> not (Set.member user found) && mentions name value.text) values
-            in
-            usersOf values
-                (List.filterMap (\( user, value ) -> ifSo (value.annotation == Nothing) user) users ++ rest)
-                (List.foldl (\( user, _ ) -> Set.insert user) found users)
+    else
+        case names of
+            [] ->
+                found
+
+            name :: rest ->
+                let
+                    users : List ( String, Value )
+                    users =
+                        List.filter (\( user, value ) -> not (Set.member user found) && mentions name value.text) values
+                in
+                usersOf (stepsLeft - 1)
+                    values
+                    (List.filterMap (\( user, value ) -> ifSo (value.annotation == Nothing) user) users ++ rest)
+                    (List.foldl (\( user, _ ) -> Set.insert user) found users)
 
 
 {-| Whether `text` has `name` in it as a whole word.
@@ -406,18 +411,22 @@ constantsUsed values names =
         constants =
             List.filter (\( _, value ) -> not value.hasArguments) values
 
-        visit : List ( String, Value ) -> Set String -> Set String
-        visit left found =
-            case left of
-                [] ->
-                    found
+        visit : Int -> List ( String, Value ) -> Set String -> Set String
+        visit stepsLeft left found =
+            if stepsLeft <= 0 then
+                found
 
-                ( _, value ) :: rest ->
-                    let
-                        used : List ( String, Value )
-                        used =
-                            List.filter (\( name, _ ) -> not (Set.member name found) && mentions name value.text) constants
-                    in
-                    visit (used ++ rest) (List.foldl (\( name, _ ) -> Set.insert name) found used)
+            else
+                case left of
+                    [] ->
+                        found
+
+                    ( _, value ) :: rest ->
+                        let
+                            used : List ( String, Value )
+                            used =
+                                List.filter (\( name, _ ) -> not (Set.member name found) && mentions name value.text) constants
+                        in
+                        visit (stepsLeft - 1) (used ++ rest) (List.foldl (\( name, _ ) -> Set.insert name) found used)
     in
-    visit (List.filter (\( name, _ ) -> Set.member name names) constants) names
+    visit (List.length values + List.length constants) (List.filter (\( name, _ ) -> Set.member name names) constants) names

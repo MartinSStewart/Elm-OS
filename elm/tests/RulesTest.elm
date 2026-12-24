@@ -1,10 +1,11 @@
-module RulesTest exposing (fixes, onlyOwnUiIds, qualifiedImports)
+module RulesTest exposing (fixes, halts, onlyOwnUiIds, qualifiedImports)
 
 import Compiler.Elm.ModuleName
 import Compiler.IR.Canonical
 import Expect
 import Rules.Ast
 import Rules.Check
+import Rules.Halts
 import Rules.OnlyOwnUiIds
 import Rules.Project
 import Rules.QualifiedImports
@@ -210,6 +211,250 @@ qualifiedImports =
                         moduleText "A exposing (a)" [ "Url.Parser exposing ((</>))" ] "a =\n    Url.Parser.int </> Url.Parser.int"
                 in
                 { wanted = "import Url.Parser", from = text, to = text } |> rewrites []
+            )
+        ]
+
+
+halts : Test
+halts =
+    let
+        -- The functions reported.
+        check : List String -> String -> Expect.Expectation
+        check expected body =
+            project (Rules.Rule.CheckedRule (Rules.Halts.rule (\_ -> True))) [ moduleText "A exposing (..)" [] body ]
+                |> Result.map
+                    (\checked ->
+                        Rules.Project.reports checked
+                            |> List.map (\report -> String.split "` may call" report.error.message |> List.head |> Maybe.withDefault "" |> String.dropLeft 1)
+                    )
+                |> Expect.equal (Ok expected)
+    in
+    Test.describe "Halts"
+        [ Test.test "a part of a value is closer to an end"
+            (\() ->
+                """sum : List Int -> Int
+sum list =
+    case list of
+        first :: rest ->
+            first + sum rest
+
+        [] ->
+            0
+
+
+type Tree
+    = Tree Int (List Tree)
+
+
+total : Tree -> Int
+total (Tree value children) =
+    value + List.sum (List.map total children)"""
+                    |> check []
+            )
+        , Test.test "the same list isn't"
+            (\() ->
+                """wrongList : (a -> Bool) -> List a -> List a
+wrongList test list =
+    case list of
+        first :: _ ->
+            if test first then
+                wrongList test list
+
+            else
+                list
+
+        [] ->
+            []"""
+                    |> check [ "wrongList" ]
+            )
+        , Test.test "a shorter list needs a count that is sure to be 1 or more"
+            (\() ->
+                """chunksBad : Int -> List a -> List (List a)
+chunksBad n list =
+    if List.isEmpty list then
+        []
+
+    else
+        List.take n list :: chunksBad n (List.drop n list)
+
+
+chunksOk : Int -> List a -> List (List a)
+chunksOk n list =
+    if List.isEmpty list then
+        []
+
+    else
+        List.take n list :: chunksOk n (List.drop (max 1 n) list)"""
+                    |> check [ "chunksBad" ]
+            )
+        , Test.test "a number has to have an end it can't step over"
+            (\() ->
+                """downBad : Int -> Int -> Int
+downBad n sum =
+    if n == 0 then
+        sum
+
+    else
+        downBad (n - 1) (sum + n)
+
+
+downOk : Int -> Int -> Int
+downOk n sum =
+    if n <= 0 then
+        sum
+
+    else
+        downOk (n - 1) (sum + n)
+
+
+wordEndBad : (Int -> Bool) -> Int -> Int
+wordEndBad isWordAt i =
+    if isWordAt i then
+        wordEndBad isWordAt (i + 1)
+
+    else
+        i
+
+
+wordEndOk : (Int -> Bool) -> String -> Int -> Int
+wordEndOk isWordAt text i =
+    if i < String.length text && isWordAt i then
+        wordEndOk isWordAt text (i + 1)
+
+    else
+        i"""
+                    |> check [ "downBad", "wordEndBad" ]
+            )
+        , Test.test "a search in halves"
+            (\() ->
+                """searchBad : (Int -> Bool) -> Int -> Int -> Int
+searchBad test low high =
+    if high - low <= 1 then
+        low
+
+    else if test ((low + high) // 2) then
+        searchBad test ((low + high) // 2) high
+
+    else
+        searchBad test low ((low + high) // 2)
+
+
+searchOk : (Int -> Bool) -> Int -> Int -> Int
+searchOk test low high =
+    let
+        middle =
+            low + (high - low) // 2
+    in
+    if high - low <= 1 then
+        low
+
+    else if test middle then
+        searchOk test middle high
+
+    else
+        searchOk test low middle"""
+                    |> check [ "searchBad" ]
+            )
+        , Test.test "steps left stop what has no other end"
+            (\() ->
+                """graphBad : (Int -> List Int) -> List Int -> List Int -> List Int
+graphBad next todo done =
+    case todo of
+        first :: rest ->
+            graphBad next (next first ++ rest) (first :: done)
+
+        [] ->
+            done
+
+
+graphOk : Int -> (Int -> List Int) -> List Int -> List Int -> List Int
+graphOk stepsLeft next todo done =
+    case todo of
+        first :: rest ->
+            if stepsLeft <= 0 then
+                done
+
+            else
+                graphOk (stepsLeft - 1) next (next first ++ rest) (first :: done)
+
+        [] ->
+            done"""
+                    |> check [ "graphBad" ]
+            )
+        , Test.test "functions that call each other"
+            (\() ->
+                """isEven : Int -> Bool
+isEven n =
+    n <= 0 || isOdd (n - 1)
+
+
+isOdd : Int -> Bool
+isOdd n =
+    n > 0 && isEven (n - 1)
+
+
+ping : Int -> Int
+ping n =
+    pong n
+
+
+pong : Int -> Int
+pong n =
+    ping n"""
+                    |> check [ "pong`, `ping" ]
+            )
+        , Test.test "a function in a let, and one given to another function"
+            (\() ->
+                """count : List a -> Int
+count list =
+    let
+        go : List a -> Int -> Int
+        go left done =
+            go left (done + 1)
+    in
+    go list 0
+
+
+again : List Int -> List Int
+again list =
+    List.concatMap (\\_ -> again list) list"""
+                    |> check [ "go", "again" ]
+            )
+        , Test.test "SkipHaltCheck at the start of the comment turns it off"
+            (\() ->
+                """one : Int
+one =
+    1
+
+
+{-| SkipHaltCheck: this is a test.
+-}
+skipped : Int -> Int
+skipped n =
+    skipped n
+
+
+{-| Doesn't start with SkipHaltCheck.
+-}
+notSkipped : Int -> Int
+notSkipped n =
+    notSkipped n
+
+
+inside : Int -> Int
+inside n =
+    let
+        next : Int
+        next =
+            n + 1
+
+        -- SkipHaltCheck: this is a test.
+        go : Int -> Int
+        go i =
+            go i
+    in
+    go next"""
+                    |> check [ "notSkipped" ]
             )
         ]
 

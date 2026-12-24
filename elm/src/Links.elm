@@ -86,7 +86,10 @@ dropPunctuation url =
         count string =
             String.indexes string url |> List.length
     in
-    if
+    if String.isEmpty url then
+        url
+
+    else if
         List.member last [ ".", ",", ";", ":", "!", "?", "'", "*" ]
             || (last == ")" && count ")" > count "(")
             || (last == "]" && count "]" > count "[")

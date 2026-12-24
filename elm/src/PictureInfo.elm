@@ -336,32 +336,36 @@ the first APP1 segment that says so (others hold XMP).
 -}
 segments : Bytes -> Int -> Parts -> Maybe Parts
 segments file at found =
-    case readAt at (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt16 Bytes.BE) (Bytes.Decode.unsignedInt16 Bytes.BE)) file of
-        Just ( marker, length ) ->
-            if marker == 0xFFFF then
-                -- Fill bytes.
-                segments file (at + 1) found
+    if at >= Bytes.width file then
+        Just found
 
-            else if marker < 0xFF00 || marker == 0xFFDA || marker == 0xFFD9 || length < 2 then
+    else
+        case readAt at (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt16 Bytes.BE) (Bytes.Decode.unsignedInt16 Bytes.BE)) file of
+            Just ( marker, length ) ->
+                if marker == 0xFFFF then
+                    -- Fill bytes.
+                    segments file (at + 1) found
+
+                else if marker < 0xFF00 || marker == 0xFFDA || marker == 0xFFD9 || length < 2 then
+                    Just found
+
+                else if marker == 0xFFE1 && found.exif == Nothing then
+                    segments file (at + 2 + length) { found | exif = exifSegment (at + 4) (length - 2) file }
+
+                else if marker >= 0xFFC0 && marker <= 0xFFCF && marker /= 0xFFC4 && marker /= 0xFFC8 && marker /= 0xFFCC then
+                    -- The bits a sample has come before the size.
+                    case readAt (at + 5) (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt16 Bytes.BE) (Bytes.Decode.unsignedInt16 Bytes.BE)) file of
+                        Just ( height, width ) ->
+                            segments file (at + 2 + length) { found | width = width, height = height }
+
+                        Nothing ->
+                            Just found
+
+                else
+                    segments file (at + 2 + length) found
+
+            Nothing ->
                 Just found
-
-            else if marker == 0xFFE1 && found.exif == Nothing then
-                segments file (at + 2 + length) { found | exif = exifSegment (at + 4) (length - 2) file }
-
-            else if marker >= 0xFFC0 && marker <= 0xFFCF && marker /= 0xFFC4 && marker /= 0xFFC8 && marker /= 0xFFCC then
-                -- The bits a sample has come before the size.
-                case readAt (at + 5) (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt16 Bytes.BE) (Bytes.Decode.unsignedInt16 Bytes.BE)) file of
-                    Just ( height, width ) ->
-                        segments file (at + 2 + length) { found | width = width, height = height }
-
-                    Nothing ->
-                        Just found
-
-            else
-                segments file (at + 2 + length) found
-
-        Nothing ->
-            Just found
 
 
 exifSegment : Int -> Int -> Bytes -> Maybe Bytes
@@ -378,65 +382,69 @@ exifSegment at length file =
 -}
 webpChunks : Bytes -> Int -> Parts -> Parts
 webpChunks file at found =
-    case readAt at (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt32 Bytes.BE) (Bytes.Decode.unsignedInt32 Bytes.LE)) file of
-        Just ( kind, length ) ->
-            let
-                sized : Bytes.Decode.Decoder ( Int, Int ) -> Int -> Parts
-                sized decoder from =
-                    if found.width > 0 then
-                        found
+    if at >= Bytes.width file then
+        found
 
-                    else
-                        case readAt (at + 8 + from) decoder file of
-                            Just ( width, height ) ->
-                                { found | width = width, height = height }
+    else
+        case readAt at (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt32 Bytes.BE) (Bytes.Decode.unsignedInt32 Bytes.LE)) file of
+            Just ( kind, length ) ->
+                let
+                    sized : Bytes.Decode.Decoder ( Int, Int ) -> Int -> Parts
+                    sized decoder from =
+                        if found.width > 0 then
+                            found
 
-                            Nothing ->
-                                found
+                        else
+                            case readAt (at + 8 + from) decoder file of
+                                Just ( width, height ) ->
+                                    { found | width = width, height = height }
 
-                twoBytes : Bytes.Decode.Decoder Int
-                twoBytes =
-                    Bytes.Decode.unsignedInt16 Bytes.LE
+                                Nothing ->
+                                    found
 
-                threeBytes : Bytes.Decode.Decoder Int
-                threeBytes =
-                    Bytes.Decode.map2 (\low high -> low + 65536 * high) twoBytes Bytes.Decode.unsignedInt8
-            in
-            webpChunks file
-                (at + 8 + length + modBy 2 length)
-                (case kind of
-                    -- VP8X
-                    0x56503858 ->
-                        sized (Bytes.Decode.map2 (\width height -> ( width + 1, height + 1 )) threeBytes threeBytes) 4
+                    twoBytes : Bytes.Decode.Decoder Int
+                    twoBytes =
+                        Bytes.Decode.unsignedInt16 Bytes.LE
 
-                    -- VP8 and a space: 14 bits each, and two for a scale nothing uses.
-                    0x56503820 ->
-                        sized (Bytes.Decode.map2 (\width height -> ( modBy 16384 width, modBy 16384 height )) twoBytes twoBytes) 6
+                    threeBytes : Bytes.Decode.Decoder Int
+                    threeBytes =
+                        Bytes.Decode.map2 (\low high -> low + 65536 * high) twoBytes Bytes.Decode.unsignedInt8
+                in
+                webpChunks file
+                    (at + 8 + max 0 length + modBy 2 length)
+                    (case kind of
+                        -- VP8X
+                        0x56503858 ->
+                            sized (Bytes.Decode.map2 (\width height -> ( width + 1, height + 1 )) threeBytes threeBytes) 4
 
-                    -- VP8L: 14 bits each, one after the other.
-                    0x5650384C ->
-                        sized
-                            (Bytes.Decode.map
-                                (\sizes -> ( modBy 16384 sizes + 1, modBy 16384 (sizes // 16384) + 1 ))
-                                (Bytes.Decode.unsignedInt32 Bytes.LE)
-                            )
-                            1
+                        -- VP8 and a space: 14 bits each, and two for a scale nothing uses.
+                        0x56503820 ->
+                            sized (Bytes.Decode.map2 (\width height -> ( modBy 16384 width, modBy 16384 height )) twoBytes twoBytes) 6
 
-                    -- EXIF: the TIFF file, which some programs put a JPEG segment's start before.
-                    0x45584946 ->
-                        case exifSegment (at + 8) length file of
-                            Just exif ->
-                                { found | exif = Just exif }
+                        -- VP8L: 14 bits each, one after the other.
+                        0x5650384C ->
+                            sized
+                                (Bytes.Decode.map
+                                    (\sizes -> ( modBy 16384 sizes + 1, modBy 16384 (sizes // 16384) + 1 ))
+                                    (Bytes.Decode.unsignedInt32 Bytes.LE)
+                                )
+                                1
 
-                            Nothing ->
-                                { found | exif = readAt (at + 8) (Bytes.Decode.bytes length) file }
+                        -- EXIF: the TIFF file, which some programs put a JPEG segment's start before.
+                        0x45584946 ->
+                            case exifSegment (at + 8) length file of
+                                Just exif ->
+                                    { found | exif = Just exif }
 
-                    _ ->
-                        found
-                )
+                                Nothing ->
+                                    { found | exif = readAt (at + 8) (Bytes.Decode.bytes length) file }
 
-        Nothing ->
-            found
+                        _ ->
+                            found
+                    )
+
+            Nothing ->
+                found
 
 
 {-| A PNG's chunks, with this many bytes left of the file.

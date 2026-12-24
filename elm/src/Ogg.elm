@@ -215,7 +215,7 @@ next page if this is another's. Nothing at the end of the file, and at something
 -}
 fromPage : Read -> Int -> Int -> Maybe Packets
 fromPage read stream offset =
-    pageOf read stream offset
+    pageOf maxPages read stream offset
         |> Maybe.map
             (\( place, page ) ->
                 let
@@ -236,48 +236,68 @@ fromPage read stream offset =
             )
 
 
+{-| How many pages to look through, more than a file has.
+-}
+maxPages : Int
+maxPages =
+    1000000
+
+
 {-| The first page of a stream from this place on, and where it is.
 -}
-pageOf : Read -> Int -> Int -> Maybe ( Int, Page )
-pageOf read stream offset =
-    case pageAt read offset of
-        Just page ->
-            if page.stream == stream then
-                Just ( offset, page )
+pageOf : Int -> Read -> Int -> Int -> Maybe ( Int, Page )
+pageOf stepsLeft read stream offset =
+    if stepsLeft <= 0 then
+        Nothing
 
-            else
-                pageOf read stream page.end
+    else
+        case pageAt read offset of
+            Just page ->
+                if page.stream == stream then
+                    Just ( offset, page )
 
-        Nothing ->
-            Nothing
+                else
+                    pageOf (stepsLeft - 1) read stream page.end
+
+            Nothing ->
+                Nothing
 
 
 {-| The next packet, and the place after it; Nothing at the end. This doesn't read the packet.
 -}
 next : Read -> Packets -> Maybe ( Packet, Packets )
-next read (Packets place) =
-    case place.parts of
-        first :: rest ->
-            if first.isEnd then
-                Just
-                    ( { ranges = [ ( place.at, place.at + first.size ) ]
-                      , page = place.newPage
-                      , samples = samplesAfter rest place.page
-                      , isLastPage = place.page.isLast
-                      }
-                    , Packets { place | at = place.at + first.size, parts = rest, newPage = Nothing }
-                    )
+next read packets =
+    nextHelper maxPages read packets
 
-            else
-                goOn read place.stream place.page.end [ ( place.at, place.at + first.size ) ]
-                    |> Maybe.map (Tuple.mapFirst (\packet -> { packet | page = place.newPage }))
 
-        [] ->
-            if place.page.isLast then
-                Nothing
+nextHelper : Int -> Read -> Packets -> Maybe ( Packet, Packets )
+nextHelper stepsLeft read (Packets place) =
+    if stepsLeft <= 0 then
+        Nothing
 
-            else
-                fromPage read place.stream place.page.end |> Maybe.andThen (next read)
+    else
+        case place.parts of
+            first :: rest ->
+                if first.isEnd then
+                    Just
+                        ( { ranges = [ ( place.at, place.at + first.size ) ]
+                          , page = place.newPage
+                          , samples = samplesAfter rest place.page
+                          , isLastPage = place.page.isLast
+                          }
+                        , Packets { place | at = place.at + first.size, parts = rest, newPage = Nothing }
+                        )
+
+                else
+                    goOn maxPages read place.stream place.page.end [ ( place.at, place.at + first.size ) ]
+                        |> Maybe.map (Tuple.mapFirst (\packet -> { packet | page = place.newPage }))
+
+            [] ->
+                if place.page.isLast then
+                    Nothing
+
+                else
+                    fromPage read place.stream place.page.end |> Maybe.andThen (nextHelper (stepsLeft - 1) read)
 
 
 samplesAfter : List Part -> Page -> Maybe Int
@@ -291,31 +311,35 @@ samplesAfter rest page =
 
 {-| The rest of a packet, whose first parts are these (the last one first).
 -}
-goOn : Read -> Int -> Int -> List ( Int, Int ) -> Maybe ( Packet, Packets )
-goOn read stream offset ranges =
-    case pageOf read stream offset of
-        Just ( _, page ) ->
-            case page.parts of
-                first :: rest ->
-                    let
-                        all : List ( Int, Int )
-                        all =
-                            ( page.dataAt, page.dataAt + first.size ) :: ranges
-                    in
-                    if first.isEnd then
-                        Just
-                            ( { ranges = List.reverse all, page = Nothing, samples = samplesAfter rest page, isLastPage = page.isLast }
-                            , Packets { stream = stream, page = page, at = page.dataAt + first.size, parts = rest, newPage = Just offset }
-                            )
+goOn : Int -> Read -> Int -> Int -> List ( Int, Int ) -> Maybe ( Packet, Packets )
+goOn stepsLeft read stream offset ranges =
+    if stepsLeft <= 0 then
+        Nothing
 
-                    else
-                        goOn read stream page.end all
+    else
+        case pageOf maxPages read stream offset of
+            Just ( _, page ) ->
+                case page.parts of
+                    first :: rest ->
+                        let
+                            all : List ( Int, Int )
+                            all =
+                                ( page.dataAt, page.dataAt + first.size ) :: ranges
+                        in
+                        if first.isEnd then
+                            Just
+                                ( { ranges = List.reverse all, page = Nothing, samples = samplesAfter rest page, isLastPage = page.isLast }
+                                , Packets { stream = stream, page = page, at = page.dataAt + first.size, parts = rest, newPage = Just offset }
+                                )
 
-                [] ->
-                    goOn read stream page.end ranges
+                        else
+                            goOn (stepsLeft - 1) read stream page.end all
 
-        Nothing ->
-            Nothing
+                    [] ->
+                        goOn (stepsLeft - 1) read stream page.end ranges
+
+            Nothing ->
+                Nothing
 
 
 bytes : Read -> Packet -> Bytes

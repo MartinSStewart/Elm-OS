@@ -338,6 +338,8 @@ decodeThread =
         (Json.Decode.index 1 (decodeReplies 0))
 
 
+{-| SkipHaltCheck: the JSON it reads has only so many comments inside each other.
+-}
 decodeReplies : Int -> Json.Decode.Decoder (List CommentRow)
 decodeReplies depth =
     Json.Decode.at [ "data", "children" ] (Json.Decode.list (decodeReply depth))

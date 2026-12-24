@@ -150,7 +150,12 @@ is left as text unless U+FE0F follows it.
 pieces : (Char -> Bool) -> String -> List Piece
 pieces hasGlyph string =
     if mayHaveEmoji string then
-        piecesHelper hasGlyph (toChars string) [] []
+        let
+            chars : List Char
+            chars =
+                toChars string
+        in
+        piecesHelper (List.length chars) hasGlyph chars [] []
 
     else
         [ Plain string ]
@@ -158,23 +163,27 @@ pieces hasGlyph string =
 
 {-| `plain` is the text since the last emoji, last character first.
 -}
-piecesHelper : (Char -> Bool) -> List Char -> List Char -> List Piece -> List Piece
-piecesHelper hasGlyph chars plain done =
-    case chars of
-        first :: rest ->
-            case match hasGlyph chars of
-                Just found ->
-                    piecesHelper
-                        hasGlyph
-                        found.rest
-                        []
-                        (Emoji found.emoji (String.fromList (List.reverse found.taken)) :: addPlain plain done)
+piecesHelper : Int -> (Char -> Bool) -> List Char -> List Char -> List Piece -> List Piece
+piecesHelper stepsLeft hasGlyph chars plain done =
+    if stepsLeft <= 0 then
+        List.reverse (addPlain plain done)
 
-                Nothing ->
-                    piecesHelper hasGlyph rest (first :: plain) done
+    else
+        case chars of
+            first :: rest ->
+                case match hasGlyph chars of
+                    Just found ->
+                        piecesHelper (stepsLeft - 1)
+                            hasGlyph
+                            found.rest
+                            []
+                            (Emoji found.emoji (String.fromList (List.reverse found.taken)) :: addPlain plain done)
 
-        [] ->
-            List.reverse (addPlain plain done)
+                    Nothing ->
+                        piecesHelper (stepsLeft - 1) hasGlyph rest (first :: plain) done
+
+            [] ->
+                List.reverse (addPlain plain done)
 
 
 addPlain : List Char -> List Piece -> List Piece

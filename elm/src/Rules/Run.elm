@@ -104,7 +104,7 @@ maxRounds =
 -}
 fixAll : Int -> String -> String -> Project -> Maybe String
 fixAll rounds module_ text project =
-    if rounds == 0 then
+    if rounds <= 0 then
         Nothing
 
     else

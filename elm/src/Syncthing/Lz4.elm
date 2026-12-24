@@ -75,7 +75,7 @@ sequences context position out =
                     Nothing
 
                 else
-                    sequences context next (copyEarlier from (extra + 4) withLiterals)
+                    sequences context (max (position + 1) next) (copyEarlier from (extra + 4) withLiterals)
 
 
 {-| A length that starts with these 4 bits: 15 means that bytes to add to it follow, up to the
@@ -97,7 +97,7 @@ longLength context sofar position =
         byte =
             ByteWords.byteAt position context.words
     in
-    if byte == 255 then
+    if byte == 255 && position < context.end then
         longLength context (sofar + 255) (position + 1)
 
     else

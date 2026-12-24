@@ -1831,7 +1831,7 @@ readMode bits base node position =
             else
                 whenNot
     in
-    if chosen >= 0 then
+    if chosen >= 0 || -chosen <= node || node > 8 then
         ( chosen, next )
 
     else

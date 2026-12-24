@@ -187,7 +187,7 @@ dictFromSorted pairs =
 
         levels : Int -> Int
         levels count =
-            if count == 0 then
+            if count <= 0 then
                 0
 
             else
@@ -210,7 +210,7 @@ dictFromSorted pairs =
                 let
                     middle : Int
                     middle =
-                        (from + to) // 2
+                        from + (to - from) // 2
                 in
                 case Array.get middle entries of
                     Just ( key, value ) ->
@@ -235,6 +235,8 @@ dictFromSorted pairs =
     tree 1 0 (Array.length entries)
 
 
+{-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
+-}
 dictPairs : Interpreter.Types.Value -> List ( Interpreter.Types.Value, Interpreter.Types.Value ) -> List ( Interpreter.Types.Value, Interpreter.Types.Value )
 dictPairs tree after =
     case look tree of
@@ -245,7 +247,9 @@ dictPairs tree after =
             after
 
 
-{-| The value as the Msgs tab (Replay.elm) shows it.
+{-| SkipHaltCheck: a value has only so many inside each other.
+
+The value as the Msgs tab (Replay.elm) shows it.
 -}
 toInspect : Interpreter.Types.Value -> Inspect.Value
 toInspect value =
@@ -418,6 +422,8 @@ hasUnavailable value =
 -- COMPARING
 
 
+{-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
+-}
 equal : Interpreter.Types.Value -> Interpreter.Types.Value -> Bool
 equal left right =
     case ( look left, look right ) of
@@ -495,6 +501,8 @@ allEqual left right =
             List.isEmpty right
 
 
+{-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
+-}
 order : Interpreter.Types.Value -> Interpreter.Types.Value -> Result String Order
 order left right =
     case ( look left, look right ) of
@@ -1067,6 +1075,7 @@ pairsOfKeys =
                 Nothing ->
                     False
 
+        -- SkipHaltCheck: a tree has only so many inside each other, and `look` doesn't add any.
         findInDict : Interpreter.Types.Value -> Interpreter.Types.Value -> Result String Interpreter.Types.Value
         findInDict key tree =
             case look tree of
@@ -1211,6 +1220,8 @@ isJson name =
     List.member name [ "JsonNull", "JsonBool", "JsonNumber", "JsonString", "JsonArray", "JsonObject" ]
 
 
+{-| SkipHaltCheck: the JSON it reads has only so many values inside each other.
+-}
 fromJson : Json.Decode.Decoder Interpreter.Types.Value
 fromJson =
     Json.Decode.oneOf
@@ -1229,6 +1240,8 @@ fromJson =
         ]
 
 
+{-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
+-}
 toJson : Interpreter.Types.Value -> Json.Encode.Value
 toJson value =
     case look value of

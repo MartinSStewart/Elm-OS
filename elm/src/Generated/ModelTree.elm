@@ -71,6 +71,7 @@ import Reddit.Api
 import Reddit.Types
 import Replay.Types
 import Rules.Config
+import Rules.Halts.SizeChange
 import SavedPictures
 import Spreadsheet.Types
 import Sprite
@@ -12903,6 +12904,9 @@ field_Rules_Ast_Region put value i =
 
 tree_Rules_Config_FromDeclaration put value =
     case value of
+        Rules.Config.Halts _ ->
+            ModelTree.variant "Halts" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
         Rules.Config.OnlyOwnUiIds _ ->
             ModelTree.variant "OnlyOwnUiIds" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
 
@@ -12912,6 +12916,9 @@ tree_Rules_Config_FromDeclaration put value =
 
 args_Rules_Config_FromDeclaration put value i =
     case value of
+        Rules.Config.Halts a0 ->
+            tree_Rules_Halts_Collected (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.Halts new))) a0
+
         Rules.Config.OnlyOwnUiIds a0 ->
             tree_Rules_OnlyOwnUiIds_Collected (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.OnlyOwnUiIds new))) a0
 
@@ -12921,6 +12928,9 @@ args_Rules_Config_FromDeclaration put value i =
 
 tree_Rules_Config_FromImports put value =
     case value of
+        Rules.Config.HaltsImports ->
+            ModelTree.variant "HaltsImports" 0 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
+
         Rules.Config.OnlyOwnUiIdsImports ->
             ModelTree.variant "OnlyOwnUiIdsImports" 0 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
 
@@ -12930,6 +12940,9 @@ tree_Rules_Config_FromImports put value =
 
 args_Rules_Config_FromImports put value i =
     case value of
+        Rules.Config.HaltsImports ->
+            ModelTree.noChild i
+
         Rules.Config.OnlyOwnUiIdsImports ->
             ModelTree.noChild i
 
@@ -12938,12 +12951,144 @@ args_Rules_Config_FromImports put value i =
 
 
 names_Rules_Config_FromImports =
-    [ "OnlyOwnUiIdsImports"
+    [ "HaltsImports"
+    , "OnlyOwnUiIdsImports"
     ]
 
 
-choose_Rules_Config_FromImports put _ =
-    ModelTree.apply put Rules.Config.OnlyOwnUiIdsImports
+choose_Rules_Config_FromImports put i =
+    case i of
+        0 ->
+            ModelTree.apply put Rules.Config.HaltsImports
+
+        _ ->
+            ModelTree.apply put Rules.Config.OnlyOwnUiIdsImports
+
+
+tree_Rules_Halts_Collected put value =
+    ModelTree.record [ "functions", "calls", "unfinished", "positive" ] (field_Rules_Halts_Collected put value)
+
+
+field_Rules_Halts_Collected put value i =
+    case i of
+        0 ->
+            ModelTree.list tree_Rules_Halts_SizeChange_Function (ModelTree.Put (\x -> ModelTree.apply put { value | functions = x })) value.functions
+
+        1 ->
+            ModelTree.list tree_Rules_Halts_SizeChange_Call (ModelTree.Put (\x -> ModelTree.apply put { value | calls = x })) value.calls
+
+        2 ->
+            ModelTree.maybe tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | unfinished = x })) value.unfinished
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | positive = x })) value.positive
+
+
+tree_Rules_Halts_SizeChange_Call put value =
+    ModelTree.record [ "from", "to", "region", "changes" ] (field_Rules_Halts_SizeChange_Call put value)
+
+
+field_Rules_Halts_SizeChange_Call put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | to = x })) value.to
+
+        2 ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+        _ ->
+            ModelTree.list tree_Rules_Halts_SizeChange_Change (ModelTree.Put (\x -> ModelTree.apply put { value | changes = x })) value.changes
+
+
+tree_Rules_Halts_SizeChange_Change put value =
+    case value of
+        Rules.Halts.SizeChange.Same _ _ _ ->
+            ModelTree.variant "Same" 3 (args_Rules_Halts_SizeChange_Change put value) [] (ModelTree.unchanged put value)
+
+        Rules.Halts.SizeChange.Smaller _ _ ->
+            ModelTree.variant "Smaller" 2 (args_Rules_Halts_SizeChange_Change put value) [] (ModelTree.unchanged put value)
+
+
+args_Rules_Halts_SizeChange_Change put value i =
+    case value of
+        Rules.Halts.SizeChange.Same a0 a1 a2 ->
+            case i of
+                0 ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Rules.Halts.SizeChange.Same new a1 a2))) a0
+
+                1 ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Rules.Halts.SizeChange.Same a0 new a2))) a1
+
+                _ ->
+                    ModelTree.list ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Rules.Halts.SizeChange.Same a0 a1 new))) a2
+
+        Rules.Halts.SizeChange.Smaller a0 a1 ->
+            case i of
+                0 ->
+                    tree_Rules_Halts_SizeChange_Kind (ModelTree.Put (\new -> ModelTree.apply put (Rules.Halts.SizeChange.Smaller new a1))) a0
+
+                _ ->
+                    (\put1 value1 -> ModelTree.fields [ ( "from", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ), ( "strictly", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | strictly = x1 })) value1.strictly ), ( "ifPositive", \() -> ModelTree.list ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | ifPositive = x1 })) value1.ifPositive ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Rules.Halts.SizeChange.Smaller a0 new))) a1
+
+
+tree_Rules_Halts_SizeChange_Function put value =
+    ModelTree.record [ "id", "name", "region", "inside" ] (field_Rules_Halts_SizeChange_Function put value)
+
+
+field_Rules_Halts_SizeChange_Function put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        2 ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+        _ ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "id", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | id = x1 })) value1.id ), ( "arguments", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | arguments = x1 })) value1.arguments ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | inside = x })) value.inside
+
+
+tree_Rules_Halts_SizeChange_Kind put value =
+    case value of
+        Rules.Halts.SizeChange.Levels ->
+            ModelTree.variant "Levels" 0 ModelTree.noChild names_Rules_Halts_SizeChange_Kind (choose_Rules_Halts_SizeChange_Kind put)
+
+        Rules.Halts.SizeChange.Length ->
+            ModelTree.variant "Length" 0 ModelTree.noChild names_Rules_Halts_SizeChange_Kind (choose_Rules_Halts_SizeChange_Kind put)
+
+        Rules.Halts.SizeChange.Number ->
+            ModelTree.variant "Number" 0 ModelTree.noChild names_Rules_Halts_SizeChange_Kind (choose_Rules_Halts_SizeChange_Kind put)
+
+        Rules.Halts.SizeChange.Limit ->
+            ModelTree.variant "Limit" 0 ModelTree.noChild names_Rules_Halts_SizeChange_Kind (choose_Rules_Halts_SizeChange_Kind put)
+
+
+names_Rules_Halts_SizeChange_Kind =
+    [ "Levels"
+    , "Length"
+    , "Number"
+    , "Limit"
+    ]
+
+
+choose_Rules_Halts_SizeChange_Kind put i =
+    case i of
+        0 ->
+            ModelTree.apply put Rules.Halts.SizeChange.Levels
+
+        1 ->
+            ModelTree.apply put Rules.Halts.SizeChange.Length
+
+        2 ->
+            ModelTree.apply put Rules.Halts.SizeChange.Number
+
+        _ ->
+            ModelTree.apply put Rules.Halts.SizeChange.Limit
 
 
 tree_Rules_OnlyOwnUiIds_Collected put value =

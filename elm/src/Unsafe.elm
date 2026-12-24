@@ -27,13 +27,17 @@ ipv4 text =
             unreachable 0
 
 
-{-| Be very careful when using this!
+{-| SkipHaltCheck: never ending is what it is for.
+
+Be very careful when using this!
 -}
 unreachable : Int -> a
 unreachable v =
     unreachable (causeStackOverflow v)
 
 
+{-| SkipHaltCheck: never ending is what it is for.
+-}
 causeStackOverflow : Int -> Int
 causeStackOverflow value =
     causeStackOverflow value + 1

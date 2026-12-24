@@ -132,74 +132,79 @@ hunks ops =
 mergeHunks : (List String -> List String -> Maybe (List String)) -> List String -> List Hunk -> List Hunk -> ( List String, Int )
 mergeHunks resolve base oursHunks theirsHunks =
     let
-        go : Int -> List Hunk -> List Hunk -> List (List String) -> Int -> ( List String, Int )
-        go at a b out conflicts =
-            case ( a, b ) of
-                ( [], [] ) ->
-                    ( List.concat (List.reverse (slice at (List.length base) base :: out)), conflicts )
+        go : Int -> Int -> List Hunk -> List Hunk -> List (List String) -> Int -> ( List String, Int )
+        go stepsLeft at a b out conflicts =
+            if stepsLeft <= 0 then
+                ( List.concat (List.reverse (slice at (List.length base) base :: out)), conflicts )
 
-                _ ->
-                    let
-                        first : Hunk
-                        first =
-                            case ( a, b ) of
-                                ( x :: _, y :: _ ) ->
-                                    if x.start <= y.start then
+            else
+                case ( a, b ) of
+                    ( [], [] ) ->
+                        ( List.concat (List.reverse (slice at (List.length base) base :: out)), conflicts )
+
+                    _ ->
+                        let
+                            first : Hunk
+                            first =
+                                case ( a, b ) of
+                                    ( x :: _, y :: _ ) ->
+                                        if x.start <= y.start then
+                                            x
+
+                                        else
+                                            y
+
+                                    ( x :: _, [] ) ->
                                         x
 
-                                    else
+                                    ( [], y :: _ ) ->
                                         y
 
-                                ( x :: _, [] ) ->
-                                    x
+                                    ( [], [] ) ->
+                                        { start = at, end = at, lines = [] }
 
-                                ( [], y :: _ ) ->
-                                    y
+                            group : { start : Int, end : Int, a : List Hunk, b : List Hunk, restA : List Hunk, restB : List Hunk }
+                            group =
+                                grow { start = first.start, end = first.end, a = [], b = [], restA = a, restB = b }
 
-                                ( [], [] ) ->
-                                    { start = at, end = at, lines = [] }
+                            before : List String
+                            before =
+                                slice at group.start base
+                        in
+                        case ( group.a, group.b ) of
+                            ( [], _ ) ->
+                                go (stepsLeft - 1) group.end group.restA group.restB (applied group.start group.end base group.b :: before :: out) conflicts
 
-                        group : { start : Int, end : Int, a : List Hunk, b : List Hunk, restA : List Hunk, restB : List Hunk }
-                        group =
-                            grow { start = first.start, end = first.end, a = [], b = [], restA = a, restB = b }
+                            ( _, [] ) ->
+                                go (stepsLeft - 1) group.end group.restA group.restB (applied group.start group.end base group.a :: before :: out) conflicts
 
-                        before : List String
-                        before =
-                            slice at group.start base
-                    in
-                    case ( group.a, group.b ) of
-                        ( [], _ ) ->
-                            go group.end group.restA group.restB (applied group.start group.end base group.b :: before :: out) conflicts
+                            _ ->
+                                let
+                                    oursLines : List String
+                                    oursLines =
+                                        applied group.start group.end base group.a
 
-                        ( _, [] ) ->
-                            go group.end group.restA group.restB (applied group.start group.end base group.a :: before :: out) conflicts
+                                    theirsLines : List String
+                                    theirsLines =
+                                        applied group.start group.end base group.b
+                                in
+                                if oursLines == theirsLines then
+                                    go (stepsLeft - 1) group.end group.restA group.restB (oursLines :: before :: out) conflicts
 
-                        _ ->
-                            let
-                                oursLines : List String
-                                oursLines =
-                                    applied group.start group.end base group.a
+                                else
+                                    case resolve oursLines theirsLines of
+                                        Just lines ->
+                                            go (stepsLeft - 1) group.end group.restA group.restB (lines :: before :: out) conflicts
 
-                                theirsLines : List String
-                                theirsLines =
-                                    applied group.start group.end base group.b
-                            in
-                            if oursLines == theirsLines then
-                                go group.end group.restA group.restB (oursLines :: before :: out) conflicts
-
-                            else
-                                case resolve oursLines theirsLines of
-                                    Just lines ->
-                                        go group.end group.restA group.restB (lines :: before :: out) conflicts
-
-                                    Nothing ->
-                                        go group.end
-                                            group.restA
-                                            group.restB
-                                            ((ours :: oursLines ++ separator :: theirsLines ++ [ theirs ]) :: before :: out)
-                                            (conflicts + 1)
+                                        Nothing ->
+                                            go (stepsLeft - 1)
+                                                group.end
+                                                group.restA
+                                                group.restB
+                                                ((ours :: oursLines ++ separator :: theirsLines ++ [ theirs ]) :: before :: out)
+                                                (conflicts + 1)
     in
-    go 0 oursHunks theirsHunks [] 0
+    go (List.length oursHunks + List.length theirsHunks) 0 oursHunks theirsHunks [] 0
 
 
 {-| Takes into the group every hunk of either side that overlaps it or touches it (git

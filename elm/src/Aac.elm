@@ -290,7 +290,7 @@ readElements fileInfo index words total pos done =
                 index
                 words
                 total
-                end
+                (max (pos + 1) end)
                 ({ kind = kind, first = finish fileInfo.rate block coded.tns (scale seed coded), second = silentSpectrum } :: done)
 
     else if kind == 1 then
@@ -394,7 +394,7 @@ readElements fileInfo index words total pos done =
                 index
                 words
                 total
-                end
+                (max (pos + 1) end)
                 ({ kind = 1, first = finish fileInfo.rate block first.tns left, second = finish fileInfo.rate secondBlock second.tns right } :: done)
 
     else if kind == 4 then
@@ -415,14 +415,16 @@ readElements fileInfo index words total pos done =
             index
             words
             total
-            ((if Bits.peek words (pos + 7) 1 == 1 then
-                8 * ((start + 7) // 8)
+            (max (pos + 1)
+                ((if Bits.peek words (pos + 7) 1 == 1 then
+                    8 * ((start + 7) // 8)
 
-              else
-                start
-             )
-                + 8
-                * bytes
+                  else
+                    start
+                 )
+                    + 8
+                    * bytes
+                )
             )
             done
 
@@ -437,11 +439,13 @@ readElements fileInfo index words total pos done =
             index
             words
             total
-            (if short == 15 then
-                pos + 15 + 8 * (14 + Bits.peek words (pos + 7) 8)
+            (max (pos + 1)
+                (if short == 15 then
+                    pos + 15 + 8 * (14 + Bits.peek words (pos + 7) 8)
 
-             else
-                pos + 7 + 8 * short
+                 else
+                    pos + 7 + 8 * short
+                )
             )
             done
 
@@ -662,7 +666,7 @@ readSections words total block groups band pos done =
                     count =
                         min length (block.bandCount - band)
                 in
-                readSections words total block groups (band + count) end (List.repeat count (Bits.peek words pos 4) ++ done)
+                readSections words total block groups (band + count) (max (pos + 1) end) (List.repeat count (Bits.peek words pos 4) ++ done)
 
         [] ->
             ( List.reverse done, pos )
@@ -1726,7 +1730,7 @@ bessel x =
     let
         go : Float -> Float -> Float -> Float
         go n term sum =
-            if term < sum * 1.0e-17 then
+            if n > 1000 || term < sum * 1.0e-17 then
                 sum
 
             else

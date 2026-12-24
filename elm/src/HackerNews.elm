@@ -534,27 +534,10 @@ click uiId model =
 -}
 dropOldest : SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState } -> SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
 dropOldest comments =
-    if SeqDict.size comments > maxKeptComments then
-        SeqDict.foldl
-            (\id entry oldest ->
-                case oldest of
-                    Just ( _, oldestOpened ) ->
-                        if entry.opened < oldestOpened then
-                            Just ( id, entry.opened )
-
-                        else
-                            oldest
-
-                    Nothing ->
-                        Just ( id, entry.opened )
-            )
-            Nothing
-            comments
-            |> Maybe.map (\( id, _ ) -> dropOldest (SeqDict.remove id comments))
-            |> Maybe.withDefault comments
-
-    else
-        comments
+    SeqDict.toList comments
+        |> List.sortBy (\( _, entry ) -> entry.opened)
+        |> List.take (SeqDict.size comments - maxKeptComments)
+        |> List.foldl (\( id, _ ) kept -> SeqDict.remove id kept) comments
 
 
 postTitle : HackerNews.Types.PostId -> HackerNewsState -> String
@@ -816,7 +799,7 @@ commentsIn nodes =
                         |> Maybe.map (\comment -> commentText (nodeChildren comment))
                     )
             )
-        |> buildTree 0 0
+        |> (\rows -> buildTree (List.length rows) 0 0 rows)
         |> Tuple.first
 
 
@@ -984,36 +967,40 @@ trimLast spans =
 children being the deeper ones that follow it, numbering them in order from `index`.
 Also gives the index after the last.
 -}
-buildTree : Int -> Int -> List { indent : Int, author : String, date : Maybe String, grey : Int, content : List HackerNews.Types.Span } -> ( List HackerNews.Types.Comment, Int )
-buildTree indentation index rows =
-    case rows of
-        [] ->
-            ( [], index )
+buildTree : Int -> Int -> Int -> List { indent : Int, author : String, date : Maybe String, grey : Int, content : List HackerNews.Types.Span } -> ( List HackerNews.Types.Comment, Int )
+buildTree stepsLeft indentation index rows =
+    if stepsLeft <= 0 then
+        ( [], index )
 
-        row :: rest ->
-            let
-                ( childRows, siblingRows ) =
-                    spanWhile (\next -> next.indent > row.indent) rest
+    else
+        case rows of
+            [] ->
+                ( [], index )
 
-                ( children, afterChildren ) =
-                    buildTree (indentation + 1) (index + 1) childRows
+            row :: rest ->
+                let
+                    ( childRows, siblingRows ) =
+                        spanWhile (\next -> next.indent > row.indent) rest
 
-                ( siblings, afterSiblings ) =
-                    buildTree indentation afterChildren siblingRows
-            in
-            ( HackerNews.Types.Comment
-                { index = index
-                , author = row.author
-                , date = row.date
-                , grey = row.grey
-                , content = row.content
-                , children = children
-                , descendants = afterChildren - index - 1
-                , isExpanded = indentation == 0 || List.length children <= maxExpandedChildren
-                }
-                :: siblings
-            , afterSiblings
-            )
+                    ( children, afterChildren ) =
+                        buildTree (stepsLeft - 1) (indentation + 1) (index + 1) childRows
+
+                    ( siblings, afterSiblings ) =
+                        buildTree (stepsLeft - 1) indentation afterChildren siblingRows
+                in
+                ( HackerNews.Types.Comment
+                    { index = index
+                    , author = row.author
+                    , date = row.date
+                    , grey = row.grey
+                    , content = row.content
+                    , children = children
+                    , descendants = afterChildren - index - 1
+                    , isExpanded = indentation == 0 || List.length children <= maxExpandedChildren
+                    }
+                    :: siblings
+                , afterSiblings
+                )
 
 
 spanWhile : (a -> Bool) -> List a -> ( List a, List a )

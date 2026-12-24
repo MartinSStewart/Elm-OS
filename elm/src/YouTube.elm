@@ -51,6 +51,7 @@ import LargeData exposing (LargeData)
 import Layout
 import Links
 import Nonempty exposing (Nonempty(..))
+import OneOrGreater
 import Quantity
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -1492,19 +1493,9 @@ gridView width time model items =
             max 1 ((width + cardGap) // (Coord.xRaw pictureSize + cardGap))
     in
     List.indexedMap (itemView time model) items
-        |> inRowsOf across
+        |> OneOrGreater.chunksOf (OneOrGreater.atLeastOne across)
         |> List.map (Ui.row cardGap)
         |> Ui.column cardGap
-
-
-inRowsOf : Int -> List a -> List (List a)
-inRowsOf count list =
-    case list of
-        [] ->
-            []
-
-        _ ->
-            List.take count list :: inRowsOf count (List.drop count list)
 
 
 {-| A video or a channel in a list: as wide as a picture.

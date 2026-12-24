@@ -195,7 +195,7 @@ findChunk words size at alpha =
 
             next : Int
             next =
-                at + 8 + length + modBy 2 length
+                max (at + 1) (at + 8 + length + modBy 2 length)
         in
         case fourCc words at of
             "VP8L" ->
@@ -518,7 +518,9 @@ type alias Group =
     { green : Code, red : Code, blue : Code, alpha : Code, distance : Code }
 
 
-{-| An entropy-coded image: `main` for the picture itself (which may have several groups
+{-| SkipHaltCheck: only the picture itself, `main`, has another one inside it.
+
+An entropy-coded image: `main` for the picture itself (which may have several groups
 of codes), otherwise one of the transforms' images.
 -}
 imageStream : Bool -> Int -> Int -> Reader -> Maybe ( Array Int, Reader )
@@ -603,7 +605,7 @@ imageStream main xSize ySize r =
 
 readGroups : Int -> Int -> List Group -> Reader -> Maybe ( Array Group, Reader )
 readGroups greenSize count done r =
-    if count == 0 then
+    if count <= 0 then
         Just ( Array.fromList (List.reverse done), r )
 
     else
@@ -725,7 +727,7 @@ decodePixels ctx at cache out r =
                                 ( out2, cache2 ) =
                                     copy ctx (at - distance) length out cache
                             in
-                            decodePixels ctx (at + length) cache2 out2 r4
+                            decodePixels ctx (at + max 1 length) cache2 out2 r4
 
                 else
                     case Array.get (s - 280) cache of

@@ -128,7 +128,9 @@ changesByWire _ _ =
     []
 
 
-{-| The value itself, not `Lazy`.
+{-| SkipHaltCheck: what is behind a `Lazy` is made from a value that is there, so it ends.
+
+The value itself, not `Lazy`.
 -}
 force : Value -> Value
 force value =
@@ -320,7 +322,9 @@ isUnavailable value =
             False
 
 
-{-| The value without what its LargeData keep: after a snapshot of the Model is saved, the files of those
+{-| SkipHaltCheck: a value has only so many inside each other.
+
+The value without what its LargeData keep: after a snapshot of the Model is saved, the files of those
 that aren't in it any more are gone.
 -}
 withoutLargeData : Value -> Value
@@ -450,6 +454,8 @@ preview value =
     previewTo 3 value
 
 
+{-| SkipHaltCheck: a value has only so many tuples inside each other. For the others `depth` ends it.
+-}
 previewTo : Int -> Value -> String
 previewTo depth value =
     case force value of
@@ -748,7 +754,9 @@ entryChanges most path old new =
         Nothing
 
 
-{-| A key as text, the same for the same key: the interpreter has a record's fields in another order.
+{-| SkipHaltCheck: a value has only so many inside each other.
+
+A key as text, the same for the same key: the interpreter has a record's fields in another order.
 -}
 keyText : Value -> String
 keyText key =

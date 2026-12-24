@@ -428,7 +428,9 @@ type Part
     | MorePart String
 
 
-{-| Finds the videos and channels in an answer. They are deep inside, in boxes that differ from page to page and change now and
+{-| SkipHaltCheck: the JSON it reads has only so many boxes inside each other.
+
+Finds the videos and channels in an answer. They are deep inside, in boxes that differ from page to page and change now and
 then, so this looks in all boxes of the known kinds, and skips the rest (ads, Shorts, playlists...).
 -}
 parts : Json.Decode.Decoder (List Part)

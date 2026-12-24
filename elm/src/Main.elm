@@ -1402,514 +1402,7 @@ step event unnoted =
             ( { model | midiViewer = MidiViewer.fileRead path data model.midiViewer }, [] )
 
         AsyncResponse id result ->
-            case stringToAsyncRequestId id of
-                Just SelfTestJob ->
-                    -- A test fact, written here rather than kept in the Model: only the
-                    -- QEMU tests ask for it.
-                    ( model
-                    , [ Effect.Log
-                            ("test worker "
-                                ++ Json.Encode.encode 0
-                                    (case result of
-                                        Ok (Workers.SelfTestDone answer) ->
-                                            Json.Encode.object [ ( "count", Json.Encode.int answer.count ), ( "sum", Json.Encode.int answer.sum ) ]
-
-                                        Ok (Workers.TypeChecked _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
-
-                                        Ok (Workers.TypeCheckedRules _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
-
-                                        Ok (Workers.PictureDecoded _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a picture's answer" ) ]
-
-                                        Ok (Workers.ChessMoved _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
-
-                                        Ok (Workers.ShieldedFile _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "an encrypted file" ) ]
-
-                                        Ok (Workers.StudiedPicture _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
-
-                                        Err error ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string error ) ]
-                                    )
-                            )
-                      ]
-                    )
-
-                Just (TypeCheckJob job) ->
-                    let
-                        typeChecked : Result String TypeCheck.Run.Checked -> TypeCheck.TypeCheckCache
-                        typeChecked checked =
-                            Code.typeCheckAnswer job checked model.uiState model.code model.typeCheck
-                    in
-                    ( { model
-                        | typeCheck =
-                            case result of
-                                Ok (Workers.TypeChecked checked) ->
-                                    typeChecked (Ok checked)
-
-                                Ok (Workers.TypeCheckedRules checked) ->
-                                    Code.rulesAnswer job (Ok checked) model.typeCheck
-
-                                Ok (Workers.SelfTestDone _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Ok (Workers.PictureDecoded _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Ok (Workers.ChessMoved _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Ok (Workers.ShieldedFile _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Ok (Workers.StudiedPicture _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Err error ->
-                                    typeChecked (Err error)
-                      }
-                    , []
-                    )
-
-                Just (RedditJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | reddit = Reddit.gotPicture picture decoded model.reddit }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            -- The picture is shown as its description, and fetched again by Refresh.
-                            ( { model | reddit = Reddit.gotPicture picture (Err error) model.reddit }
-                            , [ asyncBug id error ]
-                            )
-
-                Just (GameBoyJob picture) ->
-                    let
-                        got : Result String WebViewer.Picture.Picture -> List Effect -> ( Model, List Effect )
-                        got decoded bugs =
-                            let
-                                ( gameBoy, effects ) =
-                                    GameBoy.gotPicture picture decoded model.gameBoy
-                            in
-                            ( { model | gameBoy = gameBoy }, bugs ++ List.map gameBoyEffect effects )
-
-                        wrongAnswer : ( Model, List Effect )
-                        wrongAnswer =
-                            got (Err "not a picture") [ asyncBug id "the answer wasn't a picture's" ]
-                    in
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            got decoded []
-
-                        Ok (Workers.SelfTestDone _) ->
-                            wrongAnswer
-
-                        Ok (Workers.TypeChecked _) ->
-                            wrongAnswer
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            wrongAnswer
-
-                        Ok (Workers.ChessMoved _) ->
-                            wrongAnswer
-
-                        Ok (Workers.ShieldedFile _) ->
-                            wrongAnswer
-
-                        Ok (Workers.StudiedPicture _) ->
-                            wrongAnswer
-
-                        Err error ->
-                            got (Err error) [ asyncBug id error ]
-
-                Just (WorldMapJob tile) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | worldMap = WorldMap.gotTile tile decoded model.worldMap }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            ( { model | worldMap = WorldMap.gotTile tile (Err error) model.worldMap }, [ asyncBug id error ] )
-
-                Just (AtChatShieldJob upload) ->
-                    let
-                        wrong : Result String (Maybe (LargeData Bytes))
-                        wrong =
-                            Err "the answer wasn't an encrypted file"
-
-                        shielded : Result String (Maybe (LargeData Bytes))
-                        shielded =
-                            case result of
-                                Ok (Workers.ShieldedFile file) ->
-                                    Ok (Maybe.map LargeData.set file)
-
-                                Ok (Workers.SelfTestDone _) ->
-                                    wrong
-
-                                Ok (Workers.TypeChecked _) ->
-                                    wrong
-
-                                Ok (Workers.TypeCheckedRules _) ->
-                                    wrong
-
-                                Ok (Workers.PictureDecoded _) ->
-                                    wrong
-
-                                Ok (Workers.StudiedPicture _) ->
-                                    wrong
-
-                                Ok (Workers.ChessMoved _) ->
-                                    wrong
-
-                                Err error ->
-                                    Err error
-
-                        ( atChat, outMsg ) =
-                            AtChat.gotShieldedFile upload (Result.withDefault Nothing shielded) model.atChat
-
-                        ( model2, effects ) =
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-                    in
-                    ( model2
-                    , case shielded of
-                        Ok _ ->
-                            effects
-
-                        Err error ->
-                            asyncBug id error :: effects
-                    )
-
-                Just (AtChatJob number) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            let
-                                ( atChat, outMsg ) =
-                                    AtChat.gotPicture number decoded model.atChat
-                            in
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            let
-                                ( atChat, outMsg ) =
-                                    AtChat.gotPicture number (Err error) model.atChat
-                            in
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-                                |> Tuple.mapSecond ((::) (asyncBug id error))
-
-                Just (BlueskyJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | bluesky = Bluesky.gotPicture picture decoded model.bluesky }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            -- The picture is shown as its description, and fetched again by Refresh.
-                            ( { model | bluesky = Bluesky.gotPicture picture (Err error) model.bluesky }
-                            , [ asyncBug id error ]
-                            )
-
-                Just (YouTubeJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | youTube = YouTube.gotPicture picture decoded model.youTube }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            -- Its place stays empty, and Refresh fetches it again.
-                            ( { model | youTube = YouTube.gotPicture picture (Err error) model.youTube }
-                            , [ asyncBug id error ]
-                            )
-
-                Just (WebViewerJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | webViewer = WebViewer.gotPicture picture decoded model.webViewer }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            ( model, [ asyncBug id error ] )
-
-                Just (ChessJob job) ->
-                    case result of
-                        Ok (Workers.ChessMoved move) ->
-                            ( { model | chess = Chess.computerMoved job move model.chess }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.PictureDecoded _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Err error ->
-                            ( model, [ asyncBug id error ] )
-
-                Just (ZoomPictureJob number) ->
-                    let
-                        ( pictureZoom, effects ) =
-                            case result of
-                                Ok (Workers.PictureDecoded decoded) ->
-                                    PictureZoom.gotDecoded number decoded model.pictureZoom
-                                        |> Tuple.mapSecond (List.map pictureZoomEffect)
-
-                                Ok (Workers.SelfTestDone _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.TypeChecked _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.TypeCheckedRules _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.StudiedPicture _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.ChessMoved _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.ShieldedFile _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Err error ->
-                                    PictureZoom.gotDecoded number (Err error) model.pictureZoom
-                                        |> Tuple.mapSecond (\more -> asyncBug id error :: List.map pictureZoomEffect more)
-                    in
-                    ( { model | pictureZoom = pictureZoom }, effects )
-
-                Just (SavePictureJob number) ->
-                    let
-                        studied : Result String WebViewer.Picture.Studied -> ( Model, List Effect )
-                        studied answer =
-                            let
-                                ( savedPictures, effects, maybeSaved ) =
-                                    SavedPictures.gotStudied
-                                        (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                                        number
-                                        answer
-                                        model.savedPictures
-
-                                model2 : Model
-                                model2 =
-                                    { model
-                                        | savedPictures = savedPictures
-                                        , syncthing =
-                                            case ( answer, SavedPictures.addressOf number model.savedPictures ) of
-                                                ( Err reason, Just address ) ->
-                                                    Syncthing.pictureRejected address reason model.syncthing
-
-                                                _ ->
-                                                    model.syncthing
-                                    }
-                            in
-                            ( case maybeSaved of
-                                Just saved ->
-                                    addMedia (MediaViewer.SavedPicture saved) model2
-
-                                Nothing ->
-                                    model2
-                            , List.map savedPicturesEffect effects
-                            )
-                    in
-                    case result of
-                        Ok (Workers.StudiedPicture answer) ->
-                            studied answer
-
-                        Ok (Workers.PictureDecoded _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Err error ->
-                            -- The full-size file may be too much for the worker's memory: the
-                            -- small one is tried next.
-                            studied (Err error)
-                                |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
-
-                Just (WikipediaJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | wikipedia = Wikipedia.gotPicture picture decoded model.wikipedia }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            ( model, [ asyncBug id error ] )
-
-                Just (BlogsJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | blogs = Blogs.gotPicture picture decoded model.blogs }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ShieldedFile _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            ( model, [ asyncBug id error ] )
-
-                Nothing ->
-                    ( model, [] )
+            asyncAnswered id result model
 
         AsyncOutOfMemory id ->
             if SeqDict.member id model.asyncJobs then
@@ -1918,7 +1411,7 @@ step event unnoted =
             else
                 -- Not one the Model keeps (a Code app type check, which `draw` starts):
                 -- the type check takes it as failed, and starts it again when it can.
-                step (AsyncResponse id (Err "the computer ran out of memory")) model
+                asyncAnswered id (Err "the computer ran out of memory") model
 
         MemoryLow low ->
             if low && not model.memoryLow then
@@ -4506,6 +3999,520 @@ asyncRequestIdToString request =
             "async_zoompicture_" ++ String.fromInt number
 
 
+{-| A worker's answer, or why there is none.
+-}
+asyncAnswered : String -> Result String Workers.Answer -> Model -> ( Model, List Effect )
+asyncAnswered id result model =
+    case stringToAsyncRequestId id of
+        Just SelfTestJob ->
+            -- A test fact, written here rather than kept in the Model: only the
+            -- QEMU tests ask for it.
+            ( model
+            , [ Effect.Log
+                    ("test worker "
+                        ++ Json.Encode.encode 0
+                            (case result of
+                                Ok (Workers.SelfTestDone answer) ->
+                                    Json.Encode.object [ ( "count", Json.Encode.int answer.count ), ( "sum", Json.Encode.int answer.sum ) ]
+
+                                Ok (Workers.TypeChecked _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
+
+                                Ok (Workers.TypeCheckedRules _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
+
+                                Ok (Workers.PictureDecoded _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a picture's answer" ) ]
+
+                                Ok (Workers.ChessMoved _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Ok (Workers.ShieldedFile _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "an encrypted file" ) ]
+
+                                Ok (Workers.StudiedPicture _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Err error ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string error ) ]
+                            )
+                    )
+              ]
+            )
+
+        Just (TypeCheckJob job) ->
+            let
+                typeChecked : Result String TypeCheck.Run.Checked -> TypeCheck.TypeCheckCache
+                typeChecked checked =
+                    Code.typeCheckAnswer job checked model.uiState model.code model.typeCheck
+            in
+            ( { model
+                | typeCheck =
+                    case result of
+                        Ok (Workers.TypeChecked checked) ->
+                            typeChecked (Ok checked)
+
+                        Ok (Workers.TypeCheckedRules checked) ->
+                            Code.rulesAnswer job (Ok checked) model.typeCheck
+
+                        Ok (Workers.SelfTestDone _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.PictureDecoded _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.ChessMoved _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.ShieldedFile _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.StudiedPicture _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Err error ->
+                            typeChecked (Err error)
+              }
+            , []
+            )
+
+        Just (RedditJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | reddit = Reddit.gotPicture picture decoded model.reddit }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    -- The picture is shown as its description, and fetched again by Refresh.
+                    ( { model | reddit = Reddit.gotPicture picture (Err error) model.reddit }
+                    , [ asyncBug id error ]
+                    )
+
+        Just (GameBoyJob picture) ->
+            let
+                got : Result String WebViewer.Picture.Picture -> List Effect -> ( Model, List Effect )
+                got decoded bugs =
+                    let
+                        ( gameBoy, effects ) =
+                            GameBoy.gotPicture picture decoded model.gameBoy
+                    in
+                    ( { model | gameBoy = gameBoy }, bugs ++ List.map gameBoyEffect effects )
+
+                wrongAnswer : ( Model, List Effect )
+                wrongAnswer =
+                    got (Err "not a picture") [ asyncBug id "the answer wasn't a picture's" ]
+            in
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    got decoded []
+
+                Ok (Workers.SelfTestDone _) ->
+                    wrongAnswer
+
+                Ok (Workers.TypeChecked _) ->
+                    wrongAnswer
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    wrongAnswer
+
+                Ok (Workers.ChessMoved _) ->
+                    wrongAnswer
+
+                Ok (Workers.ShieldedFile _) ->
+                    wrongAnswer
+
+                Ok (Workers.StudiedPicture _) ->
+                    wrongAnswer
+
+                Err error ->
+                    got (Err error) [ asyncBug id error ]
+
+        Just (WorldMapJob tile) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | worldMap = WorldMap.gotTile tile decoded model.worldMap }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    ( { model | worldMap = WorldMap.gotTile tile (Err error) model.worldMap }, [ asyncBug id error ] )
+
+        Just (AtChatShieldJob upload) ->
+            let
+                wrong : Result String (Maybe (LargeData Bytes))
+                wrong =
+                    Err "the answer wasn't an encrypted file"
+
+                shielded : Result String (Maybe (LargeData Bytes))
+                shielded =
+                    case result of
+                        Ok (Workers.ShieldedFile file) ->
+                            Ok (Maybe.map LargeData.set file)
+
+                        Ok (Workers.SelfTestDone _) ->
+                            wrong
+
+                        Ok (Workers.TypeChecked _) ->
+                            wrong
+
+                        Ok (Workers.TypeCheckedRules _) ->
+                            wrong
+
+                        Ok (Workers.PictureDecoded _) ->
+                            wrong
+
+                        Ok (Workers.StudiedPicture _) ->
+                            wrong
+
+                        Ok (Workers.ChessMoved _) ->
+                            wrong
+
+                        Err error ->
+                            Err error
+
+                ( atChat, outMsg ) =
+                    AtChat.gotShieldedFile upload (Result.withDefault Nothing shielded) model.atChat
+
+                ( model2, effects ) =
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+            in
+            ( model2
+            , case shielded of
+                Ok _ ->
+                    effects
+
+                Err error ->
+                    asyncBug id error :: effects
+            )
+
+        Just (AtChatJob number) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.gotPicture number decoded model.atChat
+                    in
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.gotPicture number (Err error) model.atChat
+                    in
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+                        |> Tuple.mapSecond ((::) (asyncBug id error))
+
+        Just (BlueskyJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | bluesky = Bluesky.gotPicture picture decoded model.bluesky }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    -- The picture is shown as its description, and fetched again by Refresh.
+                    ( { model | bluesky = Bluesky.gotPicture picture (Err error) model.bluesky }
+                    , [ asyncBug id error ]
+                    )
+
+        Just (YouTubeJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | youTube = YouTube.gotPicture picture decoded model.youTube }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    -- Its place stays empty, and Refresh fetches it again.
+                    ( { model | youTube = YouTube.gotPicture picture (Err error) model.youTube }
+                    , [ asyncBug id error ]
+                    )
+
+        Just (WebViewerJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | webViewer = WebViewer.gotPicture picture decoded model.webViewer }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    ( model, [ asyncBug id error ] )
+
+        Just (ChessJob job) ->
+            case result of
+                Ok (Workers.ChessMoved move) ->
+                    ( { model | chess = Chess.computerMoved job move model.chess }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Err error ->
+                    ( model, [ asyncBug id error ] )
+
+        Just (ZoomPictureJob number) ->
+            let
+                ( pictureZoom, effects ) =
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            PictureZoom.gotDecoded number decoded model.pictureZoom
+                                |> Tuple.mapSecond (List.map pictureZoomEffect)
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeCheckedRules _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.StudiedPicture _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ShieldedFile _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            PictureZoom.gotDecoded number (Err error) model.pictureZoom
+                                |> Tuple.mapSecond (\more -> asyncBug id error :: List.map pictureZoomEffect more)
+            in
+            ( { model | pictureZoom = pictureZoom }, effects )
+
+        Just (SavePictureJob number) ->
+            let
+                studied : Result String WebViewer.Picture.Studied -> ( Model, List Effect )
+                studied answer =
+                    let
+                        ( savedPictures, effects, maybeSaved ) =
+                            SavedPictures.gotStudied
+                                (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                                number
+                                answer
+                                model.savedPictures
+
+                        model2 : Model
+                        model2 =
+                            { model
+                                | savedPictures = savedPictures
+                                , syncthing =
+                                    case ( answer, SavedPictures.addressOf number model.savedPictures ) of
+                                        ( Err reason, Just address ) ->
+                                            Syncthing.pictureRejected address reason model.syncthing
+
+                                        _ ->
+                                            model.syncthing
+                            }
+                    in
+                    ( case maybeSaved of
+                        Just saved ->
+                            addMedia (MediaViewer.SavedPicture saved) model2
+
+                        Nothing ->
+                            model2
+                    , List.map savedPicturesEffect effects
+                    )
+            in
+            case result of
+                Ok (Workers.StudiedPicture answer) ->
+                    studied answer
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Err error ->
+                    -- The full-size file may be too much for the worker's memory: the
+                    -- small one is tried next.
+                    studied (Err error)
+                        |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
+
+        Just (WikipediaJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | wikipedia = Wikipedia.gotPicture picture decoded model.wikipedia }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    ( model, [ asyncBug id error ] )
+
+        Just (BlogsJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | blogs = Blogs.gotPicture picture decoded model.blogs }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    ( model, [ asyncBug id error ] )
+
+        Nothing ->
+            ( model, [] )
+
+
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
 -}
 asyncBug : String -> String -> Effect
@@ -6963,7 +6970,9 @@ appsFound model =
         |> AppList.matching (appListText model)
 
 
-{-| Lets an app know about an event.
+{-| SkipHaltCheck: an app that opens can open another, but only one that isn't open yet, and closing one opens none.
+
+Lets an app know about an event.
 -}
 signalApp : AppSignal -> UiId.App -> Model -> ( Model, List Effect )
 signalApp signal app model =
@@ -9005,7 +9014,9 @@ atChatRequest request =
             ]
 
 
-{-| What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
+{-| SkipHaltCheck: only an app's `view` needs `windows`, which doesn't call it.
+
+What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
 size of its App.
 -}
 appConfig : UiId.App -> Model -> App

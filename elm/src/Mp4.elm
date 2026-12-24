@@ -155,7 +155,7 @@ keyPictureAt time track =
                 let
                     middle : Int
                     middle =
-                        (low + high) // 2
+                        low + (high - low) // 2
                 in
                 if isBefore middle then
                     search middle high
@@ -190,38 +190,42 @@ isMp4 file =
 -}
 fileBox : String -> Int -> LargeData Bytes -> Maybe Bytes
 fileBox name pos file =
-    let
-        header : Bytes.Decode.Decoder { size : Int, name : String, start : Int }
-        header =
-            Bytes.Decode.map4
-                (\size found high low ->
-                    if size == 1 then
-                        { size = high * 4294967296 + low, name = found, start = 16 }
+    if pos >= LargeData.width file then
+        Nothing
 
-                    else if size == 0 then
-                        { size = LargeData.width file - pos, name = found, start = 8 }
+    else
+        let
+            header : Bytes.Decode.Decoder { size : Int, name : String, start : Int }
+            header =
+                Bytes.Decode.map4
+                    (\size found high low ->
+                        if size == 1 then
+                            { size = high * 4294967296 + low, name = found, start = 16 }
 
-                    else
-                        { size = size, name = found, start = 8 }
-                )
-                u32
-                (Bytes.Decode.string 4)
-                u32
-                u32
-    in
-    case Bytes.Decode.decode header (LargeData.slice pos (pos + 16) file) of
-        Just box ->
-            if box.name == name then
-                Just (LargeData.slice (pos + box.start) (pos + box.size) file)
+                        else if size == 0 then
+                            { size = LargeData.width file - pos, name = found, start = 8 }
 
-            else if box.size < box.start then
+                        else
+                            { size = size, name = found, start = 8 }
+                    )
+                    u32
+                    (Bytes.Decode.string 4)
+                    u32
+                    u32
+        in
+        case Bytes.Decode.decode header (LargeData.slice pos (pos + 16) file) of
+            Just box ->
+                if box.name == name then
+                    Just (LargeData.slice (pos + box.start) (pos + box.size) file)
+
+                else if box.size < box.start then
+                    Nothing
+
+                else
+                    fileBox name (max (pos + 1) (pos + box.size)) file
+
+            Nothing ->
                 Nothing
-
-            else
-                fileBox name (pos + box.size) file
-
-        Nothing ->
-            Nothing
 
 
 {-| The boxes in a box, up to one that isn't whole.

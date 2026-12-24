@@ -360,7 +360,7 @@ save typedName model =
 
 nextName : Int -> List Drawing.Saved -> String
 nextName n saved =
-    if List.any (\other -> other.name == "Drawing " ++ String.fromInt n) saved then
+    if n <= List.length saved && List.any (\other -> other.name == "Drawing " ++ String.fromInt n) saved then
         nextName (n + 1) saved
 
     else

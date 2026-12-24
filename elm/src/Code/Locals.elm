@@ -567,79 +567,89 @@ typeUses (Compiler.Core.Annotation.At _ tipe) =
             typeUses inner
 
 
+{-| A pattern and all those inside it.
+-}
+allPatterns : Compiler.IR.Source.Pattern -> List Compiler.IR.Source.Pattern_
+allPatterns (Compiler.Core.Annotation.At _ pattern) =
+    pattern
+        :: (case pattern of
+                Compiler.IR.Source.PCtor _ _ args ->
+                    List.concatMap (\( _, arg ) -> allPatterns arg) args
+
+                Compiler.IR.Source.PCtorQual _ _ _ args ->
+                    List.concatMap (\( _, arg ) -> allPatterns arg) args
+
+                Compiler.IR.Source.PAlias ( _, inner ) _ ->
+                    allPatterns inner
+
+                Compiler.IR.Source.PTuple ( _, a ) ( _, b ) rest ->
+                    allPatterns a ++ allPatterns b ++ List.concatMap (\( _, one ) -> allPatterns one) rest
+
+                Compiler.IR.Source.PList ( _, items ) ->
+                    List.concatMap (\( _, item ) -> allPatterns item) items
+
+                Compiler.IR.Source.PCons ( _, head ) ( _, tail ) ->
+                    allPatterns head ++ allPatterns tail
+
+                Compiler.IR.Source.PParens ( _, inner ) ->
+                    allPatterns inner
+
+                Compiler.IR.Source.PRecord _ ->
+                    []
+
+                Compiler.IR.Source.PAnything _ ->
+                    []
+
+                Compiler.IR.Source.PVar _ ->
+                    []
+
+                Compiler.IR.Source.PBadSyntax _ ->
+                    []
+
+                Compiler.IR.Source.PUnit _ ->
+                    []
+
+                Compiler.IR.Source.PChr _ ->
+                    []
+
+                Compiler.IR.Source.PStr _ _ ->
+                    []
+
+                Compiler.IR.Source.PInt _ _ ->
+                    []
+           )
+
+
 {-| The record fields a pattern takes apart (`{ x, y }`), which are also locals.
 -}
 patternFields : Compiler.IR.Source.Pattern -> List Name
-patternFields (Compiler.Core.Annotation.At _ pattern) =
-    case pattern of
-        Compiler.IR.Source.PRecord ( _, fields ) ->
-            List.map (\( _, Compiler.Core.Annotation.At region name ) -> { name = name, region = region }) fields
+patternFields whole =
+    List.concatMap
+        (\pattern ->
+            case pattern of
+                Compiler.IR.Source.PRecord ( _, fields ) ->
+                    List.map (\( _, Compiler.Core.Annotation.At region name ) -> { name = name, region = region }) fields
 
-        _ ->
-            List.concatMap patternFields (subpatterns pattern)
-
-
-{-| The patterns directly inside a pattern.
--}
-subpatterns : Compiler.IR.Source.Pattern_ -> List Compiler.IR.Source.Pattern
-subpatterns pattern =
-    case pattern of
-        Compiler.IR.Source.PCtor _ _ args ->
-            List.map Tuple.second args
-
-        Compiler.IR.Source.PCtorQual _ _ _ args ->
-            List.map Tuple.second args
-
-        Compiler.IR.Source.PAlias ( _, inner ) _ ->
-            [ inner ]
-
-        Compiler.IR.Source.PTuple ( _, a ) ( _, b ) rest ->
-            a :: b :: List.map Tuple.second rest
-
-        Compiler.IR.Source.PList ( _, items ) ->
-            List.map Tuple.second items
-
-        Compiler.IR.Source.PCons ( _, head ) ( _, tail ) ->
-            [ head, tail ]
-
-        Compiler.IR.Source.PParens ( _, inner ) ->
-            [ inner ]
-
-        Compiler.IR.Source.PRecord _ ->
-            []
-
-        Compiler.IR.Source.PAnything _ ->
-            []
-
-        Compiler.IR.Source.PVar _ ->
-            []
-
-        Compiler.IR.Source.PBadSyntax _ ->
-            []
-
-        Compiler.IR.Source.PUnit _ ->
-            []
-
-        Compiler.IR.Source.PChr _ ->
-            []
-
-        Compiler.IR.Source.PStr _ _ ->
-            []
-
-        Compiler.IR.Source.PInt _ _ ->
-            []
+                _ ->
+                    []
+        )
+        (allPatterns whole)
 
 
 {-| The constructors a pattern names without a qualifier.
 -}
 patternUses : Compiler.IR.Source.Pattern -> List Name
-patternUses (Compiler.Core.Annotation.At _ pattern) =
-    case pattern of
-        Compiler.IR.Source.PCtor region name _ ->
-            { name = name, region = region } :: List.concatMap patternUses (subpatterns pattern)
+patternUses whole =
+    List.filterMap
+        (\pattern ->
+            case pattern of
+                Compiler.IR.Source.PCtor region name _ ->
+                    Just { name = name, region = region }
 
-        _ ->
-            List.concatMap patternUses (subpatterns pattern)
+                _ ->
+                    Nothing
+        )
+        (allPatterns whole)
 
 
 {-| The names a pattern defines, with where each is written.

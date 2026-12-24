@@ -500,7 +500,7 @@ leadingNameHelp : String -> Int -> String
 leadingNameHelp text n =
     case String.uncons (String.dropLeft n text) of
         Just ( char, _ ) ->
-            if Char.isAlphaNum char || char == '_' then
+            if n < String.length text && (Char.isAlphaNum char || char == '_') then
                 leadingNameHelp text (n + 1)
 
             else
