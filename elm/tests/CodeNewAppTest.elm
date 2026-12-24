@@ -181,6 +181,9 @@ codeApp =
                 Code.KeyUsed ->
                     ( model, uiState )
 
+                Code.FindCalls _ ->
+                    ( model, uiState )
+
         enter : ( Code.Model, Ui.Model UiId ) -> ( Code.Model, Ui.Model UiId )
         enter ( model, uiState ) =
             Code.onKey TypeCheck.emptyCache (event uiState) { key = Keyboard.Enter, repeat = False } model |> after uiState

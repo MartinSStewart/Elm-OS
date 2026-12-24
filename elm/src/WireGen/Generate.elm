@@ -3830,6 +3830,9 @@ type alias PiecesPlan =
     -- The types with a cache or a JSON value in them, whose values can't be compared
     -- (Pieces.DontCompare).
     , incomparable : Set Key
+
+    -- Those that are never the same as another to Inspect: with a type in them that it can't look into.
+    , opaque : Set Key
     }
 
 
@@ -3868,6 +3871,11 @@ piecesOf defs =
         leadingTo
             ([ ( "Json.Encode", "Value" ), ( "Json.Decode", "Value" ) ]
                 ++ List.filter isUnsaved (Dict.keys defs)
+            )
+    , opaque =
+        leadingTo
+            ([ ( "Json.Encode", "Value" ), ( "Json.Decode", "Value" ) ]
+                ++ List.filter isOpaque (Dict.keys defs)
             )
     }
 
@@ -7190,7 +7198,7 @@ inspectReach ctx queue seen =
             seen
 
         key :: others ->
-            case ( Set.member key seen || isUnsaved key, Dict.get key ctx.defs ) of
+            case ( Set.member key seen || isOpaque key, Dict.get key ctx.defs ) of
                 ( False, Just def ) ->
                     inspectReach ctx (List.concatMap namedIn (bodyTypes def.body) ++ others) (Set.insert key seen)
 
@@ -7285,7 +7293,7 @@ changesFunction ctx m def =
                         _ ->
                             "[ Inspect.changed " ++ stringLiteral fieldName ++ " " ++ inspectLazy ctx m 1 ty before ++ " " ++ inspectLazy ctx m 1 ty after ++ " ]"
             in
-            if mentionsAny ctx.pieces.incomparable ty then
+            if mentionsAny ctx.pieces.opaque ty then
                 difference
 
             else
@@ -7318,7 +7326,7 @@ inspectFunction ctx m def =
 
         body : String
         body =
-            case def.body of
+            case inspectedBody ( m.name, def.name ) def.body of
                 Custom variants ->
                     "    case w3_v of\n"
                         ++ String.join "\n\n"
@@ -7411,7 +7419,7 @@ inspectFn ctx m depth ty =
                     "(" ++ builtin ++ String.concat (List.map show (dataArgs ctx.used key args)) ++ ")"
 
                 ( Nothing, Just _ ) ->
-                    if isUnsaved key then
+                    if isOpaque key then
                         "(Inspect.opaque " ++ stringLiteral (keyName key) ++ ")"
 
                     else
@@ -7431,6 +7439,26 @@ inspectFn ctx m depth ty =
 
         TUnknown name ->
             "(Inspect.opaque " ++ stringLiteral name ++ ")"
+
+
+{-| Whether Inspect shows only the type's name: the caches that are never saved, which can be big or hold
+functions. But a module's text is just a string, and the Code app's code can't be stepped into without it.
+-}
+isOpaque : Key -> Bool
+isOpaque key =
+    isUnsaved key && inspectedBody key (Custom []) == Custom []
+
+
+{-| What a type is made of, for Inspect to show. A type that is never saved doesn't have that from its module
+(`unsavedBody`), so it is here for the one that isn't opaque.
+-}
+inspectedBody : Key -> Body -> Body
+inspectedBody key body =
+    if key == ( "Code.Module", "Text" ) then
+        Custom [ ( "Made", [ TNamed ( "String", "String" ) [] ] ), ( "NotMade", [] ) ]
+
+    else
+        body
 
 
 {-| Inspect.elm's function for each of the packages' types; "" for one that isn't looked into.

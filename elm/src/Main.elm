@@ -629,7 +629,7 @@ type alias Model =
     , syncthing : Syncthing.Model
     , atChat : AtChat.Model
     , replay : Replay.Model
-    , -- The last msgs, for the Replay app: never saved (tools/wire saves it as empty).
+    , -- The last msgs, for the Code app's Msgs tab: never saved (tools/wire saves it as empty).
       msgHistory : MsgHistory
     }
 
@@ -684,7 +684,6 @@ allApps =
     , UiId.SpreadsheetApp
     , UiId.SyncthingApp
     , UiId.AtChatApp
-    , UiId.ReplayApp
     ]
 
 
@@ -817,7 +816,7 @@ update msg model =
     ( { updated | msgHistory = remember msg model updated }, effects )
 
 
-{-| The msgs so far, for the Replay app, with `msg`, which made `after` of `before`. What the Models
+{-| The msgs so far, for the Code app's Msgs tab (Replay.elm), with `msg`, which made `after` of `before`. What the Models
 keep only for drawing is left out, as are the msgs before them: each would keep all those before it
 in memory. A frame that is slow to replay changes too much to keep one of each.
 -}
@@ -844,7 +843,12 @@ remember msg before after =
             , note =
                 case msg of
                     GotInput (Ok (Key code _ _)) ->
-                        Inspect.preview (inspectKey (Keyboard.fromCode { shift = before.shift, capsLock = before.capsLock } code))
+                        case Keyboard.fromCode { shift = before.shift, capsLock = before.capsLock } code of
+                            Keyboard.Character character ->
+                                character
+
+                            key ->
+                                Inspect.preview (inspectKey key)
 
                     _ ->
                         ""
@@ -904,7 +908,7 @@ withoutWrapper msg =
             msg
 
 
-{-| A msg that comes many times while nothing much happens, which the Replay app hides at first.
+{-| A msg that comes many times while nothing much happens, which the Msgs tab of the Code app hides at first.
 -}
 isRoutine : Msg -> Bool
 isRoutine msg =
@@ -1874,7 +1878,7 @@ step event unnoted =
                         ( shown, openEffects ) =
                             if List.isEmpty buildEffects then
                                 -- It has problems: they show at once.
-                                ensureOpen UiId.CodeApp { next | code = code }
+                                openCodeEditor { next | code = code }
 
                             else
                                 ( { next | code = code }, [] )
@@ -2882,7 +2886,7 @@ step event unnoted =
             case status of
                 Code.Types.BuildFailed _ _ ->
                     -- The errors show at once.
-                    ensureOpen UiId.CodeApp model2
+                    openCodeEditor model2
 
                 Code.Types.BuildRunning _ ->
                     ( model2, [] )
@@ -2891,7 +2895,7 @@ step event unnoted =
                     ( model2, [] )
 
         BuildMigrationNeeded need ->
-            ensureOpen UiId.CodeApp { model | code = Code.migrationNeeded need model.code }
+            openCodeEditor { model | code = Code.migrationNeeded need model.code }
 
         BuildLocalTypes modules ->
             ( { model | code = Code.localTypes modules model.code }, [] )
@@ -3633,7 +3637,7 @@ appOf id =
             Just UiId.AtChatApp
 
         UiId.Replay _ ->
-            Just UiId.ReplayApp
+            Just UiId.CodeApp
 
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
@@ -3686,19 +3690,23 @@ app, or nowhere (as after a button is pressed) with the mouse or the list of mod
 -}
 shiftIsForCode : Model -> Bool
 shiftIsForCode model =
-    case model.uiState.focus of
-        Just focus ->
-            appOf focus == Just UiId.CodeApp
+    if Replay.isShown model.replay then
+        False
 
-        Nothing ->
-            Code.modulesListAsked model.code
-                || (case hover model of
-                        ( id, _ ) :: _ ->
-                            appOf id == Just UiId.CodeApp
+    else
+        case model.uiState.focus of
+            Just focus ->
+                appOf focus == Just UiId.CodeApp
 
-                        [] ->
-                            False
-                   )
+            Nothing ->
+                Code.modulesListAsked model.code
+                    || (case hover model of
+                            ( id, _ ) :: _ ->
+                                appOf id == Just UiId.CodeApp
+
+                            [] ->
+                                False
+                       )
 
 
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it
@@ -4502,7 +4510,7 @@ takeCheckout model =
                 code =
                     Code.withPictures (drawingEntries model) checkedOut
             in
-            ensureOpen UiId.CodeApp
+            openCodeEditor
                 { model
                     | git = Git.clearCheckout model.git
                     , code = code
@@ -4586,7 +4594,7 @@ openUsage kind index model =
         Just usage ->
             let
                 ( opened, effects ) =
-                    openApp UiId.CodeApp (mouseDisplay model) model
+                    openApp UiId.CodeApp (mouseDisplay model) (showCodeEditor model)
 
                 ( code, uiState ) =
                     Code.goToUsage (appUiSize UiId.CodeApp opened) usage opened.uiState opened.code
@@ -5132,9 +5140,6 @@ dragSelect focus mouse position model =
         UiId.AtChat _ ->
             model
 
-        UiId.Replay Replay.Types.SearchInput ->
-            dragSelectSingleLine Replay.searchInputStyle focus mouse position model
-
         UiId.Replay _ ->
             model
 
@@ -5482,7 +5487,7 @@ openSource : Ui.Source -> Model -> ( Model, List Effect )
 openSource source model =
     let
         ( opened, effects ) =
-            ensureOpen UiId.CodeApp model
+            openCodeEditor model
 
         ( code, uiState ) =
             Code.goToLine (appUiSize UiId.CodeApp opened) source.module_ source.line opened.uiState opened.code
@@ -6637,7 +6642,22 @@ signalApp signal app model =
             runSignal (editorApp model) signal model
 
         UiId.CodeApp ->
-            runSignal (codeApp model) signal model
+            case signal of
+                AppOpened ->
+                    runSignal (codeApp model) signal model
+
+                AppClosed ->
+                    let
+                        ( closed, effects ) =
+                            runSignal (codeApp model) signal model
+
+                        ( next, moreEffects ) =
+                            runSignal (replayApp closed) signal closed
+                    in
+                    ( next, effects ++ moreEffects )
+
+                AppKey _ ->
+                    runSignal (codeApp model) signal model
 
         UiId.MediaViewerApp ->
             runSignal (mediaViewerApp model) signal model
@@ -6695,9 +6715,6 @@ signalApp signal app model =
 
         UiId.AtChatApp ->
             runSignal (atChatApp model) signal model
-
-        UiId.ReplayApp ->
-            runSignal (replayApp model) signal model
 
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
@@ -7412,6 +7429,13 @@ codeApp model =
 
                 Code.Changed uiState effects ->
                     ( changeUiState UiId.CodeApp uiState model2, effects )
+
+                Code.FindCalls function ->
+                    focusOn Nothing
+                        { model2
+                            | replay = Replay.findCalls function model2.replay
+                            , msgHistory = MsgHistory.setRecording False model2.msgHistory
+                        }
     , handlers =
         { onAppOpen = Code.onAppOpen
         , onAppClose = Code.onAppClose
@@ -7595,7 +7619,7 @@ gitApp model =
                                 ( code, codeUiState ) =
                                     Code.applyStash id uiState model2.code
                             in
-                            ensureOpen UiId.CodeApp (changeUiState UiId.GitApp codeUiState { model2 | code = code })
+                            openCodeEditor (changeUiState UiId.GitApp codeUiState { model2 | code = code })
 
                 Git.DropStash id uiState ->
                     ( changeUiState UiId.GitApp uiState { model2 | code = Code.dropStash id model2.code }, [] )
@@ -8324,9 +8348,11 @@ atChatApp main_ =
     }
 
 
+{-| The Code app's msgs (Replay.elm): a part of it with its own Model and ids, as it needs what only Main has.
+-}
 replayApp : Model -> AppWiring Replay.Model Replay.Types.UiId Replay.OutMsg
-replayApp _ =
-    { app = UiId.ReplayApp
+replayApp main_ =
+    { app = UiId.CodeApp
     , ownId =
         \uiId ->
             case uiId of
@@ -8345,16 +8371,41 @@ replayApp _ =
                     ( model, [] )
 
                 Replay.SetRecording recording ->
-                    ( { model | msgHistory = MsgHistory.setRecording recording model.msgHistory }, [] )
+                    -- What is typed goes nowhere, rather than into the code that isn't shown now.
+                    focusOn Nothing { model | msgHistory = MsgHistory.setRecording recording model.msgHistory }
+
+                Replay.BackToEditing ->
+                    focusOn (Just (UiId.Code Code.Types.Input)) (showCodeEditor model)
+
+                Replay.EditFunction place ->
+                    let
+                        ( code, uiState ) =
+                            Code.editRunning (appUiSize UiId.CodeApp model) place model.uiState model.code
+                    in
+                    ( showCodeEditor { model | code = code, uiState = uiState }, [] )
     , handlers =
         { onAppOpen = Replay.onAppOpen
         , onAppClose = Replay.onAppClose
-        , onClick = Replay.onClick
+        , onClick = Replay.onClick main_.msgHistory
         , onKey = Replay.onKey
         , onSlide = Replay.onSlide
         , onTextInput = Replay.onTextInput
         }
     }
+
+
+{-| The Code app shows its own code rather than the msgs, which are recorded again.
+-}
+showCodeEditor : Model -> Model
+showCodeEditor model =
+    { model | replay = Replay.leave model.replay, msgHistory = MsgHistory.setRecording True model.msgHistory }
+
+
+{-| Opens the Code app, if it isn't open yet, on its own code.
+-}
+openCodeEditor : Model -> ( Model, List Effect )
+openCodeEditor model =
+    ensureOpen UiId.CodeApp (showCodeEditor model)
 
 
 {-| Where the at-chat app's conversation is scrolled to after a change: the model before the
@@ -8545,17 +8596,22 @@ appConfig app model =
             { name = "Code"
             , view =
                 \size ->
-                    Code.view
-                        model.lazyCache
-                        size
-                        (Ui.getCodeEditor (UiId.Code Code.Types.Input) model.uiState)
-                        (Code.moveTargetText model.uiState)
-                        (Code.moduleSearchText model.uiState)
-                        (Maybe.map .build model.system |> Maybe.withDefault "")
-                        model.upgradingTo
-                        (model.uiState.focus == Just (UiId.Code Code.Types.Input))
-                        model.typeCheck
-                        model.code
+                    if Replay.isShown model.replay then
+                        Replay.view { size = size, versionHere = Code.versionHere model.uiState model.code } model.msgHistory model.replay
+
+                    else
+                        Code.view
+                            model.lazyCache
+                            (Replay.tabs model.replay)
+                            size
+                            (Ui.getCodeEditor (UiId.Code Code.Types.Input) model.uiState)
+                            (Code.moveTargetText model.uiState)
+                            (Code.moduleSearchText model.uiState)
+                            (Maybe.map .build model.system |> Maybe.withDefault "")
+                            model.upgradingTo
+                            (model.uiState.focus == Just (UiId.Code Code.Types.Input))
+                            model.typeCheck
+                            model.code
             , sizes = Code.windowSizes
             }
 
@@ -8685,12 +8741,6 @@ appConfig app model =
             , sizes = AtChat.windowSizes
             }
 
-        UiId.ReplayApp ->
-            { name = "Replay"
-            , view = \size -> Replay.view model.msgHistory size model.replay
-            , sizes = Replay.windowSizes
-            }
-
 
 {-| The program. The Model is kept on the data disk and comes back after a restart
 (Persist.elm). Its `main` is in build/wire/src/ElmOs.elm, which tools/wire writes along
@@ -8758,7 +8808,7 @@ draw msg beforeDraw =
                                 beforeDraw.code
                                 beforeDraw.typeCheck
 
-                        -- The Replay app's interpreter goes further here for the same reason.
+                        -- The Msgs tab's interpreter goes further here for the same reason.
                         stepped : Model
                         stepped =
                             { beforeDraw | replay = Replay.frame beforeDraw.msgHistory beforeDraw.replay }

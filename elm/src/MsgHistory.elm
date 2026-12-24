@@ -1,7 +1,7 @@
-module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, keepsLargeData, record, setRecording, shorten, snapshotSaved)
+module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, keepsLargeData, newestNumber, record, setRecording, shorten, snapshotSaved)
 
-{-| The msgs the program got lately, each with the Model from just before it, for the Replay
-app. Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
+{-| The msgs the program got lately, each with the Model from just before it, for the Code
+app's Msgs tab (Replay.elm). Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
 changed with the ones after it. 8,400 msgs in a minute, 3,600 of them frames, took 13 MB.
 
 It is part of the Model but never saved (tools/wire saves it as empty), and starts empty after
@@ -143,6 +143,13 @@ snapshotSaved (MsgHistory history) =
 keepsLargeData : Int -> MsgHistory -> Bool
 keepsLargeData number (MsgHistory history) =
     number >= history.afterOlderSnapshot
+
+
+{-| That of the last msg there was.
+-}
+newestNumber : MsgHistory -> Int
+newestNumber (MsgHistory history) =
+    history.nextNumber - 1
 
 
 {-| Newest first.

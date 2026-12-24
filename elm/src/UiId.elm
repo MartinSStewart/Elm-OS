@@ -142,7 +142,6 @@ type App
     | SpreadsheetApp
     | SyncthingApp
     | AtChatApp
-    | ReplayApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

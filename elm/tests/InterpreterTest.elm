@@ -1,6 +1,6 @@
 module InterpreterTest exposing (suite)
 
-{-| The interpreter the Replay app steps with (Interpreter.\*): small programs, and real msgs, which
+{-| The interpreter the Code app's Msgs tab steps with (Interpreter.\*): small programs, and real msgs, which
 must give the same Model as the compiled program did.
 -}
 
@@ -183,9 +183,9 @@ session =
         |> List.reverse
 
 
-shown : MsgHistory.Entry -> { entry : MsgHistory.Entry, root : Replay.Types.Root, wanted : String, places : List Replay.Types.Place }
-shown entry =
-    { entry = entry, root = Replay.Types.UpdateRoot, wanted = "", places = [] }
+stepInto : MsgHistory.Entry -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
+stepInto entry =
+    Replay.Stepper.step { search = Nothing, call = Just { entry = entry, start = Replay.Types.AtRoot Replay.Types.UpdateRoot, places = [] } }
 
 
 finish : Int -> MsgHistory.Entry -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
@@ -207,7 +207,7 @@ finish framesLeft entry stepper =
         stepper
 
     else
-        finish (framesLeft - 1) entry (Replay.Stepper.step (shown entry) stepper)
+        finish (framesLeft - 1) entry (stepInto entry stepper)
 
 
 differences : Replay.Stepper.Stepper -> Maybe (List (List String))
@@ -326,33 +326,62 @@ search =
         )
 
 
-drawing : Test
-drawing =
-    Test.test "the drawing after a msg can be run"
-        (\_ ->
-            case List.reverse session of
-                last :: _ ->
-                    let
-                        root : Replay.Types.Root
-                        root =
-                            Replay.Types.DrawRoot 0
+searchingMsgs : Test
+searchingMsgs =
+    let
+        search_ : String -> List Replay.Stepper.Job -> { for : Replay.Stepper.SearchFor, jobs : () -> List Replay.Stepper.Job }
+        search_ function jobs =
+            { for = { function = function, withRoutine = False, newest = 1 }, jobs = \() -> jobs }
 
-                        draw : Int -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
-                        draw frames stepper =
-                            if frames == 0 then
-                                stepper
+        looked : String -> List Replay.Stepper.Job -> Int -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
+        looked function jobs frames stepper =
+            if frames == 0 || (Replay.Stepper.foundCalls stepper |> Maybe.map .isDone |> Maybe.withDefault False) then
+                stepper
 
-                            else
-                                draw (frames - 1) (Replay.Stepper.step { entry = last, root = root, wanted = "Calculator.view", places = [] } stepper)
-                    in
-                    draw 1000 Replay.Stepper.empty
-                        |> Replay.Stepper.foundCalls
-                        |> Maybe.map (\{ calls } -> List.length calls)
-                        |> Expect.equal (Just 1)
+            else
+                looked function jobs (frames - 1) (Replay.Stepper.step { search = Just (search_ function jobs), call = Nothing } stepper)
 
-                [] ->
-                    Expect.fail "no msgs"
-        )
+        updates : List Replay.Stepper.Job
+        updates =
+            List.reverse session |> List.map (\entry -> { entry = entry, root = Replay.Types.UpdateRoot })
+    in
+    Test.describe "looks for calls in msgs"
+        [ Test.test "in the drawing after one"
+            (\_ ->
+                looked "Calculator.view" (List.take 1 updates |> List.map (\{ entry } -> { entry = entry, root = Replay.Types.DrawRoot 0 })) 1000 Replay.Stepper.empty
+                    |> Replay.Stepper.foundCalls
+                    |> Maybe.map (\{ calls } -> List.length calls)
+                    |> Expect.equal (Just 1)
+            )
+        , Test.test "in each one's update, and a call that was found can be stepped into"
+            (\_ ->
+                let
+                    stepper : Replay.Stepper.Stepper
+                    stepper =
+                        looked "Main.updateHelp" updates 3000 Replay.Stepper.empty
+                in
+                case Replay.Stepper.foundCalls stepper |> Maybe.map .calls of
+                    Just (first :: second :: rest) ->
+                        Replay.Stepper.step
+                            { search = Just (search_ "Main.updateHelp" updates)
+                            , call = Just { entry = second.job.entry, start = Replay.Types.AtFoundCall 1, places = [] }
+                            }
+                            stepper
+                            |> Replay.Stepper.current
+                            |> Maybe.map (\level -> ( Replay.Stepper.functionName level.call, List.length rest + 2, first.job.entry.number > second.job.entry.number ))
+                            |> Expect.equal (Just ( "Main.updateHelp", List.length session, True ))
+
+                    _ ->
+                        Expect.fail "too few found"
+            )
+        , Test.test "a function that isn't in the program"
+            (\_ ->
+                looked "Main.notThere" updates 10 Replay.Stepper.empty
+                    |> Replay.Stepper.foundCalls
+                    |> Maybe.andThen .problem
+                    |> Expect.equal (Just "The running program has no Main.notThere.")
+            )
+        ]
 
 
 realMsgs : Test
@@ -366,7 +395,7 @@ realMsgs =
                             after : Replay.Stepper.Stepper
                             after =
                                 -- A new msg starts it over.
-                                finish 1000 entry (Replay.Stepper.step (shown entry) stepper)
+                                finish 1000 entry (stepInto entry stepper)
                         in
                         ( after, ( Inspect.preview entry.msg, differences after ) :: found )
                     )
@@ -380,7 +409,7 @@ realMsgs =
             (\_ ->
                 case session of
                     first :: _ ->
-                        finish 1000 { first | after = first.before } (Replay.Stepper.step (shown first) Replay.Stepper.empty)
+                        finish 1000 { first | after = first.before } (stepInto first Replay.Stepper.empty)
                             |> differences
                             |> Maybe.map List.isEmpty
                             |> Expect.equal (Just False)
@@ -392,7 +421,7 @@ realMsgs =
             (\_ ->
                 case session of
                     first :: _ ->
-                        case finish 1000 first (Replay.Stepper.step (shown first) Replay.Stepper.empty) |> Replay.Stepper.current of
+                        case finish 1000 first (stepInto first Replay.Stepper.empty) |> Replay.Stepper.current of
                             Just level ->
                                 Dict.values level.machine.opened.calls
                                     |> List.map Replay.Stepper.functionName
@@ -410,4 +439,4 @@ realMsgs =
 
 suite : Test
 suite =
-    Test.describe "Interpreter" [ programs, unavailable, steppingIn, search, drawing, realMsgs ]
+    Test.describe "Interpreter" [ programs, unavailable, steppingIn, search, searchingMsgs, realMsgs ]

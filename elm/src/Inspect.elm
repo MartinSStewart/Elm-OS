@@ -40,7 +40,7 @@ module Inspect exposing
     )
 
 {-| Any value of the program as a `Value`: what it is made of, without its Elm type, for the
-Replay app to show (Replay.elm).
+Msgs tab of the Code app to show (Replay.elm).
 
 tools/wire writes a function `w3_value_T : T -> Inspect.Value` for each type `T` that something
 asks for with `byWire`:

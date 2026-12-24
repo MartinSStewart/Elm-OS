@@ -205,7 +205,7 @@ bootWith httpInFlight early later host =
 
 
 {-| The Model, without what it noted about the snapshots written (Main.lastSnapshot) and the msgs
-kept for the Replay app, which differ between a run with restarts and one without.
+kept for the Code app's Msgs tab, which differ between a run with restarts and one without.
 -}
 appModel : Persist.Model Main.Model Main.Msg -> Maybe Main.Model
 appModel state =

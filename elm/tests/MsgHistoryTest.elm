@@ -1,6 +1,6 @@
 module MsgHistoryTest exposing (suite)
 
-{-| The msgs kept for the Replay app (MsgHistory.elm), and what each changed (Inspect.elm).
+{-| The msgs kept for the Code app's Msgs tab (MsgHistory.elm), and what each changed (Inspect.elm).
 -}
 
 import Expect
@@ -42,7 +42,7 @@ suite =
             (\_ ->
                 run [ HostMessage.Mouse 12 34, HostMessage.Key 30 True False ]
                     |> List.map (\entry -> ( Inspect.preview entry.msg, entry.note, entry.isRoutine ))
-                    |> Expect.equal [ ( "Key 30 True False", "Character \"a\"", False ), ( "Mouse 12 34", "", True ) ]
+                    |> Expect.equal [ ( "Key 30 True False", "a", False ), ( "Mouse 12 34", "", True ) ]
             )
         , Test.test "what a msg changed is followed down to the smallest part"
             (\_ ->

@@ -245,7 +245,7 @@ dictPairs tree after =
             after
 
 
-{-| The value as the rest of the Replay app shows it.
+{-| The value as the Msgs tab (Replay.elm) shows it.
 -}
 toInspect : Interpreter.Types.Value -> Inspect.Value
 toInspect value =

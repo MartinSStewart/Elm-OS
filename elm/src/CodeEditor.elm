@@ -24,6 +24,7 @@ module CodeEditor exposing
     , isSaved
     , isSearching
     , keyMsg
+    , kindColor
     , markSaved
     , matchCount
     , matchNumber
