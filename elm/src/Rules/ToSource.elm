@@ -499,15 +499,13 @@ fromLet : Rules.Ast.LetDefinition region info -> Compiler.IR.Source.C2 (Compiler
 fromLet letDefinition =
     case letDefinition of
         Rules.Ast.LetDefinition { comments, definition } ->
-            let
-                ( bodyComments, body ) =
-                    expr1 0 definition.body
-            in
             ( comments2 comments
             , at
                 (Compiler.IR.Source.Define (at definition.name)
                     (List.map pattern1 definition.arguments)
-                    ( definition.nameComments ++ bodyComments, body )
+                    -- Not `let ( bodyComments, body ) = expr1 0 definition.body`: eco 8a6c82a compiles this
+                    -- group of functions wrongly with it, and the program crashes (natively only).
+                    (expr1 0 definition.body |> Tuple.mapFirst (\bodyComments -> definition.nameComments ++ bodyComments))
                     (fromDefinitionAnnotation definition)
                 )
             )
