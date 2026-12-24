@@ -46,6 +46,7 @@ import Weather.Types
 import WebViewer.Types
 import Wikipedia.Types
 import WorldMap.Types
+import YouTube.Types
 
 
 type UiId
@@ -104,6 +105,7 @@ type UiId
     | PictureZoomOverlay
       -- The file picker, over the window of the app that asked for a file (FilePicker.elm).
     | FilePicker FilePicker.Types.UiId
+    | YouTube YouTube.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -148,6 +150,7 @@ type App
     | SyncthingApp
     | AtChatApp
     | CalendarApp
+    | YouTubeApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

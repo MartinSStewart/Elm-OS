@@ -1,4 +1,4 @@
-module Clock exposing (age, date, timeOnly, timeWithSeconds, toString, utcOffsetLabel)
+module Clock exposing (age, date, longClock, timeOnly, timeWithSeconds, toString, utcOffsetLabel)
 
 {-| The date and time to show, from the host's wall clock (HostMessage.Tick).
 
@@ -145,6 +145,26 @@ age time created =
 
         Nothing ->
             ""
+
+
+{-| Milliseconds as minutes and seconds, or hours, minutes and seconds: 1:05, 1:01:05
+-}
+longClock : Int -> String
+longClock ms =
+    let
+        two : Int -> String
+        two number =
+            String.padLeft 2 '0' (String.fromInt (modBy 60 number))
+
+        seconds : Int
+        seconds =
+            ms // 1000
+    in
+    if seconds >= 3600 then
+        String.fromInt (seconds // 3600) ++ ":" ++ two (seconds // 60) ++ ":" ++ two seconds
+
+    else
+        String.fromInt (seconds // 60) ++ ":" ++ two seconds
 
 
 weekday : Time.Weekday -> String

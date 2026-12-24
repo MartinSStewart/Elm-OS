@@ -1,6 +1,7 @@
 module AudioFile exposing
     ( AudioFile, isSoundFile, fileEndings, withoutEnding, fromBytes, fromTrack, duration, contents
     , Tags, tags
+    , inPieces, pieces, withPiece, withoutPieces, hasPiece, readyUntil
     , contentId, id, sampleRate, channels, sampleCount, encode, decode
     , Decoder, blockAt, decoderAt, nextBlock
     )
@@ -14,6 +15,11 @@ they stay on the disk.
 
 @docs AudioFile, isSoundFile, fileEndings, withoutEnding, fromBytes, fromTrack, duration, contents
 @docs Tags, tags
+
+
+# For Streamed.elm
+
+@docs inPieces, pieces, withPiece, withoutPieces, hasPiece, readyUntil
 
 
 # For Audio.elm and the audio process
@@ -30,10 +36,12 @@ A file is decoded in blocks (its frames), each a number of samples of every chan
 -}
 
 import Aac
+import Array exposing (Array)
 import ByteWords
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
+import Dict exposing (Dict)
 import Duration exposing (Duration)
 import FlatArray exposing (FlatArray)
 import LargeData exposing (LargeData)
@@ -61,6 +69,7 @@ type Format
     | AacFormat AacTrack
     | OggFormat Vorbis.Info
     | XmFormat Xm.Info
+    | AacPiecesFormat AacPieces
 
 
 {-| The AAC sound of an MP4 file.
@@ -74,6 +83,26 @@ type alias AacTrack =
     , -- Where each frame is (Mp4.sampleAt)
       table : LargeData Bytes
     }
+
+
+{-| The AAC sound of an MP4 file in fragments that is played while it is downloaded (Streamed.elm). The AudioFile's bytes are the
+file's start, up to the end of its index.
+-}
+type alias AacPieces =
+    { info : Aac.Info
+    , -- As `AacTrack`'s
+      skip : Int
+    , samples : Int
+    , pieces : Mp4.Pieces
+    , -- Those that are there, by their number
+      have : Dict Int AacPiece
+    }
+
+
+{-| `first` is the number of its first frame in the whole sound.
+-}
+type alias AacPiece =
+    { first : Int, bytes : LargeData Bytes, frames : Array Mp4.Sample }
 
 
 {-| Whether some bytes start as a sound file does: with an ID3 tag (the song's name and so on)
@@ -179,6 +208,161 @@ fromTrack bytes track =
             )
 
 
+{-| From the start of an MP4 file in fragments, up to the end of its index. None of the pieces are there yet, and what isn't
+there is silent.
+-}
+inPieces : LargeData Bytes -> Result String AudioFile
+inPieces start =
+    Mp4.audioInPieces start
+        |> Result.andThen (\( track, all ) -> Aac.info track.config |> Result.map (\info -> ( track, all, info )))
+        |> Result.map
+            (\( track, all, info ) ->
+                AudioFile
+                    { id = contentId start
+                    , bytes = start
+                    , format =
+                        AacPiecesFormat
+                            { info = info
+                            , skip = round (Duration.inSeconds track.start * toFloat info.sampleRate) |> max 0
+                            , samples = round (Duration.inSeconds (Mp4.lengthOf all) * toFloat info.sampleRate)
+                            , pieces = all
+                            , have = Dict.empty
+                            }
+                    }
+            )
+
+
+{-| Where the pieces of a sound in pieces are, by their number.
+-}
+pieces : AudioFile -> Array Mp4.Piece
+pieces (AudioFile file) =
+    case file.format of
+        AacPiecesFormat track ->
+            track.pieces.all
+
+        Mp3Format _ ->
+            Array.empty
+
+        AacFormat _ ->
+            Array.empty
+
+        OggFormat _ ->
+            Array.empty
+
+        XmFormat _ ->
+            Array.empty
+
+
+{-| Changes which pieces are there. That makes it another file for the audio process, with another id, which
+goes on where the one before it was.
+-}
+changePieces : (AacPieces -> Dict Int AacPiece) -> AudioFile -> AudioFile
+changePieces change (AudioFile file) =
+    case file.format of
+        AacPiecesFormat track ->
+            let
+                have : Dict Int AacPiece
+                have =
+                    change track
+            in
+            AudioFile
+                { file
+                    | format = AacPiecesFormat { track | have = have }
+                    , id = Dict.foldl (\number _ hash -> modBy 4294967296 (33 * hash + number + 1)) (contentId file.bytes) have
+                }
+
+        Mp3Format _ ->
+            AudioFile file
+
+        AacFormat _ ->
+            AudioFile file
+
+        OggFormat _ ->
+            AudioFile file
+
+        XmFormat _ ->
+            AudioFile file
+
+
+withPiece : Int -> LargeData Bytes -> AudioFile -> AudioFile
+withPiece number bytes file =
+    changePieces
+        (\track ->
+            let
+                frames : Array Mp4.Picture
+                frames =
+                    Mp4.picturesIn track.pieces (LargeData.get bytes)
+
+                start : Float
+                start =
+                    Array.get 0 frames |> Maybe.map (\frame -> Duration.inSeconds frame.time) |> Maybe.withDefault 0
+            in
+            Dict.insert number
+                { first = round (start * toFloat track.info.sampleRate / toFloat Aac.samplesPerFrame)
+                , bytes = bytes
+                , frames = Array.map (\frame -> { offset = frame.offset, size = frame.size }) frames
+                }
+                track.have
+        )
+        file
+
+
+{-| Without the pieces this says True for.
+-}
+withoutPieces : (Int -> Bool) -> AudioFile -> AudioFile
+withoutPieces isGone file =
+    if List.any isGone (havePieces file) then
+        changePieces (\track -> Dict.filter (\number _ -> not (isGone number)) track.have) file
+
+    else
+        file
+
+
+hasPiece : Int -> AudioFile -> Bool
+hasPiece number file =
+    List.member number (havePieces file)
+
+
+{-| Up to when all of the sound from this moment on is there.
+-}
+readyUntil : Duration -> AudioFile -> Duration
+readyUntil time (AudioFile file) =
+    case file.format of
+        AacPiecesFormat track ->
+            Mp4.readyUntil time track.pieces (\number -> Dict.member number track.have)
+
+        Mp3Format _ ->
+            duration (AudioFile file)
+
+        AacFormat _ ->
+            duration (AudioFile file)
+
+        OggFormat _ ->
+            duration (AudioFile file)
+
+        XmFormat _ ->
+            duration (AudioFile file)
+
+
+havePieces : AudioFile -> List Int
+havePieces (AudioFile file) =
+    case file.format of
+        AacPiecesFormat track ->
+            Dict.keys track.have
+
+        Mp3Format _ ->
+            []
+
+        AacFormat _ ->
+            []
+
+        OggFormat _ ->
+            []
+
+        XmFormat _ ->
+            []
+
+
 read : LargeData Bytes -> Int -> Int -> Bytes
 read bytes from to =
     LargeData.slice from to bytes
@@ -206,6 +390,9 @@ tags (AudioFile file) =
             { title = "", artist = "" }
 
         AacFormat _ ->
+            { title = "", artist = "" }
+
+        AacPiecesFormat _ ->
             { title = "", artist = "" }
 
         OggFormat info ->
@@ -242,7 +429,7 @@ id (AudioFile file) =
     file.id
 
 
-{-| The file itself, and what kind of file it is (its MIME type): to send it somewhere.
+{-| The file itself, and what kind of file it is (its MIME type): to send it somewhere. Of one in pieces it is only the start.
 -}
 contents : AudioFile -> { bytes : LargeData Bytes, mimeType : String }
 contents (AudioFile data) =
@@ -253,6 +440,9 @@ contents (AudioFile data) =
                 "audio/mpeg"
 
             AacFormat _ ->
+                "audio/mp4"
+
+            AacPiecesFormat _ ->
                 "audio/mp4"
 
             OggFormat _ ->
@@ -272,6 +462,9 @@ sampleRate (AudioFile file) =
         AacFormat track ->
             track.info.sampleRate
 
+        AacPiecesFormat track ->
+            track.info.sampleRate
+
         OggFormat info ->
             info.sampleRate
 
@@ -286,6 +479,9 @@ channels (AudioFile file) =
             info.channels
 
         AacFormat track ->
+            track.info.channels
+
+        AacPiecesFormat track ->
             track.info.channels
 
         OggFormat info ->
@@ -304,6 +500,9 @@ sampleCount (AudioFile file) =
             info.samples
 
         AacFormat track ->
+            track.samples
+
+        AacPiecesFormat track ->
             track.samples
 
         OggFormat info ->
@@ -360,6 +559,28 @@ encode { onDisk } (AudioFile file) =
 
             XmFormat info ->
                 Postcard.variant 3 [ Postcard.unsigned info.samples ]
+
+            AacPiecesFormat track ->
+                -- Where the pieces are in the file is only for downloading them.
+                Postcard.variant 4
+                    [ Postcard.unsigned track.info.sampleRate
+                    , Postcard.unsigned track.info.channels
+                    , Postcard.unsigned track.info.rate
+                    , Postcard.unsigned track.skip
+                    , Postcard.unsigned track.samples
+                    , Postcard.list
+                        (\( number, piece ) ->
+                            Bytes.Encode.sequence
+                                [ Postcard.unsigned number
+                                , Postcard.unsigned piece.first
+                                , encodeLarge onDisk piece.bytes
+                                , Postcard.list
+                                    (\frame -> Bytes.Encode.sequence [ Postcard.unsigned frame.offset, Postcard.unsigned frame.size ])
+                                    (Array.toList piece.frames)
+                                ]
+                        )
+                        (Dict.toList track.have)
+                    ]
         ]
 
 
@@ -415,6 +636,35 @@ decode =
                     else if tag == 3 then
                         Bytes.Decode.map (\samples -> Just (XmFormat { samples = samples })) Postcard.decodeUnsigned
 
+                    else if tag == 4 then
+                        Bytes.Decode.map4
+                            (\info skip samples have ->
+                                -- A piece that isn't on the disk is silent.
+                                Just
+                                    (AacPiecesFormat
+                                        { info = info
+                                        , skip = skip
+                                        , samples = samples
+                                        , pieces = { ticks = 1, start = 0, all = Array.empty }
+                                        , have = List.filterMap identity have |> Dict.fromList
+                                        }
+                                    )
+                            )
+                            (Bytes.Decode.map3 Aac.Info Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeUnsigned)
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            (Postcard.decodeList
+                                (Bytes.Decode.map4
+                                    (\number first bytes frames ->
+                                        Maybe.map (\found -> ( number, { first = first, bytes = found, frames = Array.fromList frames } )) bytes
+                                    )
+                                    Postcard.decodeUnsigned
+                                    Postcard.decodeUnsigned
+                                    decodeLarge
+                                    (Postcard.decodeList (Bytes.Decode.map2 Mp4.Sample Postcard.decodeUnsigned Postcard.decodeUnsigned))
+                                )
+                            )
+
                     else
                         Bytes.Decode.map5
                             (\info skip samples frames table -> Maybe.map (\found -> AacFormat { info = info, skip = skip, samples = samples, frames = frames, table = found }) table)
@@ -455,6 +705,9 @@ blockAt sample (AudioFile file) =
         AacFormat track ->
             { block = (sample + track.skip) // Aac.samplesPerFrame, index = modBy Aac.samplesPerFrame (sample + track.skip) }
 
+        AacPiecesFormat track ->
+            { block = (sample + track.skip) // Aac.samplesPerFrame, index = modBy Aac.samplesPerFrame (sample + track.skip) }
+
         OggFormat info ->
             let
                 size : Int
@@ -476,18 +729,38 @@ decoderAt block (AudioFile file) =
             Mp3Decoder (Mp3.startAt (read file.bytes) info block)
 
         AacFormat track ->
-            -- The end of the frame before it is in it.
-            if block == 0 then
-                AacDecoder 0 Aac.silent
+            aacDecoderAt block track.info (aacFrame file.bytes track)
 
-            else
-                AacDecoder block (Aac.decodeFrame track.info (block - 1) (aacFrame file.bytes track (block - 1)) Aac.silent |> Tuple.second)
+        AacPiecesFormat track ->
+            aacDecoderAt block track.info (pieceFrame track)
 
         OggFormat info ->
             OggDecoder (Vorbis.startAt (read file.bytes) info block)
 
         XmFormat _ ->
             XmDecoder (Xm.startAt file.bytes block)
+
+
+{-| A frame has the end of the one before it in it.
+-}
+aacDecoderAt : Int -> Aac.Info -> (Int -> Bytes) -> Decoder
+aacDecoderAt block info frame =
+    if block == 0 then
+        AacDecoder 0 Aac.silent
+
+    else
+        AacDecoder block (Aac.decodeFrame info (block - 1) (frame (block - 1)) Aac.silent |> Tuple.second)
+
+
+{-| A frame of a sound in pieces: no bytes, which is silent, when its piece isn't there.
+-}
+pieceFrame : AacPieces -> Int -> Bytes
+pieceFrame track index =
+    Dict.values track.have
+        |> List.filter (\piece -> piece.first <= index && index < piece.first + Array.length piece.frames)
+        |> List.head
+        |> Maybe.andThen (\piece -> Array.get (index - piece.first) piece.frames |> Maybe.map (\{ offset, size } -> LargeData.slice offset (offset + size) piece.bytes))
+        |> Maybe.withDefault (Bytes.Encode.encode (Bytes.Encode.sequence []))
 
 
 aacFrame : LargeData Bytes -> AacTrack -> Int -> Bytes
@@ -528,6 +801,26 @@ nextBlock (AudioFile file) decoder =
 
                     else
                         Aac.decodeFrame track.info index (aacFrame file.bytes track index) state
+                            |> Tuple.mapSecond (AacDecoder (index + 1))
+                            |> Just
+
+                Mp3Decoder _ ->
+                    Nothing
+
+                OggDecoder _ ->
+                    Nothing
+
+                XmDecoder _ ->
+                    Nothing
+
+        AacPiecesFormat track ->
+            case decoder of
+                AacDecoder index state ->
+                    if index * Aac.samplesPerFrame >= track.skip + track.samples then
+                        Nothing
+
+                    else
+                        Aac.decodeFrame track.info index (pieceFrame track index) state
                             |> Tuple.mapSecond (AacDecoder (index + 1))
                             |> Just
 

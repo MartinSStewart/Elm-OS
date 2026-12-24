@@ -1060,27 +1060,7 @@ timeText position length =
         clock position ++ " / " ++ clock length
 
     else
-        longClock position ++ " / " ++ longClock length
-
-
-{-| Minutes and seconds, or hours, minutes and seconds: 1:05, 1:01:05
--}
-longClock : Int -> String
-longClock ms =
-    let
-        two : Int -> String
-        two number =
-            String.padLeft 2 '0' (String.fromInt (modBy 60 number))
-
-        seconds : Int
-        seconds =
-            ms // 1000
-    in
-    if seconds >= 3600 then
-        String.fromInt (seconds // 3600) ++ ":" ++ two (seconds // 60) ++ ":" ++ two seconds
-
-    else
-        String.fromInt (seconds // 60) ++ ":" ++ two seconds
+        Clock.longClock position ++ " / " ++ Clock.longClock length
 
 
 {-| Minutes, seconds and tenths: 1:05.3
@@ -1753,7 +1733,7 @@ previewVideo : MediaViewer.Videos.Video -> Ui.Element UiId
 previewVideo video =
     labelled
         (Coord.xy 2 2)
-        ("Video " ++ longClock (videoLength video))
+        ("Video " ++ Clock.longClock (videoLength video))
         (Ui.el
             { pad = Ui.noPadding, style = Ui.FillOnly Color.black }
             (Ui.center

@@ -278,7 +278,7 @@ files tab sources =
                 (\item ->
                     case item of
                         MediaViewer.Video video ->
-                            Just (videoFile video)
+                            videoFile video
 
                         MediaViewer.SavedPicture _ ->
                             Nothing
@@ -300,21 +300,21 @@ files tab sources =
                 (Syncthing.textFiles sources.syncthing)
 
 
-videoFile : MediaViewer.Videos.Video -> File
+videoFile : MediaViewer.Videos.Video -> Maybe File
 videoFile video =
     let
-        bytes : LargeData Bytes
-        bytes =
-            VideoFile.contents video.file
-
         { width, height } =
             VideoFile.size video.file
     in
-    { id = video.url
-    , name = withExtension ".mp4" video.title
-    , detail = String.fromInt width ++ " x " ++ String.fromInt height ++ ", " ++ size (LargeData.width bytes)
-    , contents = Ready { mimeType = "video/mp4", bytes = bytes, imageSize = Nothing }
-    }
+    VideoFile.contents video.file
+        |> Maybe.map
+            (\bytes ->
+                { id = video.url
+                , name = withExtension ".mp4" video.title
+                , detail = String.fromInt width ++ " x " ++ String.fromInt height ++ ", " ++ size (LargeData.width bytes)
+                , contents = Ready { mimeType = "video/mp4", bytes = bytes, imageSize = Nothing }
+                }
+            )
 
 
 textMimeType : String -> String

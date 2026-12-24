@@ -1,0 +1,1922 @@
+module YouTube exposing
+    ( Effect(..)
+    , Model
+    , OutMsg(..)
+    , Page
+    , PictureEntry
+    , PictureState
+    , RequestId(..)
+    , Visit
+    , Waiting
+    , Watched
+    , audio
+    , gotHttpRequest
+    , gotPicture
+    , init
+    , onAppClose
+    , onAppOpen
+    , onClick
+    , onFrame
+    , onKey
+    , onSlide
+    , onTextInput
+    , openLink
+    , requestIdToString
+    , stringToRequestId
+    , textInputStyle
+    , videoFiles
+    , view
+    , windowSizes
+    )
+
+{-| The YouTube app: searches, plays videos, and subscribes to channels, without an account. The subscriptions and what was
+watched are only kept here.
+
+YouTube/Api.elm is how it talks to YouTube, and YouTube/Player.elm plays a video while it downloads.
+
+-}
+
+import App
+import Array
+import Audio exposing (Audio)
+import Bytes exposing (Bytes)
+import Clock
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Duration
+import Effect
+import Json.Decode
+import Keyboard
+import LargeData exposing (LargeData)
+import Layout
+import Links
+import Nonempty exposing (Nonempty(..))
+import SeqDict exposing (SeqDict)
+import SeqSet exposing (SeqSet)
+import Sprite
+import Streamed
+import TextInput
+import Time
+import Ui
+import UiId exposing (UiId)
+import Units
+import VideoFile exposing (VideoFile)
+import WebViewer.Picture
+import YouTube.Api
+import YouTube.Player
+import YouTube.Types
+
+
+{-| What the app remembers, also after a restart.
+-}
+type alias Model =
+    { visit : Visit
+    , -- The pages Back goes to, the nearest first.
+      back : List Visit
+    , -- The pages Forward goes to again after Back, the nearest first.
+      forward : List Visit
+    , -- The video of the page shown, if that has one.
+      player : Maybe YouTube.Player.Player
+    , subscriptions : List YouTube.Api.Channel
+    , -- The newest videos of the channels subscribed to, by the channels' ids.
+      feeds : SeqDict String (List YouTube.Api.Video)
+    , -- The channels whose newest videos were asked for, by the numbers of the requests.
+      feedRequests : SeqDict Int String
+    , -- The last watched first.
+      history : List Watched
+    , -- The most lines a video's pictures should have (720 for 720p).
+      quality : Int
+    , -- The video takes the whole window.
+      fillsWindow : Bool
+    , -- The videos' pictures, by the videos' ids.
+      pictures : SeqDict String PictureEntry
+    , -- Counts the pages, requests and pictures, which tells them apart.
+      counter : Int
+    }
+
+
+{-| A page and what has arrived for it.
+-}
+type alias Visit =
+    { number : Int
+    , page : Page
+    , channel : Maybe YouTube.Api.Channel
+    , items : List YouTube.Api.Item
+    , more : Maybe String
+    , waiting : Waiting
+    , error : Maybe String
+    }
+
+
+type Page
+    = SubscriptionsPage
+    | HistoryPage
+    | ResultsPage String
+    | ChannelPage String
+    | WatchPage YouTube.Api.Video
+
+
+type Waiting
+    = NotWaiting
+      -- For the page's list, to show in place of any there.
+    | WaitingForList Int
+      -- For more of it, to add.
+    | WaitingForMore Int
+
+
+{-| A video and where it was left, in milliseconds from its start (0 if it was watched to the end).
+-}
+type alias Watched =
+    { video : YouTube.Api.Video, position : Int }
+
+
+type alias PictureEntry =
+    { number : Int, state : PictureState }
+
+
+type PictureState
+    = PictureLoading
+    | PictureLoaded (LargeData WebViewer.Picture.Picture)
+    | PictureFailed
+
+
+type RequestId
+    = ListRequest Int
+    | FeedRequest Int
+    | PictureRequest Int
+    | PlayerRequest Int
+
+
+{-| What Main does for the app: ask a server for something, or decode a picture in a worker.
+-}
+type Effect
+    = Fetch RequestId YouTube.Api.Request
+    | Decode RequestId (LargeData Bytes)
+
+
+type OutMsg
+    = NoOutMsg
+    | Requests (List Effect)
+
+
+init : Model
+init =
+    { visit = newVisit 0 SubscriptionsPage
+    , back = []
+    , forward = []
+    , player = Nothing
+    , subscriptions = []
+    , feeds = SeqDict.empty
+    , feedRequests = SeqDict.empty
+    , history = []
+    , quality = 720
+    , fillsWindow = False
+    , pictures = SeqDict.empty
+    , counter = 1
+    }
+
+
+newVisit : Int -> Page -> Visit
+newVisit number page =
+    { number = number
+    , page = page
+    , channel = Nothing
+    , items = []
+    , more = Nothing
+    , waiting = NotWaiting
+    , error = Nothing
+    }
+
+
+{-| How many pages Back can go to.
+-}
+maxBack : Int
+maxBack =
+    8
+
+
+{-| How many videos the history has.
+-}
+maxHistory : Int
+maxHistory =
+    200
+
+
+{-| How many of the newest videos of the channels subscribed to are shown.
+-}
+maxNewest : Int
+maxNewest =
+    60
+
+
+requestIdToString : RequestId -> String
+requestIdToString requestId =
+    case requestId of
+        ListRequest number ->
+            "list_" ++ String.fromInt number
+
+        FeedRequest number ->
+            "feed_" ++ String.fromInt number
+
+        PictureRequest number ->
+            "picture_" ++ String.fromInt number
+
+        PlayerRequest number ->
+            "player_" ++ String.fromInt number
+
+
+stringToRequestId : List String -> Maybe RequestId
+stringToRequestId parts =
+    case parts of
+        [ "list", number ] ->
+            String.toInt number |> Maybe.map ListRequest
+
+        [ "feed", number ] ->
+            String.toInt number |> Maybe.map FeedRequest
+
+        [ "picture", number ] ->
+            String.toInt number |> Maybe.map PictureRequest
+
+        [ "player", number ] ->
+            String.toInt number |> Maybe.map PlayerRequest
+
+        _ ->
+            Nothing
+
+
+
+-- EVENTS (see App.Handlers)
+
+
+onAppOpen : App.Event YouTube.Types.UiId -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    case model.visit.page of
+        WatchPage _ ->
+            -- It was paused when the window closed, and stays so.
+            ( model, NoOutMsg )
+
+        SubscriptionsPage ->
+            load model |> toOutMsg
+
+        HistoryPage ->
+            load model |> toOutMsg
+
+        ResultsPage _ ->
+            show model |> toOutMsg
+
+        ChannelPage _ ->
+            show model |> toOutMsg
+
+
+onAppClose : App.Event YouTube.Types.UiId -> Model -> ( Model, OutMsg )
+onAppClose event model =
+    ( rememberPosition event.time { model | player = Maybe.map (YouTube.Player.pause event.time) model.player }, NoOutMsg )
+
+
+onClick : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> Model -> ( Model, OutMsg )
+onClick event id model =
+    click event id model |> toOutMsg
+
+
+click : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> Model -> ( Model, List Effect )
+click event id model =
+    case id of
+        YouTube.Types.SearchInput ->
+            ( model, [] )
+
+        YouTube.Types.SearchButton ->
+            search event model
+
+        YouTube.Types.BackButton ->
+            goBack event.time model
+
+        YouTube.Types.ForwardButton ->
+            goForward event.time model
+
+        YouTube.Types.SubscriptionsButton ->
+            open event.time SubscriptionsPage model
+
+        YouTube.Types.HistoryButton ->
+            open event.time HistoryPage model
+
+        YouTube.Types.RefreshButton ->
+            refresh model
+
+        YouTube.Types.MoreButton ->
+            loadMore model
+
+        YouTube.Types.PageViewport _ ->
+            ( model, [] )
+
+        YouTube.Types.RelatedViewport ->
+            ( model, [] )
+
+        YouTube.Types.ItemButton index ->
+            case itemAt index model of
+                Just (YouTube.Api.VideoItem video) ->
+                    open event.time (WatchPage video) model
+
+                Just (YouTube.Api.ChannelItem channel) ->
+                    open event.time (ChannelPage channel.id) model
+
+                Nothing ->
+                    ( model, [] )
+
+        YouTube.Types.ItemChannelButton index ->
+            case itemAt index model of
+                Just (YouTube.Api.VideoItem video) ->
+                    case video.channelId of
+                        Just channelId ->
+                            open event.time (ChannelPage channelId) model
+
+                        Nothing ->
+                            ( model, [] )
+
+                Just (YouTube.Api.ChannelItem _) ->
+                    ( model, [] )
+
+                Nothing ->
+                    ( model, [] )
+
+        YouTube.Types.ChannelButton channelId ->
+            open event.time (ChannelPage channelId) model
+
+        YouTube.Types.SubscribeButton ->
+            case channelShown model of
+                Just channel ->
+                    ( { model
+                        | subscriptions =
+                            if isSubscribed channel.id model then
+                                List.filter (\subscribed -> subscribed.id /= channel.id) model.subscriptions
+
+                            else
+                                model.subscriptions ++ [ channel ]
+                      }
+                    , []
+                    )
+
+                Nothing ->
+                    ( model, [] )
+
+        YouTube.Types.ClearHistoryButton ->
+            ( { model | history = [] }, [] )
+
+        YouTube.Types.Picture ->
+            changePlayer (YouTube.Player.playOrPause event.time) event.time model
+
+        YouTube.Types.PlayButton ->
+            changePlayer (YouTube.Player.playOrPause event.time) event.time model
+
+        YouTube.Types.SeekBar ->
+            ( model, [] )
+
+        YouTube.Types.WideButton ->
+            ( { model | fillsWindow = not model.fillsWindow }, [] )
+
+        YouTube.Types.QualityButton lines ->
+            changePlayer (YouTube.Player.setQuality event.time lines) event.time { model | quality = lines }
+
+        YouTube.Types.TryAgainButton ->
+            changePlayer YouTube.Player.tryAgain event.time model
+
+        YouTube.Types.TextLink ->
+            -- Main finds the link under the mouse and gives it to `openLink`.
+            ( model, [] )
+
+
+{-| A link to a video or a channel, opened here; Nothing for any other.
+-}
+openLink : Maybe Time.Posix -> String -> Model -> Maybe ( Model, OutMsg )
+openLink now url model =
+    YouTube.Api.target url |> Maybe.map (\target -> openTarget now target model |> toOutMsg)
+
+
+openTarget : Maybe Time.Posix -> YouTube.Api.Target -> Model -> ( Model, List Effect )
+openTarget now target model =
+    case target of
+        YouTube.Api.VideoTarget id ->
+            -- The player finds out the rest.
+            open now
+                (WatchPage { id = id, title = "", channel = "", channelId = Nothing, length = "", views = "", age = YouTube.Api.Ago "" })
+                model
+
+        YouTube.Api.ChannelTarget id ->
+            open now (ChannelPage id) model
+
+
+onKey : App.Event YouTube.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey event press model =
+    let
+        typing : Bool
+        typing =
+            event.focus == Just YouTube.Types.SearchInput
+
+        skip : Int -> ( Model, OutMsg )
+        skip seconds =
+            changePlayer
+                (\player -> YouTube.Player.goTo (YouTube.Player.position event.time player + seconds * 1000) player)
+                event.time
+                model
+                |> toOutMsg
+
+        button : YouTube.Types.UiId -> ( Model, OutMsg )
+        button id =
+            if press.repeat then
+                ( model, NoOutMsg )
+
+            else
+                onClick event id model
+    in
+    if event.alt && press.key == Keyboard.ArrowLeft then
+        button YouTube.Types.BackButton
+
+    else if event.alt && press.key == Keyboard.ArrowRight then
+        button YouTube.Types.ForwardButton
+
+    else if event.ctrl && press.key == Keyboard.Character "r" then
+        button YouTube.Types.RefreshButton
+
+    else if event.ctrl || event.alt then
+        ( model, NoOutMsg )
+
+    else if typing then
+        if press.key == Keyboard.Enter then
+            button YouTube.Types.SearchButton
+
+        else
+            ( model, NoOutMsg )
+
+    else if press.key == Keyboard.Escape then
+        if model.fillsWindow && model.player /= Nothing then
+            button YouTube.Types.WideButton
+
+        else
+            button YouTube.Types.BackButton
+
+    else if model.player == Nothing then
+        ( model, NoOutMsg )
+
+    else
+        case press.key of
+            Keyboard.Spacebar ->
+                button YouTube.Types.PlayButton
+
+            Keyboard.Character "k" ->
+                button YouTube.Types.PlayButton
+
+            Keyboard.Character "f" ->
+                button YouTube.Types.WideButton
+
+            Keyboard.ArrowLeft ->
+                skip -5
+
+            Keyboard.ArrowRight ->
+                skip 5
+
+            Keyboard.Character "j" ->
+                skip -10
+
+            Keyboard.Character "l" ->
+                skip 10
+
+            Keyboard.Home ->
+                changePlayer (YouTube.Player.goTo 0) event.time model |> toOutMsg
+
+            _ ->
+                ( model, NoOutMsg )
+
+
+{-| The seek bar was moved: the video goes there.
+-}
+onSlide : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide event id level model =
+    if id == YouTube.Types.SeekBar then
+        changePlayer
+            (\player -> YouTube.Player.goTo (round (level * toFloat (YouTube.Player.length player))) player)
+            event.time
+            model
+            |> toOutMsg
+
+    else
+        ( model, NoOutMsg )
+
+
+{-| What is in the search box is read when Search is pressed.
+-}
+onTextInput : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
+
+
+toOutMsg : ( Model, List Effect ) -> ( Model, OutMsg )
+toOutMsg ( model, effects ) =
+    ( model
+    , if List.isEmpty effects then
+        NoOutMsg
+
+      else
+        Requests effects
+    )
+
+
+
+-- PAGES
+
+
+{-| What the page lists, in the order of the ids of its buttons.
+-}
+itemsOf : Model -> Visit -> List YouTube.Api.Item
+itemsOf model visit =
+    case visit.page of
+        SubscriptionsPage ->
+            List.filterMap (\channel -> SeqDict.get channel.id model.feeds) model.subscriptions
+                |> List.concat
+                |> List.sortBy
+                    (\video ->
+                        case video.age of
+                            YouTube.Api.At seconds ->
+                                -seconds
+
+                            YouTube.Api.Ago _ ->
+                                0
+                    )
+                |> List.take maxNewest
+                |> List.map YouTube.Api.VideoItem
+
+        HistoryPage ->
+            List.map (\watched -> YouTube.Api.VideoItem watched.video) model.history
+
+        ResultsPage _ ->
+            visit.items
+
+        ChannelPage _ ->
+            visit.items
+
+        WatchPage _ ->
+            visit.items
+
+
+itemAt : Int -> Model -> Maybe YouTube.Api.Item
+itemAt index model =
+    itemsOf model model.visit |> Array.fromList |> Array.get index
+
+
+{-| The channel the page is about, if it is about one: that of its video, or its own.
+-}
+channelShown : Model -> Maybe YouTube.Api.Channel
+channelShown model =
+    case model.visit.page of
+        WatchPage video ->
+            Maybe.map (\id -> { id = id, name = video.channel, about = "" }) video.channelId
+
+        ChannelPage _ ->
+            model.visit.channel
+
+        SubscriptionsPage ->
+            Nothing
+
+        HistoryPage ->
+            Nothing
+
+        ResultsPage _ ->
+            Nothing
+
+
+isSubscribed : String -> Model -> Bool
+isSubscribed channelId model =
+    List.any (\{ id } -> id == channelId) model.subscriptions
+
+
+{-| Searches for what is typed, or opens it if it is the address of a video or a channel.
+-}
+search : App.Event YouTube.Types.UiId -> Model -> ( Model, List Effect )
+search event model =
+    let
+        typed : String
+        typed =
+            Ui.getTextInput (UiId.YouTube YouTube.Types.SearchInput) event |> .current |> .text |> String.trim
+    in
+    case YouTube.Api.target typed of
+        Just target ->
+            openTarget event.time target model
+
+        Nothing ->
+            if String.isEmpty typed then
+                ( model, [] )
+
+            else
+                open event.time (ResultsPage typed) model
+
+
+{-| Shows a new page, after the one shown.
+-}
+open : Maybe Time.Posix -> Page -> Model -> ( Model, List Effect )
+open now page model =
+    if page == model.visit.page then
+        refresh model
+
+    else
+        goTo now
+            { model
+                | visit = newVisit model.counter page
+                , back = List.take maxBack (model.visit :: model.back)
+                , forward = []
+                , counter = model.counter + 1
+            }
+
+
+goBack : Maybe Time.Posix -> Model -> ( Model, List Effect )
+goBack now model =
+    case model.back of
+        visit :: back ->
+            goTo now { model | visit = visit, back = back, forward = model.visit :: model.forward }
+
+        [] ->
+            ( model, [] )
+
+
+goForward : Maybe Time.Posix -> Model -> ( Model, List Effect )
+goForward now model =
+    case model.forward of
+        visit :: forward ->
+            goTo now { model | visit = visit, back = model.visit :: model.back, forward = forward }
+
+        [] ->
+            ( model, [] )
+
+
+{-| The page changed: the video of the one before stops, and that of the new one starts where it was left.
+-}
+goTo : Maybe Time.Posix -> Model -> ( Model, List Effect )
+goTo now changed =
+    let
+        model : Model
+        model =
+            rememberPosition now changed
+    in
+    case model.visit.page of
+        WatchPage video ->
+            let
+                position : Int
+                position =
+                    List.filter (\watched -> watched.video.id == video.id) model.history
+                        |> List.head
+                        |> Maybe.map .position
+                        |> Maybe.withDefault 0
+
+                ( shown, effects ) =
+                    show
+                        { model
+                            | player = Just (YouTube.Player.start { id = video.id, quality = model.quality, position = position })
+                            , history =
+                                { video = video, position = position }
+                                    :: List.filter (\watched -> watched.video.id /= video.id) model.history
+                                    |> List.take maxHistory
+                        }
+
+                ( playing, playerEffects ) =
+                    changePlayer identity now shown
+            in
+            ( playing, playerEffects ++ effects )
+
+        SubscriptionsPage ->
+            show { model | player = Nothing }
+
+        HistoryPage ->
+            show { model | player = Nothing }
+
+        ResultsPage _ ->
+            show { model | player = Nothing }
+
+        ChannelPage _ ->
+            show { model | player = Nothing }
+
+
+{-| Notes where the video is in the history, to go on from there the next time.
+-}
+rememberPosition : Maybe Time.Posix -> Model -> Model
+rememberPosition now model =
+    case model.player of
+        Just player ->
+            let
+                position : Int
+                position =
+                    YouTube.Player.position now player
+            in
+            { model
+                | history =
+                    List.map
+                        (\watched ->
+                            if watched.video.id == YouTube.Player.videoId player then
+                                { watched
+                                    | position =
+                                        -- The last seconds count as the end.
+                                        if position + 5000 > YouTube.Player.length player then
+                                            0
+
+                                        else
+                                            position
+                                }
+
+                            else
+                                watched
+                        )
+                        model.history
+            }
+
+        Nothing ->
+            model
+
+
+{-| Gets what the page is missing.
+-}
+show : Model -> ( Model, List Effect )
+show model =
+    if List.isEmpty (itemsOf model model.visit) && model.visit.waiting == NotWaiting then
+        load model
+
+    else
+        fetchPictures model
+
+
+{-| Loads the page shown again, and the pictures that failed.
+-}
+refresh : Model -> ( Model, List Effect )
+refresh model =
+    load { model | pictures = SeqDict.filter (\_ picture -> picture.state /= PictureFailed) model.pictures }
+
+
+load : Model -> ( Model, List Effect )
+load model =
+    case model.visit.page of
+        SubscriptionsPage ->
+            let
+                requests : List ( Int, String )
+                requests =
+                    List.indexedMap (\index channel -> ( model.counter + index, channel.id )) model.subscriptions
+            in
+            withPictures
+                ( { model
+                    | feedRequests = SeqDict.fromList requests
+                    , counter = model.counter + List.length requests
+                    , visit = withoutError model.visit
+                  }
+                , List.map (\( number, channelId ) -> Fetch (FeedRequest number) (YouTube.Api.feedRequest channelId)) requests
+                )
+
+        HistoryPage ->
+            fetchPictures model
+
+        ResultsPage query ->
+            loadList (YouTube.Api.searchRequest query) model
+
+        ChannelPage id ->
+            loadList (YouTube.Api.channelRequest id) model
+
+        WatchPage video ->
+            loadList (YouTube.Api.relatedRequest video.id) model
+
+
+withoutError : Visit -> Visit
+withoutError visit =
+    { visit | error = Nothing }
+
+
+loadList : YouTube.Api.Request -> Model -> ( Model, List Effect )
+loadList request model =
+    let
+        visit : Visit
+        visit =
+            model.visit
+    in
+    withPictures
+        ( { model
+            | visit = { visit | waiting = WaitingForList model.counter, error = Nothing }
+            , counter = model.counter + 1
+          }
+        , [ Fetch (ListRequest model.counter) request ]
+        )
+
+
+loadMore : Model -> ( Model, List Effect )
+loadMore model =
+    let
+        visit : Visit
+        visit =
+            model.visit
+
+        with : (String -> YouTube.Api.Request) -> ( Model, List Effect )
+        with toRequest =
+            case ( visit.waiting == NotWaiting, visit.more ) of
+                ( True, Just more ) ->
+                    ( { model
+                        | visit = { visit | waiting = WaitingForMore model.counter, error = Nothing }
+                        , counter = model.counter + 1
+                      }
+                    , [ Fetch (ListRequest model.counter) (toRequest more) ]
+                    )
+
+                _ ->
+                    ( model, [] )
+    in
+    case visit.page of
+        ResultsPage _ ->
+            with YouTube.Api.moreResultsRequest
+
+        ChannelPage _ ->
+            with YouTube.Api.moreOfChannelRequest
+
+        SubscriptionsPage ->
+            ( model, [] )
+
+        HistoryPage ->
+            ( model, [] )
+
+        WatchPage _ ->
+            ( model, [] )
+
+
+
+-- PLAYING
+
+
+{-| Changes the player, and asks for what it needs then.
+-}
+changePlayer : (YouTube.Player.Player -> YouTube.Player.Player) -> Maybe Time.Posix -> Model -> ( Model, List Effect )
+changePlayer change now model =
+    case model.player of
+        Just before ->
+            let
+                ( player, requests ) =
+                    YouTube.Player.fetch now model.counter (change before)
+            in
+            ( { model | player = Just player, counter = model.counter + List.length requests }
+            , List.map (\( number, request ) -> Fetch (PlayerRequest number) request) requests
+            )
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| A frame, while the window is open.
+-}
+onFrame : Time.Posix -> Model -> ( Model, List Effect )
+onFrame now model =
+    changePlayer (YouTube.Player.onFrame now) (Just now) model
+
+
+{-| For Main.videoFiles.
+-}
+videoFiles : Model -> List VideoFile
+videoFiles model =
+    case Maybe.andThen YouTube.Player.streamed model.player of
+        Just streamed ->
+            [ Streamed.video streamed ]
+
+        Nothing ->
+            []
+
+
+audio : Model -> Audio
+audio model =
+    case model.player of
+        Just player ->
+            YouTube.Player.audio player
+
+        Nothing ->
+            Audio.silence
+
+
+{-| Fills in what wasn't known of a video when it was opened from its address.
+-}
+describe : String -> YouTube.Api.Info -> Model -> Model
+describe id info model =
+    let
+        describeVideo : YouTube.Api.Video -> YouTube.Api.Video
+        describeVideo video =
+            if video.id == id && String.isEmpty video.title then
+                { video
+                    | title = info.title
+                    , channel = info.channel
+                    , channelId = Just info.channelId
+                    , length = Clock.longClock (info.seconds * 1000)
+                    , views = YouTube.Api.viewsText info.views
+                }
+
+            else if video.id == id && video.channelId == Nothing then
+                { video | channelId = Just info.channelId }
+
+            else
+                video
+    in
+    updateVisits
+        (\visit ->
+            case visit.page of
+                WatchPage video ->
+                    { visit | page = WatchPage (describeVideo video) }
+
+                SubscriptionsPage ->
+                    visit
+
+                HistoryPage ->
+                    visit
+
+                ResultsPage _ ->
+                    visit
+
+                ChannelPage _ ->
+                    visit
+        )
+        { model | history = List.map (\watched -> { watched | video = describeVideo watched.video }) model.history }
+
+
+
+-- ANSWERS
+
+
+{-| An answer to one of the app's requests: the new model, and what to do next.
+-}
+gotHttpRequest : Maybe Time.Posix -> RequestId -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotHttpRequest now requestId result model =
+    case requestId of
+        ListRequest number ->
+            fetchPictures (updateVisits (gotList number result) model)
+
+        FeedRequest number ->
+            case SeqDict.get number model.feedRequests of
+                Just channelId ->
+                    fetchPictures (gotFeed channelId result { model | feedRequests = SeqDict.remove number model.feedRequests })
+
+                Nothing ->
+                    ( model, [] )
+
+        PictureRequest number ->
+            if pictureAt number model == Nothing then
+                ( model, [] )
+
+            else
+                case okBody result of
+                    Ok body ->
+                        ( model, [ Decode requestId body ] )
+
+                    Err _ ->
+                        ( setPicture number PictureFailed model, [] )
+
+        PlayerRequest number ->
+            let
+                ( answered, effects ) =
+                    changePlayer (YouTube.Player.gotAnswer now number result) now model
+            in
+            ( case answered.player of
+                Just player ->
+                    case YouTube.Player.info player of
+                        Just info ->
+                            describe (YouTube.Player.videoId player) info answered
+
+                        Nothing ->
+                            answered
+
+                Nothing ->
+                    answered
+            , effects
+            )
+
+
+okBody : Result Effect.HttpError Effect.HttpResponse -> Result Effect.HttpError (LargeData Bytes)
+okBody result =
+    case result of
+        Ok response ->
+            if response.status >= 200 && response.status < 300 then
+                Ok response.body
+
+            else
+                Err (Effect.badBody response)
+
+        Err error ->
+            Err error
+
+
+updateVisits : (Visit -> Visit) -> Model -> Model
+updateVisits change model =
+    { model | visit = change model.visit, back = List.map change model.back, forward = List.map change model.forward }
+
+
+gotList : Int -> Result Effect.HttpError Effect.HttpResponse -> Visit -> Visit
+gotList number result visit =
+    let
+        decoder : Json.Decode.Decoder ( Maybe YouTube.Api.Channel, YouTube.Api.Page )
+        decoder =
+            case ( visit.waiting == WaitingForList number, visit.page ) of
+                ( True, ChannelPage _ ) ->
+                    Json.Decode.map (Tuple.mapFirst Just) YouTube.Api.decodeChannel
+
+                ( True, WatchPage _ ) ->
+                    Json.Decode.map (Tuple.pair Nothing) YouTube.Api.decodeRelated
+
+                _ ->
+                    Json.Decode.map (Tuple.pair visit.channel) YouTube.Api.decodePage
+
+        answer : Result String ( Maybe YouTube.Api.Channel, YouTube.Api.Page )
+        answer =
+            okBody result
+                |> Result.mapError YouTube.Api.errorText
+                |> Result.andThen
+                    (\body ->
+                        Effect.bodyToString body
+                            |> Maybe.withDefault ""
+                            |> Json.Decode.decodeString decoder
+                            |> Result.mapError (\_ -> "YouTube's answer wasn't understood.")
+                    )
+
+        finish : (List YouTube.Api.Item -> List YouTube.Api.Item) -> Visit
+        finish combine =
+            case answer of
+                Ok ( channel, page ) ->
+                    { visit | channel = channel, items = combine page.items, more = page.more, waiting = NotWaiting }
+
+                Err error ->
+                    { visit | waiting = NotWaiting, error = Just error }
+    in
+    if visit.waiting == WaitingForList number then
+        finish (withoutRepeats SeqSet.empty)
+
+    else if visit.waiting == WaitingForMore number then
+        finish (\items -> withoutRepeats SeqSet.empty (visit.items ++ items))
+
+    else
+        visit
+
+
+{-| YouTube can give the same video twice in a list.
+-}
+withoutRepeats : SeqSet String -> List YouTube.Api.Item -> List YouTube.Api.Item
+withoutRepeats seen items =
+    List.foldl
+        (\item ( seen2, kept ) ->
+            let
+                id : String
+                id =
+                    case item of
+                        YouTube.Api.VideoItem video ->
+                            video.id
+
+                        YouTube.Api.ChannelItem channel ->
+                            channel.id
+            in
+            if SeqSet.member id seen2 then
+                ( seen2, kept )
+
+            else
+                ( SeqSet.insert id seen2, item :: kept )
+        )
+        ( seen, [] )
+        items
+        |> Tuple.second
+        |> List.reverse
+
+
+gotFeed : String -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
+gotFeed channelId result model =
+    case okBody result of
+        Ok body ->
+            { model
+                | feeds =
+                    SeqDict.insert channelId
+                        (Effect.bodyToString body |> Maybe.withDefault "" |> YouTube.Api.parseFeed)
+                        model.feeds
+            }
+
+        Err error ->
+            updateVisits
+                (\visit ->
+                    if visit.page == SubscriptionsPage then
+                        { visit | error = Just (YouTube.Api.errorText error) }
+
+                    else
+                        visit
+                )
+                model
+
+
+
+-- PICTURES
+
+
+{-| A worker's answer to a `Decode`.
+-}
+gotPicture : RequestId -> Result String WebViewer.Picture.Picture -> Model -> Model
+gotPicture requestId result model =
+    case requestId of
+        PictureRequest number ->
+            setPicture number
+                (case result of
+                    Ok picture ->
+                        PictureLoaded (LargeData.set picture)
+
+                    Err _ ->
+                        PictureFailed
+                )
+                model
+
+        ListRequest _ ->
+            model
+
+        FeedRequest _ ->
+            model
+
+        PlayerRequest _ ->
+            model
+
+
+withPictures : ( Model, List Effect ) -> ( Model, List Effect )
+withPictures ( model, effects ) =
+    fetchPictures model |> Tuple.mapSecond (\pictureEffects -> effects ++ pictureEffects)
+
+
+{-| Asks for the pictures of the page shown that aren't there, and drops those no page shows any more.
+-}
+fetchPictures : Model -> ( Model, List Effect )
+fetchPictures model =
+    let
+        picturesOf : Visit -> List String
+        picturesOf visit =
+            List.filterMap
+                (\item ->
+                    case item of
+                        YouTube.Api.VideoItem video ->
+                            Just video.id
+
+                        YouTube.Api.ChannelItem _ ->
+                            Nothing
+                )
+                (itemsOf model visit)
+
+        allWanted : SeqSet String
+        allWanted =
+            List.concatMap picturesOf (model.visit :: model.back ++ model.forward) |> SeqSet.fromList
+
+        add : String -> ( Model, List Effect ) -> ( Model, List Effect )
+        add id ( model2, fetches ) =
+            if SeqDict.member id model2.pictures then
+                ( model2, fetches )
+
+            else
+                ( { model2
+                    | pictures = SeqDict.insert id { number = model2.counter, state = PictureLoading } model2.pictures
+                    , counter = model2.counter + 1
+                  }
+                , Fetch (PictureRequest model2.counter) { url = YouTube.Api.thumbnailUrl id, headers = [], body = Nothing } :: fetches
+                )
+    in
+    List.foldl add
+        ( { model | pictures = SeqDict.filter (\id _ -> SeqSet.member id allWanted) model.pictures }, [] )
+        (picturesOf model.visit)
+        |> Tuple.mapSecond List.reverse
+
+
+pictureAt : Int -> Model -> Maybe String
+pictureAt number model =
+    SeqDict.toList model.pictures
+        |> List.filter (\( _, picture ) -> picture.number == number)
+        |> List.head
+        |> Maybe.map Tuple.first
+
+
+setPicture : Int -> PictureState -> Model -> Model
+setPicture number state model =
+    case pictureAt number model of
+        Just id ->
+            { model | pictures = SeqDict.insert id { number = number, state = state } model.pictures }
+
+        Nothing ->
+            model
+
+
+
+-- VIEW
+
+
+{-| Between the window's sides and what is in it, in UI pixels.
+-}
+windowPadding : Int
+windowPadding =
+    6
+
+
+gap : Int
+gap =
+    8
+
+
+{-| Between a scrolled page's sides and what is in it.
+-}
+pagePadding : Int
+pagePadding =
+    8
+
+
+{-| What the page's sides and its scroll bar take of its width.
+-}
+scrolledPadding : Int
+scrolledPadding =
+    2 * pagePadding + 16
+
+
+{-| Between the cards of a grid.
+-}
+cardGap : Int
+cardGap =
+    16
+
+
+{-| How big a video's picture is in a list. YouTube's are 320 x 180.
+-}
+pictureSize : Coord Units.UiPixels
+pictureSize =
+    Coord.xy 240 135
+
+
+{-| The videos beside the one that plays are in a column this wide.
+-}
+besideWidth : Int
+besideWidth =
+    Coord.xRaw pictureSize + scrolledPadding
+
+
+{-| In a window at least this wide there are videos beside the one that plays; in others they are under it.
+-}
+wideWindow : Int
+wideWindow =
+    1200
+
+
+textInputStyle : TextInput.Style
+textInputStyle =
+    { font = App.sans, fontSize = App.bodySize, width = Units.ui 300, masked = False }
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
+
+
+view : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view windowSize time model =
+    let
+        inside : Coord Units.UiPixels
+        inside =
+            Coord.minus (Coord.xy (2 * windowPadding) (2 * windowPadding)) windowSize
+
+        page : Coord Units.UiPixels -> Ui.Element UiId
+        page size =
+            case ( model.visit.page, model.player ) of
+                ( WatchPage video, Just player ) ->
+                    watchView size time model video player
+
+                _ ->
+                    pageViewport size (listView size time model) model
+    in
+    Ui.el2
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+        (if model.fillsWindow && model.player /= Nothing then
+            \_ -> page inside
+
+         else
+            Ui.columnFromTop
+                gap
+                [ headerView model
+                , \target -> page (Coord.xy (Coord.xRaw inside) (Maybe.withDefault 0 target.height))
+                ]
+        )
+        { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
+
+
+pageViewport : Coord Units.UiPixels -> (Ui.TargetSize -> Ui.Element UiId) -> Model -> Ui.Element UiId
+pageViewport size content model =
+    Ui.viewport2
+        (UiId.YouTube (YouTube.Types.PageViewport model.visit.number))
+        (Ui.el2 { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill } content)
+        (exactly size)
+
+
+exactly : Coord Units.UiPixels -> Ui.TargetSize
+exactly size =
+    { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
+
+
+headerView : Model -> Ui.TargetSize -> Ui.Element UiId
+headerView model =
+    let
+        button : YouTube.Types.UiId -> String -> Bool -> Ui.TargetSize -> Ui.Element UiId
+        button id label isUseful =
+            Ui.button { id = UiId.YouTube id, pad = Ui.padXY 6 1 }
+                (Ui.colorText
+                    (if isUseful then
+                        Color.textColor
+
+                     else
+                        Color.dimTextColor
+                    )
+                    label
+                )
+                |> Ui.fixed2
+
+        tab : YouTube.Types.UiId -> String -> Page -> Ui.TargetSize -> Ui.Element UiId
+        tab id label page =
+            Ui.selectableButton { id = UiId.YouTube id, pad = Ui.padXY 6 1 } (model.visit.page == page) (Ui.text label) |> Ui.fixed2
+    in
+    Ui.rowFromLeft
+        gap
+        [ button YouTube.Types.BackButton "< Back" (not (List.isEmpty model.back))
+        , button YouTube.Types.ForwardButton "Forward >" (not (List.isEmpty model.forward))
+        , tab YouTube.Types.SubscriptionsButton "Subscriptions" SubscriptionsPage
+        , tab YouTube.Types.HistoryButton "History" HistoryPage
+        , button YouTube.Types.RefreshButton "Refresh" True
+        , Ui.fixed2 (Ui.textInput { id = UiId.YouTube YouTube.Types.SearchInput, style = textInputStyle, isValid = True })
+        , button YouTube.Types.SearchButton "Search" True
+        , statusView model
+        ]
+
+
+statusView : Model -> Ui.TargetSize -> Ui.Element UiId
+statusView model =
+    case model.visit.error of
+        Just error ->
+            Ui.ellipsisText2 { color = Color.errorColor, font = App.sans } error
+
+        Nothing ->
+            if model.visit.waiting /= NotWaiting || (model.visit.page == SubscriptionsPage && not (SeqDict.isEmpty model.feedRequests)) then
+                Ui.ellipsisText2 { color = Color.dimTextColor, font = App.sans } "Loading..."
+
+            else
+                Ui.fixed2 Ui.empty
+
+
+{-| A page that isn't a video's: what is said about it, and its list as a grid.
+-}
+listView : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.TargetSize -> Ui.Element UiId
+listView size time model =
+    let
+        items : List YouTube.Api.Item
+        items =
+            itemsOf model model.visit
+
+        top : List (Ui.TargetSize -> Ui.Element UiId)
+        top =
+            case model.visit.page of
+                SubscriptionsPage ->
+                    if List.isEmpty model.subscriptions then
+                        [ dimText "The newest videos of the channels you subscribe to will be here. Search for something to watch, or paste the address of a video or a channel in the box above." ]
+
+                    else
+                        [ Ui.fixed2 (channelButtons (Coord.xRaw size) model.subscriptions) ]
+
+                HistoryPage ->
+                    if List.isEmpty model.history then
+                        [ dimText "The videos you watch will be here." ]
+
+                    else
+                        [ Ui.fixed2 (textButton YouTube.Types.ClearHistoryButton "Clear history") ]
+
+                ResultsPage query ->
+                    if List.isEmpty items && model.visit.waiting == NotWaiting && model.visit.error == Nothing then
+                        [ dimText ("Nothing found for " ++ query ++ ".") ]
+
+                    else
+                        []
+
+                ChannelPage _ ->
+                    case model.visit.channel of
+                        Just channel ->
+                            [ Ui.rowFromLeft
+                                gap
+                                [ Ui.fixed2 (App.heading channel.name)
+                                , Ui.fixed2 (subscribeButton channel.id model)
+                                , Ui.fixed2 Ui.empty
+                                ]
+                            , describedText channel.about
+                            ]
+
+                        Nothing ->
+                            []
+
+                WatchPage _ ->
+                    []
+    in
+    Ui.column2
+        cardGap
+        (top
+            ++ [ Ui.fixed2 (gridView (Coord.xRaw size - scrolledPadding) time model items) ]
+            ++ moreView model
+        )
+
+
+moreView : Model -> List (Ui.TargetSize -> Ui.Element UiId)
+moreView model =
+    case ( model.visit.waiting, model.visit.more ) of
+        ( NotWaiting, Just _ ) ->
+            [ Ui.fixed2 (textButton YouTube.Types.MoreButton "More") ]
+
+        _ ->
+            []
+
+
+{-| Buttons for channels, as many side by side as fit in this width.
+-}
+channelButtons : Int -> List YouTube.Api.Channel -> Ui.Element UiId
+channelButtons width channels =
+    channels
+        |> List.map (\channel -> textButton (YouTube.Types.ChannelButton channel.id) channel.name)
+        |> List.foldl
+            (\button ( rowWidth, row, rows ) ->
+                let
+                    buttonWidth : Int
+                    buttonWidth =
+                        Coord.xRaw (Ui.size button) + gap
+                in
+                if rowWidth + buttonWidth > width - scrolledPadding && not (List.isEmpty row) then
+                    ( buttonWidth, [ button ], List.reverse row :: rows )
+
+                else
+                    ( rowWidth + buttonWidth, button :: row, rows )
+            )
+            ( 0, [], [] )
+        |> (\( _, row, rows ) -> List.reverse (List.reverse row :: rows))
+        |> List.map (Ui.row gap)
+        |> Ui.column gap
+
+
+gridView : Int -> Maybe Time.Posix -> Model -> List YouTube.Api.Item -> Ui.Element UiId
+gridView width time model items =
+    let
+        across : Int
+        across =
+            max 1 ((width + cardGap) // (Coord.xRaw pictureSize + cardGap))
+    in
+    List.indexedMap (itemView time model) items
+        |> inRowsOf across
+        |> List.map (Ui.row cardGap)
+        |> Ui.column cardGap
+
+
+inRowsOf : Int -> List a -> List (List a)
+inRowsOf count list =
+    case list of
+        [] ->
+            []
+
+        _ ->
+            List.take count list :: inRowsOf count (List.drop count list)
+
+
+{-| A video or a channel in a list: as wide as a picture.
+-}
+itemView : Maybe Time.Posix -> Model -> Int -> YouTube.Api.Item -> Ui.Element UiId
+itemView time model index item =
+    let
+        width : Ui.TargetSize
+        width =
+            { width = Just (Coord.xRaw pictureSize), height = Nothing }
+
+        clickable : YouTube.Types.UiId -> Ui.Element UiId -> Ui.Element UiId
+        clickable id =
+            Ui.customButton
+                { id = UiId.YouTube id
+                , pad = Ui.noPadding
+                , inFront = []
+                , style = Ui.NoBorderOrFill
+                , borderAndFillFocus = Ui.BorderOnly { borderWidth = 1, borderColor = Color.highlightColor }
+                }
+    in
+    case item of
+        YouTube.Api.VideoItem video ->
+            Ui.column
+                2
+                [ clickable (YouTube.Types.ItemButton index)
+                    (Ui.column
+                        4
+                        [ pictureView model video
+                        , Ui.customText2 Sprite.Small [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 video.title) ] width
+                        ]
+                    )
+                , if String.isEmpty video.channel then
+                    Ui.empty
+
+                  else
+                    clickable (YouTube.Types.ItemChannelButton index)
+                        (Ui.colorText Color.dimTextColor (Sprite.ellipsis App.bodySize App.sans (Coord.x pictureSize) video.channel))
+                , dimText (joined [ video.views, ageText time video.age ]) width
+                ]
+
+        YouTube.Api.ChannelItem channel ->
+            clickable (YouTube.Types.ItemButton index)
+                (Ui.column
+                    4
+                    [ Ui.triangles
+                        { size = pictureSize
+                        , triangles = Sprite.rectangle Color.fillColor2 { topLeft = Coord.origin, bottomRight = pictureSize } Coord.origin pictureSize
+                        }
+                        |> (\box ->
+                                Ui.inFrontClipped pictureSize
+                                    [ ( Coord.origin, box )
+                                    , ( Coord.origin, Ui.center { size = pictureSize } (Ui.text "Channel") )
+                                    ]
+                           )
+                    , Ui.customText2 Sprite.Small [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 channel.name) ] width
+                    , dimText channel.about width
+                    ]
+                )
+
+
+{-| A video's picture, with its length in the corner.
+-}
+pictureView : Model -> YouTube.Api.Video -> Ui.Element UiId
+pictureView model video =
+    let
+        picture : Ui.Element UiId
+        picture =
+            case SeqDict.get video.id model.pictures |> Maybe.map .state of
+                Just (PictureLoaded data) ->
+                    let
+                        loaded : WebViewer.Picture.Picture
+                        loaded =
+                            LargeData.get data
+
+                        scale : Float
+                        scale =
+                            toFloat (Coord.xRaw pictureSize) / toFloat (max 1 loaded.width)
+                    in
+                    Ui.image
+                        { size = Coord.xy (Coord.xRaw pictureSize) (round (toFloat loaded.height * scale))
+                        , scale = scale
+                        , image = loaded.image
+                        , sampling = Sprite.Linear
+                        }
+
+                Just PictureLoading ->
+                    Ui.empty
+
+                Just PictureFailed ->
+                    Ui.empty
+
+                Nothing ->
+                    Ui.empty
+
+        length : Ui.Element UiId
+        length =
+            if String.isEmpty video.length then
+                Ui.empty
+
+            else
+                Ui.el { pad = Ui.padXY 4 0, style = Ui.FillOnly Color.black } (Ui.colorText Color.white video.length)
+    in
+    Ui.inFrontClipped pictureSize
+        [ ( Coord.origin
+          , Ui.triangles
+                { size = pictureSize
+                , triangles = Sprite.rectangle Color.fillColor2 { topLeft = Coord.origin, bottomRight = pictureSize } Coord.origin pictureSize
+                }
+          )
+        , ( Coord.origin, picture )
+        , ( Coord.origin, Ui.bottomRight { size = pictureSize } length )
+        ]
+
+
+ageText : Maybe Time.Posix -> YouTube.Api.Age -> String
+ageText time age =
+    case age of
+        YouTube.Api.Ago text ->
+            text
+
+        YouTube.Api.At seconds ->
+            case Clock.age time seconds of
+                "" ->
+                    ""
+
+                known ->
+                    known ++ " ago"
+
+
+{-| The texts there are, with dots between them.
+-}
+joined : List String -> String
+joined texts =
+    List.filter (\text -> text /= "") texts |> String.join " · "
+
+
+shortened : Int -> String -> String
+shortened most string =
+    if String.length string > most then
+        String.trimRight (String.left (most - 1) string) ++ "…"
+
+    else
+        string
+
+
+dimText : String -> Ui.TargetSize -> Ui.Element UiId
+dimText =
+    Ui.colorText2 Color.dimTextColor
+
+
+textButton : YouTube.Types.UiId -> String -> Ui.Element UiId
+textButton id label =
+    Ui.button { id = UiId.YouTube id, pad = Ui.padXY 6 1 } (Ui.text label)
+
+
+subscribeButton : String -> Model -> Ui.Element UiId
+subscribeButton channelId model =
+    Ui.checkbox
+        { id = UiId.YouTube YouTube.Types.SubscribeButton, pad = Ui.padXY 6 1, isChecked = isSubscribed channelId model }
+        (Ui.text "Subscribed")
+
+
+segment : Color -> Sprite.Font -> String -> Sprite.Segment
+segment color font text =
+    { text = text, color = color, font = font, decorations = [], link = Nothing }
+
+
+{-| A text in which the web addresses can be clicked.
+-}
+describedText : String -> Ui.TargetSize -> Ui.Element UiId
+describedText text target =
+    Ui.customText2
+        Sprite.Small
+        (Links.inText text
+            |> List.map
+                (\piece ->
+                    case piece.link of
+                        Just _ ->
+                            { text = piece.text, color = Color.linkColor, font = App.sans, decorations = [ Sprite.Underline ], link = piece.link }
+
+                        Nothing ->
+                            segment Color.textColor App.sans piece.text
+                )
+        )
+        target
+        |> Ui.links (UiId.YouTube YouTube.Types.TextLink)
+
+
+
+-- VIEW: A VIDEO
+
+
+watchView : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> YouTube.Api.Video -> YouTube.Player.Player -> Ui.Element UiId
+watchView size time model video player =
+    let
+        controls : Int -> Ui.Element UiId
+        controls width =
+            controlsView width time model player
+
+        controlsHeight : Int
+        controlsHeight =
+            Coord.yRaw (Ui.size (controls (Coord.xRaw size)))
+    in
+    if model.fillsWindow then
+        Ui.column
+            gap
+            [ screenView (Coord.xy (Coord.xRaw size) (Coord.yRaw size - controlsHeight - gap)) time player
+            , controls (Coord.xRaw size)
+            ]
+
+    else
+        let
+            isWide : Bool
+            isWide =
+                Coord.xRaw size >= wideWindow
+
+            width : Int
+            width =
+                if isWide then
+                    Coord.xRaw size - besideWidth - gap
+
+                else
+                    Coord.xRaw size
+
+            -- At least a third of the height is for what is under it.
+            screen : Coord Units.UiPixels
+            screen =
+                Coord.xy width (min (width * 9 // 16) ((Coord.yRaw size - controlsHeight - 2 * gap) * 4 // 5))
+
+            described : Int -> List (Ui.TargetSize -> Ui.Element UiId) -> Ui.Element UiId
+            described height more =
+                pageViewport (Coord.xy width height) (Ui.column2 cardGap (aboutView time model video player :: more)) model
+
+            under : Int
+            under =
+                Coord.yRaw size - Coord.yRaw screen - controlsHeight - 2 * gap
+
+            related : Int -> Ui.Element UiId
+            related inWidth =
+                gridView inWidth time model model.visit.items
+        in
+        if isWide then
+            Ui.row
+                gap
+                [ Ui.column gap [ screenView screen time player, controls width, described under [] ]
+                , Ui.viewport2
+                    (UiId.YouTube YouTube.Types.RelatedViewport)
+                    (Ui.el2 { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill } (Ui.fixed2 (related (Coord.xRaw pictureSize))))
+                    { width = Just besideWidth, height = Just (Coord.yRaw size) }
+                ]
+
+        else
+            Ui.column gap [ screenView screen time player, controls width, described under [ Ui.fixed2 (related (width - scrolledPadding)) ] ]
+
+
+{-| The video's title, channel and description.
+-}
+aboutView : Maybe Time.Posix -> Model -> YouTube.Api.Video -> YouTube.Player.Player -> Ui.TargetSize -> Ui.Element UiId
+aboutView time model video player =
+    Ui.column2
+        gap
+        [ Ui.customText2 App.headingSize [ segment Color.textColor App.sans video.title ]
+        , Ui.rowFromLeft
+            gap
+            [ case video.channelId of
+                Just channelId ->
+                    Ui.fixed2 (textButton (YouTube.Types.ChannelButton channelId) video.channel)
+
+                Nothing ->
+                    Ui.fixed2 (Ui.text video.channel)
+            , case video.channelId of
+                Just channelId ->
+                    Ui.fixed2 (subscribeButton channelId model)
+
+                Nothing ->
+                    Ui.fixed2 Ui.empty
+            , dimText (joined [ video.views, ageText time video.age ])
+            ]
+        , case YouTube.Player.info player of
+            Just info ->
+                describedText info.description
+
+            Nothing ->
+                Ui.fixed2 Ui.empty
+        ]
+
+
+{-| The video's picture in the middle of a black box this big, and what it waits for, if it does.
+-}
+screenView : Coord Units.UiPixels -> Maybe Time.Posix -> YouTube.Player.Player -> Ui.Element UiId
+screenView size time player =
+    let
+        black : List (Sprite.Triangle Units.UiPixels)
+        black =
+            Sprite.rectangle Color.black { topLeft = Coord.origin, bottomRight = size } Coord.origin size
+
+        picture : List (Sprite.Triangle Units.UiPixels)
+        picture =
+            case YouTube.Player.streamed player of
+                Just streamed ->
+                    let
+                        file : VideoFile
+                        file =
+                            Streamed.video streamed
+
+                        own : { width : Int, height : Int }
+                        own =
+                            VideoFile.size file
+
+                        scale : Float
+                        scale =
+                            min
+                                (toFloat (Coord.xRaw size) / toFloat (max 1 own.width))
+                                (toFloat (Coord.yRaw size) / toFloat (max 1 own.height))
+
+                        shown : Coord Units.UiPixels
+                        shown =
+                            Coord.xy (round (toFloat own.width * scale)) (round (toFloat own.height * scale))
+                    in
+                    Sprite.video file (Duration.milliseconds (toFloat (YouTube.Player.position time player))) shown
+                        |> Sprite.scaleAndMove 1
+                            ( toFloat ((Coord.xRaw size - Coord.xRaw shown) // 2)
+                            , toFloat ((Coord.yRaw size - Coord.yRaw shown) // 2)
+                            )
+
+                Nothing ->
+                    []
+
+        note : Ui.Element UiId -> ( Coord Units.UiPixels, Ui.Element UiId )
+        note element =
+            ( Coord.origin, Ui.center { size = size } (Ui.el { pad = Ui.padXY 8 4, style = Ui.FillOnly Color.black } element) )
+
+        notes : List ( Coord Units.UiPixels, Ui.Element UiId )
+        notes =
+            case YouTube.Player.error player of
+                Just error ->
+                    [ note
+                        (Ui.column
+                            gap
+                            [ Ui.customTextWrapped Sprite.Small
+                                (Units.ui (min 500 (Coord.xRaw size - 40)))
+                                [ segment Color.errorColor App.sans error ]
+                            , textButton YouTube.Types.TryAgainButton "Try again"
+                            ]
+                        )
+                    ]
+
+                Nothing ->
+                    if YouTube.Player.isWaiting player then
+                        [ note (Ui.colorText Color.white "Loading...") ]
+
+                    else
+                        []
+    in
+    Ui.inFrontClipped size
+        (( Coord.origin
+         , Ui.customButton
+            { id = UiId.YouTube YouTube.Types.Picture
+            , pad = Ui.noPadding
+            , inFront = []
+            , style = Ui.NoBorderOrFill
+            , borderAndFillFocus = Ui.NoBorderOrFill
+            }
+            (Ui.triangles { size = size, triangles = black ++ picture })
+         )
+            :: notes
+        )
+
+
+{-| The row under the picture.
+-}
+controlsView : Int -> Maybe Time.Posix -> Model -> YouTube.Player.Player -> Ui.Element UiId
+controlsView width time model player =
+    let
+        length : Int
+        length =
+            YouTube.Player.length player
+
+        position : Int
+        position =
+            YouTube.Player.position time player
+
+        -- As wide as it gets, so that the bar doesn't change its size as it plays.
+        playButton : Ui.Element UiId
+        playButton =
+            Ui.button { id = UiId.YouTube YouTube.Types.PlayButton, pad = Ui.padXY 6 1 }
+                (Ui.left (Coord.x (Ui.size (Ui.text "Pause")))
+                    (Ui.text
+                        (if YouTube.Player.isPlaying player then
+                            "Pause"
+
+                         else
+                            "Play"
+                        )
+                    )
+                )
+
+        timeText : Int -> Ui.Element UiId
+        timeText at =
+            Ui.text (Clock.longClock at ++ " / " ++ Clock.longClock length)
+
+        quality : { lines : Int, framesPerSecond : Int } -> Ui.Element UiId
+        quality { lines, framesPerSecond } =
+            Ui.selectableButton { id = UiId.YouTube (YouTube.Types.QualityButton lines), pad = Ui.padXY 6 1 }
+                (YouTube.Player.quality player == Just lines)
+                (Ui.text
+                    (String.fromInt lines
+                        ++ "p"
+                        ++ (if framesPerSecond > 30 then
+                                String.fromInt framesPerSecond
+
+                            else
+                                ""
+                           )
+                    )
+                )
+
+        after : Ui.Element UiId
+        after =
+            Ui.row
+                gap
+                (Ui.left (Coord.x (Ui.size (timeText length))) (timeText position)
+                    :: List.map quality (YouTube.Player.qualities player)
+                    ++ [ Ui.checkbox { id = UiId.YouTube YouTube.Types.WideButton, pad = Ui.padXY 6 1, isChecked = model.fillsWindow } (Ui.text "Fill window (F)") ]
+                )
+
+        height : Int
+        height =
+            Coord.yRaw (Ui.size playButton)
+
+        seekBar : Int -> Ui.Element UiId
+        seekBar barWidth =
+            let
+                slider : Ui.Element UiId
+                slider =
+                    Ui.slider
+                        { id = UiId.YouTube YouTube.Types.SeekBar
+                        , width = Units.ui barWidth
+                        , level = toFloat position / toFloat (max 1 length)
+                        }
+            in
+            Ui.el { pad = Ui.padXY 0 (max 0 ((height - Coord.yRaw (Ui.size slider)) // 2)), style = Ui.NoBorderOrFill } slider
+
+        besideBar : Int
+        besideBar =
+            Coord.xRaw (Ui.size playButton) + Coord.xRaw (Ui.size after) + 2 * gap
+    in
+    if width - besideBar >= 200 then
+        Ui.row gap [ playButton, seekBar (width - besideBar), after ]
+
+    else
+        Ui.column 4 [ Ui.row gap [ playButton, seekBar (width - Coord.xRaw (Ui.size playButton) - gap) ], after ]

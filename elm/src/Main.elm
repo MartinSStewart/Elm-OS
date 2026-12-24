@@ -146,6 +146,8 @@ import Workers
 import WorldMap
 import WorldMap.Api
 import WorldMap.Types
+import YouTube
+import YouTube.Types
 
 
 
@@ -646,6 +648,7 @@ type alias Model =
     , -- The last msgs, for the Code app's Msgs tab: never saved (tools/wire saves it as empty).
       msgHistory : MsgHistory
     , calendar : Calendar.Model
+    , youTube : YouTube.Model
     }
 
 
@@ -700,6 +703,7 @@ allApps =
     , UiId.SyncthingApp
     , UiId.AtChatApp
     , UiId.CalendarApp
+    , UiId.YouTubeApp
     ]
 
 
@@ -811,6 +815,7 @@ init =
     , replay = Replay.init
     , msgHistory = MsgHistory.empty
     , calendar = Calendar.init
+    , youTube = YouTube.init
     }
 
 
@@ -1676,6 +1681,35 @@ step event unnoted =
                             , [ asyncBug id error ]
                             )
 
+                Just (YouTubeJob picture) ->
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            ( { model | youTube = YouTube.gotPicture picture decoded model.youTube }, [] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeCheckedRules _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ShieldedFile _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.StudiedPicture _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            -- Its place stays empty, and Refresh fetches it again.
+                            ( { model | youTube = YouTube.gotPicture picture (Err error) model.youTube }
+                            , [ asyncBug id error ]
+                            )
+
                 Just (WebViewerJob picture) ->
                     case result of
                         Ok (Workers.PictureDecoded decoded) ->
@@ -1953,6 +1987,13 @@ step event unnoted =
                     else
                         ( model.chess, [] )
 
+                ( youTube, youTubeEffects ) =
+                    if appIsOpen UiId.YouTubeApp model then
+                        YouTube.onFrame posix model.youTube |> Tuple.mapSecond (List.map youTubeEffect)
+
+                    else
+                        ( model.youTube, [] )
+
                 next =
                     { model
                         | lastFrame = Just time
@@ -1993,6 +2034,7 @@ step event unnoted =
 
                             else
                                 model.gameBoy
+                        , youTube = youTube
                         , chess = chess
                         , code =
                             if appIsOpen UiId.CodeApp model then
@@ -2014,10 +2056,10 @@ step event unnoted =
                             else
                                 ( { next | code = code }, [] )
                     in
-                    ( captureFrame shown, chessEffects ++ buildEffects ++ openEffects )
+                    ( captureFrame shown, chessEffects ++ youTubeEffects ++ buildEffects ++ openEffects )
 
                 Nothing ->
-                    ( captureFrame next, chessEffects )
+                    ( captureFrame next, chessEffects ++ youTubeEffects )
 
         HttpResponse id result ->
             case stringToHttpRequestId id of
@@ -2175,6 +2217,15 @@ step event unnoted =
                             in
                             ( { model | bluesky = bluesky }
                             , List.map blueskyEffect effects
+                            )
+
+                        YouTubeRequest request ->
+                            let
+                                ( youTube, effects ) =
+                                    YouTube.gotHttpRequest model.time request result model.youTube
+                            in
+                            ( { model | youTube = youTube }
+                            , List.map youTubeEffect effects
                             )
 
                         AtChatPictureRequest number ->
@@ -2538,6 +2589,14 @@ step event unnoted =
 
                                     Nothing ->
                                         openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
+                    ( UiId.YouTube YouTube.Types.TextLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                openInWebViewer url model
 
                             Nothing ->
                                 ( model, [] )
@@ -3287,6 +3346,9 @@ click model id =
         UiId.FilePicker filePickerId ->
             clickFilePicker filePickerId model
 
+        UiId.YouTube appId ->
+            elementApp (youTubeApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -3506,6 +3568,9 @@ elementChanged elementEvent id model =
 
         UiId.FilePicker _ ->
             ( model, [] )
+
+        UiId.YouTube appId ->
+            elementApp (youTubeApp model) elementEvent appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -3819,6 +3884,9 @@ appOf id =
         UiId.FilePicker _ ->
             Nothing
 
+        UiId.YouTube _ ->
+            Just UiId.YouTubeApp
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
@@ -3880,10 +3948,28 @@ shiftIsForCode model =
 
 
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it
-isn't already. One to a video opens in the Media viewer (WebViewer.OpenVideo).
+isn't already. One to a video opens in the Media viewer (WebViewer.OpenVideo), and one to a video
+or a channel on YouTube in the YouTube app.
 -}
 openInWebViewer : String -> Model -> ( Model, List Effect )
 openInWebViewer url model =
+    case YouTube.openLink model.time url model.youTube of
+        Just ( youTube, outMsg ) ->
+            let
+                ( opened, openEffects ) =
+                    ensureOpen UiId.YouTubeApp { model | youTube = youTube }
+
+                ( model2, effects ) =
+                    (youTubeApp opened).perform outMsg opened
+            in
+            ( model2, openEffects ++ effects )
+
+        Nothing ->
+            openPage url model
+
+
+openPage : String -> Model -> ( Model, List Effect )
+openPage url model =
     let
         ( opened, openEffects ) =
             if VideoFile.isVideoAddress url then
@@ -4124,6 +4210,30 @@ blueskyEffect effect =
             Async.run (asyncRequestIdToString (BlueskyJob request)) (Workers.DecodePicture maxSize body)
 
 
+youTubeEffect : YouTube.Effect -> Effect
+youTubeEffect effect =
+    case effect of
+        YouTube.Fetch request { url, headers, body } ->
+            Effect.Http
+                { id = httpRequestIdToString (YouTubeRequest request)
+                , method =
+                    case body of
+                        Just _ ->
+                            "POST"
+
+                        Nothing ->
+                            "GET"
+                , url = url
+                , headers = headers
+                , body = Maybe.withDefault Effect.noBody body
+                , timeoutMs = Just (Duration.seconds 30)
+                , maxBytes = Nothing
+                }
+
+        YouTube.Decode request body ->
+            Async.run (asyncRequestIdToString (YouTubeJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
+
+
 performBlogs : Blogs.OutMsg -> Model -> ( Model, List Effect )
 performBlogs outMsg model =
     case outMsg of
@@ -4325,6 +4435,8 @@ type AsyncRequestId
     | WorldMapJob WorldMap.RequestId
       -- A picture the Bluesky app fetched, to decode.
     | BlueskyJob Bluesky.RequestId
+      -- A picture the YouTube app fetched, to decode.
+    | YouTubeJob YouTube.RequestId
     | AtChatJob Int
       -- A file for an encrypted at-chat message, to encrypt (by its upload's number).
     | AtChatShieldJob Int
@@ -4362,6 +4474,9 @@ asyncRequestIdToString request =
 
         BlueskyJob picture ->
             "async_bluesky_" ++ Bluesky.requestIdToString picture
+
+        YouTubeJob picture ->
+            "async_youTube_" ++ YouTube.requestIdToString picture
 
         AtChatJob number ->
             "async_atchat_" ++ String.fromInt number
@@ -4415,6 +4530,9 @@ stringToAsyncRequestId string =
 
         "async" :: "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyJob
+
+        "async" :: "youTube" :: rest ->
+            YouTube.stringToRequestId rest |> Maybe.map YouTubeJob
 
         [ "async", "atchat", number ] ->
             String.toInt number |> Maybe.map AtChatJob
@@ -4486,6 +4604,7 @@ type HttpRequestId
     | HackerNewsRequest HackerNews.HttpRequestId
     | WebViewerRequest WebViewer.RequestId
     | BlueskyRequest Bluesky.RequestId
+    | YouTubeRequest YouTube.RequestId
     | AtChatPictureRequest Int
       -- A file sent to at-chat's server, by its upload's number.
     | AtChatUploadRequest Int
@@ -4541,6 +4660,9 @@ httpRequestIdToString request =
 
         BlueskyRequest request2 ->
             "bluesky_" ++ Bluesky.requestIdToString request2
+
+        YouTubeRequest request2 ->
+            "youTube_" ++ YouTube.requestIdToString request2
 
         AtChatPictureRequest number ->
             "atchat_picture_" ++ String.fromInt number
@@ -4620,6 +4742,9 @@ stringToHttpRequestId string =
 
         "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyRequest
+
+        "youTube" :: rest ->
+            YouTube.stringToRequestId rest |> Maybe.map YouTubeRequest
 
         [ "atchat", "picture", number ] ->
             String.toInt number |> Maybe.map AtChatPictureRequest
@@ -5356,6 +5481,12 @@ dragSelect focus mouse position model =
             model
 
         UiId.FilePicker _ ->
+            model
+
+        UiId.YouTube YouTube.Types.SearchInput ->
+            dragSelectSingleLine YouTube.textInputStyle focus mouse position model
+
+        UiId.YouTube _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -6947,6 +7078,9 @@ signalApp signal app model =
 
         UiId.CalendarApp ->
             runSignal (calendarApp model) signal model
+
+        UiId.YouTubeApp ->
+            runSignal (youTubeApp model) signal model
 
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
@@ -8749,6 +8883,39 @@ calendarApp main_ =
     }
 
 
+youTubeApp : Model -> AppWiring YouTube.Model YouTube.Types.UiId YouTube.OutMsg
+youTubeApp _ =
+    { app = UiId.YouTubeApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.YouTube appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .youTube
+    , set = \youTube model -> { model | youTube = youTube }
+    , noOutMsg = YouTube.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                YouTube.NoOutMsg ->
+                    ( model, [] )
+
+                YouTube.Requests effects ->
+                    ( model, List.map youTubeEffect effects )
+    , handlers =
+        { onAppOpen = YouTube.onAppOpen
+        , onAppClose = YouTube.onAppClose
+        , onClick = YouTube.onClick
+        , onKey = YouTube.onKey
+        , onSlide = YouTube.onSlide
+        , onTextInput = YouTube.onTextInput
+        }
+    }
+
+
 {-| Where the at-chat app's conversation is scrolled to after a change: the model before the
 change is drawn too, to see how its height changed.
 -}
@@ -9108,6 +9275,12 @@ appConfig app model =
             , sizes = Calendar.windowSizes
             }
 
+        UiId.YouTubeApp ->
+            { name = "YouTube"
+            , view = \size -> YouTube.view size model.time model.youTube
+            , sizes = YouTube.windowSizes
+            }
+
 
 {-| The program. The Model is kept on the data disk and comes back after a restart
 (Persist.elm). Its `main` is in build/wire/src/ElmOs.elm, which tools/wire writes along
@@ -9288,7 +9461,7 @@ draw msg beforeDraw =
 -}
 videoFiles : Model -> List VideoFile
 videoFiles model =
-    MediaViewer.videoFiles model.media
+    MediaViewer.videoFiles model.media ++ YouTube.videoFiles model.youTube
 
 
 {-| What should be playing (Persist.elm sends it to the audio process).
@@ -9318,6 +9491,7 @@ audio model =
         , WebViewer.audio model.webViewer
         , Music.audio model.music
         , MediaViewer.audio model.media model.mediaViewer
+        , YouTube.audio model.youTube
         , GameBoy.audio model.gameBoy
         ]
         |> SoundVolume.apply model.volume

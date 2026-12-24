@@ -93,6 +93,8 @@ import Wikipedia.Types
 import Workers
 import WorldMap
 import WorldMap.Types
+import YouTube.Api
+import YouTube.Types
 
 
 model put value =
@@ -9512,7 +9514,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar", "youTube" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -9781,8 +9783,11 @@ field_Main_Model put value i =
         87 ->
             ModelTree.opaqueTree "MsgHistory.MsgHistory (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | msgHistory = x })) value.msgHistory
 
-        _ ->
+        88 ->
             tree_Calendar_Model (ModelTree.Put (\x -> ModelTree.apply put { value | calendar = x })) value.calendar
+
+        _ ->
+            tree_YouTube_Model (ModelTree.Put (\x -> ModelTree.apply put { value | youTube = x })) value.youTube
 
 
 tree_MediaViewer_Item put value =
@@ -14752,6 +14757,9 @@ tree_UiId_App put value =
         UiId.CalendarApp ->
             ModelTree.variant "CalendarApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.YouTubeApp ->
+            ModelTree.variant "YouTubeApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -14786,6 +14794,7 @@ names_UiId_App =
     , "SyncthingApp"
     , "AtChatApp"
     , "CalendarApp"
+    , "YouTubeApp"
     ]
 
 
@@ -14884,8 +14893,11 @@ choose_UiId_App put i =
         30 ->
             ModelTree.apply put UiId.AtChatApp
 
-        _ ->
+        31 ->
             ModelTree.apply put UiId.CalendarApp
+
+        _ ->
+            ModelTree.apply put UiId.YouTubeApp
 
 
 tree_UiId_UiId put value =
@@ -15036,6 +15048,9 @@ tree_UiId_UiId put value =
 
         UiId.FilePicker _ ->
             ModelTree.variant "FilePicker" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.YouTube _ ->
+            ModelTree.variant "YouTube" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -15204,6 +15219,9 @@ args_UiId_UiId put value i =
 
         UiId.FilePicker a0 ->
             tree_FilePicker_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.FilePicker new))) a0
+
+        UiId.YouTube a0 ->
+            tree_YouTube_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.YouTube new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
@@ -16759,3 +16777,393 @@ choose_WorldMap_Types_UiId put i =
 
         _ ->
             ModelTree.apply put WorldMap.Types.ResultsCloseButton
+
+
+tree_YouTube_Model put value =
+    ModelTree.record [ "visit", "back", "forward", "player", "subscriptions", "feeds", "feedRequests", "history", "quality", "fillsWindow", "pictures", "counter" ] (field_YouTube_Model put value)
+
+
+field_YouTube_Model put value i =
+    case i of
+        0 ->
+            tree_YouTube_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | visit = x })) value.visit
+
+        1 ->
+            ModelTree.list tree_YouTube_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+
+        2 ->
+            ModelTree.list tree_YouTube_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
+
+        3 ->
+            ModelTree.maybe (ModelTree.opaqueTree "YouTube.Player.Player") (ModelTree.Put (\x -> ModelTree.apply put { value | player = x })) value.player
+
+        4 ->
+            ModelTree.list tree_YouTube_Api_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | subscriptions = x })) value.subscriptions
+
+        5 ->
+            ModelTree.seqDict ModelTree.string (ModelTree.list tree_YouTube_Api_Video) (ModelTree.Put (\x -> ModelTree.apply put { value | feeds = x })) value.feeds
+
+        6 ->
+            ModelTree.seqDict ModelTree.int ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | feedRequests = x })) value.feedRequests
+
+        7 ->
+            ModelTree.list tree_YouTube_Watched (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
+
+        8 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | quality = x })) value.quality
+
+        9 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fillsWindow = x })) value.fillsWindow
+
+        10 ->
+            ModelTree.seqDict ModelTree.string tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
+
+
+tree_YouTube_PictureEntry put value =
+    ModelTree.record [ "number", "state" ] (field_YouTube_PictureEntry put value)
+
+
+field_YouTube_PictureEntry put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        _ ->
+            ModelTree.opaqueTree "YouTube.PictureState" (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_YouTube_Visit put value =
+    ModelTree.record [ "number", "page", "channel", "items", "more", "waiting", "error" ] (field_YouTube_Visit put value)
+
+
+field_YouTube_Visit put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            ModelTree.opaqueTree "YouTube.Page" (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+
+        2 ->
+            ModelTree.maybe tree_YouTube_Api_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
+
+        3 ->
+            ModelTree.list tree_YouTube_Api_Item (ModelTree.Put (\x -> ModelTree.apply put { value | items = x })) value.items
+
+        4 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | more = x })) value.more
+
+        5 ->
+            ModelTree.opaqueTree "YouTube.Waiting" (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+
+tree_YouTube_Watched put value =
+    ModelTree.record [ "video", "position" ] (field_YouTube_Watched put value)
+
+
+field_YouTube_Watched put value i =
+    case i of
+        0 ->
+            tree_YouTube_Api_Video (ModelTree.Put (\x -> ModelTree.apply put { value | video = x })) value.video
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+
+tree_YouTube_Api_Age put value =
+    case value of
+        YouTube.Api.Ago _ ->
+            ModelTree.variant "Ago" 1 (args_YouTube_Api_Age put value) [] (ModelTree.unchanged put value)
+
+        YouTube.Api.At _ ->
+            ModelTree.variant "At" 1 (args_YouTube_Api_Age put value) [] (ModelTree.unchanged put value)
+
+
+args_YouTube_Api_Age put value i =
+    case value of
+        YouTube.Api.Ago a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Api.Ago new))) a0
+
+        YouTube.Api.At a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Api.At new))) a0
+
+
+tree_YouTube_Api_Channel put value =
+    ModelTree.record [ "id", "name", "about" ] (field_YouTube_Api_Channel put value)
+
+
+field_YouTube_Api_Channel put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | about = x })) value.about
+
+
+tree_YouTube_Api_Item put value =
+    case value of
+        YouTube.Api.VideoItem _ ->
+            ModelTree.variant "VideoItem" 1 (args_YouTube_Api_Item put value) [] (ModelTree.unchanged put value)
+
+        YouTube.Api.ChannelItem _ ->
+            ModelTree.variant "ChannelItem" 1 (args_YouTube_Api_Item put value) [] (ModelTree.unchanged put value)
+
+
+args_YouTube_Api_Item put value i =
+    case value of
+        YouTube.Api.VideoItem a0 ->
+            tree_YouTube_Api_Video (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Api.VideoItem new))) a0
+
+        YouTube.Api.ChannelItem a0 ->
+            tree_YouTube_Api_Channel (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Api.ChannelItem new))) a0
+
+
+tree_YouTube_Api_Video put value =
+    ModelTree.record [ "id", "title", "channel", "channelId", "length", "views", "age" ] (field_YouTube_Api_Video put value)
+
+
+field_YouTube_Api_Video put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
+
+        3 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
+
+        4 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | length = x })) value.length
+
+        5 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | views = x })) value.views
+
+        _ ->
+            tree_YouTube_Api_Age (ModelTree.Put (\x -> ModelTree.apply put { value | age = x })) value.age
+
+
+tree_YouTube_Types_UiId put value =
+    case value of
+        YouTube.Types.SearchInput ->
+            ModelTree.variant "SearchInput" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.SearchButton ->
+            ModelTree.variant "SearchButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.BackButton ->
+            ModelTree.variant "BackButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.ForwardButton ->
+            ModelTree.variant "ForwardButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.SubscriptionsButton ->
+            ModelTree.variant "SubscriptionsButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.HistoryButton ->
+            ModelTree.variant "HistoryButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.RefreshButton ->
+            ModelTree.variant "RefreshButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.MoreButton ->
+            ModelTree.variant "MoreButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.PageViewport _ ->
+            ModelTree.variant "PageViewport" 1 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.RelatedViewport ->
+            ModelTree.variant "RelatedViewport" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.ItemButton _ ->
+            ModelTree.variant "ItemButton" 1 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.ItemChannelButton _ ->
+            ModelTree.variant "ItemChannelButton" 1 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.ChannelButton _ ->
+            ModelTree.variant "ChannelButton" 1 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.SubscribeButton ->
+            ModelTree.variant "SubscribeButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.ClearHistoryButton ->
+            ModelTree.variant "ClearHistoryButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.Picture ->
+            ModelTree.variant "Picture" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.PlayButton ->
+            ModelTree.variant "PlayButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.SeekBar ->
+            ModelTree.variant "SeekBar" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.WideButton ->
+            ModelTree.variant "WideButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.QualityButton _ ->
+            ModelTree.variant "QualityButton" 1 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.TryAgainButton ->
+            ModelTree.variant "TryAgainButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.TextLink ->
+            ModelTree.variant "TextLink" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+
+args_YouTube_Types_UiId put value i =
+    case value of
+        YouTube.Types.SearchInput ->
+            ModelTree.noChild i
+
+        YouTube.Types.SearchButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.BackButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.ForwardButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.SubscriptionsButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.HistoryButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.RefreshButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.MoreButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.PageViewport a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.PageViewport new))) a0
+
+        YouTube.Types.RelatedViewport ->
+            ModelTree.noChild i
+
+        YouTube.Types.ItemButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ItemButton new))) a0
+
+        YouTube.Types.ItemChannelButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ItemChannelButton new))) a0
+
+        YouTube.Types.ChannelButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ChannelButton new))) a0
+
+        YouTube.Types.SubscribeButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.ClearHistoryButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.Picture ->
+            ModelTree.noChild i
+
+        YouTube.Types.PlayButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.SeekBar ->
+            ModelTree.noChild i
+
+        YouTube.Types.WideButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.QualityButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.QualityButton new))) a0
+
+        YouTube.Types.TryAgainButton ->
+            ModelTree.noChild i
+
+        YouTube.Types.TextLink ->
+            ModelTree.noChild i
+
+
+names_YouTube_Types_UiId =
+    [ "SearchInput"
+    , "SearchButton"
+    , "BackButton"
+    , "ForwardButton"
+    , "SubscriptionsButton"
+    , "HistoryButton"
+    , "RefreshButton"
+    , "MoreButton"
+    , "RelatedViewport"
+    , "SubscribeButton"
+    , "ClearHistoryButton"
+    , "Picture"
+    , "PlayButton"
+    , "SeekBar"
+    , "WideButton"
+    , "TryAgainButton"
+    , "TextLink"
+    ]
+
+
+choose_YouTube_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put YouTube.Types.SearchInput
+
+        1 ->
+            ModelTree.apply put YouTube.Types.SearchButton
+
+        2 ->
+            ModelTree.apply put YouTube.Types.BackButton
+
+        3 ->
+            ModelTree.apply put YouTube.Types.ForwardButton
+
+        4 ->
+            ModelTree.apply put YouTube.Types.SubscriptionsButton
+
+        5 ->
+            ModelTree.apply put YouTube.Types.HistoryButton
+
+        6 ->
+            ModelTree.apply put YouTube.Types.RefreshButton
+
+        7 ->
+            ModelTree.apply put YouTube.Types.MoreButton
+
+        8 ->
+            ModelTree.apply put YouTube.Types.RelatedViewport
+
+        9 ->
+            ModelTree.apply put YouTube.Types.SubscribeButton
+
+        10 ->
+            ModelTree.apply put YouTube.Types.ClearHistoryButton
+
+        11 ->
+            ModelTree.apply put YouTube.Types.Picture
+
+        12 ->
+            ModelTree.apply put YouTube.Types.PlayButton
+
+        13 ->
+            ModelTree.apply put YouTube.Types.SeekBar
+
+        14 ->
+            ModelTree.apply put YouTube.Types.WideButton
+
+        15 ->
+            ModelTree.apply put YouTube.Types.TryAgainButton
+
+        _ ->
+            ModelTree.apply put YouTube.Types.TextLink

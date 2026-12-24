@@ -200,10 +200,20 @@ stream { file, shown } state =
                 until =
                     Duration.milliseconds (Duration.inMilliseconds time + Duration.inMilliseconds ahead)
 
+                -- A video that is still being downloaded may not be there that far.
+                sent : Duration
+                sent =
+                    case VideoFile.readyUntil time file of
+                        Just ready ->
+                            Duration.milliseconds (min (Duration.inMilliseconds until) (Duration.inMilliseconds ready))
+
+                        Nothing ->
+                            until
+
                 ( next, pictures ) =
                     VideoFile.picturesUntil until first file
             in
-            ( { number = number, file = VideoFile.id file, time = time, next = next, sent = until }
+            ( { number = number, file = VideoFile.id file, time = time, next = next, sent = sent }
             , if List.isEmpty pictures && not restart then
                 -- The end of the video.
                 []
