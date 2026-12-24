@@ -295,8 +295,12 @@ httpErrorToString error =
         Timeout ->
             "The server took too long"
 
-        NetworkError _ ->
-            "Couldn't reach the server"
+        NetworkError why ->
+            if String.contains "larger than request limit" why then
+                "The file is too big to download"
+
+            else
+                "Couldn't reach the server"
 
         Interrupted ->
             "A restart came before the answer"

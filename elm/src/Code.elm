@@ -5239,10 +5239,11 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                     { id = UiId.Code Code.Types.CommitViewport, viewportHeight = boxHeight }
                     (Ui.column 8
                         [ commitView boxStyle.width model
-                        , Ui.lazy4
+                        , Ui.lazy5
                             lazyCache
                             commitChanges
                             (Quantity.unwrap boxStyle.width)
+                            (SeqDict.get drawingsModuleName (modulesToCommit model))
                             model.saved
                             model.removed
                             model.head.files
@@ -6256,9 +6257,10 @@ commitView width model =
 
 
 {-| What a commit would change, module by module: the saved modules against the head commit's.
+`drawings` is the module of pictures as it would be committed, without the ones left out.
 -}
-commitChanges : Int -> SeqDict String Code.Module.Module -> List String -> SeqDict String Code.Module.Module -> Ui.Element UiId
-commitChanges width saved removed headFiles =
+commitChanges : Int -> Maybe String -> SeqDict String Code.Module.Module -> List String -> SeqDict String Code.Module.Module -> Ui.Element UiId
+commitChanges width drawings saved removed headFiles =
     Ui.column2 2
         ((SeqDict.toList saved
             |> List.filter (\( name, _ ) -> not (isLocalMigrationModule name))
@@ -6272,7 +6274,11 @@ commitChanges width saved removed headFiles =
 
                         text : String
                         text =
-                            Code.Module.text module_
+                            if name == drawingsModuleName then
+                                drawings |> Maybe.withDefault (Maybe.withDefault "" before)
+
+                            else
+                                Code.Module.text module_
                     in
                     if before == Just text then
                         []

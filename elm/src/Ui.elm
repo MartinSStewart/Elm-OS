@@ -69,6 +69,7 @@ module Ui exposing
     , lazy2
     , lazy3
     , lazy4
+    , lazy5
     , lazy6
     , lazyCache
     , lazyKeyed
@@ -2121,7 +2122,7 @@ lazy6 _ func a b c d e f =
 
 {-| `f a b c`, built only when `a`, `b` or `c` has changed since the last frame; like
 `Html.Lazy.lazy3`, for parts of the UI that are slow to build and seldom change, such
-as a long list of wrapped text. (`lazy`, `lazy5` and so on can join it once something
+as a long list of wrapped text. (`lazy` and `lazy7` and so on can join it once something
 uses them: elm-review allows no unused exports.)
 
 This is what you write; as it stands it just calls `f`. At build time tools/wire
@@ -2141,6 +2142,11 @@ lazy3 _ f a b c =
 lazy4 : LazyCache id -> (a -> b -> c -> d -> Element id) -> a -> b -> c -> d -> Element id
 lazy4 _ f a b c d =
     f a b c d
+
+
+lazy5 : LazyCache id -> (a -> b -> c -> d -> e -> Element id) -> a -> b -> c -> d -> e -> Element id
+lazy5 _ f a b c d e =
+    f a b c d e
 
 
 lazy2 : LazyCache id -> (a -> b -> Element id) -> a -> b -> Element id

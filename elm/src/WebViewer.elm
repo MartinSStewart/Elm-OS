@@ -658,20 +658,46 @@ gotPicture requestId result model =
         ImageRequest count index ->
             updatePage
                 count
-                (setImage
-                    index
-                    (case result of
-                        Ok picture ->
-                            ImageLoaded (LargeData.set picture)
+                (case result of
+                    Ok picture ->
+                        setImage index (ImageLoaded (LargeData.set picture))
 
-                        Err error ->
-                            ImageFailed error
-                    )
+                    Err error ->
+                        \page ->
+                            if isPictureItself page then
+                                Failed { url = pageUrl page |> Maybe.withDefault "", error = "This picture can't be shown: " ++ error ++ "." }
+
+                            else
+                                setImage index (ImageFailed error) page
                 )
                 model
 
         PageRequest _ ->
             model
+
+
+{-| Whether the page is a link to a picture itself (`gotPage`), not HTML that shows some.
+-}
+isPictureItself : Page -> Bool
+isPictureItself page =
+    case page of
+        Loaded { html } ->
+            html == ""
+
+        Loading _ ->
+            False
+
+        SoundPage _ ->
+            False
+
+        Failed _ ->
+            False
+
+        NoPage ->
+            False
+
+        Forgotten _ ->
+            False
 
 
 {-| Sets the state of the picture at `index`, and of every other one on the page from the
