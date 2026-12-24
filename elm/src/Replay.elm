@@ -186,11 +186,21 @@ frame history model =
             model
 
 
-{-| Starts stepping over: what was read of the msg may have LargeData that is gone (MsgHistory.snapshotSaved).
+{-| Steps into the msg again if its LargeData can't be read any more (MsgHistory.snapshotSaved): what was read
+of it so far may have some.
 -}
-snapshotSaved : Model -> Model
-snapshotSaved model =
-    { model | stepper = Replay.Stepper.startOver model.stepper }
+snapshotSaved : { before : MsgHistory, after : MsgHistory } -> Model -> Model
+snapshotSaved history model =
+    case model.selected of
+        Just number ->
+            if MsgHistory.keepsLargeData number history.before && not (MsgHistory.keepsLargeData number history.after) then
+                { model | stepper = Replay.Stepper.startOver model.stepper }
+
+            else
+                model
+
+        Nothing ->
+            model
 
 
 onKey : App.Event Replay.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
@@ -568,7 +578,7 @@ foundCalls width model =
                             )
 
                     Interpreter.Machine.Stuck problem ->
-                        Ui.colorText Color.errorColor problem
+                        wrappedText Color.errorColor width problem
                  )
                     :: List.indexedMap (foundCall width) (List.take shownCalls calls)
                     ++ (if count > shownCalls then
@@ -676,19 +686,28 @@ resultRows width model level =
                                 []
 
                             Just [] ->
-                                [ Ui.colorText Color.successColor "The interpreter got the same Model as the program did." ]
+                                if Interpreter.Native.hasUnavailable value then
+                                    [ wrappedText Color.dimTextColor width "Some of the result depends on LargeData that wasn't kept. The interpreter got the same as the program did for the rest." ]
+
+                                else
+                                    [ Ui.colorText Color.successColor "The interpreter got the same Model as the program did." ]
 
                             Just differences ->
-                                Ui.colorText Color.errorColor "The interpreter got something else than the program did, so don't trust the values below:"
+                                wrappedText Color.errorColor width "The interpreter got something else than the program did, so don't trust the values below:"
                                     :: (List.indexedMap (\i change -> changeRows width model [ 4, i ] change) (List.take 10 differences) |> List.concat)
                        )
 
             Interpreter.Machine.Stuck problem ->
-                [ Ui.colorText Color.errorColor problem ]
+                [ wrappedText Color.errorColor width problem ]
 
             Interpreter.Machine.Running _ ->
                 [ Ui.colorText Color.dimTextColor ("Running: " ++ String.fromInt (level.machine.steps // 1000) ++ " thousand steps so far") ]
         )
+
+
+wrappedText : Color -> Int -> String -> Ui.Element UiId
+wrappedText color width text =
+    Ui.customTextWrapped App.bodySize (Units.ui (max 100 width)) [ segment color text ]
 
 
 {-| What is seen of an expression, and its text.
@@ -769,14 +788,38 @@ code width model level =
                             calls =
                                 Dict.get row inner |> Maybe.withDefault []
 
+                            callsAfter : String
+                            callsAfter =
+                                callsText (List.head calls)
+
+                            note : Note
+                            note =
+                                noteOf width (numberWidth + 2 + String.length text + String.length callsAfter + 4) text names
+
                             line : Ui.Element UiId
                             line =
                                 Ui.row 0
                                     (plainButton (Replay.Types.LineButton row)
                                         (Ui.monoColorText Color.lineNumberColor (String.padLeft numberWidth ' ' (String.fromInt row) ++ "  "))
                                         :: linePieces text (Dict.get row links |> Maybe.withDefault [])
-                                        ++ noteOf row (List.head calls) width text names
+                                        ++ [ callsLink row callsAfter
+                                           , case note of
+                                                After values ->
+                                                    Ui.monoColorText Color.codeCommentColor ("    " ++ values)
+
+                                                Under _ ->
+                                                    Ui.empty
+                                           ]
                                     )
+
+                            under : List (Ui.Element UiId)
+                            under =
+                                case note of
+                                    After _ ->
+                                        []
+
+                                    Under values ->
+                                        List.map (Ui.monoColorText Color.codeCommentColor) values
 
                             shownOpen : List (Ui.Element UiId)
                             shownOpen =
@@ -787,7 +830,7 @@ code width model level =
                                     []
                         in
                         go rest
-                            { found = List.reverse shownOpen ++ (line :: skippedNote state.skipping state.found)
+                            { found = List.reverse (under ++ shownOpen) ++ (line :: skippedNote state.skipping state.found)
                             , skipping = 0
                             , named = List.foldl (\item set -> Set.insert item.text set) state.named names
                             }
@@ -856,47 +899,63 @@ firstOfEach items =
         |> List.reverse
 
 
-{-| After the line: the calls of a function written there, and the values of the names in the line.
+{-| The values of the names in a line of code: after it if they all fit there, or else under it, one to a
+line.
 -}
-noteOf : Int -> Maybe ( Interpreter.Machine.Key, List Interpreter.Machine.Call ) -> Int -> String -> List Seen -> List (Ui.Element UiId)
-noteOf row calls width text names =
+type Note
+    = After String
+    | Under (List String)
+
+
+{-| `used` is how many characters the line takes, with its number and the calls after it.
+-}
+noteOf : Int -> Int -> String -> List Seen -> Note
+noteOf width used text names =
     let
-        callsText : String
-        callsText =
-            case calls of
-                Just ( _, _ :: more ) ->
-                    if List.isEmpty more then
-                        ""
-
-                    else
-                        "first of " ++ String.fromInt (List.length more + 1) ++ " calls"
-
-                _ ->
-                    ""
-
-        -- As many characters as there is room for.
         room : Int
         room =
-            max 20 (width // characterWidth - String.length text - String.length callsText - 11)
+            width // characterWidth
 
-        values : String
+        values : List String
         values =
-            List.filterMap (\item -> Maybe.map (\value -> item.text ++ " = " ++ value) (brief item.value)) names |> String.join ", " |> cut room
+            List.filterMap (\item -> Maybe.map (\value -> item.text ++ " = " ++ value) (brief item.value)) names
+
+        together : String
+        together =
+            String.join ", " values
+
+        indent : Int
+        indent =
+            used - String.length (String.trimLeft text) + 4 |> min (room // 2)
     in
-    [ Ui.monoText "    "
-    , if callsText == "" then
+    if used + String.length together <= room then
+        After together
+
+    else
+        Under (List.map (\value -> String.repeat indent " " ++ cut (room - indent) value) values)
+
+
+callsLink : Int -> String -> Ui.Element UiId
+callsLink row text =
+    if text == "" then
         Ui.empty
 
-      else
-        plainButton (Replay.Types.LineButton row) (linkText callsText)
-    , Ui.monoColorText Color.codeCommentColor
-        (if callsText == "" || values == "" then
-            values
+    else
+        plainButton (Replay.Types.LineButton row) (linkText text)
 
-         else
-            "  " ++ values
-        )
-    ]
+
+callsText : Maybe ( Interpreter.Machine.Key, List Interpreter.Machine.Call ) -> String
+callsText calls =
+    case calls of
+        Just ( _, _ :: more ) ->
+            if List.isEmpty more then
+                ""
+
+            else
+                "    first of " ++ String.fromInt (List.length more + 1) ++ " calls"
+
+        _ ->
+            ""
 
 
 {-| Of the small monospace font.

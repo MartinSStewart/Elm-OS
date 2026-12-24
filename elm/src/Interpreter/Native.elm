@@ -1,4 +1,4 @@
-module Interpreter.Native exposing (access, describe, equal, isCoreModule, look, native, operator, toInspect)
+module Interpreter.Native exposing (access, describe, equal, hasUnavailable, isCoreModule, isUnavailable, look, native, operator, toInspect)
 
 {-| What the interpreter doesn't run as Elm code: the functions elm/core has in JavaScript or C++,
 and a few that would be slow to interpret. Also looking into the running program's values.
@@ -379,6 +379,39 @@ pairOf value =
 
         _ ->
             Nothing
+
+
+{-| Whether it is what a LargeData kept that is gone, or something worked out from that.
+-}
+isUnavailable : Interpreter.Types.Value -> Bool
+isUnavailable value =
+    case look value of
+        Interpreter.Types.Shared shared ->
+            Inspect.isUnavailable shared
+
+        _ ->
+            False
+
+
+{-| `isUnavailable`, or something in it is: not looked for in what is still Shared.
+-}
+hasUnavailable : Interpreter.Types.Value -> Bool
+hasUnavailable value =
+    case value of
+        Interpreter.Types.Tuple items ->
+            List.any hasUnavailable items
+
+        Interpreter.Types.List items ->
+            List.any hasUnavailable items
+
+        Interpreter.Types.Variant _ items ->
+            List.any hasUnavailable items
+
+        Interpreter.Types.Record fields ->
+            List.any hasUnavailable (Dict.values fields)
+
+        _ ->
+            isUnavailable value
 
 
 
@@ -1270,8 +1303,12 @@ others =
                 Interpreter.Types.Variant "LargeData" [ contents ] ->
                     Ok contents
 
-                _ ->
-                    Err "The Model was saved after this msg, so its LargeData can't be read any more"
+                found ->
+                    if isUnavailable found then
+                        Ok found
+
+                    else
+                        Err "This isn't a LargeData"
         )
     , one "Elm.Kernel.Shim.largeDataSet" (\value -> Ok (Interpreter.Types.Variant "LargeData" [ value ]))
     , ofText "Elm.Kernel.Shim.assetBytes"

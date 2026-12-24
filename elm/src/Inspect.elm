@@ -17,6 +17,7 @@ module Inspect exposing
     , inField
     , int
     , interner
+    , isUnavailable
     , json
     , kv
     , largeData
@@ -34,6 +35,7 @@ module Inspect exposing
     , seqSet
     , set
     , string
+    , unavailable
     , withoutLargeData
     )
 
@@ -296,6 +298,28 @@ inField name changes =
     List.map (\change -> { change | path = name :: change.path }) changes
 
 
+{-| In place of what a LargeData kept, once that is gone.
+-}
+unavailable : Value
+unavailable =
+    OpaqueValue unavailableText
+
+
+unavailableText : String
+unavailableText =
+    "not kept: LargeData from before the Model was last saved"
+
+
+isUnavailable : Value -> Bool
+isUnavailable value =
+    case value of
+        OpaqueValue text ->
+            text == unavailableText
+
+        _ ->
+            False
+
+
 {-| The value without what its LargeData keep: after a snapshot of the Model is saved, the files of those
 that aren't in it any more are gone.
 -}
@@ -308,7 +332,7 @@ withoutLargeData value =
     in
     case value of
         LargeDataValue _ ->
-            OpaqueValue "LargeData, which can't be read any more as the Model was saved after this msg"
+            unavailable
 
         Lazy make ->
             Lazy (\() -> withoutLargeData (make ()))
@@ -799,7 +823,10 @@ sameLeaf before after =
             True
 
         ( OpaqueValue name, _ ) ->
-            name == codeDeclarations
+            name == codeDeclarations || name == unavailableText
+
+        ( _, OpaqueValue name ) ->
+            name == unavailableText
 
         _ ->
             False

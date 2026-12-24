@@ -1,4 +1,4 @@
-module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, record, setRecording, shorten, snapshotSaved)
+module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, keepsLargeData, record, setRecording, shorten, snapshotSaved)
 
 {-| The msgs the program got lately, each with the Model from just before it, for the Replay
 app. Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
@@ -29,8 +29,9 @@ type MsgHistory
         -- Twice this many are kept at most (`shorten`).
         , halfFull : Int
 
-        -- The msgs before this one came before the last snapshot of the Model was saved.
+        -- The first msg after the last saved snapshot of the Model, and after the one before that.
         , afterSnapshot : Int
+        , afterOlderSnapshot : Int
         }
 
 
@@ -57,7 +58,7 @@ type alias Entry =
 -}
 empty : MsgHistory
 empty =
-    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, recentSince = Nothing, older = [], halfFull = 5000, afterSnapshot = 1 }
+    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, recentSince = Nothing, older = [], halfFull = 5000, afterSnapshot = 1, afterOlderSnapshot = 1 }
 
 
 {-| Whether msgs that began at `since` are a minute old: no msg is kept for longer than about two.
@@ -126,12 +127,22 @@ isRecording (MsgHistory history) =
     history.recording
 
 
-{-| A snapshot of the Model was saved: the LargeData that isn't in it is gone (LargeData.afterSnapshot),
-so none in the msgs before it is read any more.
+{-| A snapshot of the Model was saved. The first one after a msg loses nothing of it: what the Model had at the
+snapshot before the msg is stored, and what was made since is kept until the next (LargeData.afterSnapshot).
+At the second one, what was made in between and left the Model again is gone, and reading that would
+stop the program. Nothing tells which LargeData those are, so none in the msg is read any more.
 -}
 snapshotSaved : MsgHistory -> MsgHistory
 snapshotSaved (MsgHistory history) =
-    MsgHistory { history | afterSnapshot = history.nextNumber }
+    -- A few more, for LargeData in msgs that were waiting while the snapshot was made.
+    MsgHistory { history | afterSnapshot = history.nextNumber + 20, afterOlderSnapshot = history.afterSnapshot }
+
+
+{-| Whether the LargeData in the msg can be read.
+-}
+keepsLargeData : Int -> MsgHistory -> Bool
+keepsLargeData number (MsgHistory history) =
+    number >= history.afterOlderSnapshot
 
 
 {-| Newest first.
@@ -140,7 +151,7 @@ entries : MsgHistory -> List Entry
 entries (MsgHistory history) =
     List.map
         (\entry ->
-            if entry.number < history.afterSnapshot then
+            if entry.number < history.afterOlderSnapshot then
                 { entry
                     | msg = Inspect.withoutLargeData entry.msg
                     , updateMsg = Inspect.withoutLargeData entry.updateMsg

@@ -1076,10 +1076,15 @@ updateHelp msg model =
             )
 
         SnapshotWritten bytes ->
+            let
+                msgHistory : MsgHistory
+                msgHistory =
+                    MsgHistory.snapshotSaved model.msgHistory
+            in
             ( { model
                 | lastSnapshot = Just { bytes = bytes, time = model.time }
-                , msgHistory = MsgHistory.snapshotSaved model.msgHistory
-                , replay = Replay.snapshotSaved model.replay
+                , msgHistory = msgHistory
+                , replay = Replay.snapshotSaved { before = model.msgHistory, after = msgHistory } model.replay
               }
             , []
             )

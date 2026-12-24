@@ -24,7 +24,14 @@ import Test exposing (Test)
 {-| The text of the value that a module's `answer` has.
 -}
 answerOf : List String -> String -> String
-answerOf declarations answer =
+answerOf =
+    answerTo Interpreter.Types.Unit
+
+
+{-| `answer` can use what it is given.
+-}
+answerTo : Interpreter.Types.Value -> List String -> String -> String
+answerTo argument declarations answer =
     let
         text : String
         text =
@@ -44,7 +51,7 @@ answerOf declarations answer =
             , "import Time"
             ]
                 ++ declarations
-                ++ [ "answer _ =", "    " ++ answer ]
+                ++ [ "answer given =", "    " ++ answer ]
                 |> String.join "\n"
 
         source : String -> Maybe String
@@ -65,7 +72,7 @@ answerOf declarations answer =
             let
                 machine : Interpreter.Machine.Machine
                 machine =
-                    Interpreter.Machine.call program { function = function, arguments = [ Interpreter.Types.Unit ] }
+                    Interpreter.Machine.call program { function = function, arguments = [ argument ] }
                         |> advanceFar 100
             in
             case machine.status of
@@ -233,6 +240,34 @@ openedAnswer declarations =
             { values = Dict.empty, calls = Dict.empty, inner = Dict.empty }
 
 
+{-| What a LargeData kept that is gone: only what is worked out from it is gone too.
+-}
+unavailable : Test
+unavailable =
+    let
+        goesOn : String -> String -> String -> Test
+        goesOn name answer expected =
+            Test.test name
+                (\_ ->
+                    answerTo (Interpreter.Types.Shared Inspect.unavailable)
+                        [ "import LargeData", "type Shape = Dot | Box Int", "size { w } = w" ]
+                        answer
+                        |> String.replace (Inspect.preview Inspect.unavailable) "?"
+                        |> Expect.equal expected
+                )
+    in
+    Test.describe "goes on without LargeData that is gone"
+        [ goesOn "reading it" "( LargeData.get given, 1 )" "( ?, 1 )"
+        , goesOn "a case" "( case LargeData.get given of\n        Dot -> 1\n        _ -> 2, 1 )" "( ?, 1 )"
+        , goesOn "a case of something it is in" "case Just (LargeData.get given) of\n        Just (Box size) -> size\n        _ -> 2" "?"
+        , goesOn "a case that doesn't need it" "case ( 1, LargeData.get given ) of\n        ( 2, Dot ) -> 1\n        _ -> 2" "2"
+        , goesOn "an if" "( if LargeData.get given then 1 else 2, 1 )" "( ?, 1 )"
+        , goesOn "taking it apart" "let ( a, b ) = LargeData.get given in ( a, size (LargeData.get given), 1 )" "( ?, ?, 1 )"
+        , goesOn "a built-in function" "( String.length (LargeData.get given) + 1, List.length [ LargeData.get given ] )" "( ?, 1 )"
+        , goesOn "calling it" "( LargeData.get given 1, 1 )" "( ?, 1 )"
+        ]
+
+
 steppingIn : Test
 steppingIn =
     Test.describe "calls that can be stepped into"
@@ -375,4 +410,4 @@ realMsgs =
 
 suite : Test
 suite =
-    Test.describe "Interpreter" [ programs, steppingIn, search, drawing, realMsgs ]
+    Test.describe "Interpreter" [ programs, unavailable, steppingIn, search, drawing, realMsgs ]

@@ -5,6 +5,7 @@ do some steps for each frame, and the rest of Elm OS keeps running meanwhile.
 -}
 
 import Dict exposing (Dict)
+import Inspect
 import Interpreter.Native
 import Interpreter.Program
 import Interpreter.Types
@@ -686,7 +687,11 @@ give value next =
                     Give result after
 
                 Err problem ->
-                    Paused (Failed (problem ++ " in " ++ native.name))
+                    if List.any Interpreter.Native.hasUnavailable [ first, value ] then
+                        Give unavailable after
+
+                    else
+                        Paused (Failed (problem ++ " in " ++ native.name))
 
         AndRight second scope after ->
             case Interpreter.Native.look value of
@@ -694,7 +699,11 @@ give value next =
                     Give value after
 
                 _ ->
-                    Evaluate second scope after
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Evaluate second scope after
 
         OrRight second scope after ->
             case Interpreter.Native.look value of
@@ -702,7 +711,11 @@ give value next =
                     Give value after
 
                 _ ->
-                    Evaluate second scope after
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Evaluate second scope after
 
         Branch then_ else_ scope after ->
             case Interpreter.Native.look value of
@@ -713,10 +726,14 @@ give value next =
                     Evaluate else_ scope after
 
                 _ ->
-                    Paused (Failed "The `if` got something else than a Bool")
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Paused (Failed "The `if` got something else than a Bool")
 
         Bind pattern parts body scope after ->
-            case bind pattern value scope.locals of
+            case bindAlways pattern value scope.locals of
                 Just locals ->
                     letNext parts body { scope | locals = locals } after
 
@@ -725,10 +742,13 @@ give value next =
 
         Match branches scope after ->
             case matching (Interpreter.Native.look value) branches scope.locals of
-                Just ( locals, body ) ->
+                Fits locals body ->
                     Evaluate body { scope | locals = locals } after
 
-                Nothing ->
+                CantTell ->
+                    Give unavailable after
+
+                FitsNone ->
                     Paused (Failed ("The debugger can't look into " ++ unseen value ++ ", which a `case` does here"))
 
         FieldOf field after ->
@@ -737,7 +757,11 @@ give value next =
                     Give found after
 
                 Nothing ->
-                    Paused (Failed ("The debugger can't get ." ++ field ++ " of " ++ unseen value))
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Paused (Failed ("The debugger can't get ." ++ field ++ " of " ++ unseen value))
 
         UpdateFields fields scope after ->
             case Interpreter.Native.look value of
@@ -745,7 +769,11 @@ give value next =
                     fieldsNext known fields scope after
 
                 _ ->
-                    Paused (Failed ("The debugger can't change a field of " ++ unseen value))
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Paused (Failed ("The debugger can't change a field of " ++ unseen value))
 
         FieldsLeft done name fields scope after ->
             fieldsNext (Dict.insert name value done) fields scope after
@@ -764,19 +792,153 @@ unseen value =
             Interpreter.Program.preview value
 
 
-matching : Interpreter.Types.Value -> List ( Interpreter.Types.Pattern, Interpreter.Types.Expression ) -> Dict String Interpreter.Types.Value -> Maybe ( Dict String Interpreter.Types.Value, Interpreter.Types.Expression )
+{-| What a `case`, an `if` or a function gives that needs a value that is gone (Inspect.unavailable): that
+value again, so that the rest still runs.
+-}
+unavailable : Interpreter.Types.Value
+unavailable =
+    Interpreter.Types.Shared Inspect.unavailable
+
+
+type Matching
+    = Fits (Dict String Interpreter.Types.Value) Interpreter.Types.Expression
+    | FitsNone
+      -- It depends on a value that is gone.
+    | CantTell
+
+
+matching : Interpreter.Types.Value -> List ( Interpreter.Types.Pattern, Interpreter.Types.Expression ) -> Dict String Interpreter.Types.Value -> Matching
 matching value branches locals =
     case branches of
         ( pattern, body ) :: rest ->
             case bind pattern value locals of
                 Just bound ->
-                    Just ( bound, body )
+                    Fits bound body
 
                 Nothing ->
-                    matching value rest locals
+                    if needsUnavailable pattern value then
+                        CantTell
+
+                    else
+                        matching value rest locals
 
         [] ->
-            Nothing
+            FitsNone
+
+
+{-| Whether the pattern looks into a value that is gone.
+-}
+needsUnavailable : Interpreter.Types.Pattern -> Interpreter.Types.Value -> Bool
+needsUnavailable pattern value =
+    let
+        -- Not if one of the others doesn't fit anyway.
+        inAny : List Interpreter.Types.Pattern -> List Interpreter.Types.Value -> Bool
+        inAny patterns values =
+            List.map2 Tuple.pair patterns values
+                |> List.filter (\( inner, item ) -> bind inner item Dict.empty == Nothing)
+                |> (\misfits -> not (List.isEmpty misfits) && List.all (\( inner, item ) -> needsUnavailable inner item) misfits)
+    in
+    case pattern of
+        Interpreter.Types.Anything ->
+            False
+
+        Interpreter.Types.Named _ ->
+            False
+
+        Interpreter.Types.Fields _ ->
+            Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.Alias inner _ ->
+            needsUnavailable inner value
+
+        Interpreter.Types.TuplePattern patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Tuple items ->
+                    inAny patterns items
+
+                _ ->
+                    Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.ListPattern patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.List items ->
+                    List.length patterns == List.length items && inAny patterns items
+
+                _ ->
+                    Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.ConsPattern first rest ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.List (item :: items) ->
+                    inAny [ first, rest ] [ item, Interpreter.Types.List items ]
+
+                _ ->
+                    Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.VariantPattern name patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Variant variant arguments ->
+                    variant == name && inAny patterns arguments
+
+                _ ->
+                    Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.LiteralPattern _ ->
+            Interpreter.Native.isUnavailable value
+
+
+{-| `bind` for a `let` or a function's argument, where the pattern always fits: what it names in a value that
+is gone is gone too.
+-}
+bindAlways : Interpreter.Types.Pattern -> Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bindAlways pattern value locals =
+    case bind pattern value locals of
+        Just bound ->
+            Just bound
+
+        Nothing ->
+            if needsUnavailable pattern value then
+                Just (List.foldl (\name found -> Dict.insert name unavailable found) locals (namesIn pattern))
+
+            else
+                Nothing
+
+
+namesIn : Interpreter.Types.Pattern -> List String
+namesIn pattern =
+    case pattern of
+        Interpreter.Types.Anything ->
+            []
+
+        Interpreter.Types.Named name ->
+            [ name ]
+
+        Interpreter.Types.Fields fields ->
+            fields
+
+        Interpreter.Types.Alias inner name ->
+            name :: namesIn inner
+
+        Interpreter.Types.TuplePattern patterns ->
+            List.concatMap namesIn patterns
+
+        Interpreter.Types.ListPattern patterns ->
+            List.concatMap namesIn patterns
+
+        Interpreter.Types.ConsPattern first rest ->
+            namesIn first ++ namesIn rest
+
+        Interpreter.Types.VariantPattern _ patterns ->
+            List.concatMap namesIn patterns
+
+        Interpreter.Types.LiteralPattern _ ->
+            []
+
+
+argumentsAlways : List Interpreter.Types.Pattern -> List Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+argumentsAlways patterns values locals =
+    List.map2 Tuple.pair patterns values
+        |> List.foldl (\( pattern, value ) found -> Maybe.andThen (bindAlways pattern value) found) (Just locals)
 
 
 {-| The locals with those the pattern names, or Nothing if the value isn't like the pattern.
@@ -930,7 +1092,7 @@ invoke isOpened value new next =
                 in
                 case function of
                     Interpreter.Types.Closure { name, code, scope, siblings } ->
-                        case bindAll code.parameters now (withSiblings siblings { scope | isOpened = False }) of
+                        case argumentsAlways code.parameters now (withSiblings siblings { scope | isOpened = False }) of
                             Just locals ->
                                 Ok (Evaluate code.body { locals = locals, isOpened = isOpened } after)
 
@@ -938,9 +1100,16 @@ invoke isOpened value new next =
                                 Err ("The debugger can't look into an argument of " ++ name)
 
                     Interpreter.Types.Builtin native ->
-                        native.run now
-                            |> Result.map (\result -> Give result after)
-                            |> Result.mapError (\problem -> problem ++ " in " ++ native.name)
+                        case native.run now of
+                            Ok result ->
+                                Ok (Give result after)
+
+                            Err problem ->
+                                if List.any Interpreter.Native.hasUnavailable now then
+                                    Ok (Give unavailable after)
+
+                                else
+                                    Err (problem ++ " in " ++ native.name)
 
                     Interpreter.Types.Constructor name _ ->
                         Ok (Give (Interpreter.Types.Variant name now) after)
@@ -949,7 +1118,11 @@ invoke isOpened value new next =
                         Ok (Give (Interpreter.Types.Record (List.map2 Tuple.pair fields now |> Dict.fromList)) after)
 
         _ ->
-            Err ("The debugger can't call " ++ Interpreter.Program.preview value)
+            if Interpreter.Native.isUnavailable value then
+                Ok (Give unavailable next)
+
+            else
+                Err ("The debugger can't call " ++ Interpreter.Program.preview value)
 
 
 arityOf : Interpreter.Types.Function -> Int

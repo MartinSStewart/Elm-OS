@@ -125,6 +125,27 @@ suite =
                 )
                     |> Expect.equal ( List.reverse (List.range 4511 5010), [ True, True, True ] )
             )
+        , Test.test "LargeData isn't read once two snapshots were saved after the msg"
+            (\_ ->
+                let
+                    recordMany : MsgHistory -> MsgHistory
+                    recordMany history =
+                        List.foldl
+                            (\_ -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.LargeDataValue (\() -> Inspect.IntValue 1), note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                            history
+                            (List.range 1 100)
+
+                    once : MsgHistory
+                    once =
+                        recordMany MsgHistory.empty |> MsgHistory.snapshotSaved |> recordMany
+
+                    firstIsKept : MsgHistory -> Bool
+                    firstIsKept history =
+                        MsgHistory.find 1 history |> Maybe.map (\entry -> not (Inspect.isUnavailable entry.msg)) |> Maybe.withDefault False
+                in
+                [ firstIsKept once, MsgHistory.keepsLargeData 1 once, firstIsKept (MsgHistory.snapshotSaved once), MsgHistory.keepsLargeData 1 (MsgHistory.snapshotSaved once), MsgHistory.keepsLargeData 200 (MsgHistory.snapshotSaved once) ]
+                    |> Expect.equal [ True, True, False, False, True ]
+            )
         , Test.test "nothing is kept while it doesn't record"
             (\_ ->
                 MsgHistory.empty
