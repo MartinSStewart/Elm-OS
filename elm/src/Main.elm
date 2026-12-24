@@ -9771,6 +9771,9 @@ webSocketInput input model =
             else if id == AtChat.socketId then
                 AtChat.webSocketMessage data model.atChat |> performAtChat
 
+            else if id == AtChat.callSocketId then
+                AtChat.callPacket data model.atChat |> performAtChat
+
             else
                 ( model, [] )
 
@@ -9780,6 +9783,9 @@ webSocketInput input model =
 
             else if id == AtChat.socketId then
                 AtChat.webSocketClosed reason model.atChat |> withAtChat
+
+            else if id == AtChat.callSocketId then
+                ( { model | atChat = AtChat.callClosed model.atChat }, [] )
 
             else
                 ( model, [] )

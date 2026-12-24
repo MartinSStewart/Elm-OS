@@ -1,6 +1,7 @@
 module AtChat exposing
     ( Actions
     , Attachment
+    , CallPeers
     , Composing(..)
     , Connection
     , Content
@@ -13,6 +14,9 @@ module AtChat exposing
     , Scroll(..)
     , State
     , UploadState
+    , callClosed
+    , callPacket
+    , callSocketId
     , filePicked
     , formInputStyle
     , gotPicture
@@ -55,9 +59,11 @@ script and cut down to what this needs). Those types must be the deployed versio
 import AesGcm
 import App
 import Array
+import AtChat.Call
 import AtChat.ChannelName
 import AtChat.CustomEmoji
 import AtChat.DmChannel
+import AtChat.Effect.Lamdera
 import AtChat.Effect.Time
 import AtChat.EmailAddress
 import AtChat.Emoji
@@ -97,6 +103,7 @@ import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
+import NonemptyDict
 import NonemptySet exposing (NonemptySet)
 import NonemptyString exposing (NonemptyString)
 import SeqDict exposing (SeqDict)
@@ -156,6 +163,10 @@ type alias Model =
     , pictureCounter : Int
     , -- Counts the files sent: each upload's number, which its answer comes back with.
       uploadCounter : Int
+    , -- The call joined: its room's socket is open, or opening.
+      call : Maybe AtChat.Call.CallId
+    , -- What the server calls this connection (YouConnected): a call's room asks for it.
+      lamderaId : Maybe String
     }
 
 
@@ -201,7 +212,13 @@ type alias LoggedInData =
     , -- The files that go with the next message (a new one or a reply), by their number in
       -- it: the message's text has [!1] where the first one is.
       attachments : SeqDict Int Attachment
+    , -- Who is in each call going on, by the call.
+      calls : SeqDict AtChat.Call.CallId CallPeers
     }
+
+
+type alias CallPeers =
+    SeqDict ( AtChat.Id.Id AtChat.Id.UserId, AtChat.Effect.Lamdera.ClientId ) AtChat.Call.RemoteCallData
 
 
 {-| A file picked to go with a message. In an encrypted direct message it is sent encrypted with
@@ -303,6 +320,8 @@ init =
     , pictures = SeqDict.empty
     , pictureCounter = 0
     , uploadCounter = 0
+    , call = Nothing
+    , lamderaId = Nothing
     }
 
 
@@ -398,7 +417,16 @@ retryDelay =
 connection, and the host kept it; otherwise it is gone.
 -}
 webSocketsOpen : List String -> Model -> ( Model, List Effect )
-webSocketsOpen ids model =
+webSocketsOpen ids modelBefore =
+    let
+        model : Model
+        model =
+            if List.member callSocketId ids then
+                modelBefore
+
+            else
+                callClosed modelBefore
+    in
     if List.member socketId ids then
         ( model, [] )
 
@@ -710,6 +738,7 @@ loggedIn loginData selected model =
                         , selectedMessage = Nothing
                         , composing = NewMessage
                         , attachments = SeqDict.empty
+                        , calls = SeqDict.map (\_ peers -> NonemptyDict.toSeqDict peers) loginData.voiceChatPeers
                         }
                 , code = ""
             }
@@ -800,10 +829,12 @@ updateFromBackend toFrontend model =
                             LoggedIn
                                 { data
                                     | local = AtChat.Local.updateFromBackend AtChat.FrontendExtra.changeUpdate Nothing localMsg data.local
+                                    , calls = callsAfter localMsg data.calls
                                 }
                       }
                     , hostAndScroll (FollowNewMessages model) []
                     )
+                        |> andThen (callJoined localMsg)
 
                 CheckingLogin ->
                     ( model, NoOutMsg )
@@ -836,8 +867,8 @@ updateFromBackend toFrontend model =
                 Err () ->
                     ( { model | state = LoginForm (EnterEmail Nothing) }, NoOutMsg )
 
-        AtChat.Protocol.YouConnected _ ->
-            ( model, NoOutMsg )
+        AtChat.Protocol.YouConnected (AtChat.Effect.Lamdera.ClientId lamderaId) ->
+            ( { model | lamderaId = Just lamderaId }, NoOutMsg )
 
         AtChat.Protocol.AdminToFrontend _ ->
             ( model, NoOutMsg )
@@ -965,6 +996,214 @@ changeLocally time change data model =
     send
         (AtChat.Protocol.LocalModelChangeRequest changeId change)
         { model | state = LoggedIn { data | local = local2 } }
+
+
+
+-- CALLS
+
+
+{-| The socket of the call joined. Joining a call is opening it: the server then tells everyone.
+-}
+callSocketId : String
+callSocketId =
+    "at-chat-call"
+
+
+{-| A conversation's call: a channel's, or a direct message's.
+-}
+callOf : AtChat.Id.GuildOrDmId -> AtChat.Call.CallId
+callOf guildOrDmId =
+    case guildOrDmId of
+        AtChat.Id.GuildOrDmId_Guild id ->
+            AtChat.Call.GuildRoomId id
+
+        AtChat.Id.GuildOrDmId_Dm id ->
+            AtChat.Call.DmRoomId id
+
+
+{-| The address of a call's room. A direct message's room is named by both people, so that it is
+the same at both ends.
+-}
+callUrl : AtChat.Id.Id AtChat.Id.UserId -> String -> AtChat.Call.CallId -> String
+callUrl userId lamderaId callId =
+    let
+        room : String
+        room =
+            case callId of
+                AtChat.Call.DmRoomId { otherUserId } ->
+                    String.fromInt (min (AtChat.Id.toInt userId) (AtChat.Id.toInt otherUserId))
+                        ++ "-"
+                        ++ String.fromInt (max (AtChat.Id.toInt userId) (AtChat.Id.toInt otherUserId))
+
+                AtChat.Call.GuildRoomId id ->
+                    "guild-" ++ AtChat.Id.toString id.guildId ++ "-" ++ AtChat.Id.toString id.channelId
+
+        encodedId : String
+        encodedId =
+            lamderaId
+                |> String.replace "+" "%2B"
+                |> String.replace "/" "%2F"
+                |> String.replace "=" "%3D"
+    in
+    "wss://at-chat.app/file/websocket/" ++ room ++ "?clientId=" ++ encodedId
+
+
+{-| Who is in which call, after a change the server sent.
+-}
+callsAfter : AtChat.Protocol.LocalMsg -> SeqDict AtChat.Call.CallId CallPeers -> SeqDict AtChat.Call.CallId CallPeers
+callsAfter localMsg calls =
+    let
+        withPeers : AtChat.Call.ConnectionId -> (CallPeers -> CallPeers) -> SeqDict AtChat.Call.CallId CallPeers
+        withPeers { roomId } change =
+            let
+                peers : CallPeers
+                peers =
+                    change (SeqDict.get roomId calls |> Maybe.withDefault SeqDict.empty)
+            in
+            if SeqDict.isEmpty peers then
+                SeqDict.remove roomId calls
+
+            else
+                SeqDict.insert roomId peers calls
+    in
+    case localMsg of
+        AtChat.Protocol.ServerChange (AtChat.Protocol.Server_VoiceChatChange change) ->
+            case change of
+                AtChat.Call.Server_OtherJoined _ connection callData ->
+                    withPeers connection (SeqDict.insert connection.otherClientId callData)
+
+                AtChat.Call.Server_Left _ connection ->
+                    withPeers connection (SeqDict.remove connection.otherClientId)
+
+                AtChat.Call.Server_SetRemoteCallData connection callData ->
+                    withPeers connection (SeqDict.insert connection.otherClientId callData)
+
+                AtChat.Call.Server_YouJoined _ _ ->
+                    calls
+
+                AtChat.Call.Server_RecordingChanged _ _ ->
+                    calls
+
+        AtChat.Protocol.ServerChange _ ->
+            calls
+
+        AtChat.Protocol.LocalChange _ _ ->
+            calls
+
+
+{-| Once in a call, everyone is told this app sends no sound or picture: it only listens.
+-}
+callJoined : AtChat.Protocol.LocalMsg -> Model -> ( Model, OutMsg )
+callJoined localMsg model =
+    case model.state of
+        LoggedIn data ->
+            if isYouJoined localMsg then
+                changeLocally
+                    (Time.millisToPosix model.now)
+                    (AtChat.Protocol.Local_VoiceChatChange
+                        (AtChat.Call.Local_SetRemoteCallData { audioInputEnabled = False, videoInputEnabled = False, screenShareEnabled = False })
+                    )
+                    data
+                    model
+                    |> Tuple.mapSecond host
+
+            else
+                ( model, NoOutMsg )
+
+        CheckingLogin ->
+            ( model, NoOutMsg )
+
+        LoginForm _ ->
+            ( model, NoOutMsg )
+
+
+isYouJoined : AtChat.Protocol.LocalMsg -> Bool
+isYouJoined localMsg =
+    case localMsg of
+        AtChat.Protocol.ServerChange (AtChat.Protocol.Server_VoiceChatChange (AtChat.Call.Server_YouJoined _ _)) ->
+            True
+
+        AtChat.Protocol.ServerChange _ ->
+            False
+
+        AtChat.Protocol.LocalChange _ _ ->
+            False
+
+
+{-| Joins the open conversation's call, or leaves it. Joining another call leaves the one before.
+-}
+toggleCall : Model -> ( Model, OutMsg )
+toggleCall model =
+    case model.state of
+        LoggedIn data ->
+            case Maybe.map2 Tuple.pair model.lamderaId data.selected of
+                Just ( lamderaId, guildOrDmId ) ->
+                    let
+                        callId : AtChat.Call.CallId
+                        callId =
+                            callOf guildOrDmId
+
+                        ( left, leaveEffects ) =
+                            leaveCall data model
+                    in
+                    if model.call == Just callId then
+                        ( left, host leaveEffects )
+
+                    else
+                        ( { left | call = Just callId }
+                        , host
+                            (leaveEffects
+                                ++ [ Effect.WebSocketOpen
+                                        { id = callSocketId
+                                        , url = callUrl (AtChat.Local.model data.local).localUser.session.userId lamderaId callId
+                                        , headers =
+                                            case model.sessionCookie of
+                                                Just cookie ->
+                                                    [ ( "Cookie", cookie ) ]
+
+                                                Nothing ->
+                                                    []
+                                        }
+                                   ]
+                            )
+                        )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        CheckingLogin ->
+            ( model, NoOutMsg )
+
+        LoginForm _ ->
+            ( model, NoOutMsg )
+
+
+leaveCall : LoggedInData -> Model -> ( Model, List Effect )
+leaveCall data model =
+    case model.call of
+        Just _ ->
+            let
+                ( left, effects ) =
+                    changeLocally (Time.millisToPosix model.now) (AtChat.Protocol.Local_VoiceChatChange (AtChat.Call.Local_Leave (Time.millisToPosix model.now))) data model
+            in
+            ( { left | call = Nothing }, Effect.WebSocketClose callSocketId :: effects )
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| The call's socket closed: by the server, or the network.
+-}
+callClosed : Model -> Model
+callClosed model =
+    { model | call = Nothing }
+
+
+{-| A piece of sound or picture from someone in the call. Not played yet.
+-}
+callPacket : Bytes -> Model -> ( Model, OutMsg )
+callPacket _ model =
+    ( model, NoOutMsg )
 
 
 {-| Opens a channel or a direct message, or one of its threads: the server sends its newest
@@ -2920,6 +3159,9 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.SendButton ->
             sendDraft utcOffsetMinutes event model
 
+        AtChat.Types.CallButton ->
+            toggleCall model
+
         AtChat.Types.AttachButton ->
             case model.state of
                 LoggedIn _ ->
@@ -3307,6 +3549,9 @@ onTextInput event id text model =
             ( model, NoOutMsg )
 
         AtChat.Types.AttachButton ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.CallButton ->
             ( model, NoOutMsg )
 
         AtChat.Types.RemoveAttachmentButton _ ->
@@ -4056,6 +4301,63 @@ userName local userId =
             "Someone"
 
 
+{-| Joins or leaves the open conversation's call.
+-}
+callButton : LoggedInData -> Model -> Ui.Element UiId
+callButton data model =
+    case data.selected of
+        Just guildOrDmId ->
+            Ui.button
+                { id = UiId.AtChat AtChat.Types.CallButton, pad = Ui.padXY 6 0 }
+                (Ui.text
+                    (if model.call == Just (callOf guildOrDmId) then
+                        "Leave call"
+
+                     else
+                        "Join call"
+                    )
+                )
+
+        Nothing ->
+            Ui.empty
+
+
+{-| Who is in the open conversation's call, if one is going on.
+-}
+callLines : Int -> AtChat.LocalState.LocalState -> LoggedInData -> Model -> List (Ui.Element UiId)
+callLines width local data model =
+    case data.selected of
+        Just guildOrDmId ->
+            let
+                callId : AtChat.Call.CallId
+                callId =
+                    callOf guildOrDmId
+
+                others : List String
+                others =
+                    SeqDict.get callId data.calls
+                        |> Maybe.withDefault SeqDict.empty
+                        |> SeqDict.keys
+                        |> List.map (\( userId, _ ) -> userName local userId)
+
+                names : List String
+                names =
+                    if model.call == Just callId then
+                        "you (listening)" :: others
+
+                    else
+                        others
+            in
+            if List.isEmpty names then
+                []
+
+            else
+                [ Ui.text (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui width) ("In the call: " ++ String.join ", " names)) ]
+
+        Nothing ->
+            []
+
+
 conversationView :
     Coord Units.UiPixels
     -> AtChat.Effect.Time.Zone
@@ -4088,6 +4390,10 @@ conversationView windowSize timeZone narrow data local model =
 
         header : Ui.Element UiId
         header =
+            Ui.column 2 (titleRow :: callLines width local data model)
+
+        titleRow : Ui.Element UiId
+        titleRow =
             Ui.row
                 gap
                 ((if narrow || data.thread /= Nothing then
@@ -4096,7 +4402,8 @@ conversationView windowSize timeZone narrow data local model =
                   else
                     []
                  )
-                    ++ [ heading (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 120)) title)
+                    ++ [ heading (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 220)) title)
+                       , callButton data model
                        , case model.connection of
                             Connected ->
                                 Ui.empty

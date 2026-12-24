@@ -12,6 +12,7 @@ import AppList
 import AsciiCollab
 import AsciiCollab.Types
 import AtChat
+import AtChat.Call
 import AtChat.Embed
 import AtChat.FileName
 import AtChat.FileStatus
@@ -1008,7 +1009,7 @@ tree_AtChat_Content put value =
 
 
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -1082,8 +1083,14 @@ field_AtChat_Model put value i =
         22 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pictureCounter = x })) value.pictureCounter
 
-        _ ->
+        23 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uploadCounter = x })) value.uploadCounter
+
+        24 ->
+            ModelTree.maybe tree_AtChat_Call_CallId (ModelTree.Put (\x -> ModelTree.apply put { value | call = x })) value.call
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | lamderaId = x })) value.lamderaId
 
 
 tree_AtChat_PictureState put value =
@@ -1123,6 +1130,24 @@ choose_AtChat_PictureState put i =
 
         _ ->
             ModelTree.apply put AtChat.PictureFailed
+
+
+tree_AtChat_Call_CallId put value =
+    case value of
+        AtChat.Call.DmRoomId _ ->
+            ModelTree.variant "DmRoomId" 1 (args_AtChat_Call_CallId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.Call.GuildRoomId _ ->
+            ModelTree.variant "GuildRoomId" 1 (args_AtChat_Call_CallId put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Call_CallId put value i =
+    case value of
+        AtChat.Call.DmRoomId a0 ->
+            tree_AtChat_Id_Viewing_DmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Call.DmRoomId new))) a0
+
+        AtChat.Call.GuildRoomId a0 ->
+            tree_AtChat_Id_Viewing_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Call.GuildRoomId new))) a0
 
 
 tree_AtChat_Effect_Time_Posix put value =
@@ -1677,6 +1702,27 @@ args_AtChat_Id_Id put value i =
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.Id new))) a0
 
 
+tree_AtChat_Id_Viewing_ChannelId put value =
+    ModelTree.record [ "guildId", "channelId" ] (field_AtChat_Id_Viewing_ChannelId put value)
+
+
+field_AtChat_Id_Viewing_ChannelId put value i =
+    case i of
+        0 ->
+            tree_AtChat_Id_Id (ModelTree.Put (\x -> ModelTree.apply put { value | guildId = x })) value.guildId
+
+        _ ->
+            tree_AtChat_Id_Id (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
+
+
+tree_AtChat_Id_Viewing_DmId put value =
+    ModelTree.record [ "otherUserId" ] (field_AtChat_Id_Viewing_DmId put value)
+
+
+field_AtChat_Id_Viewing_DmId put value _ =
+    tree_AtChat_Id_Id (ModelTree.Put (\x -> ModelTree.apply put { value | otherUserId = x })) value.otherUserId
+
+
 tree_AtChat_Message_MessageContent tree_userId tree_channelId put value =
     ModelTree.record [ "content", "embeds", "attachedFiles" ] (field_AtChat_Message_MessageContent tree_userId tree_channelId put value)
 
@@ -2145,6 +2191,9 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.RemoveAttachmentButton _ ->
             ModelTree.variant "RemoveAttachmentButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
+        AtChat.Types.CallButton ->
+            ModelTree.variant "CallButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
 
 args_AtChat_Types_UiId put value i =
     case value of
@@ -2278,6 +2327,9 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.RemoveAttachmentButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.RemoveAttachmentButton new))) a0
 
+        AtChat.Types.CallButton ->
+            ModelTree.noChild i
+
 
 names_AtChat_Types_UiId =
     [ "EmailInput"
@@ -2304,6 +2356,7 @@ names_AtChat_Types_UiId =
     , "CancelE2eeButton"
     , "RequestE2eeButton"
     , "AttachButton"
+    , "CallButton"
     ]
 
 
@@ -2378,8 +2431,11 @@ choose_AtChat_Types_UiId put i =
         22 ->
             ModelTree.apply put AtChat.Types.RequestE2eeButton
 
-        _ ->
+        23 ->
             ModelTree.apply put AtChat.Types.AttachButton
+
+        _ ->
+            ModelTree.apply put AtChat.Types.CallButton
 
 
 tree_AtChat_Url_Protocol put value =
