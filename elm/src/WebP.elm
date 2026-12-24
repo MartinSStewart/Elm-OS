@@ -44,12 +44,9 @@ pixel x y image =
 
 {-| The picture's pixels as Image.Pixels has them: each 0xRRGGBBAA.
 -}
-toPixels : Image -> { width : Int, height : Int, pixels : Array Int }
+toPixels : Image -> Image.Pixels
 toPixels image =
-    { width = image.width
-    , height = image.height
-    , pixels = Array.map (\p -> modBy 16777216 p * 256 + p // 16777216) image.argb
-    }
+    Image.fromArray image.width image.height (Array.map (\p -> modBy 16777216 p * 256 + p // 16777216) image.argb)
 
 
 {-| A WebP file's picture, if it is a lossless one this can read.

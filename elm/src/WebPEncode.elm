@@ -23,13 +23,17 @@ down).
 encode : Image.Pixels -> Bytes
 encode picture =
     let
+        pixels : Array Int
+        pixels =
+            Image.toArray picture
+
         argb : Array Int
         argb =
-            Array.map (\p -> p // 256 + modBy 256 p * 16777216) picture.pixels
+            Array.map (\p -> p // 256 + modBy 256 p * 16777216) pixels
 
         opaque : Bool
         opaque =
-            List.all (\p -> modBy 256 p == 255) (Array.toList picture.pixels)
+            List.all (\p -> modBy 256 p == 255) (Array.toList pixels)
 
         tokens : List Token
         tokens =

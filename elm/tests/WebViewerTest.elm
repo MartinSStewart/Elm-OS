@@ -363,7 +363,7 @@ shownUrl model =
 
 picture : WebViewer.Picture
 picture =
-    { width = 1, height = 1, image = Image.fromPixels { width = 1, height = 1, pixels = Array.fromList [ 0xFF0000FF ] } }
+    { width = 1, height = 1, image = Image.fromPixels (Image.fromArray 1 1 (Array.fromList [ 0xFF0000FF ])) }
 
 
 nextToString : WebViewer.Next -> String

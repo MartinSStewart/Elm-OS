@@ -3016,7 +3016,7 @@ colorRow y planes =
 parts of the nearest, 3 of each of the two next to it, and 1 of the one across, in libwebp's
 order of rounding.
 -}
-colorPixels : Int -> FlatArray Int -> FlatArray Int -> FlatArray Int -> FlatArray Int -> FlatArray Int
+colorPixels : Int -> FlatArray Int -> FlatArray Int -> FlatArray Int -> FlatArray Int -> List Int
 colorPixels width luma nearest other alpha =
     let
         atEdge : Int -> Int -> List Int -> List Int
@@ -3041,7 +3041,6 @@ colorPixels width luma nearest other alpha =
             []
         )
         |> atEdge 0 0
-        |> FlatArray.fromList
 
 
 {-| The pixels between the `column`th sample of the colours and the one before it, and all those
@@ -3086,7 +3085,7 @@ colorPairs luma nearest other alpha column right otherRight done =
             )
 
 
-{-| The red, green, blue and alpha of the pixel at `x`, from its brightness and `colors` (u + 65536
+{-| Puts the pixel at `x` (0xRRGGBBAA) in front of `done`, from its brightness and `colors` (u + 65536
 v).
 -}
 addPixel : FlatArray Int -> FlatArray Int -> Int -> Int -> List Int -> List Int
@@ -3104,10 +3103,10 @@ addPixel luma alpha x colors done =
         v =
             Bitwise.and 255 (Bitwise.shiftRightBy 16 colors)
     in
-    clampPixel (Bitwise.shiftRightBy 6 (y + Bitwise.shiftRightBy 8 (26149 * v) - 14234))
-        :: clampPixel (Bitwise.shiftRightBy 6 (y - Bitwise.shiftRightBy 8 (6419 * u) - Bitwise.shiftRightBy 8 (13320 * v) + 8708))
-        :: clampPixel (Bitwise.shiftRightBy 6 (y + Bitwise.shiftRightBy 8 (33050 * u) - 17685))
-        :: (FlatArray.get x alpha |> Maybe.withDefault 255)
+    (clampPixel (Bitwise.shiftRightBy 6 (y + Bitwise.shiftRightBy 8 (26149 * v) - 14234)) * 16777216)
+        + (clampPixel (Bitwise.shiftRightBy 6 (y - Bitwise.shiftRightBy 8 (6419 * u) - Bitwise.shiftRightBy 8 (13320 * v) + 8708)) * 65536)
+        + (clampPixel (Bitwise.shiftRightBy 6 (y + Bitwise.shiftRightBy 8 (33050 * u) - 17685)) * 256)
+        + (FlatArray.get x alpha |> Maybe.withDefault 255)
         :: done
 
 

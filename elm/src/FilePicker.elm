@@ -28,6 +28,7 @@ import Color
 import Coord exposing (Coord)
 import Drawing
 import FilePicker.Types
+import Image
 import LargeData exposing (LargeData)
 import MediaViewer
 import MediaViewer.Videos
@@ -166,7 +167,7 @@ chosen file =
                     (\layers ->
                         { name = file.name
                         , mimeType = "image/webp"
-                        , bytes = LargeData.set (WebPEncode.encode { width = vectorPixels, height = vectorPixels, pixels = VectorEditor.Shape.pixels vectorPixels layers })
+                        , bytes = LargeData.set (WebPEncode.encode (Image.fromArray vectorPixels vectorPixels (VectorEditor.Shape.pixels vectorPixels layers)))
                         , imageSize = Just ( vectorPixels, vectorPixels )
                         }
                     )

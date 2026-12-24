@@ -61,6 +61,7 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
 import Drawing
+import FlatArray
 import Hex
 import Image exposing (Image)
 import Keyboard
@@ -1116,10 +1117,9 @@ canvasPixels model =
                 )
                 model.canvas.chunks
     in
-    { width = width
-    , height = chunksDown model.canvas * chunkSize
-    , pixels =
-        Array.initialize (width * chunksDown model.canvas * chunkSize)
+    Image.fromArray width
+        (chunksDown model.canvas * chunkSize)
+        (Array.initialize (width * chunksDown model.canvas * chunkSize)
             (\i ->
                 let
                     x =
@@ -1132,7 +1132,7 @@ canvasPixels model =
                     |> Maybe.andThen (Array.get (inChunk x y))
                     |> Maybe.withDefault 0
             )
-    }
+        )
 
 
 {-| Makes a saved picture, or one of elm/assets, the canvas, which can be undone.
@@ -1147,7 +1147,7 @@ openSaved windowSize name model =
             in
             -- A canvas the picture's own size, so that saving it again doesn't
             -- change its size.
-            openPicture windowSize (chunksFor pixels.width pixels.height) pixels.width pixels.height pixels.pixels model
+            openPicture windowSize (chunksFor pixels.width pixels.height) pixels.width pixels.height (Image.toArray pixels) model
 
         Nothing ->
             model
@@ -2176,8 +2176,11 @@ thumbnail box file =
     case WebP.decode (LargeData.get file) of
         Just picture ->
             let
-                { width, height, pixels } =
+                pixels =
                     WebP.toPixels picture
+
+                { width, height } =
+                    pixels
 
                 ( maxWidth, maxHeight ) =
                     Coord.toTuple box
@@ -2199,12 +2202,9 @@ thumbnail box file =
                     Image.fromPixels
                         { width = small.width
                         , height = small.height
-                        , pixels =
-                            Array.initialize (small.width * small.height)
-                                (\i ->
-                                    Array.get (i // small.width * step * width + modBy small.width i * step) pixels
-                                        |> Maybe.withDefault 0
-                                )
+                        , rows =
+                            FlatArray.initialize small.height
+                                (\y -> FlatArray.initialize small.width (\x -> Image.pixelAt pixels (x * step) (y * step)))
                         }
             in
             Ui.center { size = box }

@@ -3,13 +3,19 @@ module Image exposing
     , Image
     , Pixels
     , Rows
+    , Sums
     , addRow
     , chunkFromPixels
     , chunkPixels
     , chunkSize
+    , fromArray
     , fromPixels
+    , pixelAt
     , rows
     , shrink
+    , shrinkFactor
+    , shrunkBy
+    , toArray
     , toPixels
     , turn
     )
@@ -26,6 +32,7 @@ place. So drawing an image never sends anything that the texture has already.
 -}
 
 import Array exposing (Array)
+import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
@@ -41,14 +48,46 @@ type alias Image =
     }
 
 
-{-| A picture as its pixels, row by row, `width` to a row, each 0xRRGGBBAA (as
-Color.toInt): what Png and Jpeg decode, and `fromPixels` makes an Image of.
+{-| A picture as its pixels: a `FlatArray` for each row of them, top to bottom, each 0xRRGGBBAA (as
+Color.toInt). What Png, Jpeg and WebP decode, and `fromPixels` makes an Image of.
 -}
 type alias Pixels =
     { width : Int
     , height : Int
-    , pixels : Array Int
+    , rows : FlatArray (FlatArray Int)
     }
+
+
+{-| A picture from its pixels one after another, row by row, `width` to a row.
+-}
+fromArray : Int -> Int -> Array Int -> Pixels
+fromArray width height pixels =
+    { width = width
+    , height = height
+    , rows =
+        FlatArray.initialize height
+            (\y -> FlatArray.initialize width (\x -> Array.get (y * width + x) pixels |> Maybe.withDefault 0))
+    }
+
+
+{-| The pixels one after another, as `fromArray` takes them.
+-}
+toArray : Pixels -> Array Int
+toArray picture =
+    FlatArray.foldr (\row done -> FlatArray.foldr (::) done row) [] picture.rows
+        |> Array.fromList
+
+
+{-| The pixel at x, y; 0 outside the picture.
+-}
+pixelAt : Pixels -> Int -> Int -> Int
+pixelAt picture x y =
+    case FlatArray.get y picture.rows of
+        Just row ->
+            FlatArray.get x row |> Maybe.withDefault 0
+
+        Nothing ->
+            0
 
 
 type alias Chunk =
@@ -66,8 +105,13 @@ chunkSize =
 -}
 chunkFromPixels : Array Int -> Chunk
 chunkFromPixels pixels =
-    { hash = hash pixels
-    , pixels = Bytes.Encode.encode (Bytes.Encode.sequence (List.map (Bytes.Encode.unsignedInt32 Bytes.BE) (Array.toList pixels)))
+    chunkFromList (Array.toList pixels)
+
+
+chunkFromList : List Int -> Chunk
+chunkFromList pixels =
+    { hash = hash pixels 1 7 13
+    , pixels = Bytes.Encode.encode (Bytes.Encode.sequence (List.map (Bytes.Encode.unsignedInt32 Bytes.BE) pixels))
     }
 
 
@@ -96,26 +140,21 @@ colliding by chance is so unlikely that the same hash is taken to mean the same 
 Plain arithmetic whose every step stays below 2^53, so JavaScript and eco's native code
 agree (Bitwise is 32-bit in one and 64-bit in the other).
 -}
-hash : Array Int -> ( Int, Int )
-hash pixels =
-    let
-        ( ( a, b ), c ) =
-            Array.foldl
-                (\pixel ( ( first, second ), third ) ->
-                    ( ( modBy 67108859 (first * 16777619 + pixel)
-                      , modBy 67108837 (second * 31415821 + pixel)
-                      )
-                    , modBy 67108819 (third * 22695477 + pixel)
-                    )
-                )
-                ( ( 1, 7 ), 13 )
-                pixels
-    in
-    ( a * 67108864 + b, c )
+hash : List Int -> Int -> Int -> Int -> ( Int, Int )
+hash pixels first second third =
+    case pixels of
+        pixel :: rest ->
+            hash rest
+                (modBy 67108859 (first * 16777619 + pixel))
+                (modBy 67108837 (second * 31415821 + pixel))
+                (modBy 67108819 (third * 22695477 + pixel))
+
+        [] ->
+            ( first * 67108864 + second, third )
 
 
-{-| An image from pixels row by row, each 0xRRGGBBAA, `width` to a row. The chunks at the
-right and bottom edges are filled out with transparent pixels.
+{-| An image from a picture's pixels. The chunks at the right and bottom edges are filled out with
+transparent pixels.
 -}
 fromPixels : Pixels -> Image
 fromPixels picture =
@@ -126,29 +165,40 @@ fromPixels picture =
         down =
             (picture.height + chunkSize - 1) // chunkSize
 
-        pixelAt x y =
-            if x < picture.width && y < picture.height then
-                Array.get (y * picture.width + x) picture.pixels |> Maybe.withDefault 0
+        -- A chunk's rows of pixels, from the `y`th up to its `top`, before `done`.
+        chunkRows : Int -> Int -> Int -> List Int -> List Int
+        chunkRows left top y done =
+            if y < top then
+                done
 
             else
-                0
-
-        chunkAt index =
-            let
-                left =
-                    modBy across index * chunkSize
-
-                top =
-                    index // across * chunkSize
-            in
-            chunkFromPixels
-                (Array.initialize (chunkSize * chunkSize)
-                    (\i -> pixelAt (left + modBy chunkSize i) (top + i // chunkSize))
-                )
+                chunkRows left
+                    top
+                    (y - 1)
+                    (rowPart (FlatArray.get y picture.rows |> Maybe.withDefault FlatArray.empty) left (left + chunkSize - 1) done)
     in
     { across = across
-    , chunks = Array.initialize (across * down) chunkAt
+    , chunks =
+        Array.initialize (across * down)
+            (\index ->
+                let
+                    top =
+                        index // across * chunkSize
+                in
+                chunkFromList (chunkRows (modBy across index * chunkSize) top (top + chunkSize - 1) [])
+            )
     }
+
+
+{-| The pixels of a row from `first` to `x`, before `done`; 0 past its end.
+-}
+rowPart : FlatArray Int -> Int -> Int -> List Int -> List Int
+rowPart row first x done =
+    if x < first then
+        done
+
+    else
+        rowPart row first (x - 1) ((FlatArray.get x row |> Maybe.withDefault 0) :: done)
 
 
 {-| A decoded picture's rows on their way to `Pixels`, shrunk as they come so the
@@ -160,10 +210,20 @@ type alias Rows =
     { factor : Int
     , width : Int
     , height : Int
-    , sums : FlatArray Int
+    , sums : List Sums
     , inGroup : Int
     , seen : Int
     , rows : List (FlatArray Int)
+    }
+
+
+{-| The pixels added up so far for one of the shrunk picture's, two numbers in each Int: red times
+2^26 plus green, and blue times 2^26 plus alpha. (By arithmetic, as Bitwise is 32-bit in
+JavaScript. The sums stay below 2^26 up to a factor of 512.)
+-}
+type alias Sums =
+    { redGreen : Int
+    , blueAlpha : Int
     }
 
 
@@ -171,96 +231,120 @@ type alias Rows =
 -}
 rows : Int -> Int -> Int -> Rows
 rows limit width height =
-    let
-        factor =
-            max 1 ((max width height + limit - 1) // limit)
-    in
+    shrunkBy (shrinkFactor limit width height) width height
+
+
+{-| How many pixels across and down become one, for a picture to be at most `limit` across and down.
+-}
+shrinkFactor : Int -> Int -> Int -> Int
+shrinkFactor limit width height =
+    max 1 ((max width height + limit - 1) // limit)
+
+
+{-| Ready for the rows of a `width` x `height` picture, to be shrunk by this factor.
+-}
+shrunkBy : Int -> Int -> Int -> Rows
+shrunkBy factor width height =
     { factor = factor
     , width = width // factor
     , height = height // factor
-    , sums = FlatArray.empty
+    , sums = []
     , inGroup = 0
     , seen = 0
     , rows = []
     }
 
 
-{-| The next row, top to bottom: 4 numbers a pixel, red, green, blue and alpha, each 0
-to 255.
+{-| The next row, top to bottom: its pixels from left to right, each 0xRRGGBBAA.
 -}
-addRow : FlatArray Int -> Rows -> Rows
+addRow : List Int -> Rows -> Rows
 addRow row shrinking =
     let
         factor =
             shrinking.factor
     in
     if factor == 1 then
-        { shrinking | rows = row :: shrinking.rows, seen = shrinking.seen + 1 }
+        { shrinking | rows = FlatArray.fromList row :: shrinking.rows, seen = shrinking.seen + 1 }
 
     else if shrinking.seen >= shrinking.height * factor then
         shrinking
 
     else
         let
+            -- The last pixel first.
             sums =
-                FlatArray.initialize (shrinking.width * 4)
-                    (\i ->
-                        (FlatArray.get i shrinking.sums |> Maybe.withDefault 0)
-                            + sumAcross row ((i // 4) * factor * 4 + modBy 4 i) factor 0
-                    )
+                addSums factor factor shrinking.width row 0 0 shrinking.sums []
         in
         if shrinking.inGroup + 1 == factor then
             { shrinking
-                | rows = FlatArray.map (\sum -> sum // (factor * factor)) sums :: shrinking.rows
-                , sums = FlatArray.empty
+                | rows = FlatArray.fromList (averages (factor * factor) sums []) :: shrinking.rows
+                , sums = []
                 , inGroup = 0
                 , seen = shrinking.seen + 1
             }
 
         else
-            { shrinking | sums = sums, inGroup = shrinking.inGroup + 1, seen = shrinking.seen + 1 }
+            { shrinking | sums = List.reverse sums, inGroup = shrinking.inGroup + 1, seen = shrinking.seen + 1 }
 
 
-{-| `count` of a row's numbers, every 4th from `at`, added up.
+{-| `sums` with a row's pixels added, `factor` of them to each of the `left` still to do: `count` more
+to the one being added up, in `redGreen` and `blueAlpha`. A group's first row has no sums before it.
 -}
-sumAcross : FlatArray Int -> Int -> Int -> Int -> Int
-sumAcross row at count sum =
-    if count <= 0 then
-        sum
+addSums : Int -> Int -> Int -> List Int -> Int -> Int -> List Sums -> List Sums -> List Sums
+addSums factor count left row redGreen blueAlpha sums done =
+    if left <= 0 then
+        done
+
+    else if count <= 0 then
+        case sums of
+            sum :: rest ->
+                addSums factor factor (left - 1) row 0 0 rest ({ redGreen = redGreen + sum.redGreen, blueAlpha = blueAlpha + sum.blueAlpha } :: done)
+
+            [] ->
+                addSums factor factor (left - 1) row 0 0 [] ({ redGreen = redGreen, blueAlpha = blueAlpha } :: done)
 
     else
-        sumAcross row (at + 4) (count - 1) (sum + (FlatArray.get at row |> Maybe.withDefault 0))
+        case row of
+            pixel :: rest ->
+                addSums factor
+                    (count - 1)
+                    left
+                    rest
+                    (redGreen + Bitwise.shiftRightZfBy 24 pixel * 67108864 + Bitwise.and 255 (Bitwise.shiftRightZfBy 16 pixel))
+                    (blueAlpha + Bitwise.and 255 (Bitwise.shiftRightZfBy 8 pixel) * 67108864 + Bitwise.and 255 pixel)
+                    sums
+                    done
+
+            [] ->
+                addSums factor 0 left [] redGreen blueAlpha sums done
+
+
+{-| The pixels whose sums (of `count` pixels each) these are, turned around, before `done`.
+-}
+averages : Int -> List Sums -> List Int -> List Int
+averages count sums done =
+    case sums of
+        { redGreen, blueAlpha } :: rest ->
+            averages count
+                rest
+                ((redGreen // 67108864 // count * 16777216)
+                    + (modBy 67108864 redGreen // count * 65536)
+                    + (blueAlpha // 67108864 // count * 256)
+                    + (modBy 67108864 blueAlpha // count)
+                    :: done
+                )
+
+        [] ->
+            done
 
 
 {-| The picture, once every row is in.
 -}
 toPixels : Rows -> Pixels
 toPixels shrinking =
-    let
-        all =
-            FlatArray.fromList (List.reverse shrinking.rows)
-
-        width =
-            shrinking.width
-
-        pixel i =
-            case FlatArray.get (i // width) all of
-                Just row ->
-                    let
-                        at =
-                            modBy width i * 4
-
-                        channel c =
-                            FlatArray.get (at + c) row |> Maybe.withDefault 0
-                    in
-                    channel 0 * 16777216 + channel 1 * 65536 + channel 2 * 256 + channel 3
-
-                Nothing ->
-                    0
-    in
-    { width = width
+    { width = shrinking.width
     , height = shrinking.height
-    , pixels = Array.initialize (width * shrinking.height) pixel
+    , rows = FlatArray.fromList (List.reverse shrinking.rows)
     }
 
 
@@ -268,36 +352,13 @@ toPixels shrinking =
 -}
 shrink : Int -> Pixels -> Pixels
 shrink limit picture =
-    let
-        rowAt : Int -> FlatArray Int
-        rowAt y =
-            FlatArray.initialize (picture.width * 4)
-                (\i ->
-                    let
-                        pixel : Int
-                        pixel =
-                            Array.get (y * picture.width + i // 4) picture.pixels |> Maybe.withDefault 0
-                    in
-                    case modBy 4 i of
-                        0 ->
-                            pixel // 16777216
-
-                        1 ->
-                            modBy 256 (pixel // 65536)
-
-                        2 ->
-                            modBy 256 (pixel // 256)
-
-                        _ ->
-                            modBy 256 pixel
-                )
-    in
     if max picture.width picture.height <= limit then
         picture
 
     else
-        List.range 0 (picture.height - 1)
-            |> List.foldl (\y shrinking -> addRow (rowAt y) shrinking) (rows limit picture.width picture.height)
+        FlatArray.foldl (\row shrinking -> addRow (FlatArray.toList row) shrinking)
+            (rows limit picture.width picture.height)
+            picture.rows
             |> toPixels
 
 
@@ -314,20 +375,12 @@ turn orientation picture =
         lastY =
             picture.height - 1
 
-        -- `from` is where in the file the pixel at x, y of the upright picture is.
-        rearranged : Int -> Int -> (Int -> Int -> ( Int, Int )) -> Pixels
-        rearranged width height from =
+        -- `pixel` gives the upright picture's pixel at x, y.
+        rearranged : Int -> Int -> (Int -> Int -> Int) -> Pixels
+        rearranged width height pixel =
             { width = width
             , height = height
-            , pixels =
-                Array.initialize (width * height)
-                    (\i ->
-                        let
-                            ( x, y ) =
-                                from (modBy width i) (i // width)
-                        in
-                        Array.get (y * picture.width + x) picture.pixels |> Maybe.withDefault 0
-                    )
+            , rows = FlatArray.initialize height (\y -> FlatArray.initialize width (\x -> pixel x y))
             }
     in
     case orientation of
@@ -335,22 +388,22 @@ turn orientation picture =
             picture
 
         PictureInfo.TopRight ->
-            rearranged picture.width picture.height (\x y -> ( lastX - x, y ))
+            rearranged picture.width picture.height (\x y -> pixelAt picture (lastX - x) y)
 
         PictureInfo.BottomRight ->
-            rearranged picture.width picture.height (\x y -> ( lastX - x, lastY - y ))
+            rearranged picture.width picture.height (\x y -> pixelAt picture (lastX - x) (lastY - y))
 
         PictureInfo.BottomLeft ->
-            rearranged picture.width picture.height (\x y -> ( x, lastY - y ))
+            rearranged picture.width picture.height (\x y -> pixelAt picture x (lastY - y))
 
         PictureInfo.LeftTop ->
-            rearranged picture.height picture.width (\x y -> ( y, x ))
+            rearranged picture.height picture.width (\x y -> pixelAt picture y x)
 
         PictureInfo.RightTop ->
-            rearranged picture.height picture.width (\x y -> ( y, lastY - x ))
+            rearranged picture.height picture.width (\x y -> pixelAt picture y (lastY - x))
 
         PictureInfo.RightBottom ->
-            rearranged picture.height picture.width (\x y -> ( lastX - y, lastY - x ))
+            rearranged picture.height picture.width (\x y -> pixelAt picture (lastX - y) (lastY - x))
 
         PictureInfo.LeftBottom ->
-            rearranged picture.height picture.width (\x y -> ( lastX - y, x ))
+            rearranged picture.height picture.width (\x y -> pixelAt picture (lastX - y) x)
