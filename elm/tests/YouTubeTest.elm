@@ -18,6 +18,7 @@ import UiId
 import YouTube
 import YouTube.Api
 import YouTube.Player
+import YouTube.Subtitles
 import YouTube.Types
 
 
@@ -200,6 +201,45 @@ suite =
                 run 200 (\_ _ -> Just ( 403, noBytes )) playing
                     |> .asked
                     |> Expect.equal [ "player" ]
+            )
+        , Test.test "subtitles are asked for by the video's id"
+            (\_ ->
+                (YouTube.Subtitles.request "aqz-KE-bpKQ").body
+                    |> Maybe.andThen (\body -> Bytes.Decode.decode (Bytes.Decode.string (Bytes.width body)) body)
+                    |> Maybe.andThen (\body -> Json.Decode.decodeString (Json.Decode.field "params" Json.Decode.string) body |> Result.toMaybe)
+                    |> Expect.equal (Just "qgkPCgthcXotS0UtYnBLURgB")
+            )
+        , Test.test "subtitles last until the next one, or as long as it takes to say them, and chapters' names aren't any"
+            (\_ ->
+                Json.Decode.decodeString YouTube.Subtitles.decode subtitlesAnswer
+                    |> Expect.equal
+                        (Ok
+                            [ { from = 195192, until = 197752, text = "[music]" }
+                            , { from = 239000, until = 240500, text = "Hello there." }
+                            , { from = 240500, until = 243140, text = "Goodbye." }
+                            ]
+                        )
+            )
+        , Test.test "a video without subtitles has none"
+            (\_ -> Json.Decode.decodeString YouTube.Subtitles.decode """{"trackingParams":"a"}""" |> Expect.equal (Ok []))
+        , Test.test "a long paragraph is shown in parts, one after another"
+            (\_ ->
+                let
+                    text : String
+                    text =
+                        List.repeat 40 "word" |> String.join " "
+
+                    subtitles : List YouTube.Subtitles.Subtitle
+                    subtitles =
+                        Json.Decode.decodeString YouTube.Subtitles.decode (String.replace "Hello there." text subtitlesAnswer)
+                            |> Result.withDefault []
+                            |> List.filter (\subtitle -> subtitle.from >= 239000 && subtitle.until <= 240500)
+                in
+                ( List.map .text subtitles |> String.join " "
+                , List.map (\subtitle -> String.length subtitle.text < 90) subtitles
+                , ( List.drop 1 subtitles |> List.map .from, List.map .until subtitles )
+                )
+                    |> Expect.equal ( text, [ True, True, True ], ( [ 239527, 240055 ], [ 239527, 240055, 240500 ] ) )
             )
         , Test.test "a video that fills the window has its controls while the mouse moves"
             (\_ ->
@@ -394,6 +434,18 @@ playerAnswer =
 {"mimeType":"audio/mp4; codecs=\\"mp4a.40.2\\"","url":"sound","indexRange":{"start":"700","end":"844"}}]}}"""
         |> Bytes.Encode.string
         |> Bytes.Encode.encode
+
+
+subtitlesAnswer : String
+subtitlesAnswer =
+    """{"content":{"engagementPanelSectionListRenderer":{"content":{"sectionListRenderer":{"contents":[
+{"itemSectionRenderer":{"contents":[
+{"macroMarkersPanelItemViewModel":{"item":{"timelineChapterViewModel":{"title":"Chapter 1"}},"onTap":{"innertubeCommand":{"watchEndpoint":{"startTimeSeconds":0}}}}},
+{"macroMarkersPanelItemViewModel":{"item":{"timelineItemViewModel":{"contentItems":[{"transcriptSegmentViewModel":{"simpleText":"[music]"}}]}},"onTap":{"innertubeCommand":{"watchEndpoint":{"startTimeSeconds":195.192}}}}}]}},
+{"itemSectionRenderer":{"contents":[
+{"macroMarkersPanelItemViewModel":{"item":{"timelineItemViewModel":{"contentItems":[{"transcriptSegmentViewModel":{"simpleText":"Hello there."}}]}},"onTap":{"innertubeCommand":{"watchEndpoint":{"startTimeSeconds":239}}}}},
+{"macroMarkersPanelItemViewModel":{"item":{"timelineItemViewModel":{"contentItems":[{"transcriptSegmentViewModel":{"simpleText":"Goodbye."}}]}},"onTap":{"innertubeCommand":{"watchEndpoint":{"startTimeSeconds":240.5}}}}}]}}
+]}}}}}"""
 
 
 searchAnswer : String

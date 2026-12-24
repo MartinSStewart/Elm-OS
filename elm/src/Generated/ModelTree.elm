@@ -94,6 +94,7 @@ import Wikipedia.Types
 import Workers
 import WorldMap
 import WorldMap.Types
+import YouTube
 import YouTube.Api
 import YouTube.Types
 
@@ -16925,7 +16926,7 @@ choose_WorldMap_Types_UiId put i =
 
 
 tree_YouTube_Model put value =
-    ModelTree.record [ "visit", "back", "forward", "player", "subscriptions", "feeds", "feedRequests", "history", "quality", "fillsWindow", "pictures", "counter" ] (field_YouTube_Model put value)
+    ModelTree.record [ "visit", "back", "forward", "player", "subscriptions", "feeds", "feedRequests", "history", "quality", "fillsWindow", "showsSubtitles", "subtitles", "pictures", "counter" ] (field_YouTube_Model put value)
 
 
 field_YouTube_Model put value i =
@@ -16961,6 +16962,12 @@ field_YouTube_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fillsWindow = x })) value.fillsWindow
 
         10 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showsSubtitles = x })) value.showsSubtitles
+
+        11 ->
+            tree_YouTube_Subtitles (ModelTree.Put (\x -> ModelTree.apply put { value | subtitles = x })) value.subtitles
+
+        12 ->
             ModelTree.seqDict ModelTree.string tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         _ ->
@@ -16978,6 +16985,45 @@ field_YouTube_PictureEntry put value i =
 
         _ ->
             ModelTree.opaqueTree "YouTube.PictureState" (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_YouTube_Subtitles put value =
+    case value of
+        YouTube.NotAsked ->
+            ModelTree.variant "NotAsked" 0 (args_YouTube_Subtitles put value) names_YouTube_Subtitles (choose_YouTube_Subtitles put)
+
+        YouTube.WaitingForSubtitles _ ->
+            ModelTree.variant "WaitingForSubtitles" 1 (args_YouTube_Subtitles put value) names_YouTube_Subtitles (choose_YouTube_Subtitles put)
+
+        YouTube.GotSubtitles _ ->
+            ModelTree.variant "GotSubtitles" 1 (args_YouTube_Subtitles put value) names_YouTube_Subtitles (choose_YouTube_Subtitles put)
+
+        YouTube.SubtitlesFailed _ ->
+            ModelTree.variant "SubtitlesFailed" 1 (args_YouTube_Subtitles put value) names_YouTube_Subtitles (choose_YouTube_Subtitles put)
+
+
+args_YouTube_Subtitles put value i =
+    case value of
+        YouTube.NotAsked ->
+            ModelTree.noChild i
+
+        YouTube.WaitingForSubtitles a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.WaitingForSubtitles new))) a0
+
+        YouTube.GotSubtitles a0 ->
+            ModelTree.list tree_YouTube_Subtitles_Subtitle (ModelTree.Put (\new -> ModelTree.apply put (YouTube.GotSubtitles new))) a0
+
+        YouTube.SubtitlesFailed a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.SubtitlesFailed new))) a0
+
+
+names_YouTube_Subtitles =
+    [ "NotAsked"
+    ]
+
+
+choose_YouTube_Subtitles put _ =
+    ModelTree.apply put YouTube.NotAsked
 
 
 tree_YouTube_Visit put value =
@@ -17101,6 +17147,22 @@ field_YouTube_Api_Video put value i =
             tree_YouTube_Api_Age (ModelTree.Put (\x -> ModelTree.apply put { value | age = x })) value.age
 
 
+tree_YouTube_Subtitles_Subtitle put value =
+    ModelTree.record [ "from", "until", "text" ] (field_YouTube_Subtitles_Subtitle put value)
+
+
+field_YouTube_Subtitles_Subtitle put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | until = x })) value.until
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+
 tree_YouTube_Types_UiId put value =
     case value of
         YouTube.Types.SearchInput ->
@@ -17159,6 +17221,9 @@ tree_YouTube_Types_UiId put value =
 
         YouTube.Types.WideButton ->
             ModelTree.variant "WideButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
+
+        YouTube.Types.SubtitlesButton ->
+            ModelTree.variant "SubtitlesButton" 0 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
 
         YouTube.Types.QualityButton _ ->
             ModelTree.variant "QualityButton" 1 (args_YouTube_Types_UiId put value) names_YouTube_Types_UiId (choose_YouTube_Types_UiId put)
@@ -17229,6 +17294,9 @@ args_YouTube_Types_UiId put value i =
         YouTube.Types.WideButton ->
             ModelTree.noChild i
 
+        YouTube.Types.SubtitlesButton ->
+            ModelTree.noChild i
+
         YouTube.Types.QualityButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.QualityButton new))) a0
 
@@ -17255,6 +17323,7 @@ names_YouTube_Types_UiId =
     , "PlayButton"
     , "SeekBar"
     , "WideButton"
+    , "SubtitlesButton"
     , "TryAgainButton"
     , "TextLink"
     ]
@@ -17308,6 +17377,9 @@ choose_YouTube_Types_UiId put i =
             ModelTree.apply put YouTube.Types.WideButton
 
         15 ->
+            ModelTree.apply put YouTube.Types.SubtitlesButton
+
+        16 ->
             ModelTree.apply put YouTube.Types.TryAgainButton
 
         _ ->

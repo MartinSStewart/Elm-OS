@@ -17,6 +17,7 @@ module YouTube.Api exposing
     , feedRequest
     , moreOfChannelRequest
     , moreResultsRequest
+    , pageRequest
     , parseFeed
     , partRequest
     , relatedRequest
@@ -184,21 +185,28 @@ ask client endpoint fields =
     }
 
 
+{-| Asks one of the website's endpoints.
+-}
+pageRequest : String -> List ( String, Json.Encode.Value ) -> Request
+pageRequest =
+    ask pagesClient
+
+
 searchRequest : String -> Request
 searchRequest query =
-    ask pagesClient "search" [ ( "query", Json.Encode.string query ) ]
+    pageRequest "search" [ ( "query", Json.Encode.string query ) ]
 
 
 moreResultsRequest : String -> Request
 moreResultsRequest more =
-    ask pagesClient "search" [ ( "continuation", Json.Encode.string more ) ]
+    pageRequest "search" [ ( "continuation", Json.Encode.string more ) ]
 
 
 {-| A channel's newest videos.
 -}
 channelRequest : String -> Request
 channelRequest id =
-    ask pagesClient
+    pageRequest
         "browse"
         [ ( "browseId", Json.Encode.string id )
 
@@ -209,14 +217,14 @@ channelRequest id =
 
 moreOfChannelRequest : String -> Request
 moreOfChannelRequest more =
-    ask pagesClient "browse" [ ( "continuation", Json.Encode.string more ) ]
+    pageRequest "browse" [ ( "continuation", Json.Encode.string more ) ]
 
 
 {-| The videos YouTube puts beside a video.
 -}
 relatedRequest : String -> Request
 relatedRequest id =
-    ask pagesClient "next" [ ( "videoId", Json.Encode.string id ) ]
+    pageRequest "next" [ ( "videoId", Json.Encode.string id ) ]
 
 
 videoRequest : String -> Request

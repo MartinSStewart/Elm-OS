@@ -30,6 +30,7 @@ type UiId
     | PlayButton
     | SeekBar
     | WideButton
+    | SubtitlesButton
     | QualityButton Int
     | TryAgainButton
       -- A link in a text: which one is found from where the mouse is (Ui.linkAt).

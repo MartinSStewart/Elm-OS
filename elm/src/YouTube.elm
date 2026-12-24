@@ -6,6 +6,7 @@ module YouTube exposing
     , PictureEntry
     , PictureState
     , RequestId(..)
+    , Subtitles(..)
     , Visit
     , Waiting
     , Watched
@@ -66,6 +67,7 @@ import VideoFile exposing (VideoFile)
 import WebViewer.Picture
 import YouTube.Api
 import YouTube.Player
+import YouTube.Subtitles
 import YouTube.Types
 
 
@@ -90,6 +92,9 @@ type alias Model =
       quality : Int
     , -- The video takes the whole window.
       fillsWindow : Bool
+    , showsSubtitles : Bool
+    , -- Those of the player's video.
+      subtitles : Subtitles
     , -- The videos' pictures, by the videos' ids.
       pictures : SeqDict String PictureEntry
     , -- Counts the pages, requests and pictures, which tells them apart.
@@ -126,6 +131,16 @@ type Waiting
     | WaitingForMore Int
 
 
+type Subtitles
+    = -- They are only asked for once they are to be shown.
+      NotAsked
+      -- By the number of the request.
+    | WaitingForSubtitles Int
+      -- None if the video has none.
+    | GotSubtitles (List YouTube.Subtitles.Subtitle)
+    | SubtitlesFailed String
+
+
 {-| A video and where it was left, in milliseconds from its start (0 if it was watched to the end).
 -}
 type alias Watched =
@@ -147,6 +162,7 @@ type RequestId
     | FeedRequest Int
     | PictureRequest Int
     | PlayerRequest Int
+    | SubtitlesRequest Int
 
 
 {-| What Main does for the app: ask a server for something, or decode a picture in a worker.
@@ -173,6 +189,8 @@ init =
     , history = []
     , quality = 720
     , fillsWindow = False
+    , showsSubtitles = False
+    , subtitles = NotAsked
     , pictures = SeqDict.empty
     , counter = 1
     }
@@ -226,6 +244,9 @@ requestIdToString requestId =
         PlayerRequest number ->
             "player_" ++ String.fromInt number
 
+        SubtitlesRequest number ->
+            "subtitles_" ++ String.fromInt number
+
 
 stringToRequestId : List String -> Maybe RequestId
 stringToRequestId parts =
@@ -241,6 +262,9 @@ stringToRequestId parts =
 
         [ "player", number ] ->
             String.toInt number |> Maybe.map PlayerRequest
+
+        [ "subtitles", number ] ->
+            String.toInt number |> Maybe.map SubtitlesRequest
 
         _ ->
             Nothing
@@ -375,6 +399,9 @@ click event id model =
         YouTube.Types.WideButton ->
             ( { model | fillsWindow = not model.fillsWindow }, [] )
 
+        YouTube.Types.SubtitlesButton ->
+            fetchSubtitles { model | showsSubtitles = not model.showsSubtitles }
+
         YouTube.Types.QualityButton lines ->
             changePlayer (YouTube.Player.setQuality event.time lines) event.time { model | quality = lines }
 
@@ -468,6 +495,12 @@ onKey event press model =
 
             Keyboard.Character "f" ->
                 button YouTube.Types.WideButton
+
+            Keyboard.Character "s" ->
+                button YouTube.Types.SubtitlesButton
+
+            Keyboard.Character "c" ->
+                button YouTube.Types.SubtitlesButton
 
             Keyboard.ArrowLeft ->
                 skip -5
@@ -670,6 +703,7 @@ goTo now changed =
                     show
                         { model
                             | player = Just (YouTube.Player.start { id = video.id, quality = model.quality, position = position })
+                            , subtitles = NotAsked
                             , history =
                                 { video = video, position = position }
                                     :: List.filter (\watched -> watched.video.id /= video.id) model.history
@@ -678,8 +712,11 @@ goTo now changed =
 
                 ( playing, playerEffects ) =
                     changePlayer identity now shown
+
+                ( withSubtitles, subtitleEffects ) =
+                    fetchSubtitles playing
             in
-            ( playing, playerEffects ++ effects )
+            ( withSubtitles, playerEffects ++ subtitleEffects ++ effects )
 
         SubscriptionsPage ->
             show { model | player = Nothing }
@@ -860,6 +897,36 @@ changePlayer change now model =
             ( model, [] )
 
 
+{-| Asks for the video's subtitles if they are to be shown and aren't there. Showing them again tries again after a failure.
+-}
+fetchSubtitles : Model -> ( Model, List Effect )
+fetchSubtitles model =
+    let
+        ask : YouTube.Player.Player -> ( Model, List Effect )
+        ask player =
+            ( { model | subtitles = WaitingForSubtitles model.counter, counter = model.counter + 1 }
+            , [ Fetch (SubtitlesRequest model.counter) (YouTube.Subtitles.request (YouTube.Player.videoId player)) ]
+            )
+    in
+    case ( model.showsSubtitles, model.player ) of
+        ( True, Just player ) ->
+            case model.subtitles of
+                NotAsked ->
+                    ask player
+
+                SubtitlesFailed _ ->
+                    ask player
+
+                WaitingForSubtitles _ ->
+                    ( model, [] )
+
+                GotSubtitles _ ->
+                    ( model, [] )
+
+        _ ->
+            ( model, [] )
+
+
 {-| A frame, while the window is open.
 -}
 onFrame : Time.Posix -> Model -> ( Model, List Effect )
@@ -983,6 +1050,23 @@ gotHttpRequest now requestId result model =
             , effects
             )
 
+        SubtitlesRequest number ->
+            ( if model.subtitles == WaitingForSubtitles number then
+                { model
+                    | subtitles =
+                        case decodeAnswer YouTube.Subtitles.decode result of
+                            Ok subtitles ->
+                                GotSubtitles subtitles
+
+                            Err error ->
+                                SubtitlesFailed error
+                }
+
+              else
+                model
+            , []
+            )
+
 
 okBody : Result Effect.HttpError Effect.HttpResponse -> Result Effect.HttpError (LargeData Bytes)
 okBody result =
@@ -996,6 +1080,19 @@ okBody result =
 
         Err error ->
             Err error
+
+
+decodeAnswer : Json.Decode.Decoder a -> Result Effect.HttpError Effect.HttpResponse -> Result String a
+decodeAnswer decoder result =
+    okBody result
+        |> Result.mapError YouTube.Api.errorText
+        |> Result.andThen
+            (\body ->
+                Effect.bodyToString body
+                    |> Maybe.withDefault ""
+                    |> Json.Decode.decodeString decoder
+                    |> Result.mapError (\_ -> "YouTube's answer wasn't understood.")
+            )
 
 
 updateVisits : (Visit -> Visit) -> Model -> Model
@@ -1020,15 +1117,7 @@ gotList number result visit =
 
         answer : Result String ( Maybe YouTube.Api.Channel, YouTube.Api.Page )
         answer =
-            okBody result
-                |> Result.mapError YouTube.Api.errorText
-                |> Result.andThen
-                    (\body ->
-                        Effect.bodyToString body
-                            |> Maybe.withDefault ""
-                            |> Json.Decode.decodeString decoder
-                            |> Result.mapError (\_ -> "YouTube's answer wasn't understood.")
-                    )
+            decodeAnswer decoder result
 
         finish : (List YouTube.Api.Item -> List YouTube.Api.Item) -> Visit
         finish combine =
@@ -1127,6 +1216,9 @@ gotPicture requestId result model =
             model
 
         PlayerRequest _ ->
+            model
+
+        SubtitlesRequest _ ->
             model
 
 
@@ -1293,13 +1385,13 @@ filledView size time mouseStill model player =
                 (controlsView (Coord.xRaw size - 2 * windowPadding) time model player)
     in
     Ui.inFrontClipped size
-        (( Coord.origin, screenView size time player )
-            :: (if mouseStill |> Quantity.lessThan controlsShownFor then
-                    [ ( Coord.xy 0 (Coord.yRaw size - Coord.yRaw (Ui.size controls)), controls ) ]
+        (if mouseStill |> Quantity.lessThan controlsShownFor then
+            [ ( Coord.origin, screenView size (Coord.yRaw (Ui.size controls)) time model player )
+            , ( Coord.xy 0 (Coord.yRaw size - Coord.yRaw (Ui.size controls)), controls )
+            ]
 
-                else
-                    []
-               )
+         else
+            [ ( Coord.origin, screenView size 0 time model player ) ]
         )
 
 
@@ -1732,7 +1824,7 @@ watchView size time model video player =
     if isWide then
         Ui.row
             gap
-            [ Ui.column gap [ screenView screen time player, controls width, described under [] ]
+            [ Ui.column gap [ screenView screen 0 time model player, controls width, described under [] ]
             , Ui.viewport2
                 (UiId.YouTube YouTube.Types.RelatedViewport)
                 (Ui.el2 { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill } (Ui.fixed2 (related (Coord.xRaw pictureSize))))
@@ -1740,7 +1832,7 @@ watchView size time model video player =
             ]
 
     else
-        Ui.column gap [ screenView screen time player, controls width, described under [ Ui.fixed2 (related (width - scrolledPadding)) ] ]
+        Ui.column gap [ screenView screen 0 time model player, controls width, described under [ Ui.fixed2 (related (width - scrolledPadding)) ] ]
 
 
 {-| The video's title, channel and description.
@@ -1775,10 +1867,11 @@ aboutView time model video player =
         ]
 
 
-{-| The video's picture in the middle of a black box this big, and what it waits for, if it does.
+{-| The video's picture in the middle of a black box this big, and what it waits for, if it does. The lowest `covered` pixels are
+behind something.
 -}
-screenView : Coord Units.UiPixels -> Maybe Time.Posix -> YouTube.Player.Player -> Ui.Element UiId
-screenView size time player =
+screenView : Coord Units.UiPixels -> Int -> Maybe Time.Posix -> Model -> YouTube.Player.Player -> Ui.Element UiId
+screenView size covered time model player =
     let
         black : List (Sprite.Triangle Units.UiPixels)
         black =
@@ -1853,8 +1946,68 @@ screenView size time player =
             }
             (Ui.triangles { size = size, triangles = black ++ picture })
          )
-            :: notes
+            :: subtitlesView (Coord.minus (Coord.xy 0 covered) size) time model player
+            ++ notes
         )
+
+
+{-| What is said now, at the bottom of the picture.
+-}
+subtitlesView : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> YouTube.Player.Player -> List ( Coord Units.UiPixels, Ui.Element UiId )
+subtitlesView size time model player =
+    let
+        fontSize : Sprite.FontSize
+        fontSize =
+            if Coord.xRaw size >= 900 then
+                Sprite.Big
+
+            else
+                Sprite.Small
+
+        width : Int
+        width =
+            min 1000 (Coord.xRaw size * 9 // 10)
+
+        line : List Sprite.Segment -> Ui.Element UiId
+        line segments =
+            Ui.centerX (Units.ui width)
+                (Ui.el { pad = Ui.padXY 8 0, style = Ui.FillOnly Color.black } (Ui.customText fontSize segments))
+
+        textView : Color -> String -> List ( Coord Units.UiPixels, Ui.Element UiId )
+        textView color text =
+            let
+                lines : Ui.Element UiId
+                lines =
+                    Sprite.wrapLines fontSize (Units.ui (width - 16)) [ segment color App.sans text ]
+                        |> List.map line
+                        |> Ui.column 0
+            in
+            [ ( Coord.xy ((Coord.xRaw size - width) // 2) (Coord.yRaw size - Coord.yRaw (Ui.size lines) - 12), lines ) ]
+    in
+    if model.showsSubtitles then
+        case model.subtitles of
+            GotSubtitles [] ->
+                textView Color.dimTextColor "This video has no subtitles."
+
+            GotSubtitles subtitles ->
+                case YouTube.Subtitles.at (YouTube.Player.position time player) subtitles of
+                    Just text ->
+                        textView Color.white text
+
+                    Nothing ->
+                        []
+
+            SubtitlesFailed error ->
+                textView Color.errorColor ("No subtitles: " ++ error)
+
+            WaitingForSubtitles _ ->
+                textView Color.dimTextColor "Loading subtitles..."
+
+            NotAsked ->
+                []
+
+    else
+        []
 
 
 {-| The row under the picture.
@@ -1911,7 +2064,9 @@ controlsView width time model player =
                 gap
                 (Ui.left (Coord.x (Ui.size (timeText length))) (timeText position)
                     :: List.map quality (YouTube.Player.qualities player)
-                    ++ [ Ui.checkbox { id = UiId.YouTube YouTube.Types.WideButton, pad = Ui.padXY 6 1, isChecked = model.fillsWindow } (App.hotkeyLabel "" "F" "ill window") ]
+                    ++ [ Ui.checkbox { id = UiId.YouTube YouTube.Types.SubtitlesButton, pad = Ui.padXY 6 1, isChecked = model.showsSubtitles } (App.hotkeyLabel "" "S" "ubtitles")
+                       , Ui.checkbox { id = UiId.YouTube YouTube.Types.WideButton, pad = Ui.padXY 6 1, isChecked = model.fillsWindow } (App.hotkeyLabel "" "F" "ill window")
+                       ]
                 )
 
         height : Int

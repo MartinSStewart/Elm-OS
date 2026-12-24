@@ -1,11 +1,12 @@
-module Base64 exposing (toBytes)
+module Base64 exposing (fromBytes, toBytes)
 
-{-| Standard base64 (RFC 4648, with `+`, `/` and `=` padding), with the function of the
+{-| Standard base64 (RFC 4648, with `+`, `/` and `=` padding), where `toBytes` is the function of the
 danfishgold/base64-bytes package that at-chat's code (AtChat/X25519.elm) imports.
 -}
 
 import Bitwise
 import Bytes exposing (Bytes)
+import Bytes.Decode
 import Bytes.Encode
 import Dict exposing (Dict)
 
@@ -72,3 +73,61 @@ fromSextets sextets =
 
         _ ->
             []
+
+
+fromBytes : Bytes -> String
+fromBytes bytes =
+    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) decodeGroups) bytes
+        |> Maybe.withDefault []
+        |> List.reverse
+        |> String.concat
+
+
+{-| Four characters for each three bytes, the last ones first.
+-}
+decodeGroups : ( Int, List String ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List String ) (List String))
+decodeGroups ( left, done ) =
+    let
+        byte : Bytes.Decode.Decoder Int
+        byte =
+            Bytes.Decode.unsignedInt8
+
+        none : Bytes.Decode.Decoder Int
+        none =
+            Bytes.Decode.succeed 0
+
+        characters : Int -> Int -> Int -> Int -> String
+        characters count a b c =
+            let
+                n : Int
+                n =
+                    a * 65536 + b * 256 + c
+            in
+            [ 18, 12, 6, 0 ]
+                |> List.take count
+                |> List.map
+                    (\shift ->
+                        let
+                            sextet : Int
+                            sextet =
+                                Bitwise.and (Bitwise.shiftRightZfBy shift n) 63
+                        in
+                        String.slice sextet (sextet + 1) alphabet
+                    )
+                |> String.concat
+                |> String.padRight 4 '='
+    in
+    if left <= 0 then
+        Bytes.Decode.succeed (Bytes.Decode.Done done)
+
+    else
+        (if left == 1 then
+            Bytes.Decode.map3 (characters 2) byte none none
+
+         else if left == 2 then
+            Bytes.Decode.map3 (characters 3) byte byte none
+
+         else
+            Bytes.Decode.map3 (characters 4) byte byte byte
+        )
+            |> Bytes.Decode.map (\text -> Bytes.Decode.Loop ( left - 3, text :: done ))
