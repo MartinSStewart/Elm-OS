@@ -97,6 +97,7 @@ import Network.Types
 import News
 import News.Types
 import NonemptyArray
+import NotificationSound
 import Notifications
 import Paint
 import Paint.Types
@@ -605,6 +606,12 @@ type alias Model =
     , testSoundAt : Maybe Time.Posix
     , startupSound : StartupSound.Model
 
+    -- A laptop's lid is closed. A calendar reminder then plays a sound, as nobody sees it.
+    , lidClosed : Bool
+
+    -- When the last such sound started.
+    , notificationSoundAt : Maybe Time.Posix
+
     -- The jobs for workers (Effect.Async) waiting for their answer, by id. Kept here, so
     -- they are saved with the Model and migrated with it, and started again after a
     -- restart (Persist's restartJobs). `update` keeps it, from the effects and answers.
@@ -782,6 +789,8 @@ init =
     , testFacts = Nothing
     , testSoundAt = Nothing
     , startupSound = StartupSound.init
+    , lidClosed = False
+    , notificationSoundAt = Nothing
     , asyncJobs = SeqDict.empty
     , outOfMemory = []
     , memoryLow = False
@@ -1072,6 +1081,12 @@ updateHelp msg model =
                 , email = email
                 , chess = chess
                 , startupSound = StartupSound.at time model.startupSound
+                , notificationSoundAt =
+                    if model.lidClosed && noOtherScreen model && not (List.isEmpty reminders) then
+                        Just (Duration.addTo time NotificationSound.headStart)
+
+                    else
+                        model.notificationSoundAt
                 , testSoundAt =
                     case model.testSoundAt of
                         Just _ ->
@@ -1348,7 +1363,7 @@ step event unnoted =
             ( { model | displays = displays }, [] )
 
         Lid closed ->
-            ( model, lidEffects closed model.displays )
+            ( { model | lidClosed = closed }, lidEffects closed model )
 
         Sleeps sleeps ->
             ( { model | sleeps = sleeps }, [] )
@@ -2919,6 +2934,9 @@ step event unnoted =
                     { model
                         | bootInfo = bootInfo
                         , startupSound = StartupSound.booted model.bootInfo.boot bootInfo.boot model.startupSound
+
+                        -- The host only says when it closes or opens.
+                        , lidClosed = model.lidClosed && bootInfo.boot == model.bootInfo.boot
                     }
             in
             if BootInfo.batteryLow bootInfo && not (BootInfo.batteryLow model.bootInfo) then
@@ -5685,15 +5703,38 @@ openSource source model =
 
 {-| Closing a laptop's lid puts it to sleep, unless a screen other than its own is
 connected: then the laptop is likely used closed, on a desk with that screen. Opening
-the lid wakes it (the firmware does that), so nothing needs doing then.
+the lid wakes it (the firmware does that), so nothing needs doing then. The calendar's next
+reminder wakes it too, for a few seconds.
 -}
-lidEffects : Bool -> List Display -> List Effect
-lidEffects closed displays =
-    if closed && List.all Display.builtIn displays then
-        [ Effect.Power Effect.Sleep ]
+lidEffects : Bool -> Model -> List Effect
+lidEffects closed model =
+    if closed && noOtherScreen model then
+        [ Effect.Power (Effect.Sleep { wakeAt = nextReminderAt model }) ]
 
     else
         []
+
+
+{-| Whether nothing can be seen with the lid closed.
+-}
+noOtherScreen : Model -> Bool
+noOtherScreen model =
+    List.all Display.builtIn model.displays
+
+
+{-| When the calendar's next reminder is due. From a minute ago, as one due just now may not
+have been given yet (they are looked for once a second); those given don't count.
+-}
+nextReminderAt : Model -> Maybe Time.Posix
+nextReminderAt model =
+    Maybe.andThen
+        (\time ->
+            Calendar.nextReminder
+                (Duration.subtractFrom time Duration.minute)
+                { utcOffsetMinutes = model.utcOffsetMinutes, timeZone = model.timeZone }
+                model.calendar
+        )
+        model.time
 
 
 {-| The main display: the first, with the notices on it, and the apps that haven't been
@@ -9262,6 +9303,12 @@ audio model =
             Nothing ->
                 Audio.silence
         , StartupSound.audio model.startupSound
+        , case model.notificationSoundAt of
+            Just at ->
+                Audio.audio NotificationSound.source at
+
+            Nothing ->
+                Audio.silence
         , MidiViewer.audio model.time model.midiViewer
         , if appIsOpen UiId.ChessApp model then
             Chess.audio model.chess

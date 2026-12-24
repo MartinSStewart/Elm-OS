@@ -127,9 +127,14 @@ pub struct SleepReport {
     /// How long of that the chipset spent in its lowest power state (S0ix), if the
     /// firmware says (ACPI's LPIT). Suspend-to-idle saves little battery without it.
     pub low_power_s: Option<f64>,
-    /// What woke it ("lid", "power button", or the kernel's name for the device), ""
-    /// if no wakeup source said.
+    /// What woke it ("lid", "power button", "alarm" once `wake_at` came, or the
+    /// kernel's name for the device), "" if no wakeup source said.
     pub woke_by: String,
+    /// How many seconds after falling asleep the alarm was set to wake it, if Elm gave
+    /// a `wake_at`.
+    pub alarm_s: Option<f64>,
+    /// Why the alarm couldn't be set, "" if it was or none was asked for.
+    pub alarm_error: String,
     /// Why it couldn't sleep, "" if it did.
     pub error: String,
 }
@@ -560,9 +565,11 @@ pub enum Texture {
 pub enum PowerAction {
     Off,
     Restart,
-    /// Suspend to RAM until something wakes the computer (opening the lid, a key, the
-    /// power button). No answer: messages simply start coming again.
-    Sleep,
+    /// Suspend to RAM until something wakes the computer: opening the lid, the power
+    /// button, or the hardware clock's alarm at `wake_at` (milliseconds since 1970).
+    /// No answer: messages simply start coming again.
+    #[serde(rename_all = "camelCase")]
+    Sleep { wake_at: Option<f64> },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

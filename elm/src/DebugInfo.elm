@@ -507,7 +507,8 @@ sleepLines model size =
             )
 
 
-{-| A sleep in two lines, so the window's width doesn't cut off what woke it.
+{-| A sleep in two lines, so the window's width doesn't cut off what woke it, and one or two
+more about its alarm.
 -}
 sleepText : Info a -> DebugInfo.Types.SleepReport -> List String
 sleepText model report =
@@ -539,6 +540,17 @@ sleepText model report =
                     report.wokeBy
                )
         ]
+            ++ (case report.alarmS of
+                    Just alarm ->
+                        if report.alarmError == "" then
+                            [ "  alarm: after " ++ duration alarm ]
+
+                        else
+                            [ "  alarm: after " ++ duration alarm ++ ", failed", "  " ++ report.alarmError ]
+
+                    Nothing ->
+                        []
+               )
 
 
 duration : Float -> String

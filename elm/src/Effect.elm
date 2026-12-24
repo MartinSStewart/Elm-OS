@@ -50,6 +50,7 @@ import Network.Wpa2Password
 import Pieces
 import Postcard
 import Sprite
+import Time
 import Units
 import VideoFile
 import Wire
@@ -214,8 +215,10 @@ type Texture
 type PowerAction
     = PowerOff
     | Restart
-      -- Suspend to RAM until the lid opens (or a key or the power button wakes it).
-    | Sleep
+      -- Suspend to RAM until the lid opens (or the power button wakes it), or until
+      -- wakeAt. With the lid still closed, the host stays awake for some seconds then and
+      -- sends HostMessage.Lid True again (host/init/src/sleep.rs).
+    | Sleep { wakeAt : Maybe Time.Posix }
 
 
 type alias HttpRequest =
@@ -387,8 +390,9 @@ encode effect =
                     Restart ->
                         Postcard.variant 1 []
 
-                    Sleep ->
-                        Postcard.variant 2 []
+                    Sleep { wakeAt } ->
+                        Postcard.variant 2
+                            [ Postcard.maybe (\time -> Postcard.float64 (toFloat (Time.posixToMillis time))) wakeAt ]
                 ]
 
         Http request ->

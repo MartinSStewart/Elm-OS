@@ -48,7 +48,8 @@ type alias FrameTiming =
 
 {-| One time the computer slept (host/protocol's SleepReport): when it woke (ms since
 1970), seconds asleep, "s2idle" or "deep", seconds of that in S0ix if the firmware
-says, what woke it, and why it couldn't sleep ("" if it did).
+says, what woke it, how many seconds after falling asleep the alarm was set to wake it (if
+it was asked to), why the alarm couldn't be set, and why it couldn't sleep ("" if it did).
 -}
 type alias SleepReport =
     { at : Int
@@ -56,6 +57,8 @@ type alias SleepReport =
     , kind : String
     , lowPowerS : Maybe Float
     , wokeBy : String
+    , alarmS : Maybe Float
+    , alarmError : String
     , error : String
     }
 

@@ -1,4 +1,4 @@
-module StartupSound exposing (Model(..), at, audio, booted, init)
+module StartupSound exposing (Model(..), at, audio, booted, init, note)
 
 {-| The sound the computer makes when it is turned on: two quiet, soft notes, the second
 a little after the first, over in half a second.

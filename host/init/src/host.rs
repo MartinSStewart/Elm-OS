@@ -116,7 +116,7 @@ struct Host {
     /// The last few sleeps (`PowerAction::Sleep`), for the Debug app.
     sleeps: std::collections::VecDeque<protocol::SleepReport>,
     /// When to tell Elm again that the lid is still closed, after a sleep that ended
-    /// (or failed) at once.
+    /// (or failed) at once, or that the alarm ended.
     sleep_retry: sleep::Retry,
     sleep_again_at: Option<f64>,
 }
@@ -439,8 +439,9 @@ impl Host {
     }
 
     /// `PowerAction::Sleep`: suspends the computer, here on the main loop, which carries
-    /// on after waking. Elm asks when the lid closes (Main.elm).
-    fn sleep(&mut self) {
+    /// on after waking. Elm asks when the lid closes (Main.elm), and to be woken at
+    /// `wake_at` for a notification.
+    fn sleep(&mut self, wake_at: Option<f64>) {
         if !sys::is_pid1() {
             return;
         }
@@ -448,14 +449,23 @@ impl Host {
         self.sleep_again_at = None;
         // The message log and Elm's files, in case the battery runs out while asleep.
         persist::flush();
-        let report = sleep::sleep();
+        let alarm = match sleep::plan(wake_at, protocol::wall_clock_ms()) {
+            sleep::Plan::Sleep(alarm) => alarm,
+            sleep::Plan::StayAwake(wait) => {
+                log!("host", "staying awake for {wait:.0} s: the alarm is almost due");
+                self.sleep_again_at = Some(now() + wait);
+                return;
+            }
+        };
+        let report = sleep::sleep(alarm);
         if report.error.is_empty() {
             self.inputs.woke();
         }
         // Still closed (woken by something else, or it couldn't sleep): no event says
         // so, as the switch didn't change. Tell Elm again, so it can sleep again: at
         // once after a good sleep, otherwise after a wait, so a computer that can't
-        // stay asleep doesn't spin (sleep::Retry). Staying awake with the lid closed
+        // stay asleep doesn't spin (sleep::Retry), or after a few seconds if the alarm
+        // woke it, for the notification's sound. Staying awake with the lid closed
         // would empty the battery in a few hours.
         if self.inputs.lid_closed() == Some(true) {
             let wait = self.sleep_retry.after(&report);
@@ -548,7 +558,7 @@ impl Host {
                 Effect::WifiScan => net::command(net::Command::Scan),
                 Effect::WifiConnect { ssid, password } => net::command(net::Command::Connect { ssid, password }),
                 Effect::WifiDisconnect => net::command(net::Command::Disconnect),
-                Effect::Power { action: PowerAction::Sleep } => self.sleep(),
+                Effect::Power { action: PowerAction::Sleep { wake_at } } => self.sleep(wake_at),
                 Effect::Power { action } => {
                     let restart = action == PowerAction::Restart;
                     if sys::is_pid1() {
