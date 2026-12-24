@@ -220,6 +220,11 @@ between the host's requests (`elm/src/AudioStream.elm`, `AudioMix.decodeAhead`).
 decoded is only a cache: where the song is still follows from the time and the description, so
 seeking is a new description, and a restarted audio process carries on in the right place.
 
+XM files (`elm/src/Xm.elm`) aren't recorded sound but notes and the instruments to play them with,
+so their blocks are worked out by playing the song: `Xm/Timeline.elm` finds the order of its rows,
+and `Xm/Channel.elm` does what FastTracker 2 does with each channel in a tick. To start in the
+middle it plays everything before that without mixing it, which takes some tens of milliseconds.
+
 ## Switching builds without restarting
 
 Builds of the Elm program can live on the data disk, in `/data/programs/<name>/elm`, and

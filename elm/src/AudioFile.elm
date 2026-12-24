@@ -43,6 +43,7 @@ import Ogg
 import Postcard
 import Vorbis
 import Wire
+import Xm
 
 
 {-| A sound file that has been checked.
@@ -59,6 +60,7 @@ type Format
     = Mp3Format Mp3.Info
     | AacFormat AacTrack
     | OggFormat Vorbis.Info
+    | XmFormat Xm.Info
 
 
 {-| The AAC sound of an MP4 file.
@@ -75,7 +77,7 @@ type alias AacTrack =
 
 
 {-| Whether some bytes start as a sound file does: with an ID3 tag (the song's name and so on)
-or an MP3 frame, or as an Ogg file, or an MP4 one, which can have only a video too. Text and pictures don't. `fromBytes` is the
+or an MP3 frame, or as an XM file, an Ogg one, or an MP4 one, which can have only a video too. Text and pictures don't. `fromBytes` is the
 real check.
 -}
 isSoundFile : LargeData Bytes -> Bool
@@ -89,14 +91,14 @@ isSoundFile bytes =
             second >= 0xE0 && modBy 32 second // 8 /= 1 && modBy 8 second // 2 == 1
 
         _ ->
-            Mp4.isMp4 bytes || Ogg.isOgg (read bytes)
+            Mp4.isMp4 bytes || Ogg.isOgg (read bytes) || Xm.isXm bytes
 
 
 {-| What the names of the files that `fromBytes` reads end with, in small letters.
 -}
 fileEndings : List String
 fileEndings =
-    [ ".mp3", ".m4a", ".ogg", ".oga" ]
+    [ ".mp3", ".m4a", ".ogg", ".oga", ".xm" ]
 
 
 {-| A sound file's name without its ending; any other name as it is.
@@ -111,7 +113,8 @@ withoutEnding name =
             name
 
 
-{-| Checks a sound file: an MP3, an MP4 (`.m4a`, `.mp4`) with AAC sound, or an Ogg file with Vorbis sound. This goes through all of it, without decoding it,
+{-| Checks a sound file: an MP3, an MP4 (`.m4a`, `.mp4`) with AAC sound, an Ogg file with Vorbis sound, or an XM (FastTracker 2's
+songs). This goes through all of it, without decoding it,
 which takes some milliseconds for a song. The error says what is wrong with it, as in "it isn't an MP3
 file".
 -}
@@ -125,6 +128,10 @@ fromBytes bytes =
     else if Ogg.isOgg (read bytes) then
         Vorbis.info (read bytes)
             |> Result.map (\info -> AudioFile { id = contentId bytes, bytes = bytes, format = OggFormat info })
+
+    else if Xm.isXm bytes then
+        Xm.info bytes
+            |> Result.map (\info -> AudioFile { id = contentId bytes, bytes = bytes, format = XmFormat info })
 
     else
         Mp3.info (read bytes)
@@ -204,6 +211,10 @@ tags (AudioFile file) =
         OggFormat info ->
             Vorbis.tags (read file.bytes) info
 
+        XmFormat _ ->
+            -- Nothing in the file is meant for who made it.
+            { title = Xm.title file.bytes, artist = "" }
+
 
 {-| A number worked out from the file's length and 64 parts of it, evenly spread, by which the
 audio process knows it (Audio.elm's `Voice`).
@@ -243,6 +254,9 @@ sampleRate (AudioFile file) =
         OggFormat info ->
             info.sampleRate
 
+        XmFormat _ ->
+            Xm.sampleRate
+
 
 channels : AudioFile -> Int
 channels (AudioFile file) =
@@ -255,6 +269,9 @@ channels (AudioFile file) =
 
         OggFormat info ->
             info.channels
+
+        XmFormat _ ->
+            2
 
 
 {-| How many samples each channel has.
@@ -269,6 +286,9 @@ sampleCount (AudioFile file) =
             track.samples
 
         OggFormat info ->
+            info.samples
+
+        XmFormat info ->
             info.samples
 
 
@@ -316,6 +336,9 @@ encode { onDisk } (AudioFile file) =
                     , Postcard.unsigned info.samples
                     , Postcard.list (\point -> Bytes.Encode.sequence [ Postcard.unsigned point.page, Postcard.unsigned point.samples ]) info.points
                     ]
+
+            XmFormat info ->
+                Postcard.variant 3 [ Postcard.unsigned info.samples ]
         ]
 
 
@@ -368,6 +391,9 @@ decode =
                             Postcard.decodeUnsigned
                             (Postcard.decodeTuple Postcard.decodeUnsigned (Postcard.decodeList (Bytes.Decode.map2 Vorbis.Point Postcard.decodeUnsigned Postcard.decodeUnsigned)))
 
+                    else if tag == 3 then
+                        Bytes.Decode.map (\samples -> Just (XmFormat { samples = samples })) Postcard.decodeUnsigned
+
                     else
                         Bytes.Decode.map5
                             (\info skip samples frames table -> Maybe.map (\found -> AacFormat { info = info, skip = skip, samples = samples, frames = frames, table = found }) table)
@@ -389,6 +415,7 @@ type Decoder
       -- The frame it decodes next, and what the one before left for it.
     | AacDecoder Int Aac.State
     | OggDecoder Vorbis.Decoder
+    | XmDecoder Xm.Decoder
 
 
 {-| The block a sample is in, and where in it.
@@ -415,6 +442,9 @@ blockAt sample (AudioFile file) =
             in
             { block = (sample + info.skip) // size, index = modBy size (sample + info.skip) }
 
+        XmFormat _ ->
+            { block = sample // Xm.samplesPerBlock, index = modBy Xm.samplesPerBlock sample }
+
 
 {-| A decoder whose next block is this one.
 -}
@@ -434,6 +464,9 @@ decoderAt block (AudioFile file) =
 
         OggFormat info ->
             OggDecoder (Vorbis.startAt (read file.bytes) info block)
+
+        XmFormat _ ->
+            XmDecoder (Xm.startAt file.bytes block)
 
 
 aacFrame : LargeData Bytes -> AacTrack -> Int -> Bytes
@@ -463,6 +496,9 @@ nextBlock (AudioFile file) decoder =
                 OggDecoder _ ->
                     Nothing
 
+                XmDecoder _ ->
+                    Nothing
+
         AacFormat track ->
             case decoder of
                 AacDecoder index state ->
@@ -480,10 +516,30 @@ nextBlock (AudioFile file) decoder =
                 OggDecoder _ ->
                     Nothing
 
+                XmDecoder _ ->
+                    Nothing
+
         OggFormat info ->
             case decoder of
                 OggDecoder ogg ->
                     Vorbis.next (read file.bytes) info ogg |> Maybe.map (Tuple.mapSecond OggDecoder)
+
+                Mp3Decoder _ ->
+                    Nothing
+
+                AacDecoder _ _ ->
+                    Nothing
+
+                XmDecoder _ ->
+                    Nothing
+
+        XmFormat _ ->
+            case decoder of
+                XmDecoder xm ->
+                    Xm.next xm |> Maybe.map (Tuple.mapSecond XmDecoder)
+
+                OggDecoder _ ->
+                    Nothing
 
                 Mp3Decoder _ ->
                     Nothing
