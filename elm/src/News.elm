@@ -59,15 +59,20 @@ windowSizes =
 {-| The window, this tall (UI pixels): the days scroll inside it.
 -}
 view : Ui.LazyCache UiId -> Quantity Int Units.UiPixels -> Quantity Int Units.UiPixels -> News.Types.NewsState -> Ui.Element UiId
-view lazyCache width height news =
+view lazyCache windowWidth height news =
     let
+        -- Inside the window's border.
+        width : Quantity Int Units.UiPixels
+        width =
+            windowWidth |> Quantity.minus (Units.ui 2)
+
         viewportHeight : Quantity Int Units.UiPixels
         viewportHeight =
-            height |> Quantity.minus (Quantity.plus (Units.ui (10 + 4)) (Sprite.lineHeight Sprite.Small))
+            height |> Quantity.minus (Quantity.plus (Units.ui (10 + 4 + 1)) (Sprite.lineHeight Sprite.Small))
     in
     Ui.elWithId
         (UiId.News News.Types.AppFrame)
-        { pad = { top = 10, bottom = 0, left = 0, right = 0 }, style = Ui.windowBorderAndFill }
+        { pad = { top = 10, bottom = 1, left = 1, right = 1 }, style = Ui.windowBorderAndFill }
         (Ui.column
             4
             [ Ui.customText
