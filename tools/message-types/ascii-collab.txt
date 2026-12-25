@@ -1,0 +1,18 @@
+version 85, commit e047227670eb06c2ad170861ea9e590cc19cf186 (written by update.sh)
+Evergreen.V85.Types.ToBackend = ChangeViewBounds @2|ConnectToBackend @2 Maybe.Maybe(@3)|ExportBackend|GridChange @4(@5)|ImportBackend Bytes.Bytes|NotifyMeSubmitted {email:@6,frequency:@7}
+Evergreen.V85.Types.ToFrontend = BackendExported Bytes.Bytes|BackendImported Result.Result((),())|ChangeBroadcast @4(@8)|LoadingData {adminHiddenUsers:SeqSet.SeqSet(@9),grid:@10,hiddenUsers:SeqSet.SeqSet(@9),redoHistory:List.List(Dict.Dict((Basics.Int,Basics.Int),Basics.Int)),undoCurrent:Dict.Dict((Basics.Int,Basics.Int),Basics.Int),undoHistory:List.List(Dict.Dict((Basics.Int,Basics.Int),Basics.Int)),user:@9,viewBounds:@2}|NotifyMeConfirmed|NotifyMeEmailSent {isSuccessful:Basics.Bool}|UnsubscribeEmailConfirmed
+Evergreen.V85.Bounds.Bounds = Bounds {max:(Quantity.Quantity(Basics.Int),Quantity.Quantity(Basics.Int)),min:(Quantity.Quantity(Basics.Int),Quantity.Quantity(Basics.Int))}
+Evergreen.V85.Types.EmailEvent = ConfirmationEmailConfirmed_ @11|UnsubscribeEmail @12
+List.Nonempty.Nonempty = Nonempty #0 List.List(#0)
+Evergreen.V85.Change.LocalChange = LocalAddUndo|LocalGridChange {cellPosition:(Quantity.Quantity(Basics.Int),Quantity.Quantity(Basics.Int)),change:@4(@13),localPosition:Basics.Int}|LocalHideUser @9 (Quantity.Quantity(Basics.Int),Quantity.Quantity(Basics.Int))|LocalRedo|LocalToggleUserVisibilityForAll @9|LocalUndo|LocalUnhideUser @9
+EmailAddress.EmailAddress = EmailAddress {domain:String.String,localPart:String.String,tags:List.List(String.String),tld:List.List(String.String)}
+Evergreen.V85.NotifyMe.Frequency = Daily|Every12Hours|Every3Hours|Monthly|Weekly
+Evergreen.V85.Change.Change = ClientChange @14|LocalChange @5|ServerChange @15
+Evergreen.V85.User.UserId = UserId Basics.Int
+Evergreen.V85.Grid.Grid = Grid Dict.Dict((Basics.Int,Basics.Int),@16)
+Evergreen.V85.UrlHelper.ConfirmEmailKey = ConfirmEmailKey String.String
+Evergreen.V85.UrlHelper.UnsubscribeEmailKey = UnsubscribeEmailKey String.String
+Evergreen.V85.Ascii.Ascii = Ascii Basics.Int
+Evergreen.V85.Change.ClientChange = ViewBoundsChange @2 List.List(((Quantity.Quantity(Basics.Int),Quantity.Quantity(Basics.Int)),@16))
+Evergreen.V85.Change.ServerChange = ServerGridChange {cellPosition:(Quantity.Quantity(Basics.Int),Quantity.Quantity(Basics.Int)),change:@4(@13),localPosition:Basics.Int,userId:@9}|ServerToggleUserVisibilityForAll @9|ServerUndoPoint {undoPoints:Dict.Dict((Basics.Int,Basics.Int),Basics.Int),userId:@9}
+Evergreen.V85.GridCell.Cell = Cell {history:List.List({line:@4(@13),position:Basics.Int,userId:@9}),undoPoint:Dict.Dict(Basics.Int,Basics.Int)}

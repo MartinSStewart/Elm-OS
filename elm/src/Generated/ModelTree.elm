@@ -211,6 +211,9 @@ tree_AsciiCollab_Connection put value =
         AsciiCollab.Connected ->
             ModelTree.variant "Connected" 0 (args_AsciiCollab_Connection put value) names_AsciiCollab_Connection (choose_AsciiCollab_Connection put)
 
+        AsciiCollab.Outdated _ ->
+            ModelTree.variant "Outdated" 1 (args_AsciiCollab_Connection put value) names_AsciiCollab_Connection (choose_AsciiCollab_Connection put)
+
 
 args_AsciiCollab_Connection put value i =
     case value of
@@ -225,6 +228,9 @@ args_AsciiCollab_Connection put value i =
 
         AsciiCollab.Connected ->
             ModelTree.noChild i
+
+        AsciiCollab.Outdated a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Outdated new))) a0
 
 
 names_AsciiCollab_Connection =
@@ -280,7 +286,7 @@ choose_AsciiCollab_Hovered put _ =
 
 
 tree_AsciiCollab_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "appVersion", "nextSeq", "unacked", "state", "cursor", "viewPoint", "zoom", "tool", "leftButton", "middleButton", "lastLeftUp", "hovered", "contextMenu", "highlightedAt", "notifyMe", "pendingChanges", "now", "lastUndoPoint", "lastSent" ] (field_AsciiCollab_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "state", "cursor", "viewPoint", "zoom", "tool", "leftButton", "middleButton", "lastLeftUp", "hovered", "contextMenu", "highlightedAt", "notifyMe", "pendingChanges", "now", "lastUndoPoint", "lastSent" ] (field_AsciiCollab_Model put value)
 
 
 field_AsciiCollab_Model put value i =
@@ -295,57 +301,54 @@ field_AsciiCollab_Model put value i =
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sessionCookie = x })) value.sessionCookie
 
         3 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | appVersion = x })) value.appVersion
-
-        4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextSeq = x })) value.nextSeq
 
-        5 ->
+        4 ->
             ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "seq", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seq = x1 })) value1.seq ), ( "data", \() -> ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | data = x1 })) value1.data ), ( "sentAt", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sentAt = x1 })) value1.sentAt ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | unacked = x })) value.unacked
 
-        6 ->
+        5 ->
             tree_AsciiCollab_State (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
-        7 ->
+        6 ->
             tree_AsciiCollab_Cursor_Cursor (ModelTree.Put (\x -> ModelTree.apply put { value | cursor = x })) value.cursor
 
-        8 ->
+        7 ->
             (\put1 value1 -> ModelTree.fields [ ( "x", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | x = x1 })) value1.x ), ( "y", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | y = x1 })) value1.y ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | viewPoint = x })) value.viewPoint
 
-        9 ->
+        8 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
 
-        10 ->
+        9 ->
             tree_AsciiCollab_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
 
-        11 ->
+        10 ->
             ModelTree.maybe tree_AsciiCollab_Press (ModelTree.Put (\x -> ModelTree.apply put { value | leftButton = x })) value.leftButton
 
-        12 ->
+        11 ->
             ModelTree.maybe tree_AsciiCollab_Press (ModelTree.Put (\x -> ModelTree.apply put { value | middleButton = x })) value.middleButton
 
-        13 ->
+        12 ->
             ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "at", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "position", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | position = x1 })) value1.position ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | lastLeftUp = x })) value.lastLeftUp
 
-        14 ->
+        13 ->
             tree_AsciiCollab_Hovered (ModelTree.Put (\x -> ModelTree.apply put { value | hovered = x })) value.hovered
 
-        15 ->
+        14 ->
             ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "userId", \() -> tree_AsciiCollab_Types_UserId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | userId = x1 })) value1.userId ), ( "at", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | contextMenu = x })) value.contextMenu
 
-        16 ->
+        15 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | highlightedAt = x })) value.highlightedAt
 
-        17 ->
+        16 ->
             tree_AsciiCollab_NotifyMe (ModelTree.Put (\x -> ModelTree.apply put { value | notifyMe = x })) value.notifyMe
 
-        18 ->
+        17 ->
             ModelTree.list tree_AsciiCollab_Types_LocalChange (ModelTree.Put (\x -> ModelTree.apply put { value | pendingChanges = x })) value.pendingChanges
 
-        19 ->
+        18 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | now = x })) value.now
 
-        20 ->
+        19 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastUndoPoint = x })) value.lastUndoPoint
 
         _ ->

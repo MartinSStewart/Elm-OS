@@ -59,7 +59,8 @@ it:
         sent again after a reconnect.
       - 1 and 2 are about a newer version of the app, and 3 answers a ping.
 
-`version` is the app's version on the server (a Wire3 Int), taken from what it sends.
+`version` is the app's version on the server (a Wire3 Int). The types are the ones of `appVersion`:
+when ascii-collab deploys a newer one, this says to update Elm OS and stops.
 
 The session cookie the server sets when the socket opens (`__Host-sid`) is kept, and sent
 back on the next connection, so this computer stays the same user.
@@ -104,7 +105,6 @@ type alias Model =
     , clientId : Maybe String
     , -- As the server set it, `name=value`.
       sessionCookie : Maybe String
-    , appVersion : Int
     , nextSeq : Int
     , unacked : List { seq : Int, data : Bytes, sentAt : Int }
     , state : State
@@ -138,6 +138,8 @@ type Connection
     | WaitingForId
     | Connecting
     | Connected
+      -- The server runs a newer ascii-collab than these types: nothing more is sent.
+    | Outdated Int
 
 
 {-| A mouse button held down on the grid. Positions are from the grid's top left corner.
@@ -180,7 +182,6 @@ init =
     { connection = Disconnected { reason = "", retryAt = 0 }
     , clientId = Nothing
     , sessionCookie = Nothing
-    , appVersion = 85
     , nextSeq = 1
     , unacked = []
     , state = NotLoaded
@@ -298,6 +299,9 @@ close model =
 
                 Connected ->
                     [ Effect.WebSocketClose socketId ]
+
+                Outdated _ ->
+                    []
            )
     )
 
@@ -346,6 +350,14 @@ gotRandomBytes hex model =
             ( model, [] )
 
 
+{-| The version of ascii-collab that AsciiCollab.Types are the types of. `make same-messages` checks
+that they are.
+-}
+appVersion : Int
+appVersion =
+    85
+
+
 {-| Milliseconds before connecting again.
 -}
 retryDelay : Int
@@ -373,6 +385,10 @@ webSocketsOpen ids model =
                 ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
 
             Connected ->
+                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
+
+            Outdated _ ->
+                -- This may be the Elm OS that knows the newer one.
                 ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
 
 
@@ -418,7 +434,21 @@ webSocketOpened screen headers model =
 
 webSocketClosed : String -> Model -> ( Model, List Effect )
 webSocketClosed reason model =
-    ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+    case model.connection of
+        Outdated _ ->
+            ( model, [] )
+
+        Disconnected _ ->
+            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+
+        WaitingForId ->
+            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+
+        Connecting ->
+            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+
+        Connected ->
+            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
 
 
 {-| The session cookie in a `set-cookie` header, as `name=value`: `__Host-sid`, or `sid` as
@@ -476,7 +506,7 @@ send toBackend model =
             Bytes.Encode.encode
                 (Bytes.Encode.sequence
                     [ Bytes.Encode.unsignedInt8 0
-                    , WireCodecs.encodeInt model.appVersion
+                    , WireCodecs.encodeInt appVersion
                     , WireCodecs.encodeToBackend toBackend
                     ]
                 )
@@ -500,9 +530,14 @@ send toBackend model =
         Connecting ->
             ( numbered, [] )
 
+        Outdated _ ->
+            ( model, [] )
+
 
 type FromServer
-    = ToFrontend Int AsciiCollab.Types.ToFrontend
+    = ToFrontend AsciiCollab.Types.ToFrontend
+      -- Not read further, as its types may be others.
+    | FromVersion Int
     | Ack Int
     | OtherMessage Int
 
@@ -514,7 +549,15 @@ decodeFromServer =
             (\tag ->
                 case tag of
                     0 ->
-                        Bytes.Decode.map2 ToFrontend WireCodecs.decodeInt WireCodecs.decodeToFrontend
+                        WireCodecs.decodeInt
+                            |> Bytes.Decode.andThen
+                                (\version ->
+                                    if version == appVersion then
+                                        Bytes.Decode.map ToFrontend WireCodecs.decodeToFrontend
+
+                                    else
+                                        Bytes.Decode.succeed (FromVersion version)
+                                )
 
                     4 ->
                         Bytes.Decode.map Ack (Bytes.Decode.unsignedInt32 Bytes.BE)
@@ -527,8 +570,15 @@ decodeFromServer =
 webSocketMessage : Coord Units.UiPixels -> Bytes -> Model -> ( Model, List Effect )
 webSocketMessage screen data model =
     case Bytes.Decode.decode decodeFromServer data of
-        Just (ToFrontend version toFrontend) ->
-            updateFromBackend screen toFrontend { model | appVersion = version }
+        Just (ToFrontend toFrontend) ->
+            updateFromBackend screen toFrontend model
+
+        Just (FromVersion version) ->
+            let
+                ( closed, effects ) =
+                    close { model | pendingChanges = [], unacked = [] }
+            in
+            ( { closed | connection = Outdated version }, effects )
 
         Just (Ack seq) ->
             ( { model | unacked = List.filter (\sent -> sent.seq > seq) model.unacked }, [] )
@@ -646,6 +696,9 @@ tick isOpen time model =
             ( model2, [] )
 
         Connecting ->
+            ( model2, [] )
+
+        Outdated _ ->
             ( model2, [] )
 
 
@@ -1656,6 +1709,13 @@ loadingText model =
 
             else
                 "Can't reach ascii-collab.app (" ++ reason ++ "), trying again"
+
+        Outdated version ->
+            "ascii-collab has a new version ("
+                ++ String.fromInt version
+                ++ ", this app knows "
+                ++ String.fromInt appVersion
+                ++ "). Update Elm OS to keep using it."
 
 
 centered : Int -> Int -> Ui.Element UiId -> ( Coord Units.UiPixels, Ui.Element UiId )

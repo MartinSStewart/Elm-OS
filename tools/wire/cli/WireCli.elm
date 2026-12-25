@@ -17,6 +17,14 @@ longer in --src are deleted.
 With `--cache <file>`, what it parsed is kept in the file, and a module whose text
 hasn't changed since isn't parsed again (most of the time it takes otherwise).
 
+    wire messages <dir>,<dir> Types.ToBackend Types.ToFrontend
+
+prints what a Lamdera app's messages are made of (Generate.messageTypes), and
+
+    wire same-messages elm/src tools/message-types/at-chat.txt AtChat.Protocol.ToBackend ...
+
+fails if ours aren't the ones saved from the server's code (tools/message-types).
+
 -}
 
 import Bytes exposing (Bytes)
@@ -69,7 +77,67 @@ type alias Flags =
 -}
 run : System.Environment -> Task () ()
 run env =
-    case flags (List.drop 1 env.args) of
+    case List.drop 1 env.args of
+        "messages" :: dirs :: types ->
+            messageTypes env
+                dirs
+                types
+                (\lines -> Stream.logLine (String.join "\n" lines) env.stdout |> Task.map (\_ -> []))
+
+        "same-messages" :: dirs :: saved :: types ->
+            messageTypes env
+                dirs
+                types
+                (\ours ->
+                    readText saved
+                        |> Task.map
+                            (\text ->
+                                case Generate.messageTypesProblem { ours = ours, server = String.lines text |> List.filter (String.contains " = ") } of
+                                    Just problem ->
+                                        [ saved ++ ": " ++ problem ]
+
+                                    Nothing ->
+                                        []
+                            )
+                )
+
+        args ->
+            runWithFlags env args
+
+
+messageTypes : System.Environment -> String -> List String -> (List String -> Task FileSystem.Error (List String)) -> Task () ()
+messageTypes env dirs types next =
+    String.split "," dirs
+        |> List.map sourceFiles
+        |> Task.sequence
+        |> Task.andThen
+            (\files ->
+                case Generate.messageTypes (List.concat files) types of
+                    Ok lines ->
+                        next lines
+
+                    Err problems ->
+                        Task.succeed problems
+            )
+        |> Task.onError (\e -> Task.succeed [ FileSystem.errorToString e ])
+        |> Task.andThen
+            (\problems ->
+                if List.isEmpty problems then
+                    Task.succeed ()
+
+                else
+                    fail env problems
+            )
+
+
+sourceFiles : String -> Task FileSystem.Error (List Generate.SourceFile)
+sourceFiles dir =
+    elmFiles dir "" |> Task.andThen (List.map (\path -> readText (dir ++ "/" ++ path) |> Task.map (Generate.SourceFile path)) >> Task.sequence)
+
+
+runWithFlags : System.Environment -> List String -> Task () ()
+runWithFlags env args =
+    case flags args of
         Err problem ->
             fail env [ problem ]
 

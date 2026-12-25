@@ -11,7 +11,7 @@
 #
 # For a new at-chat version: change AT_CHAT_COMMIT and APP_VERSION (src/Evergreen's newest
 # V<n> at that commit; AtChat.appVersion must match), update at-chat.patch if it no longer
-# applies, run this, then `make build/elm.js`.
+# applies, run this, then `make format`, tools/message-types/update.sh and `make same-messages`.
 #
 # Needs git, python3 and network access to github.com.
 set -euo pipefail

@@ -378,7 +378,8 @@ init =
 
 
 {-| The version of at-chat that elm/src/AtChat's types are: Lamdera's app version, which is
-also the number of at-chat's newest Evergreen folder (src/Evergreen/V428).
+also the number of at-chat's newest Evergreen folder (src/Evergreen/V428). `make same-messages`
+checks that they are.
 -}
 appVersion : Int
 appVersion =
@@ -479,7 +480,8 @@ webSocketsOpen ids modelBefore =
     else
         case model.connection of
             Outdated _ ->
-                ( model, effects )
+                -- This may be the Elm OS that knows the newer one.
+                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, effects )
 
             Disconnected _ ->
                 ( model, effects )

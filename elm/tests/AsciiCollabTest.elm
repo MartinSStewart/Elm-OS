@@ -496,4 +496,20 @@ suite =
                     |> connectHeaders
                     |> Expect.equal [ [ ( "Cookie", "__Host-sid=abc" ) ] ]
             )
+        , Test.test "a message from a newer version isn't read, and stops the app until Elm OS starts again"
+            (\_ ->
+                let
+                    ( outdated, effects ) =
+                        AsciiCollab.webSocketMessage (Coord.xy 1000 800) (listToBytes [ 0, 172, 99 ]) loaded
+                in
+                ( ( outdated.connection, List.length effects )
+                , outdated |> AsciiCollab.tick True (Time.millisToPosix 100000) |> Tuple.mapFirst .connection
+                , outdated |> AsciiCollab.webSocketsOpen [] |> Tuple.first |> .connection
+                )
+                    |> Expect.equal
+                        ( ( AsciiCollab.Outdated 86, 1 )
+                        , ( AsciiCollab.Outdated 86, [] )
+                        , AsciiCollab.Disconnected { reason = "", retryAt = 0 }
+                        )
+            )
         ]

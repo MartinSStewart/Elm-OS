@@ -53,7 +53,7 @@
 #   make host-tests  /init's unit tests (host/init: touchpad scrolling, error screen text)
 #   make check      the tests that don't boot anything: check-migration, format-check, test-format, test-typecheck,
 #                   rules, test-new-app, review, review-tests,
-#                   elm-tests, test-wire, protocol-tests, host-tests, dev-check (CI runs these, then test
+#                   elm-tests, test-wire, same-messages, protocol-tests, host-tests, dev-check (CI runs these, then test
 #                   and test-persist)
 #   make refresh    move the kernel, wpa_supplicant, packages and crates to their newest releases
 #   make eco        build the eco versions.mk pins (any make does; needs Docker) and print where it is
@@ -160,7 +160,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -442,6 +442,21 @@ endif
 # What isn't for `make run` can't use Debug either (`make release`, `make usb`, `make check`).
 check-migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire-check/src $(WIRE_FLAGS) --debug $(or $(DEBUG_OK),no)
+
+# That the messages Elm OS sends at-chat and ascii-collab, and reads from them, are made of the
+# types their servers have: Lamdera's bytes don't say what they are, so another type would be
+# misread without an error. tools/message-types/update.sh saves the servers'.
+same-messages: $(BUILD)/wire-tool
+	$(call same_messages,at-chat,AtChat.elm,AtChat.Protocol)
+	$(call same_messages,ascii-collab,AsciiCollab.elm,AsciiCollab.Types)
+	@echo "passed: same-messages" $(SAY)
+
+# (1) the app, (2) the module with its appVersion, (3) the module with its messages
+define same_messages
+	@grep -A 2 '^appVersion :' elm/src/$(2) | grep -qx "    $$(sed -n '1s/^version \([0-9]*\),.*/\1/p' tools/message-types/$(1).txt)" \
+	  || { echo "elm/src/$(2): appVersion isn't the version in tools/message-types/$(1).txt" >&2; exit 1; }
+	$(BUILD)/wire-tool same-messages elm/src tools/message-types/$(1).txt $(3).ToBackend $(3).ToFrontend
+endef
 
 # tools/wire is an Elm program too: its command line (tools/wire/cli, eco/system) around
 # the code generators in elm/src/WireGen, which read modules with eco's parser in
@@ -1274,7 +1289,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app review-tests elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. Elm makes it as each program starts (elm/src/Atlas.elm)

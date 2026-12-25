@@ -1,4 +1,4 @@
-module WireGen.Generate exposing (Options, Parsed, SourceFile, freeze, freezeLocal, generate, isLocalCopyPath, isLocalPath, migrationOf, placeholder)
+module WireGen.Generate exposing (Options, Parsed, SourceFile, freeze, freezeLocal, generate, isLocalCopyPath, isLocalPath, messageTypes, messageTypesProblem, migrationOf, placeholder)
 
 {-| Writes encoders and decoders for the types the Model is made of (the Msg isn't saved:
 the host logs its own messages, see elm/src/Persist.elm),
@@ -4888,6 +4888,203 @@ structureRefs defs used body =
 
         Custom variants ->
             List.concatMap (Tuple.second >> List.concatMap refs) (byName variants)
+
+
+{-| The types of the messages a Lamdera app's frontend and backend send each other (`roots`), and
+the types those are made of, one to a line: what decides their bytes, as `rootStructure` has it.
+
+    Types.ToBackend = GetUser @2|SignIn String
+
+The type's own name is only there to be read. An alias is written out where it is used, as its
+bytes don't tell that there is one.
+
+-}
+messageTypes : List SourceFile -> List String -> Result (List String) (List String)
+messageTypes files roots =
+    parseModules files
+        |> Result.andThen
+            (\{ modules } ->
+                let
+                    written : Dict Key Def
+                    written =
+                        allDefs modules
+
+                    defs : Dict Key Def
+                    defs =
+                        written |> Dict.filter (\_ def -> not (isAlias def)) |> Dict.map (\_ def -> { def | body = bodyWithoutAliases written def.body })
+
+                    used : Dict Key (List Bool)
+                    used =
+                        usedParams defs
+
+                    keys : List Key
+                    keys =
+                        List.filterMap splitName roots
+
+                    missing : List String
+                    missing =
+                        List.filter (\key -> not (Dict.member key defs)) keys |> List.map (\key -> "there is no type " ++ keyName key ++ " in the source files")
+
+                    ( _, errors ) =
+                        reach defs used (List.map (\key -> ( key, keyName key )) keys) Set.empty []
+
+                    order : List Key
+                    order =
+                        structureOrder defs used keys Set.empty []
+
+                    index : Dict Key String
+                    index =
+                        order |> List.indexedMap (\i key -> ( key, "@" ++ String.fromInt i )) |> Dict.fromList
+                in
+                case missing ++ errors of
+                    [] ->
+                        order
+                            |> List.filterMap
+                                (\key -> Dict.get key defs |> Maybe.map (\def -> keyName key ++ " = " ++ shapeWith used (\k -> Dict.get k index |> Maybe.withDefault (keyName k)) byName def))
+                            |> Ok
+
+                    problems ->
+                        Err problems
+            )
+
+
+isAlias : Def -> Bool
+isAlias def =
+    case def.body of
+        Alias _ ->
+            True
+
+        Custom _ ->
+            False
+
+
+bodyWithoutAliases : Dict Key Def -> Body -> Body
+bodyWithoutAliases defs body =
+    case body of
+        Custom variants ->
+            Custom (List.map (Tuple.mapSecond (List.map (withoutAliases defs Dict.empty))) variants)
+
+        Alias ty ->
+            Alias (withoutAliases defs Dict.empty ty)
+
+
+{-| A type with the aliases in it written out, and its type variables replaced by `vars`.
+-}
+withoutAliases : Dict Key Def -> Dict String Ty -> Ty -> Ty
+withoutAliases defs vars ty =
+    case ty of
+        TVar name ->
+            Dict.get name vars |> Maybe.withDefault ty
+
+        TUnit ->
+            ty
+
+        TTuple items ->
+            TTuple (List.map (withoutAliases defs vars) items)
+
+        TRecord fields ->
+            TRecord (List.map (Tuple.mapSecond (withoutAliases defs vars)) fields)
+
+        TNamed key args ->
+            let
+                newArgs : List Ty
+                newArgs =
+                    List.map (withoutAliases defs vars) args
+            in
+            case Dict.get key defs |> Maybe.map (\def -> ( def.generics, def.body )) of
+                Just ( generics, Alias aliased ) ->
+                    if Dict.member key builtins then
+                        TNamed key newArgs
+
+                    else
+                        -- SkipHaltCheck: Elm has no aliases that name themselves
+                        withoutAliases defs (Dict.fromList (List.map2 Tuple.pair generics newArgs)) aliased
+
+                _ ->
+                    TNamed key newArgs
+
+        TFunction ->
+            ty
+
+        TExtensibleRecord ->
+            ty
+
+        TUnknown _ ->
+            ty
+
+
+{-| What is different in `messageTypes` of ours from the server's, which were saved. Only the first
+type that differs: a type more or less gives the ones after it other numbers.
+-}
+messageTypesProblem : { ours : List String, server : List String } -> Maybe String
+messageTypesProblem { ours, server } =
+    let
+        split : String -> ( String, String )
+        split line =
+            case String.split " = " line of
+                name :: rest ->
+                    ( name, String.join " = " rest )
+
+                [] ->
+                    ( line, "" )
+
+        ourTypes : List ( String, String )
+        ourTypes =
+            List.map split ours
+
+        serverTypes : List ( String, String )
+        serverTypes =
+            List.map split server
+
+        differing : Maybe ( ( String, String ), ( String, String ) )
+        differing =
+            List.map2 Tuple.pair ourTypes serverTypes |> List.filter (\( a, b ) -> Tuple.second a /= Tuple.second b) |> List.head
+    in
+    case differing of
+        Just ( ( ourName, our ), ( serverName, theirs ) ) ->
+            let
+                ourVariants : List String
+                ourVariants =
+                    String.split "|" our
+
+                serverVariants : List String
+                serverVariants =
+                    String.split "|" theirs
+
+                only : List ( String, String ) -> List String -> List String -> String
+                only types variants others =
+                    case List.filter (\variant -> not (List.member variant others)) variants of
+                        [] ->
+                            "nothing more"
+
+                        some ->
+                            List.map (typesNamed types) some |> String.join " | "
+            in
+            ourName
+                ++ " isn't the type that the server has, "
+                ++ serverName
+                ++ ".\n    only here: "
+                ++ only ourTypes ourVariants serverVariants
+                ++ "\n    only there: "
+                ++ only serverTypes serverVariants ourVariants
+                |> Just
+
+        Nothing ->
+            if List.length ours == List.length server then
+                Nothing
+
+            else
+                Just "the messages here are made of a different number of types than the server's"
+
+
+{-| `messageTypes`' numbers as the types' names.
+-}
+typesNamed : List ( String, String ) -> String -> String
+typesNamed types text =
+    List.foldr
+        (\( i, ( name, _ ) ) acc -> String.replace ("@" ++ String.fromInt i) name acc)
+        text
+        (List.indexedMap Tuple.pair types)
 
 
 
