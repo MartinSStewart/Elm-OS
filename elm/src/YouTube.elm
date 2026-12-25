@@ -1730,10 +1730,10 @@ headerView model =
                 )
                 |> Ui.fixed2
 
-        tab : YouTube.Types.UiId -> String -> Page -> Ui.TargetSize -> Ui.Element UiId
-        tab id label page =
-            Ui.selectableButton { id = UiId.YouTube id, pad = Ui.padXY 6 1 } (model.visit.page == page) (Ui.text label)
-                |> Ui.fixed2
+        -- None is selected while a video, a channel or a search is shown.
+        pageOption : YouTube.Types.UiId -> String -> Page -> Ui.RadioOption UiId
+        pageOption id label page =
+            { id = UiId.YouTube id, isSelected = model.visit.page == page, label = Ui.text label }
     in
     Ui.column2
         4
@@ -1741,10 +1741,13 @@ headerView model =
             gap
             [ button YouTube.Types.BackButton "< Back" (not (List.isEmpty model.back))
             , button YouTube.Types.ForwardButton "Forward >" (not (List.isEmpty model.forward))
-            , tab YouTube.Types.SubscriptionsButton "Subscriptions" SubscriptionsPage
-            , tab YouTube.Types.HistoryButton "History" HistoryPage
-            , tab YouTube.Types.BilibiliButton "bilibili" BilibiliPage
-            , tab YouTube.Types.VimeoButton "Vimeo" vimeoPage
+            , Ui.radioRow (Ui.padXY 6 1)
+                [ pageOption YouTube.Types.SubscriptionsButton "Subscriptions" SubscriptionsPage
+                , pageOption YouTube.Types.HistoryButton "History" HistoryPage
+                , pageOption YouTube.Types.BilibiliButton "bilibili" BilibiliPage
+                , pageOption YouTube.Types.VimeoButton "Vimeo" vimeoPage
+                ]
+                |> Ui.fixed2
             , button YouTube.Types.RefreshButton "Refresh" True
             , statusView model
             ]
@@ -2412,11 +2415,12 @@ controlsView width time volume model player =
         timeText at =
             Ui.text (Clock.longClock at ++ " / " ++ Clock.longClock length)
 
-        quality : { lines : Int, framesPerSecond : Int } -> Ui.Element UiId
+        quality : { lines : Int, framesPerSecond : Int } -> Ui.RadioOption UiId
         quality { lines, framesPerSecond } =
-            Ui.selectableButton { id = UiId.YouTube (YouTube.Types.QualityButton lines), pad = Ui.padXY 6 1 }
-                (YouTube.Player.quality player == Just lines)
-                (Ui.text
+            { id = UiId.YouTube (YouTube.Types.QualityButton lines)
+            , isSelected = YouTube.Player.quality player == Just lines
+            , label =
+                Ui.text
                     (String.fromInt lines
                         ++ "p"
                         ++ (if framesPerSecond > 30 then
@@ -2426,7 +2430,7 @@ controlsView width time volume model player =
                                 ""
                            )
                     )
-                )
+            }
 
         subtitlesButton : List (Ui.Element UiId)
         subtitlesButton =
@@ -2451,15 +2455,14 @@ controlsView width time volume model player =
             Ui.row
                 gap
                 (Ui.left (Coord.x (Ui.size (timeText length))) (timeText position)
-                    :: List.map quality (YouTube.Player.qualities player)
-                    ++ [ SoundVolume.controls
-                            { muteId = UiId.YouTube YouTube.Types.MuteButton
-                            , sliderId = UiId.YouTube YouTube.Types.VolumeSlider
-                            , sliderWidth = Units.ui 80
-                            }
-                            volume
-                       ]
-                    ++ subtitlesButton
+                    :: Ui.radioRow (Ui.padXY 6 1) (List.map quality (YouTube.Player.qualities player))
+                    :: SoundVolume.controls
+                        { muteId = UiId.YouTube YouTube.Types.MuteButton
+                        , sliderId = UiId.YouTube YouTube.Types.VolumeSlider
+                        , sliderWidth = Units.ui 80
+                        }
+                        volume
+                    :: subtitlesButton
                     ++ [ Ui.checkbox
                             { id = UiId.YouTube YouTube.Types.WideButton
                             , pad = Ui.padXY 6 1

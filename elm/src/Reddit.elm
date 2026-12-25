@@ -1001,13 +1001,9 @@ readerView savedPictures time model =
         button id label color =
             Ui.button2 { id = UiId.Reddit id, pad = Ui.padXY 6 0 } (Ui.colorText2 color label)
 
-        chosen : Bool -> Color
-        chosen isChosen =
-            if isChosen then
-                Color.linkColor
-
-            else
-                Color.textColor
+        sortOption : Reddit.Types.UiId -> String -> Bool -> Ui.RadioOption UiId
+        sortOption id label isSelected =
+            { id = UiId.Reddit id, isSelected = isSelected, label = Ui.text label }
 
         ( title, sortButtons ) =
             case visit.screen of
@@ -1021,9 +1017,12 @@ readerView savedPictures time model =
 
                         Reddit.Api.Subreddit name ->
                             "r/" ++ name
-                    , [ button Reddit.Types.HotButton "Hot" (chosen (sort == Reddit.Api.Hot))
-                      , button Reddit.Types.NewButton "New" (chosen (sort == Reddit.Api.New))
-                      , button Reddit.Types.TopButton "Top this week" (chosen (sort == Reddit.Api.Top))
+                    , [ Ui.radioRow (Ui.padXY 6 0)
+                            [ sortOption Reddit.Types.HotButton "Hot" (sort == Reddit.Api.Hot)
+                            , sortOption Reddit.Types.NewButton "New" (sort == Reddit.Api.New)
+                            , sortOption Reddit.Types.TopButton "Top this week" (sort == Reddit.Api.Top)
+                            ]
+                            |> Ui.fixed2
                       ]
                     )
 

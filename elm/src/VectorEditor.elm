@@ -1440,7 +1440,7 @@ sidebar windowSize usages pictures model =
                 ++ [ Ui.text "Preview"
                    , besideText windowSize model Sprite.Small (Ui.text "Small text")
                    , besideText windowSize model Sprite.Big (Ui.bigText "Big text")
-                   , Ui.row 4 (Ui.text "Tiled" :: List.map (iconSizeButton model) iconSizes)
+                   , Ui.row 4 [ Ui.text "Tiled", Ui.radioRow (Ui.padXY 8 3) (List.map (iconSizeOption model) iconSizes) ]
                    , tiled windowSize model
                    , Ui.button
                         { id = UiId.VectorEditor VectorEditor.Types.MirrorButton, pad = Ui.padXY 8 3 }
@@ -1528,12 +1528,12 @@ iconSizes =
     [ 16, 32, 64 ]
 
 
-iconSizeButton : Model -> Int -> Ui.Element UiId
-iconSizeButton model size =
-    Ui.selectableButton
-        { id = UiId.VectorEditor (VectorEditor.Types.IconSizeButton size), pad = Ui.padXY 8 3 }
-        (size == model.iconSize)
-        (Ui.text (String.fromInt size))
+iconSizeOption : Model -> Int -> Ui.RadioOption UiId
+iconSizeOption model size =
+    { id = UiId.VectorEditor (VectorEditor.Types.IconSizeButton size)
+    , isSelected = size == model.iconSize
+    , label = Ui.text (String.fromInt size)
+    }
 
 
 {-| The part of the drawing that is the picture, in world coordinates.

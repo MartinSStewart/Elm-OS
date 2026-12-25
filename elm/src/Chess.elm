@@ -1824,18 +1824,20 @@ playComputerButton =
 lobbyView : Chess.Api.Account -> Model -> Ui.Element UiId
 lobbyView account model =
     let
-        timeButton index time =
-            Ui.selectableButton { id = UiId.Chess (Chess.Types.ChooseTime index), pad = Ui.padXY 6 3 }
-                (index == model.timeControl)
-                (Ui.text (timeText time))
+        timeOption : Int -> TimeControl -> Ui.RadioOption UiId
+        timeOption index time =
+            { id = UiId.Chess (Chess.Types.ChooseTime index)
+            , isSelected = index == model.timeControl
+            , label = Ui.text (timeText time)
+            }
 
+        times : List (Ui.RadioOption UiId)
         times =
-            List.indexedMap timeButton timeControls
+            List.indexedMap timeOption timeControls
     in
     Ui.column 6
         [ Ui.leftAndRight (Units.ui Chess.Board.panelWidth) (Ui.text account.username) (Chess.Board.button Chess.Types.LogOut "Log out")
-        , Ui.row 4 (List.take 4 times)
-        , Ui.row 4 (List.drop 4 times)
+        , Ui.radioRows (Ui.padXY 6 3) [ List.take 4 times, List.drop 4 times ]
         , Ui.checkbox { id = UiId.Chess Chess.Types.ToggleRated, pad = Ui.padXY 8 3, isChecked = model.rated } (Ui.text "Rated game")
         , case model.waiting of
             Just waiting ->

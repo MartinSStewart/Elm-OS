@@ -5028,12 +5028,12 @@ linesIn windowSize barHeight =
 {-| The window: the module's name and buttons, the code (or the list of modules, or the
 last build's errors), where the cursor is, whether the text is saved, and how the last
 build went. `input` is the text box's model, and `moveTarget` what is typed in the Alt+Enter
-menu's box for the module to move to. `tabs` are the buttons that switch between the list of modules
+menu's box for the module to move to. `tabs` is what switches between the list of modules
 and the msgs (Replay.tabs), which Main shows instead of this.
 -}
 view :
     Ui.LazyCache UiId
-    -> { modules : Ui.Element UiId, msgs : Ui.Element UiId }
+    -> { both : Ui.Element UiId, msgs : Ui.Element UiId }
     -> Coord Units.UiPixels
     -> CodeEditor.Model
     -> String
@@ -5468,7 +5468,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                             ]
 
                      else
-                        Ui.row 6 [ Ui.row 2 [ tabs.modules, tabs.msgs ], heading ]
+                        Ui.row 6 [ tabs.both, heading ]
                     )
                     (Ui.row 6 buttons)
                 , body

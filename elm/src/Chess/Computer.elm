@@ -776,8 +776,9 @@ view screen browsed model =
 setupView : Model -> Ui.Element UiId
 setupView model =
     let
+        choice : Chess.Types.ComputerId -> Bool -> String -> Ui.RadioOption UiId
         choice id isChosen label =
-            Ui.selectableButton { id = UiId.Chess (Chess.Types.Computer id), pad = Ui.padXY 6 3 } isChosen (Ui.text label)
+            { id = UiId.Chess (Chess.Types.Computer id), isSelected = isChosen, label = Ui.text label }
 
         level value =
             choice (Chess.Types.ChooseLevel value) (model.level == value) (levelName value)
@@ -790,10 +791,12 @@ setupView model =
     in
     Ui.column 6
         [ Ui.text "Play the computer"
-        , Ui.row 4 (List.map level [ Chess.Bot.Beginner, Chess.Bot.Easy ])
-        , Ui.row 4 (List.map level [ Chess.Bot.Medium, Chess.Bot.Hard ])
+        , Ui.radioRows (Ui.padXY 6 3)
+            [ List.map level [ Chess.Bot.Beginner, Chess.Bot.Easy ]
+            , List.map level [ Chess.Bot.Medium, Chess.Bot.Hard ]
+            ]
         , Chess.Board.paragraph Color.dimTextColor "You play"
-        , Ui.row 4
+        , Ui.radioRow (Ui.padXY 6 3)
             [ side Nothing "Either"
             , side (Just Chess.Rules.White) "White"
             , side (Just Chess.Rules.Black) "Black"

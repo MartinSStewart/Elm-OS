@@ -1044,16 +1044,10 @@ view now windowSize model =
 
 tabs : Model -> Ui.TargetSize -> Ui.Element UiId
 tabs model _ =
-    Ui.row
-        gap
-        [ tab Music.Types.LibraryButton "Library" (model.screen == LibraryScreen)
-        , tab Music.Types.FindButton "Find music" (model.screen == FindScreen)
+    Ui.radioRow (Ui.padXY 8 2)
+        [ { id = UiId.Music Music.Types.LibraryButton, isSelected = model.screen == LibraryScreen, label = Ui.text "Library" }
+        , { id = UiId.Music Music.Types.FindButton, isSelected = model.screen == FindScreen, label = Ui.text "Find music" }
         ]
-
-
-tab : Music.Types.UiId -> String -> Bool -> Ui.Element UiId
-tab id label selected =
-    Ui.selectableButton { id = UiId.Music id, pad = Ui.padXY 8 2 } selected (Ui.text label)
 
 
 button : Music.Types.UiId -> String -> Ui.Element UiId

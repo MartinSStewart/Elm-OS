@@ -1,5 +1,6 @@
 module Sprite exposing
     ( Decoration(..)
+    , Disc
     , Font(..)
     , FontSize(..)
     , Sampling(..)
@@ -19,6 +20,7 @@ module Sprite exposing
     , colorAt
     , customText
     , customTextSize
+    , disc
     , dotGrid
     , ellipsis
     , encoder
@@ -32,6 +34,7 @@ module Sprite exposing
     , monoCharSize
     , move
     , rectangle
+    , roundedRectangle
     , sampled
     , scaleAndMove
     , text
@@ -3127,3 +3130,105 @@ circle color s ( cx, cy ) r =
                     ( (cx + r * cos startAngle) * s, (cy + r * sin startAngle) * s )
                     ( (cx + r * cos endAngle) * s, (cy + r * sin endAngle) * s )
             )
+
+
+{-| A disc for the corners of `roundedRectangle`: a picture of it, as slanted edges of triangles
+aren't smoothed. It has two pixels to a UI pixel, which is right on a 2x screen, and blended
+together on a 1x one.
+-}
+type Disc
+    = Disc { radius : Int, chunk : Image.Chunk }
+
+
+{-| `radius` is in UI pixels, 8 at most. It is slow to make, so keep it as a top level value.
+-}
+disc : Int -> Disc
+disc radius =
+    let
+        middle : Float
+        middle =
+            2 * toFloat radius
+
+        pixel : Int -> Color
+        pixel index =
+            let
+                x : Float
+                x =
+                    toFloat (modBy Image.chunkSize index) + 0.5 - middle
+
+                y : Float
+                y =
+                    toFloat (index // Image.chunkSize) + 0.5 - middle
+            in
+            Color.whiteWithAlpha (clamp 0 1 (middle + 0.5 - sqrt (x * x + y * y)))
+    in
+    Disc
+        { radius = radius
+        , chunk =
+            Image.chunkFromPixels
+                (Array.initialize (Image.chunkSize * Image.chunkSize) (\index -> Color.toInt (pixel index)))
+        }
+
+
+{-| A rectangle with some of its corners rounded, by as much as the disc's radius. It must be at
+least twice that wide and tall.
+-}
+roundedRectangle :
+    Color
+    -> Disc
+    -> { topLeft : Bool, topRight : Bool, bottomLeft : Bool, bottomRight : Bool }
+    -> Coord Units.UiPixels
+    -> Coord Units.UiPixels
+    -> List (Triangle Units.UiPixels)
+roundedRectangle color (Disc { radius, chunk }) rounded position size =
+    let
+        ( left, top ) =
+            Coord.toTuple position
+
+        ( width, height ) =
+            Coord.toTuple size
+
+        right : Int
+        right =
+            left + width
+
+        bottom : Int
+        bottom =
+            top + height
+
+        part : Int -> Int -> Int -> Int -> List (Triangle Units.UiPixels)
+        part x1 y1 x2 y2 =
+            rectangle
+                color
+                { topLeft = position, bottomRight = Coord.xy right bottom }
+                (Coord.xy x1 y1)
+                (Coord.xy (x2 - x1) (y2 - y1))
+
+        -- How far a corner takes from the straight edge beside it.
+        inset : Bool -> Int
+        inset isRounded =
+            if isRounded then
+                radius
+
+            else
+                0
+
+        -- A quarter of the disc, whose own top left corner is at `discLeft`, `discTop`.
+        corner : Bool -> Int -> Int -> Int -> Int -> List (Triangle Units.UiPixels)
+        corner isRounded x y discLeft discTop =
+            if isRounded then
+                chunkTriangles 1 0 chunk
+                    |> scaleAndMove 0.5 ( toFloat discLeft, toFloat discTop )
+                    |> clipTo { left = toFloat x, top = toFloat y, right = toFloat (x + radius), bottom = toFloat (y + radius) }
+                    |> List.map (\(Triangle t) -> Triangle { t | color = color, sampling = Linear })
+
+            else
+                []
+    in
+    part (left + inset rounded.topLeft) top (right - inset rounded.topRight) (top + radius)
+        ++ part left (top + radius) right (bottom - radius)
+        ++ part (left + inset rounded.bottomLeft) (bottom - radius) (right - inset rounded.bottomRight) bottom
+        ++ corner rounded.topLeft left top left top
+        ++ corner rounded.topRight (right - radius) top (right - 2 * radius) top
+        ++ corner rounded.bottomLeft left (bottom - radius) left (bottom - 2 * radius)
+        ++ corner rounded.bottomRight (right - radius) (bottom - radius) (right - 2 * radius) (bottom - 2 * radius)

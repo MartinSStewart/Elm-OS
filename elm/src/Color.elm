@@ -61,6 +61,7 @@ module Color exposing
     , outlineColor
     , paintPalette
     , pressColor
+    , radioSelectedColor
     , recordingBackgroundColor
     , recordingColor
     , rgb
@@ -79,6 +80,7 @@ module Color exposing
     , transparent
     , unusedNameColor
     , white
+    , whiteWithAlpha
     , wrapMarkerColor
     )
 
@@ -143,6 +145,13 @@ black =
 white : Color
 white =
     rgb255 255 255 255
+
+
+{-| White, this opaque: 0 is see-through, 1 is solid.
+-}
+whiteWithAlpha : Float -> Color
+whiteWithAlpha alpha =
+    rgba255 255 255 255 (round (alpha * 255))
 
 
 {-| Nothing at all, which the paint program can paint with too.
@@ -274,6 +283,13 @@ focusedUiColor =
 highlightColor : Color
 highlightColor =
     rgb255 88 81 76
+
+
+{-| The chosen option of a radio button (Ui.radioRow).
+-}
+radioSelectedColor : Color
+radioSelectedColor =
+    rgb255 71 114 179
 
 
 {-| The marker (Sprite.wrapMarker) at the start of each row a long line in the pixel font

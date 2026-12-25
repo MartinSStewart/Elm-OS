@@ -235,7 +235,7 @@ sizes =
     List.concat sizeRows
 
 
-{-| The rows of buttons for the `sizes`, smallest first. The small ones are for sprites.
+{-| The rows of choices for the `sizes`, smallest first. The small ones are for sprites.
 -}
 sizeRows : List (List ( Int, Int ))
 sizeRows =
@@ -1951,20 +1951,21 @@ sidebar usages model =
         (Ui.column gap
             ([ preview model
              , Ui.row 4
-                (List.map (spaceButton model) [ ( Paint.Types.Rgb, "RGB" ), ( Paint.Types.Hsl, "HSL" ), ( Paint.Types.Hsv, "HSV" ), ( Paint.Types.Lab, "Lab" ) ]
-                    ++ [ Ui.checkbox { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3, isChecked = model.pickingColor }
-                            (App.hotkeyLabel "Pic" "k" "")
-                       ]
-                )
+                [ Ui.radioRow (Ui.padXY 6 3)
+                    (List.map (spaceOption model) [ ( Paint.Types.Rgb, "RGB" ), ( Paint.Types.Hsl, "HSL" ), ( Paint.Types.Hsv, "HSV" ), ( Paint.Types.Lab, "Lab" ) ])
+                , Ui.checkbox { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3, isChecked = model.pickingColor }
+                    (App.hotkeyLabel "Pic" "k" "")
+                ]
              ]
                 ++ row3
                 ++ List.map (Ui.row 4)
                     (OneOrGreater.chunksOf (OneOrGreater.atLeastOne 8) (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
                 ++ [ Ui.row
                         4
-                        (List.map (toolButton model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ]
-                            ++ List.map (brushButton model) brushes
-                        )
+                        [ Ui.radioRow (Ui.padXY 6 3)
+                            (List.map (toolOption model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ])
+                        , Ui.radioRow (Ui.padXY 3 3) (List.map (brushOption model) brushes)
+                        ]
                    , Ui.row 4
                         [ zoomButton Paint.Types.ZoomOutButton "-"
                         , zoomButton Paint.Types.ZoomInButton "+"
@@ -1974,8 +1975,8 @@ sidebar usages model =
                             (Ui.text (String.fromInt (round (model.zoom * 100)) ++ "%"))
                         ]
                    , Ui.text "Canvas size"
+                   , Ui.radioRows (Ui.padXY 6 3) (List.map (List.map (sizeOption model)) sizeRows)
                    ]
-                ++ List.map (\inRow -> Ui.row 4 (List.map (sizeButton model) inRow)) sizeRows
                 ++ (case usages of
                         Just box ->
                             [ Ui.text "Used in code", box ]
@@ -2051,11 +2052,9 @@ checkeredRectangle w h =
         (List.range 0 (2 * (w // s) - 1))
 
 
-spaceButton : Model -> ( Paint.Types.Space, String ) -> Ui.Element UiId
-spaceButton model ( space, name ) =
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.SpaceButton space), pad = Ui.padXY 6 3 }
-        (space == model.space)
-        (Ui.text name)
+spaceOption : Model -> ( Paint.Types.Space, String ) -> Ui.RadioOption UiId
+spaceOption model ( space, name ) =
+    { id = UiId.Paint (Paint.Types.SpaceButton space), isSelected = space == model.space, label = Ui.text name }
 
 
 {-| A slider for one channel: its name, a track showing the colours the channel runs
@@ -2287,11 +2286,12 @@ thumbnail box file =
             Ui.center { size = box } (Ui.text "?")
 
 
-sizeButton : Model -> ( Int, Int ) -> Ui.Element UiId
-sizeButton model ( across, down ) =
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.SizeButton across down), pad = Ui.padXY 6 3 }
-        (across == model.canvas.across && down == chunksDown model.canvas)
-        (Ui.text (String.fromInt (across * chunkSize) ++ " × " ++ String.fromInt (down * chunkSize)))
+sizeOption : Model -> ( Int, Int ) -> Ui.RadioOption UiId
+sizeOption model ( across, down ) =
+    { id = UiId.Paint (Paint.Types.SizeButton across down)
+    , isSelected = across == model.canvas.across && down == chunksDown model.canvas
+    , label = Ui.text (String.fromInt (across * chunkSize) ++ " × " ++ String.fromInt (down * chunkSize))
+    }
 
 
 zoomButton : Paint.Types.UiId -> String -> Ui.Element UiId
@@ -2299,11 +2299,9 @@ zoomButton id label =
     Ui.button { id = UiId.Paint id, pad = Ui.padXY 6 3 } (Ui.text label)
 
 
-toolButton : Model -> ( Paint.Types.Tool, Ui.Element UiId ) -> Ui.Element UiId
-toolButton model ( tool, label ) =
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.ToolButton tool), pad = Ui.padXY 6 3 }
-        (tool == model.tool)
-        label
+toolOption : Model -> ( Paint.Types.Tool, Ui.Element UiId ) -> Ui.RadioOption UiId
+toolOption model ( tool, label ) =
+    { id = UiId.Paint (Paint.Types.ToolButton tool), isSelected = tool == model.tool, label = label }
 
 
 swatchSize : Int
@@ -2335,19 +2333,20 @@ transparentButton model =
 
 {-| A brush, shown as a dot its size (up to what fits).
 -}
-brushButton : Model -> Int -> Ui.Element UiId
-brushButton model radius =
+brushOption : Model -> Int -> Ui.RadioOption UiId
+brushOption model radius =
     let
         s =
             toFloat swatchSize
     in
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.BrushButton radius), pad = Ui.padXY 3 3 }
-        (radius == model.brush)
-        (Ui.triangles
+    { id = UiId.Paint (Paint.Types.BrushButton radius)
+    , isSelected = radius == model.brush
+    , label =
+        Ui.triangles
             { size = Coord.xy swatchSize swatchSize
             , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (min (s / 2) (toFloat radius + 1))
             }
-        )
+    }
 
 
 windowSizes : Nonempty Layout.Size

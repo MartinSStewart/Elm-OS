@@ -376,7 +376,17 @@ view window sources picking =
         (Ui.columnFromTop
             gap
             [ Ui.rowFromRight gap
-                [ Ui.row2 gap (List.map (tabView picking.tab) [ FilePicker.Types.Pictures, FilePicker.Types.Drawings, FilePicker.Types.Songs, FilePicker.Types.Videos, FilePicker.Types.TextFiles ])
+                [ Ui.radioRow (Ui.padXY 8 2)
+                    (List.map
+                        (\tab ->
+                            { id = UiId.FilePicker (FilePicker.Types.TabButton tab)
+                            , isSelected = tab == picking.tab
+                            , label = Ui.text (tabName tab)
+                            }
+                        )
+                        [ FilePicker.Types.Pictures, FilePicker.Types.Drawings, FilePicker.Types.Songs, FilePicker.Types.Videos, FilePicker.Types.TextFiles ]
+                    )
+                    |> Ui.fixed2
                 , button FilePicker.Types.CancelButton "Cancel"
                 ]
             , Ui.viewport2
@@ -394,15 +404,6 @@ view window sources picking =
         )
         { width = Just (Coord.xRaw window), height = Just (Coord.yRaw window) }
         |> Ui.elWithId (UiId.FilePicker FilePicker.Types.Overlay) { pad = Ui.padXY 0 0, style = Ui.NoBorderOrFill }
-
-
-tabView : FilePicker.Types.Tab -> FilePicker.Types.Tab -> Ui.TargetSize -> Ui.Element UiId
-tabView selected tab =
-    if tab == selected then
-        Ui.fixed2 (Ui.el { pad = Ui.padXY 8 2, style = Ui.FillOnly Color.highlightColor } (Ui.text (tabName tab)))
-
-    else
-        button (FilePicker.Types.TabButton tab) (tabName tab)
 
 
 tabName : FilePicker.Types.Tab -> String

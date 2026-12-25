@@ -969,12 +969,9 @@ windowSizes =
 view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
 view lazyCache savedPictures windowSize now model =
     let
-        modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.TargetSize -> Ui.Element UiId
-        modeButton id mode label =
-            Ui.selectableButton2
-                { id = UiId.WebViewer id, pad = Ui.padXY 6 0 }
-                (model.mode == mode)
-                (Ui.text2 label)
+        modeOption : WebViewer.Types.UiId -> Mode -> String -> Ui.RadioOption UiId
+        modeOption id mode label =
+            { id = UiId.WebViewer id, isSelected = model.mode == mode, label = Ui.text label }
     in
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
@@ -991,9 +988,12 @@ view lazyCache savedPictures windowSize now model =
                 [ stepButton WebViewer.Types.BackButton "< Back" model.back
                 , stepButton WebViewer.Types.ForwardButton "Forward >" model.forward
                 , Ui.button2 { id = UiId.WebViewer WebViewer.Types.ReloadButton, pad = Ui.padXY 6 0 } (Ui.text2 "Reload")
-                , modeButton WebViewer.Types.ArticleModeButton ArticleMode "Article"
-                , modeButton WebViewer.Types.TextModeButton TextMode "Whole page"
-                , modeButton WebViewer.Types.HtmlModeButton HtmlMode "HTML"
+                , Ui.radioRow (Ui.padXY 6 0)
+                    [ modeOption WebViewer.Types.ArticleModeButton ArticleMode "Article"
+                    , modeOption WebViewer.Types.TextModeButton TextMode "Whole page"
+                    , modeOption WebViewer.Types.HtmlModeButton HtmlMode "HTML"
+                    ]
+                    |> Ui.fixed2
                 , statusText model.page
                 ]
             , content lazyCache savedPictures now model
