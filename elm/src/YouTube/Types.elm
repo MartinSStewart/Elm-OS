@@ -10,10 +10,13 @@ import YouTube.ChannelId
 type UiId
     = SearchInput
     | SearchButton
+    | SearchBilibiliButton
     | BackButton
     | ForwardButton
     | SubscriptionsButton
     | HistoryButton
+    | BilibiliButton
+    | VimeoButton
     | RefreshButton
     | MoreButton
       -- By the number of the page shown, so that each keeps where it is scrolled to.

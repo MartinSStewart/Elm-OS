@@ -5,8 +5,8 @@ module YouTube.Player exposing
     , audio
     )
 
-{-| Plays one YouTube video while it downloads (Streamed.elm): it asks for the addresses of the video's streams, then for the
-start of the pictures' and of the sound's, and then for the pieces around the moment that plays.
+{-| Plays one video of YouTube, Vimeo or bilibili while it downloads (Streamed.elm): it asks for the addresses of the video's
+streams, then for the start of the pictures' and of the sound's, and then for the pieces around the moment that plays.
 
 It doesn't play on where a piece is missing: it waits until there are a few seconds again.
 
@@ -30,7 +30,9 @@ It doesn't play on where a piece is missing: it waits until there are a few seco
 -}
 
 import Audio exposing (Audio)
+import Base64
 import Bytes exposing (Bytes)
+import Bytes.Encode
 import Duration
 import Effect
 import Json.Decode
@@ -39,13 +41,17 @@ import SeqDict exposing (SeqDict)
 import Streamed exposing (Streamed)
 import Time
 import YouTube.Api
+import YouTube.Bilibili
 import YouTube.VideoId
+import YouTube.Vimeo
 
 
 type Player
     = Player
         { id : YouTube.VideoId.VideoId
         , info : Maybe YouTube.Api.Info
+        , -- What of `info` has come so far, for a site that takes more than one question to say it.
+          asking : Asking
         , -- The addresses in `info` don't work any more, as they do only for some hours: new ones are needed.
           isStale : Bool
         , stage : Stage
@@ -65,6 +71,15 @@ type Player
         , retryAt : Maybe Time.Posix
         , error : Maybe String
         }
+
+
+{-| How far asking about the video has come.
+-}
+type Asking
+    = AskedNothing
+    | HasVimeoConfig YouTube.Vimeo.Config
+    | HasBilibiliVisitor String
+    | HasBilibiliDetails YouTube.Bilibili.Details
 
 
 type Stage
@@ -88,6 +103,7 @@ start options =
     Player
         { id = options.id
         , info = Nothing
+        , asking = AskedNothing
         , isStale = False
         , stage = notStarted
         , quality = options.quality
@@ -265,7 +281,15 @@ setQuality now lines (Player player) =
 
 tryAgain : Player -> Player
 tryAgain (Player player) =
-    Player { player | error = Nothing, failures = 0, retryAt = Nothing, isStale = True, waitingFor = SeqDict.empty }
+    Player
+        { player
+            | error = Nothing
+            , failures = 0
+            , retryAt = Nothing
+            , isStale = True
+            , asking = AskedNothing
+            , waitingFor = SeqDict.empty
+        }
 
 
 {-| How much has to be there before it goes on after it had to wait, in milliseconds.
@@ -390,11 +414,6 @@ wantedNow : Maybe Time.Posix -> Player -> List ( Wanted, YouTube.Api.Request )
 wantedNow now (Player player) =
     case ( player.info, player.isStale ) of
         ( Just known, False ) ->
-            let
-                part : Streamed.Track -> { from : Int, to : Int } -> YouTube.Api.Request
-                part track range =
-                    YouTube.Api.partRequest range (formatOf track player.quality known)
-            in
             case player.stage of
                 Starting starts ->
                     let
@@ -405,19 +424,57 @@ wantedNow now (Player player) =
                                     []
 
                                 Nothing ->
-                                    [ ( StartWanted track, part track { from = 0, to = (formatOf track player.quality known).start - 1 } ) ]
+                                    [ ( StartWanted track, YouTube.Api.startRequest (formatOf track player.quality known) ) ]
                     in
                     startOf Streamed.Pictures starts.pictures ++ startOf Streamed.Sound starts.sound
 
                 Started ready ->
                     Streamed.needed (Duration.milliseconds (toFloat (position now (Player player)))) ready
-                        |> List.map
+                        |> List.filterMap
                             (\{ track, piece, from, to } ->
-                                ( PieceWanted track piece, part track { from = from, to = to } )
+                                YouTube.Api.partRequest { from = from, to = to } (formatOf track player.quality known)
+                                    |> Maybe.map (Tuple.pair (PieceWanted track piece))
                             )
 
         _ ->
-            [ ( InfoWanted, YouTube.Api.videoRequest player.id ) ]
+            [ ( InfoWanted, infoRequest player.id player.asking ) ]
+
+
+{-| The next question about the video.
+-}
+infoRequest : YouTube.VideoId.VideoId -> Asking -> YouTube.Api.Request
+infoRequest video asking =
+    case video of
+        YouTube.VideoId.YouTubeVideo id ->
+            YouTube.Api.videoRequest id
+
+        YouTube.VideoId.VimeoVideo id ->
+            case asking of
+                HasVimeoConfig config ->
+                    YouTube.Vimeo.playlistRequest config
+
+                AskedNothing ->
+                    YouTube.Vimeo.configRequest id
+
+                HasBilibiliVisitor _ ->
+                    YouTube.Vimeo.configRequest id
+
+                HasBilibiliDetails _ ->
+                    YouTube.Vimeo.configRequest id
+
+        YouTube.VideoId.BilibiliVideo id ->
+            case asking of
+                AskedNothing ->
+                    YouTube.Bilibili.visitorRequest
+
+                HasBilibiliVisitor visitor ->
+                    YouTube.Bilibili.detailsRequest { visitor = visitor, id = id }
+
+                HasBilibiliDetails details ->
+                    YouTube.Bilibili.streamsRequest { id = id, part = details.part }
+
+                HasVimeoConfig _ ->
+                    YouTube.Bilibili.visitorRequest
 
 
 formatOf : Streamed.Track -> Int -> YouTube.Api.Info -> YouTube.Api.Format
@@ -460,12 +517,14 @@ gotAnswer now number result (Player before) =
                             )
 
                     else if wanted == InfoWanted then
-                        -- Asking again and again doesn't make YouTube change its mind.
-                        Player { player | error = Just (YouTube.Api.errorText (Effect.badBody response)) }
+                        -- Asking again and again doesn't make a site change its mind.
+                        Player { player | error = Just (refusal player.id response) }
 
                     else
                         -- An address that is too old gives 403.
-                        failed now ("YouTube answered with an error (" ++ String.fromInt response.status ++ ").") (Player { player | isStale = True })
+                        failed now
+                            (siteName player.id ++ " answered with an error (" ++ String.fromInt response.status ++ ").")
+                            (Player { player | isStale = True, asking = AskedNothing })
 
                 Err httpError ->
                     failed now (Effect.httpErrorToString httpError) (Player player)
@@ -479,32 +538,30 @@ gotBytes : Maybe Time.Posix -> Wanted -> LargeData Bytes -> Player -> Player
 gotBytes now wanted body (Player player) =
     case wanted of
         InfoWanted ->
-            case
-                Effect.bodyToString body
-                    |> Maybe.withDefault ""
-                    |> Json.Decode.decodeString YouTube.Api.decodeInfo
-            of
-                Ok (Ok known) ->
-                    Player { player | info = Just known, isStale = False }
-
-                Ok (Err reason) ->
-                    Player { player | error = Just reason }
-
-                Err _ ->
-                    Player { player | error = Just "YouTube's answer wasn't understood: it may have changed how it works." }
+            gotInfo (Effect.bodyToString body |> Maybe.withDefault "") (Player player)
 
         StartWanted track ->
             case player.stage of
                 Starting starts ->
-                    started
-                        (case track of
-                            Streamed.Pictures ->
-                                { starts | pictures = Just body }
+                    case player.info of
+                        Just known ->
+                            let
+                                whole : LargeData Bytes
+                                whole =
+                                    wholeStart (formatOf track player.quality known) body
+                            in
+                            started
+                                (case track of
+                                    Streamed.Pictures ->
+                                        { starts | pictures = Just whole }
 
-                            Streamed.Sound ->
-                                { starts | sound = Just body }
-                        )
-                        (Player player)
+                                    Streamed.Sound ->
+                                        { starts | sound = Just whole }
+                                )
+                                (Player player)
+
+                        Nothing ->
+                            Player player
 
                 Started _ ->
                     Player player
@@ -521,6 +578,125 @@ gotBytes now wanted body (Player player) =
 
                 Starting _ ->
                     Player player
+
+
+{-| The start of a stream from what `startRequest` got: Vimeo gives what is before the index with the video's details.
+-}
+wholeStart : YouTube.Api.Format -> LargeData Bytes -> LargeData Bytes
+wholeStart format body =
+    case format.source of
+        YouTube.Api.OneFile _ ->
+            body
+
+        YouTube.Api.Segmented { before } ->
+            case Base64.toBytes before of
+                Just bytes ->
+                    Bytes.Encode.sequence [ Bytes.Encode.bytes bytes, Bytes.Encode.bytes (LargeData.get body) ]
+                        |> Bytes.Encode.encode
+                        |> LargeData.set
+
+                Nothing ->
+                    body
+
+
+{-| An answer to a question about the video.
+-}
+gotInfo : String -> Player -> Player
+gotInfo body (Player player) =
+    let
+        -- What a decoder of the answer finds, or why it doesn't.
+        read : Json.Decode.Decoder (Result String a) -> (a -> Player) -> Player
+        read decoder use =
+            case Json.Decode.decodeString decoder body of
+                Ok (Ok found) ->
+                    use found
+
+                Ok (Err reason) ->
+                    Player { player | error = Just reason }
+
+                Err _ ->
+                    notUnderstood
+
+        notUnderstood : Player
+        notUnderstood =
+            Player { player | error = Just (siteName player.id ++ "'s answer wasn't understood: it may have changed how it works.") }
+
+        done : YouTube.Api.Info -> Player
+        done known =
+            Player { player | info = Just known, isStale = False, asking = AskedNothing }
+    in
+    case player.id of
+        YouTube.VideoId.YouTubeVideo _ ->
+            read YouTube.Api.decodeInfo done
+
+        YouTube.VideoId.VimeoVideo _ ->
+            case player.asking of
+                HasVimeoConfig config ->
+                    read (YouTube.Vimeo.decodePlaylist config) done
+
+                AskedNothing ->
+                    case YouTube.Vimeo.parseConfig body of
+                        Ok config ->
+                            Player { player | asking = HasVimeoConfig config }
+
+                        Err reason ->
+                            Player { player | error = Just reason }
+
+                HasBilibiliVisitor _ ->
+                    notUnderstood
+
+                HasBilibiliDetails _ ->
+                    notUnderstood
+
+        YouTube.VideoId.BilibiliVideo _ ->
+            case player.asking of
+                AskedNothing ->
+                    read YouTube.Bilibili.decodeVisitor (\visitor -> Player { player | asking = HasBilibiliVisitor visitor })
+
+                HasBilibiliVisitor _ ->
+                    read YouTube.Bilibili.decodeDetails (\details -> Player { player | asking = HasBilibiliDetails details })
+
+                HasBilibiliDetails details ->
+                    read (YouTube.Bilibili.decodeStreams details) done
+
+                HasVimeoConfig _ ->
+                    notUnderstood
+
+
+siteName : YouTube.VideoId.VideoId -> String
+siteName video =
+    case video of
+        YouTube.VideoId.YouTubeVideo _ ->
+            "YouTube"
+
+        YouTube.VideoId.VimeoVideo _ ->
+            "Vimeo"
+
+        YouTube.VideoId.BilibiliVideo _ ->
+            "bilibili"
+
+
+{-| Why a question about the video was refused.
+-}
+refusal : YouTube.VideoId.VideoId -> Effect.HttpResponse -> String
+refusal video response =
+    case video of
+        YouTube.VideoId.YouTubeVideo _ ->
+            YouTube.Api.errorText (Effect.badBody response)
+
+        YouTube.VideoId.VimeoVideo _ ->
+            if response.status == 403 then
+                "Vimeo doesn't let this video be played outside its website."
+
+            else
+                "Vimeo answered with an error (" ++ String.fromInt response.status ++ ")."
+
+        YouTube.VideoId.BilibiliVideo _ ->
+            if response.status == 412 then
+                "bilibili takes this network's requests for a bot's, and refuses them for now. Try again later."
+
+            else
+                "bilibili answered with an error (" ++ String.fromInt response.status ++ ")."
 
 
 started : { pictures : Maybe (LargeData Bytes), sound : Maybe (LargeData Bytes) } -> Player -> Player

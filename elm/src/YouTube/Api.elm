@@ -6,6 +6,7 @@ module YouTube.Api exposing
     , Item(..)
     , Page
     , Request
+    , Source(..)
     , Target(..)
     , Video
     , channelRequest
@@ -15,6 +16,7 @@ module YouTube.Api exposing
     , decodeRelated
     , errorText
     , feedRequest
+    , inside
     , moreOfChannelRequest
     , moreResultsRequest
     , pageRequest
@@ -22,13 +24,13 @@ module YouTube.Api exposing
     , partRequest
     , relatedRequest
     , searchRequest
+    , startRequest
     , target
-    , thumbnailUrl
     , videoRequest
     , viewsText
     )
 
-{-| YouTube without an account: the requests, and the decoding of the answers into what the app shows.
+{-| What the app shows of a site's videos, and YouTube without an account: the requests, and the decoding of the answers into what the app shows.
 
 There is no public API for this without a key, so these are the ones that YouTube's own website and apps use ("InnerTube"),
 as FreeTube, NewPipe and yt-dlp do. They change now and then: if videos stop playing, look at what the first entries that work without
@@ -48,6 +50,7 @@ import Effect
 import HtmlParser
 import Json.Decode
 import Json.Encode
+import SeqDict exposing (SeqDict)
 import YouTube.ChannelId
 import YouTube.VideoId
 
@@ -63,6 +66,8 @@ type alias Video =
     , title : String
     , channel : String
     , channelId : Maybe YouTube.ChannelId.ChannelId
+    , -- The address of its picture; empty if it isn't known.
+      thumbnail : String
     , -- As YouTube writes them: "10:35", "23M views". Empty when it isn't said.
       length : String
     , views : String
@@ -103,7 +108,8 @@ type alias Page =
 type alias Info =
     { title : String
     , channel : String
-    , channelId : YouTube.ChannelId.ChannelId
+    , channelId : Maybe YouTube.ChannelId.ChannelId
+    , thumbnail : String
     , description : String
     , views : Int
     , seconds : Int
@@ -112,12 +118,25 @@ type alias Info =
     }
 
 
-{-| A stream: an MP4 file in fragments, with only pictures or only sound (Streamed.elm). `start` is how many bytes there are up to
-the end of its index. `lines` is what YouTube names a quality after (1080 for 1080p): the height, or the width of a video
-that is taller than wide. It is 0 for sound.
+{-| A stream: an MP4 file in fragments, with only pictures or only sound (Streamed.elm). `lines` is what a quality is
+named after (1080 for 1080p): the height, or the width of a video that is taller than wide. It is 0 for sound.
 -}
 type alias Format =
-    { lines : Int, framesPerSecond : Int, url : String, start : Int }
+    { lines : Int, framesPerSecond : Int, source : Source }
+
+
+{-| Where a stream's parts come from.
+
+`OneFile` is one address, of which any range of bytes can be asked for. `start` is how many bytes there are up to the end
+of its index.
+
+`Segmented` is how Vimeo has it: what is before the index comes with the answer about the video (in base64), and the index
+and each piece have addresses of their own, the pieces' by the number of their first byte.
+
+-}
+type Source
+    = OneFile { url : String, headers : List ( String, String ), start : Int }
+    | Segmented { before : String, index : String, pieces : SeqDict Int String }
 
 
 
@@ -206,11 +225,11 @@ moreResultsRequest more =
 
 {-| A channel's newest videos.
 -}
-channelRequest : YouTube.ChannelId.ChannelId -> Request
+channelRequest : String -> Request
 channelRequest id =
     pageRequest
         "browse"
-        [ ( "browseId", Json.Encode.string (YouTube.ChannelId.toString id) )
+        [ ( "browseId", Json.Encode.string id )
 
         -- The page's Videos tab.
         , ( "params", Json.Encode.string "EgZ2aWRlb3PyBgQKAjoA" )
@@ -224,44 +243,62 @@ moreOfChannelRequest more =
 
 {-| The videos YouTube puts beside a video.
 -}
-relatedRequest : YouTube.VideoId.VideoId -> Request
+relatedRequest : String -> Request
 relatedRequest id =
-    pageRequest "next" [ ( "videoId", Json.Encode.string (YouTube.VideoId.toString id) ) ]
+    pageRequest "next" [ ( "videoId", Json.Encode.string id ) ]
 
 
-videoRequest : YouTube.VideoId.VideoId -> Request
+videoRequest : String -> Request
 videoRequest id =
     ask streamsClient
         "player"
-        [ ( "videoId", Json.Encode.string (YouTube.VideoId.toString id) )
+        [ ( "videoId", Json.Encode.string id )
         , ( "contentCheckOk", Json.Encode.bool True )
         , ( "racyCheckOk", Json.Encode.bool True )
         ]
 
 
-{-| A part of a stream, both ends included.
+{-| A part of a stream, both ends included; Nothing if it has no such part.
 -}
-partRequest : { from : Int, to : Int } -> Format -> Request
+partRequest : { from : Int, to : Int } -> Format -> Maybe Request
 partRequest { from, to } format =
-    { url = format.url
-    , headers =
-        [ ( "User-Agent", streamsClient.userAgent )
-        , ( "Range", "bytes=" ++ String.fromInt from ++ "-" ++ String.fromInt to )
-        ]
-    , body = Nothing
-    }
+    case format.source of
+        OneFile file ->
+            Just
+                { url = file.url
+                , headers = ( "Range", "bytes=" ++ String.fromInt from ++ "-" ++ String.fromInt to ) :: file.headers
+                , body = Nothing
+                }
+
+        Segmented { pieces } ->
+            SeqDict.get from pieces |> Maybe.map (\url -> { url = url, headers = [], body = Nothing })
+
+
+{-| What to ask for to get a stream's start, up to the end of its index.
+-}
+startRequest : Format -> Request
+startRequest format =
+    case format.source of
+        OneFile file ->
+            { url = file.url
+            , headers = ( "Range", "bytes=0-" ++ String.fromInt (file.start - 1) ) :: file.headers
+            , body = Nothing
+            }
+
+        Segmented { index } ->
+            { url = index, headers = [], body = Nothing }
 
 
 {-| A channel's 15 newest videos, with when each came out: much less to download than its page.
 -}
-feedRequest : YouTube.ChannelId.ChannelId -> Request
+feedRequest : String -> Request
 feedRequest channelId =
-    { url = "https://www.youtube.com/feeds/videos.xml?channel_id=" ++ YouTube.ChannelId.toString channelId, headers = [], body = Nothing }
+    { url = "https://www.youtube.com/feeds/videos.xml?channel_id=" ++ channelId, headers = [], body = Nothing }
 
 
-thumbnailUrl : YouTube.VideoId.VideoId -> String
+thumbnailUrl : String -> String
 thumbnailUrl id =
-    "https://i.ytimg.com/vi/" ++ YouTube.VideoId.toString id ++ "/mqdefault.jpg"
+    "https://i.ytimg.com/vi/" ++ id ++ "/mqdefault.jpg"
 
 
 {-| Why a request for a page or a video's streams failed.
@@ -302,7 +339,7 @@ type Target
     | ChannelTarget YouTube.ChannelId.ChannelId
 
 
-{-| What an address on YouTube leads to; Nothing for any other.
+{-| What an address on YouTube, Vimeo or bilibili leads to; Nothing for any other.
 -}
 target : String -> Maybe Target
 target url =
@@ -311,18 +348,28 @@ target url =
         address =
             [ "https://", "http://", "www.", "m.", "music." ] |> List.foldl dropPrefix (String.trim url)
 
-        ( path, query ) =
-            case String.split "?" address of
+        ( beforeQuery, query ) =
+            case String.split "?" (String.split "#" address |> List.head |> Maybe.withDefault "") of
                 before :: after ->
-                    ( String.split "/" before, String.join "?" after |> String.split "#" |> List.head |> Maybe.withDefault "" |> String.split "&" )
+                    ( before, String.split "&" (String.join "?" after) )
 
                 [] ->
-                    ( [], [] )
+                    ( "", [] )
+
+        path : List String
+        path =
+            String.split "/" beforeQuery |> List.filter (\part -> part /= "")
+
+        parameter : String -> Maybe String
+        parameter name =
+            List.filter (String.startsWith (name ++ "=")) query
+                |> List.head
+                |> Maybe.map (String.dropLeft (String.length name + 1))
 
         video : String -> Maybe Target
         video id =
             if isVideoId id then
-                Just (VideoTarget (YouTube.VideoId.fromString id))
+                Just (VideoTarget (YouTube.VideoId.YouTubeVideo id))
 
             else
                 Nothing
@@ -332,10 +379,10 @@ target url =
             video id
 
         [ "youtube.com", "watch" ] ->
-            List.filter (String.startsWith "v=") query |> List.head |> Maybe.andThen (\field -> video (String.dropLeft 2 field))
+            parameter "v" |> Maybe.andThen video
 
         "youtube.com" :: "channel" :: id :: _ ->
-            Just (ChannelTarget (YouTube.ChannelId.fromString id))
+            Just (ChannelTarget (YouTube.ChannelId.YouTubeChannel id))
 
         "youtube.com" :: kind :: id :: _ ->
             if List.member kind [ "shorts", "embed", "live", "v" ] then
@@ -344,8 +391,76 @@ target url =
             else
                 Nothing
 
+        "bilibili.com" :: "video" :: id :: _ ->
+            if String.startsWith "BV" id && String.all Char.isAlphaNum id then
+                Just (VideoTarget (YouTube.VideoId.BilibiliVideo id))
+
+            else
+                Nothing
+
+        "player.vimeo.com" :: "video" :: id :: _ ->
+            vimeoVideo id (parameter "h")
+
+        "vimeo.com" :: rest ->
+            vimeoTarget rest
+
         _ ->
             Nothing
+
+
+{-| What comes after vimeo.com/: a video's number, maybe with its key or behind a channel's name, or a channel's.
+-}
+vimeoTarget : List String -> Maybe Target
+vimeoTarget path =
+    let
+        channel : String -> Maybe Target
+        channel name =
+            Just (ChannelTarget (YouTube.ChannelId.VimeoChannel name))
+    in
+    case path of
+        [ "channels", name ] ->
+            channel ("channels/" ++ name)
+
+        [ "channels", _, id ] ->
+            vimeoVideo id Nothing
+
+        [ name ] ->
+            if String.all Char.isDigit name then
+                vimeoVideo name Nothing
+
+            else
+                channel name
+
+        [ first, second ] ->
+            if String.all Char.isDigit first then
+                vimeoVideo first (Just second)
+
+            else if second == "videos" then
+                channel first
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+vimeoVideo : String -> Maybe String -> Maybe Target
+vimeoVideo id key =
+    if not (String.isEmpty id) && String.all Char.isDigit id then
+        (case key of
+            Just known ->
+                id ++ "/" ++ known
+
+            Nothing ->
+                id
+        )
+            |> YouTube.VideoId.VimeoVideo
+            |> VideoTarget
+            |> Just
+
+    else
+        Nothing
 
 
 isVideoId : String -> Bool
@@ -410,7 +525,7 @@ decodeChannel =
         (\channel page -> ( channel, { page | items = List.map (videoFrom channel) page.items } ))
         (Json.Decode.at [ "metadata", "channelMetadataRenderer" ]
             (Json.Decode.map3 Channel
-                (Json.Decode.field "externalId" decodeChannelId)
+                youTubeChannelId
                 (Json.Decode.field "title" Json.Decode.string)
                 (optional (Json.Decode.field "description" Json.Decode.string) "")
             )
@@ -426,6 +541,11 @@ videoFrom channel item =
 
         ChannelItem _ ->
             item
+
+
+youTubeChannelId : Json.Decode.Decoder YouTube.ChannelId.ChannelId
+youTubeChannelId =
+    Json.Decode.field "externalId" Json.Decode.string |> Json.Decode.map YouTube.ChannelId.YouTubeChannel
 
 
 decodeRelated : Json.Decode.Decoder Page
@@ -502,13 +622,24 @@ boxes =
 
 decodeVideo : Json.Decode.Decoder Video
 decodeVideo =
-    Json.Decode.map7 Video
-        (Json.Decode.field "videoId" decodeVideoId)
+    Json.Decode.map7
+        (\id title channel channelId length views age ->
+            { id = YouTube.VideoId.YouTubeVideo id
+            , title = title
+            , channel = channel
+            , channelId = Maybe.map YouTube.ChannelId.YouTubeChannel channelId
+            , thumbnail = thumbnailUrl id
+            , length = length
+            , views = views
+            , age = age
+            }
+        )
+        (Json.Decode.field "videoId" Json.Decode.string)
         (Json.Decode.field "title" decodeText)
         (optional (Json.Decode.field "ownerText" decodeText) "")
         (Json.Decode.maybe
             (Json.Decode.at [ "ownerText", "runs" ]
-                (Json.Decode.index 0 (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] decodeChannelId))
+                (Json.Decode.index 0 (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string))
             )
         )
         (optional (Json.Decode.field "lengthText" decodeText) "")
@@ -565,7 +696,8 @@ decodeLockup =
                                 details =
                                     List.reverse rowsFound |> List.head |> Maybe.withDefault []
                             in
-                            { id = id
+                            { id = YouTube.VideoId.YouTubeVideo id
+                            , thumbnail = thumbnailUrl id
                             , title = title
                             , channel =
                                 if List.length rowsFound > 1 then
@@ -573,20 +705,20 @@ decodeLockup =
 
                                 else
                                     ""
-                            , channelId = channelId
+                            , channelId = Maybe.map YouTube.ChannelId.YouTubeChannel channelId
                             , length = length
                             , views = List.head details |> Maybe.withDefault ""
                             , age = Ago (List.drop 1 details |> List.head |> Maybe.withDefault "")
                             }
                         )
-                        (Json.Decode.field "contentId" decodeVideoId)
+                        (Json.Decode.field "contentId" Json.Decode.string)
                         (metadata [ "title" ] decodeText)
                         rows
                         (optional lockupLength "")
                         (Json.Decode.maybe
                             (metadata
                                 [ "image", "decoratedAvatarViewModel", "rendererContext", "commandContext", "onTap", "innertubeCommand", "browseEndpoint", "browseId" ]
-                                decodeChannelId
+                                Json.Decode.string
                             )
                         )
 
@@ -614,20 +746,10 @@ lockupLength =
 decodeFoundChannel : Json.Decode.Decoder Channel
 decodeFoundChannel =
     Json.Decode.map3 Channel
-        (Json.Decode.field "channelId" decodeChannelId)
+        (Json.Decode.field "channelId" Json.Decode.string |> Json.Decode.map YouTube.ChannelId.YouTubeChannel)
         (Json.Decode.field "title" decodeText)
         -- For a channel with a handle this is its subscribers.
         (optional (Json.Decode.field "videoCountText" decodeText) "")
-
-
-decodeVideoId : Json.Decode.Decoder YouTube.VideoId.VideoId
-decodeVideoId =
-    Json.Decode.map YouTube.VideoId.fromString Json.Decode.string
-
-
-decodeChannelId : Json.Decode.Decoder YouTube.ChannelId.ChannelId
-decodeChannelId =
-    Json.Decode.map YouTube.ChannelId.fromString Json.Decode.string
 
 
 {-| The ways YouTube writes a text.
@@ -714,10 +836,16 @@ decodeInfo =
 
 decodeDetails : Json.Decode.Decoder (List Format -> Format -> Info)
 decodeDetails =
-    Json.Decode.map6 Info
+    Json.Decode.map6
+        (\title channel ( channelId, thumbnail ) description views seconds2 formats sound ->
+            Info title channel channelId thumbnail description views seconds2 formats sound
+        )
         (Json.Decode.field "title" Json.Decode.string)
         (Json.Decode.field "author" Json.Decode.string)
-        (Json.Decode.field "channelId" decodeChannelId)
+        (Json.Decode.map2 (\channelId id -> ( Just (YouTube.ChannelId.YouTubeChannel channelId), thumbnailUrl id ))
+            (Json.Decode.field "channelId" Json.Decode.string)
+            (optional (Json.Decode.field "videoId" Json.Decode.string) "")
+        )
         (optional (Json.Decode.field "shortDescription" Json.Decode.string) "")
         (optional (Json.Decode.field "viewCount" decodeStringInt) 0)
         (optional (Json.Decode.field "lengthSeconds" decodeStringInt) 0)
@@ -727,7 +855,12 @@ decodeFormat : Json.Decode.Decoder ( String, Format )
 decodeFormat =
     Json.Decode.map6
         (\mimeType width height framesPerSecond url end ->
-            ( mimeType, { lines = min width height, framesPerSecond = framesPerSecond, url = url, start = end + 1 } )
+            ( mimeType
+            , { lines = min width height
+              , framesPerSecond = framesPerSecond
+              , source = OneFile { url = url, headers = [ ( "User-Agent", streamsClient.userAgent ) ], start = end + 1 }
+              }
+            )
         )
         (Json.Decode.field "mimeType" Json.Decode.string)
         (optional (Json.Decode.field "width" Json.Decode.int) 0)
@@ -778,10 +911,11 @@ feedVideo channel entry =
     in
     if isVideoId id then
         Just
-            { id = YouTube.VideoId.fromString id
+            { id = YouTube.VideoId.YouTubeVideo id
+            , thumbnail = thumbnailUrl id
             , title = inside "title" entry
             , channel = channel
-            , channelId = Just (YouTube.ChannelId.fromString (inside "yt:channelId" entry))
+            , channelId = Just (YouTube.ChannelId.YouTubeChannel (inside "yt:channelId" entry))
             , length = ""
             , views =
                 case String.split "<media:statistics views=\"" entry of

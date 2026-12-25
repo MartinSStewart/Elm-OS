@@ -1,18 +1,13 @@
-module YouTube.VideoId exposing (VideoId, fromString, toString)
+module YouTube.VideoId exposing (VideoId(..))
 
-{-| A video's id on YouTube, such as "dQw4w9WgXcQ".
+{-| A video the app plays, and the site it is on.
 -}
 
 
+{-| YouTube's and bilibili's ids are as in their addresses, such as "dQw4w9WgXcQ" and "BV1GJ411x7h7". Vimeo's is its number,
+with "/" and its key behind for one that is only for those who have the link.
+-}
 type VideoId
-    = VideoId String
-
-
-fromString : String -> VideoId
-fromString =
-    VideoId
-
-
-toString : VideoId -> String
-toString (VideoId id) =
-    id
+    = YouTubeVideo String
+    | VimeoVideo String
+    | BilibiliVideo String

@@ -18,11 +18,13 @@ import Ui
 import UiId
 import YouTube
 import YouTube.Api
+import YouTube.Bilibili
 import YouTube.ChannelId
 import YouTube.Player
 import YouTube.Subtitles
 import YouTube.Types
 import YouTube.VideoId
+import YouTube.Vimeo
 
 
 suite : Test
@@ -31,15 +33,24 @@ suite =
         [ Test.describe "addresses"
             (List.map
                 (\( address, expected ) -> Test.test address (\_ -> YouTube.Api.target address |> Expect.equal expected))
-                [ ( "https://www.youtube.com/watch?v=aqz-KE-bpKQ", Just (YouTube.Api.VideoTarget (YouTube.VideoId.fromString "aqz-KE-bpKQ")) )
-                , ( "https://m.youtube.com/watch?list=abc&v=aqz-KE-bpKQ&t=30#here", Just (YouTube.Api.VideoTarget (YouTube.VideoId.fromString "aqz-KE-bpKQ")) )
-                , ( "youtu.be/aqz-KE-bpKQ?si=abc", Just (YouTube.Api.VideoTarget (YouTube.VideoId.fromString "aqz-KE-bpKQ")) )
-                , ( "https://www.youtube.com/shorts/aqz-KE-bpKQ", Just (YouTube.Api.VideoTarget (YouTube.VideoId.fromString "aqz-KE-bpKQ")) )
-                , ( "https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg/videos", Just (YouTube.Api.ChannelTarget (YouTube.ChannelId.fromString "UCSMOQeBJ2RAnuFungnQOxLg")) )
+                [ ( "https://www.youtube.com/watch?v=aqz-KE-bpKQ", Just youTubeVideo )
+                , ( "https://m.youtube.com/watch?list=abc&v=aqz-KE-bpKQ&t=30#here", Just youTubeVideo )
+                , ( "youtu.be/aqz-KE-bpKQ?si=abc", Just youTubeVideo )
+                , ( "https://www.youtube.com/shorts/aqz-KE-bpKQ", Just youTubeVideo )
+                , ( "https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg/videos", Just (YouTube.Api.ChannelTarget (YouTube.ChannelId.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")) )
                 , ( "https://www.youtube.com/watch?v=short", Nothing )
                 , ( "https://www.youtube.com/feed/trending", Nothing )
                 , ( "https://example.com/watch?v=aqz-KE-bpKQ", Nothing )
                 , ( "big buck bunny", Nothing )
+                , ( "https://vimeo.com/76979871", vimeoVideo "76979871" )
+                , ( "https://vimeo.com/76979871/8272103f6e", vimeoVideo "76979871/8272103f6e" )
+                , ( "https://player.vimeo.com/video/76979871?h=8272103f6e", vimeoVideo "76979871/8272103f6e" )
+                , ( "https://vimeo.com/channels/staffpicks/1234009463", vimeoVideo "1234009463" )
+                , ( "https://vimeo.com/channels/staffpicks", vimeoChannel "channels/staffpicks" )
+                , ( "vimeo.com/someone", vimeoChannel "someone" )
+                , ( "https://vimeo.com/", Nothing )
+                , ( "https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333", Just (YouTube.Api.VideoTarget (YouTube.VideoId.BilibiliVideo "BV1GJ411x7h7")) )
+                , ( "https://www.bilibili.com/", Nothing )
                 ]
             )
         , Test.test "search results are videos and channels, without what isn't known"
@@ -49,15 +60,16 @@ suite =
                         (Ok
                             { items =
                                 [ YouTube.Api.VideoItem
-                                    { id = YouTube.VideoId.fromString "aqz-KE-bpKQ"
+                                    { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ"
                                     , title = "Big Buck Bunny"
                                     , channel = "Blender"
-                                    , channelId = Just (YouTube.ChannelId.fromString "UCSMOQeBJ2RAnuFungnQOxLg")
+                                    , channelId = Just (YouTube.ChannelId.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")
+                                    , thumbnail = thumbnail
                                     , length = "10:35"
                                     , views = "23 views"
                                     , age = YouTube.Api.Ago "12 years ago"
                                     }
-                                , YouTube.Api.ChannelItem { id = YouTube.ChannelId.fromString "UC1", name = "Bunnies", about = "5 subscribers" }
+                                , YouTube.Api.ChannelItem { id = uc1, name = "Bunnies", about = "5 subscribers" }
                                 ]
                             , more = Just "next page"
                             }
@@ -68,13 +80,14 @@ suite =
                 Json.Decode.decodeString YouTube.Api.decodeChannel channelAnswer
                     |> Expect.equal
                         (Ok
-                            ( { id = YouTube.ChannelId.fromString "UC1", name = "Blender", about = "Films" }
+                            ( { id = uc1, name = "Blender", about = "Films" }
                             , { items =
                                     [ YouTube.Api.VideoItem
-                                        { id = YouTube.VideoId.fromString "aqz-KE-bpKQ"
+                                        { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ"
                                         , title = "Big Buck Bunny"
                                         , channel = "Blender"
-                                        , channelId = Just (YouTube.ChannelId.fromString "UC1")
+                                        , channelId = Just uc1
+                                        , thumbnail = thumbnail
                                         , length = "10:35"
                                         , views = "23K views"
                                         , age = YouTube.Api.Ago "1 month ago"
@@ -89,10 +102,11 @@ suite =
             (\_ ->
                 YouTube.Api.parseFeed feedAnswer
                     |> Expect.equal
-                        [ { id = YouTube.VideoId.fromString "aqz-KE-bpKQ"
+                        [ { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ"
                           , title = "Buck & Bunny"
                           , channel = "Blender"
-                          , channelId = Just (YouTube.ChannelId.fromString "UC1")
+                          , channelId = Just uc1
+                          , thumbnail = thumbnail
                           , length = ""
                           , views = "1.2K views"
                           , age = YouTube.Api.At 1795542598
@@ -207,7 +221,7 @@ suite =
             )
         , Test.test "subtitles are asked for by the video's id"
             (\_ ->
-                (YouTube.Subtitles.request (YouTube.VideoId.fromString "aqz-KE-bpKQ")).body
+                (YouTube.Subtitles.request "aqz-KE-bpKQ").body
                     |> Maybe.andThen (\body -> Bytes.Decode.decode (Bytes.Decode.string (Bytes.width body)) body)
                     |> Maybe.andThen (\body -> Json.Decode.decodeString (Json.Decode.field "params" Json.Decode.string) body |> Result.toMaybe)
                     |> Expect.equal (Just "qgkPCgthcXotS0UtYnBLURgB")
@@ -252,7 +266,7 @@ suite =
                         YouTube.init
                             |> (\init ->
                                     { init
-                                        | player = Just (YouTube.Player.start { id = YouTube.VideoId.fromString "aqz-KE-bpKQ", quality = 720, position = 0 })
+                                        | player = Just (YouTube.Player.start { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ", quality = 720, position = 0 })
                                         , fillsWindow = True
                                     }
                                )
@@ -270,6 +284,70 @@ suite =
                 ]
                     |> Expect.equal [ True, False, True, True ]
             )
+        , Test.test "a Vimeo video plays: its page, its list of streams, then pieces at their own addresses"
+            (\_ ->
+                let
+                    vimeo : Run
+                    vimeo =
+                        { playing
+                            | player = YouTube.Player.start { id = YouTube.VideoId.VimeoVideo "1", quality = 720, position = 0 }
+                        }
+                            |> run 4 vimeoServer
+                in
+                ( vimeo.asked |> List.take 2, YouTube.Player.qualities vimeo.player, YouTube.Player.error vimeo.player )
+                    |> Expect.equal
+                        ( [ "player", "https://cdn.example/x/v2/playlist/av/playlist.json" ], [ { lines = 360, framesPerSecond = 30 } ], Nothing )
+            )
+        , Test.test "a copy protected Vimeo video says so"
+            (\_ ->
+                YouTube.Vimeo.parseConfig (String.replace "/v2/playlist/" "/v2/playlist/drm/" vimeoPage)
+                    |> Expect.equal (Err "This video is copy protected, so it can't be played here.")
+            )
+        , Test.test "a Vimeo feed has its videos, with their keys and times"
+            (\_ ->
+                YouTube.Vimeo.decodeFeed "channels/staffpicks" vimeoFeed
+                    |> Expect.equal
+                        ( { id = YouTube.ChannelId.VimeoChannel "channels/staffpicks", name = "Vimeo Staff Picks", about = "" }
+                        , [ { id = YouTube.VideoId.VimeoVideo "1231490967/057e5e1679"
+                            , title = "Round & Round"
+                            , channel = "Christopher"
+                            , channelId = Nothing
+                            , thumbnail = "https://i.vimeocdn.com/video/1-d_320?region=us"
+                            , length = "3:29"
+                            , views = ""
+                            , age = YouTube.Api.At 1797516809
+                            }
+                          ]
+                        )
+            )
+        , Test.test "bilibili's search results are its videos, without the marks in their titles"
+            (\_ ->
+                Json.Decode.decodeString (YouTube.Bilibili.decodeSearch 1) bilibiliSearch
+                    |> Expect.equal
+                        (Ok
+                            (Ok
+                                { items =
+                                    [ YouTube.Api.VideoItem
+                                        { id = YouTube.VideoId.BilibiliVideo "BV1"
+                                        , title = "A Cat"
+                                        , channel = "Someone"
+                                        , channelId = Nothing
+                                        , thumbnail = "https://i2.hdslb.com/a.jpg@320w_180h_1c.jpg"
+                                        , length = "26:46"
+                                        , views = "4K views"
+                                        , age = YouTube.Api.At 1797971265
+                                        }
+                                    ]
+                                , more = Just "2"
+                                }
+                            )
+                        )
+            )
+        , Test.test "a search for Chinese words asks with their UTF-8 bytes"
+            (\_ ->
+                (YouTube.Bilibili.searchRequest "猫 a" 1).url
+                    |> Expect.equal "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=%E7%8C%AB%20a&page=1"
+            )
         , Test.test "after the computer was off it goes on from where it was"
             (\_ ->
                 let
@@ -285,6 +363,71 @@ suite =
                     |> Expect.atMost 100
             )
         ]
+
+
+uc1 : YouTube.ChannelId.ChannelId
+uc1 =
+    YouTube.ChannelId.YouTubeChannel "UC1"
+
+
+thumbnail : String
+thumbnail =
+    "https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg"
+
+
+youTubeVideo : YouTube.Api.Target
+youTubeVideo =
+    YouTube.Api.VideoTarget (YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ")
+
+
+vimeoVideo : String -> Maybe YouTube.Api.Target
+vimeoVideo id =
+    Just (YouTube.Api.VideoTarget (YouTube.VideoId.VimeoVideo id))
+
+
+vimeoChannel : String -> Maybe YouTube.Api.Target
+vimeoChannel name =
+    Just (YouTube.Api.ChannelTarget (YouTube.ChannelId.VimeoChannel name))
+
+
+vimeoPage : String
+vimeoPage =
+    """<script>window.playerConfig = {"video":{"title":"A film","duration":1,"owner":{"name":"Someone","url":"https://vimeo.com/someone"}},
+"request":{"files":{"dash":{"default_cdn":"a","cdns":{"a":{"avc_url":"https://cdn.example/x/v2/playlist/av/playlist.json"}}}}}}</script>"""
+
+
+vimeoStreams : String
+vimeoStreams =
+    """{"base_url":"../","video":[{"codecs":"avc1.640028","width":640,"height":360,"framerate":30,"bitrate":1,"base_url":"","init_segment":"AAAA",
+"index_segment":"small?range=800-902","segments":[{"url":"small?range=903-2000"}]}],
+"audio":[{"codecs":"mp4a.40.2","bitrate":1,"base_url":"","init_segment":"AAAA","index_segment":"sound?range=700-844","segments":[]}]}"""
+
+
+{-| The page of the video, then the list of its streams.
+-}
+vimeoServer : Server
+vimeoServer url _ =
+    if url == "player" then
+        Just ( 200, Bytes.Encode.encode (Bytes.Encode.string vimeoPage) )
+
+    else if String.endsWith "playlist.json" url then
+        Just ( 200, Bytes.Encode.encode (Bytes.Encode.string vimeoStreams) )
+
+    else
+        Nothing
+
+
+vimeoFeed : String
+vimeoFeed =
+    """<rss><channel><title>Vimeo / Vimeo Staff Picks</title>
+<item><title>Round &amp; Round</title><pubDate>Thu, 17 Dec 2026 09:13:29 -0500</pubDate><media:content medium="video" duration="209"><media:player url="https://player.vimeo.com/video/1231490967?h=057e5e1679"/><media:credit role="author" scheme="urn:ebu">Christopher</media:credit><media:thumbnail height="540" width="960" url="https://i.vimeocdn.com/video/1-d_960?region=us"/></media:content></item>
+</channel></rss>"""
+
+
+bilibiliSearch : String
+bilibiliSearch =
+    """{"code":0,"message":"OK","data":{"numPages":3,"result":[{"result_type":"tips","data":[]},{"result_type":"video","data":[
+{"bvid":"BV1","title":"A <em class=\\"keyword\\">Cat</em>","author":"Someone","pic":"//i2.hdslb.com/a.jpg","duration":"26:46","play":4043,"pubdate":1797971265}]}]}}"""
 
 
 
@@ -311,7 +454,7 @@ type alias Run =
 
 playing : Run
 playing =
-    { player = YouTube.Player.start { id = YouTube.VideoId.fromString "aqz-KE-bpKQ", quality = 720, position = 0 }
+    { player = YouTube.Player.start { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ", quality = 720, position = 0 }
     , time = 1000000
     , counter = 1
     , inFlight = []
@@ -390,7 +533,15 @@ asRange request =
                     ( "bad range " ++ range, 0, 0 )
 
         [] ->
-            ( "player", 0, 0 )
+            -- Vimeo's list of streams, and the parts of them.
+            ( if String.endsWith "playlist.json" request.url || String.contains "range=" request.url then
+                request.url
+
+              else
+                "player"
+            , 0
+            , 0
+            )
 
 
 works : Server

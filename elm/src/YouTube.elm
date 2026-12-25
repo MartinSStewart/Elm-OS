@@ -31,10 +31,11 @@ module YouTube exposing
     , windowSizes
     )
 
-{-| The YouTube app: searches, plays videos, and subscribes to channels, without an account. The subscriptions and what was
-watched are only kept here.
+{-| The YouTube app: searches, plays videos, and subscribes to channels, without an account, on YouTube and also Vimeo and
+bilibili. The subscriptions and what was watched are only kept here.
 
-YouTube/Api.elm is how it talks to YouTube, and YouTube/Player.elm plays a video while it downloads.
+YouTube/Api.elm, YouTube/Vimeo.elm and YouTube/Bilibili.elm are how it talks to the sites, and YouTube/Player.elm plays a
+video while it downloads. Vimeo can't be searched without an account, and bilibili's channels can't be listed.
 
 -}
 
@@ -68,11 +69,13 @@ import Units
 import VideoFile exposing (VideoFile)
 import WebViewer.Picture
 import YouTube.Api
+import YouTube.Bilibili
 import YouTube.ChannelId
 import YouTube.Player
 import YouTube.Subtitles
 import YouTube.Types
 import YouTube.VideoId
+import YouTube.Vimeo
 
 
 {-| What the app remembers, also after a restart.
@@ -123,6 +126,9 @@ type Page
     = SubscriptionsPage
     | HistoryPage
     | ResultsPage String
+    | BilibiliResultsPage String
+      -- What is watched most on bilibili now.
+    | BilibiliPage
     | ChannelPage YouTube.ChannelId.ChannelId
     | WatchPage YouTube.Api.Video
 
@@ -297,6 +303,12 @@ onAppOpen _ model =
         ResultsPage _ ->
             show model |> toOutMsg
 
+        BilibiliResultsPage _ ->
+            show model |> toOutMsg
+
+        BilibiliPage ->
+            show model |> toOutMsg
+
         ChannelPage _ ->
             show model |> toOutMsg
 
@@ -324,7 +336,16 @@ click event id model =
             ( model, [] )
 
         YouTube.Types.SearchButton ->
-            search event model
+            search ResultsPage event model
+
+        YouTube.Types.SearchBilibiliButton ->
+            search BilibiliResultsPage event model
+
+        YouTube.Types.BilibiliButton ->
+            open event.time BilibiliPage model
+
+        YouTube.Types.VimeoButton ->
+            open event.time vimeoPage model
 
         YouTube.Types.BackButton ->
             goBack event.time model
@@ -451,6 +472,7 @@ openTarget now target model =
                     , title = ""
                     , channel = ""
                     , channelId = Nothing
+                    , thumbnail = ""
                     , length = ""
                     , views = ""
                     , age = YouTube.Api.Ago ""
@@ -499,7 +521,7 @@ onKey event press model =
 
     else if typing then
         if press.key == Keyboard.Enter then
-            button YouTube.Types.SearchButton
+            button (searchButtonOf model.visit.page)
 
         else
             ( model, NoOutMsg )
@@ -548,6 +570,33 @@ onKey event press model =
 
             _ ->
                 ( model, NoOutMsg )
+
+
+{-| What Enter in the search box presses: on bilibili's pages it searches bilibili.
+-}
+searchButtonOf : Page -> YouTube.Types.UiId
+searchButtonOf page =
+    case page of
+        BilibiliPage ->
+            YouTube.Types.SearchBilibiliButton
+
+        BilibiliResultsPage _ ->
+            YouTube.Types.SearchBilibiliButton
+
+        SubscriptionsPage ->
+            YouTube.Types.SearchButton
+
+        HistoryPage ->
+            YouTube.Types.SearchButton
+
+        ResultsPage _ ->
+            YouTube.Types.SearchButton
+
+        ChannelPage _ ->
+            YouTube.Types.SearchButton
+
+        WatchPage _ ->
+            YouTube.Types.SearchButton
 
 
 {-| The seek bar was moved: the video goes there. Or the volume's slider was.
@@ -616,6 +665,12 @@ itemsOf model visit =
         ResultsPage _ ->
             visit.items
 
+        BilibiliResultsPage _ ->
+            visit.items
+
+        BilibiliPage ->
+            visit.items
+
         ChannelPage _ ->
             visit.items
 
@@ -648,16 +703,29 @@ channelShown model =
         ResultsPage _ ->
             Nothing
 
+        BilibiliResultsPage _ ->
+            Nothing
+
+        BilibiliPage ->
+            Nothing
+
 
 isSubscribed : YouTube.ChannelId.ChannelId -> Model -> Bool
 isSubscribed channelId model =
     List.any (\{ id } -> id == channelId) model.subscriptions
 
 
+{-| Vimeo's page here: the videos its staff likes, as searching it needs an account.
+-}
+vimeoPage : Page
+vimeoPage =
+    ChannelPage (YouTube.ChannelId.VimeoChannel "channels/staffpicks")
+
+
 {-| Searches for what is typed, or opens it if it is the address of a video or a channel.
 -}
-search : App.Event YouTube.Types.UiId -> Model -> ( Model, List Effect )
-search event model =
+search : (String -> Page) -> App.Event YouTube.Types.UiId -> Model -> ( Model, List Effect )
+search results event model =
     let
         typed : String
         typed =
@@ -672,7 +740,7 @@ search event model =
                 ( model, [] )
 
             else
-                open event.time (ResultsPage typed) model
+                open event.time (results typed) model
 
 
 {-| Shows a new page, after the one shown.
@@ -763,6 +831,12 @@ goTo now changed =
         ResultsPage _ ->
             show { model | player = Nothing }
 
+        BilibiliResultsPage _ ->
+            show { model | player = Nothing }
+
+        BilibiliPage ->
+            show { model | player = Nothing }
+
         ChannelPage _ ->
             show { model | player = Nothing }
 
@@ -837,7 +911,7 @@ load model =
                     , visit = withoutError model.visit
                   }
                 , List.map
-                    (\( number, channelId ) -> Fetch (FeedRequest number) (YouTube.Api.feedRequest channelId))
+                    (\( number, channelId ) -> Fetch (FeedRequest number) (feedRequest channelId))
                     requests
                 )
 
@@ -847,11 +921,39 @@ load model =
         ResultsPage query ->
             loadList (YouTube.Api.searchRequest query) model
 
-        ChannelPage id ->
+        BilibiliResultsPage query ->
+            loadList (YouTube.Bilibili.searchRequest query 1) model
+
+        BilibiliPage ->
+            loadList (YouTube.Bilibili.popularRequest 1) model
+
+        ChannelPage (YouTube.ChannelId.YouTubeChannel id) ->
             loadList (YouTube.Api.channelRequest id) model
 
+        ChannelPage (YouTube.ChannelId.VimeoChannel name) ->
+            loadList (YouTube.Vimeo.feedRequest name) model
+
         WatchPage video ->
-            loadList (YouTube.Api.relatedRequest video.id) model
+            case video.id of
+                YouTube.VideoId.YouTubeVideo id ->
+                    loadList (YouTube.Api.relatedRequest id) model
+
+                YouTube.VideoId.BilibiliVideo id ->
+                    loadList (YouTube.Bilibili.relatedRequest id) model
+
+                YouTube.VideoId.VimeoVideo _ ->
+                    -- Vimeo doesn't say what is like it.
+                    fetchPictures model
+
+
+feedRequest : YouTube.ChannelId.ChannelId -> YouTube.Api.Request
+feedRequest channelId =
+    case channelId of
+        YouTube.ChannelId.YouTubeChannel id ->
+            YouTube.Api.feedRequest id
+
+        YouTube.ChannelId.VimeoChannel name ->
+            YouTube.Vimeo.feedRequest name
 
 
 withoutError : Visit -> Visit
@@ -900,8 +1002,19 @@ loadMore model =
         ResultsPage _ ->
             with YouTube.Api.moreResultsRequest
 
-        ChannelPage _ ->
+        -- For bilibili, what there is more of is a page number.
+        BilibiliResultsPage query ->
+            with (\more -> YouTube.Bilibili.searchRequest query (pageNumber more))
+
+        BilibiliPage ->
+            with (\more -> YouTube.Bilibili.popularRequest (pageNumber more))
+
+        ChannelPage (YouTube.ChannelId.YouTubeChannel _) ->
             with YouTube.Api.moreOfChannelRequest
+
+        -- A feed is all there is of a Vimeo channel.
+        ChannelPage (YouTube.ChannelId.VimeoChannel _) ->
+            ( model, [] )
 
         SubscriptionsPage ->
             ( model, [] )
@@ -911,6 +1024,11 @@ loadMore model =
 
         WatchPage _ ->
             ( model, [] )
+
+
+pageNumber : String -> Int
+pageNumber text =
+    String.toInt text |> Maybe.withDefault 1
 
 
 
@@ -942,9 +1060,18 @@ fetchSubtitles model =
     let
         ask : YouTube.Player.Player -> ( Model, List Effect )
         ask player =
-            ( { model | subtitles = WaitingForSubtitles model.counter, counter = model.counter + 1 }
-            , [ Fetch (SubtitlesRequest model.counter) (YouTube.Subtitles.request (YouTube.Player.videoId player)) ]
-            )
+            case YouTube.Player.videoId player of
+                YouTube.VideoId.YouTubeVideo id ->
+                    ( { model | subtitles = WaitingForSubtitles model.counter, counter = model.counter + 1 }
+                    , [ Fetch (SubtitlesRequest model.counter) (YouTube.Subtitles.request id) ]
+                    )
+
+                -- Only YouTube's subtitles are got.
+                YouTube.VideoId.VimeoVideo _ ->
+                    ( model, [] )
+
+                YouTube.VideoId.BilibiliVideo _ ->
+                    ( model, [] )
     in
     case ( model.showsSubtitles, model.player ) of
         ( True, Just player ) ->
@@ -1017,13 +1144,20 @@ describe id info model =
                 { video
                     | title = info.title
                     , channel = info.channel
-                    , channelId = Just info.channelId
+                    , channelId = info.channelId
+                    , thumbnail = info.thumbnail
                     , length = Clock.longClock (info.seconds * 1000)
-                    , views = YouTube.Api.viewsText info.views
+                    , views =
+                        -- Vimeo doesn't say how many.
+                        if info.views > 0 then
+                            YouTube.Api.viewsText info.views
+
+                        else
+                            ""
                 }
 
             else if video.id == id && video.channelId == Nothing then
-                { video | channelId = Just info.channelId }
+                { video | channelId = info.channelId }
 
             else
                 video
@@ -1041,6 +1175,12 @@ describe id info model =
                     visit
 
                 ResultsPage _ ->
+                    visit
+
+                BilibiliResultsPage _ ->
+                    visit
+
+                BilibiliPage ->
                     visit
 
                 ChannelPage _ ->
@@ -1159,25 +1299,9 @@ updateVisits change model =
 gotList : Int -> Result Effect.HttpError Effect.HttpResponse -> Visit -> Visit
 gotList number result visit =
     let
-        decoder : Json.Decode.Decoder ( Maybe YouTube.Api.Channel, YouTube.Api.Page )
-        decoder =
-            case ( visit.waiting == WaitingForList number, visit.page ) of
-                ( True, ChannelPage _ ) ->
-                    Json.Decode.map (Tuple.mapFirst Just) YouTube.Api.decodeChannel
-
-                ( True, WatchPage _ ) ->
-                    Json.Decode.map (Tuple.pair Nothing) YouTube.Api.decodeRelated
-
-                _ ->
-                    Json.Decode.map (Tuple.pair visit.channel) YouTube.Api.decodePage
-
-        answer : Result String ( Maybe YouTube.Api.Channel, YouTube.Api.Page )
-        answer =
-            decodeAnswer decoder result
-
         finish : (List YouTube.Api.Item -> List YouTube.Api.Item) -> Visit
         finish combine =
-            case answer of
+            case listAnswer (visit.waiting == WaitingForList number) visit result of
                 Ok ( channel, page ) ->
                     { visit | channel = channel, items = combine page.items, more = page.more, waiting = NotWaiting }
 
@@ -1194,21 +1318,102 @@ gotList number result visit =
         visit
 
 
+{-| The page's list in an answer, and the channel it is of. `isFirst` is for the list itself, not more of it.
+-}
+listAnswer :
+    Bool
+    -> Visit
+    -> Result Effect.HttpError Effect.HttpResponse
+    -> Result String ( Maybe YouTube.Api.Channel, YouTube.Api.Page )
+listAnswer isFirst visit result =
+    let
+        youTube : Json.Decode.Decoder YouTube.Api.Page -> Result String ( Maybe YouTube.Api.Channel, YouTube.Api.Page )
+        youTube decoder =
+            decodeAnswer (Json.Decode.map (Tuple.pair visit.channel) decoder) result
+
+        bilibili :
+            Json.Decode.Decoder (Result String YouTube.Api.Page)
+            -> Result String ( Maybe YouTube.Api.Channel, YouTube.Api.Page )
+        bilibili decoder =
+            decodeAnswer decoder result |> Result.andThen identity |> Result.map (Tuple.pair Nothing)
+
+        -- Which part of bilibili's list this is.
+        number : Int
+        number =
+            if isFirst then
+                1
+
+            else
+                Maybe.map pageNumber visit.more |> Maybe.withDefault 1
+    in
+    case visit.page of
+        SubscriptionsPage ->
+            youTube YouTube.Api.decodePage
+
+        HistoryPage ->
+            youTube YouTube.Api.decodePage
+
+        ResultsPage _ ->
+            youTube YouTube.Api.decodePage
+
+        BilibiliResultsPage _ ->
+            bilibili (YouTube.Bilibili.decodeSearch number)
+
+        BilibiliPage ->
+            bilibili (YouTube.Bilibili.decodePopular number)
+
+        ChannelPage (YouTube.ChannelId.YouTubeChannel _) ->
+            if isFirst then
+                decodeAnswer (Json.Decode.map (Tuple.mapFirst Just) YouTube.Api.decodeChannel) result
+
+            else
+                youTube YouTube.Api.decodePage
+
+        ChannelPage (YouTube.ChannelId.VimeoChannel name) ->
+            okBody result
+                |> Result.mapError Effect.httpErrorToString
+                |> Result.map
+                    (\body ->
+                        let
+                            ( channel, videos ) =
+                                Effect.bodyToString body |> Maybe.withDefault "" |> YouTube.Vimeo.decodeFeed name
+                        in
+                        ( Just channel, { items = List.map YouTube.Api.VideoItem videos, more = Nothing } )
+                    )
+
+        WatchPage video ->
+            case video.id of
+                YouTube.VideoId.YouTubeVideo _ ->
+                    youTube YouTube.Api.decodeRelated
+
+                YouTube.VideoId.BilibiliVideo _ ->
+                    bilibili YouTube.Bilibili.decodeRelated
+
+                -- Nothing is asked for.
+                YouTube.VideoId.VimeoVideo _ ->
+                    youTube YouTube.Api.decodeRelated
+
+
+type ItemId
+    = VideoItemId YouTube.VideoId.VideoId
+    | ChannelItemId YouTube.ChannelId.ChannelId
+
+
 {-| YouTube can give the same video twice in a list.
 -}
-withoutRepeats : SeqSet String -> List YouTube.Api.Item -> List YouTube.Api.Item
+withoutRepeats : SeqSet ItemId -> List YouTube.Api.Item -> List YouTube.Api.Item
 withoutRepeats seen items =
     List.foldl
         (\item ( seen2, kept ) ->
             let
-                id : String
+                id : ItemId
                 id =
                     case item of
                         YouTube.Api.VideoItem video ->
-                            YouTube.VideoId.toString video.id
+                            VideoItemId video.id
 
                         YouTube.Api.ChannelItem channel ->
-                            YouTube.ChannelId.toString channel.id
+                            ChannelItemId channel.id
             in
             if SeqSet.member id seen2 then
                 ( seen2, kept )
@@ -1229,7 +1434,7 @@ gotFeed channelId result model =
             { model
                 | feeds =
                     SeqDict.insert channelId
-                        (Effect.bodyToString body |> Maybe.withDefault "" |> YouTube.Api.parseFeed)
+                        (feedVideos channelId (Effect.bodyToString body |> Maybe.withDefault ""))
                         model.feeds
             }
 
@@ -1243,6 +1448,16 @@ gotFeed channelId result model =
                         visit
                 )
                 model
+
+
+feedVideos : YouTube.ChannelId.ChannelId -> String -> List YouTube.Api.Video
+feedVideos channelId text =
+    case channelId of
+        YouTube.ChannelId.YouTubeChannel _ ->
+            YouTube.Api.parseFeed text
+
+        YouTube.ChannelId.VimeoChannel name ->
+            YouTube.Vimeo.decodeFeed name text |> Tuple.second
 
 
 
@@ -1288,13 +1503,17 @@ withPictures ( model, effects ) =
 fetchPictures : Model -> ( Model, List Effect )
 fetchPictures model =
     let
-        picturesOf : Visit -> List YouTube.VideoId.VideoId
+        picturesOf : Visit -> List ( YouTube.VideoId.VideoId, String )
         picturesOf visit =
             List.filterMap
                 (\item ->
                     case item of
                         YouTube.Api.VideoItem video ->
-                            Just video.id
+                            if String.isEmpty video.thumbnail then
+                                Nothing
+
+                            else
+                                Just ( video.id, video.thumbnail )
 
                         YouTube.Api.ChannelItem _ ->
                             Nothing
@@ -1303,10 +1522,10 @@ fetchPictures model =
 
         allWanted : SeqSet YouTube.VideoId.VideoId
         allWanted =
-            List.concatMap picturesOf (model.visit :: model.back ++ model.forward) |> SeqSet.fromList
+            List.concatMap picturesOf (model.visit :: model.back ++ model.forward) |> List.map Tuple.first |> SeqSet.fromList
 
-        add : YouTube.VideoId.VideoId -> ( Model, List Effect ) -> ( Model, List Effect )
-        add id ( model2, fetches ) =
+        add : ( YouTube.VideoId.VideoId, String ) -> ( Model, List Effect ) -> ( Model, List Effect )
+        add ( id, url ) ( model2, fetches ) =
             if SeqDict.member id model2.pictures then
                 ( model2, fetches )
 
@@ -1317,7 +1536,7 @@ fetchPictures model =
                   }
                 , Fetch
                     (PictureRequest model2.counter)
-                    { url = YouTube.Api.thumbnailUrl id, headers = [], body = Nothing }
+                    { url = url, headers = [], body = Nothing }
                     :: fetches
                 )
     in
@@ -1516,17 +1735,27 @@ headerView model =
             Ui.selectableButton { id = UiId.YouTube id, pad = Ui.padXY 6 1 } (model.visit.page == page) (Ui.text label)
                 |> Ui.fixed2
     in
-    Ui.rowFromLeft
-        gap
-        [ button YouTube.Types.BackButton "< Back" (not (List.isEmpty model.back))
-        , button YouTube.Types.ForwardButton "Forward >" (not (List.isEmpty model.forward))
-        , tab YouTube.Types.SubscriptionsButton "Subscriptions" SubscriptionsPage
-        , tab YouTube.Types.HistoryButton "History" HistoryPage
-        , button YouTube.Types.RefreshButton "Refresh" True
-        , Ui.fixed2
-            (Ui.textInput { id = UiId.YouTube YouTube.Types.SearchInput, style = textInputStyle, isValid = True })
-        , button YouTube.Types.SearchButton "Search" True
-        , statusView model
+    Ui.column2
+        4
+        [ Ui.rowFromLeft
+            gap
+            [ button YouTube.Types.BackButton "< Back" (not (List.isEmpty model.back))
+            , button YouTube.Types.ForwardButton "Forward >" (not (List.isEmpty model.forward))
+            , tab YouTube.Types.SubscriptionsButton "Subscriptions" SubscriptionsPage
+            , tab YouTube.Types.HistoryButton "History" HistoryPage
+            , tab YouTube.Types.BilibiliButton "bilibili" BilibiliPage
+            , tab YouTube.Types.VimeoButton "Vimeo" vimeoPage
+            , button YouTube.Types.RefreshButton "Refresh" True
+            , statusView model
+            ]
+        , Ui.rowFromLeft
+            gap
+            [ Ui.fixed2
+                (Ui.textInput { id = UiId.YouTube YouTube.Types.SearchInput, style = textInputStyle, isValid = True })
+            , button YouTube.Types.SearchButton "Search YouTube" True
+            , button YouTube.Types.SearchBilibiliButton "Search bilibili" True
+            , Ui.fixed2 Ui.empty
+            ]
         ]
 
 
@@ -1557,6 +1786,14 @@ listView size time model =
         items =
             itemsOf model model.visit
 
+        nothingFound : String -> List (Ui.TargetSize -> Ui.Element UiId)
+        nothingFound query =
+            if List.isEmpty items && model.visit.waiting == NotWaiting && model.visit.error == Nothing then
+                [ dimText ("Nothing found for " ++ query ++ ".") ]
+
+            else
+                []
+
         top : List (Ui.TargetSize -> Ui.Element UiId)
         top =
             case model.visit.page of
@@ -1577,11 +1814,13 @@ listView size time model =
                         [ Ui.fixed2 (textButton YouTube.Types.ClearHistoryButton "Clear history") ]
 
                 ResultsPage query ->
-                    if List.isEmpty items && model.visit.waiting == NotWaiting && model.visit.error == Nothing then
-                        [ dimText ("Nothing found for " ++ query ++ ".") ]
+                    nothingFound query
 
-                    else
-                        []
+                BilibiliResultsPage query ->
+                    nothingFound query
+
+                BilibiliPage ->
+                    [ dimText "Popular on bilibili now. Chinese characters can't be shown yet." ]
 
                 ChannelPage _ ->
                     case model.visit.channel of
@@ -1893,9 +2132,21 @@ watchView size time volume model video player =
         controlsHeight =
             Coord.yRaw (Ui.size (controls (Coord.xRaw size)))
 
+        -- Whether there is a column beside the video, for those like it. Vimeo doesn't say which are.
         isWide : Bool
         isWide =
-            Coord.xRaw size >= wideWindow
+            Coord.xRaw size
+                >= wideWindow
+                && (case video.id of
+                        YouTube.VideoId.YouTubeVideo _ ->
+                            True
+
+                        YouTube.VideoId.BilibiliVideo _ ->
+                            True
+
+                        YouTube.VideoId.VimeoVideo _ ->
+                            False
+                   )
 
         width : Int
         width =
@@ -2177,6 +2428,24 @@ controlsView width time volume model player =
                     )
                 )
 
+        subtitlesButton : List (Ui.Element UiId)
+        subtitlesButton =
+            case YouTube.Player.videoId player of
+                YouTube.VideoId.YouTubeVideo _ ->
+                    [ Ui.checkbox
+                        { id = UiId.YouTube YouTube.Types.SubtitlesButton
+                        , pad = Ui.padXY 6 1
+                        , isChecked = model.showsSubtitles
+                        }
+                        (App.hotkeyLabel "" "S" "ubtitles")
+                    ]
+
+                YouTube.VideoId.VimeoVideo _ ->
+                    []
+
+                YouTube.VideoId.BilibiliVideo _ ->
+                    []
+
         after : Ui.Element UiId
         after =
             Ui.row
@@ -2189,13 +2458,9 @@ controlsView width time volume model player =
                             , sliderWidth = Units.ui 80
                             }
                             volume
-                       , Ui.checkbox
-                            { id = UiId.YouTube YouTube.Types.SubtitlesButton
-                            , pad = Ui.padXY 6 1
-                            , isChecked = model.showsSubtitles
-                            }
-                            (App.hotkeyLabel "" "S" "ubtitles")
-                       , Ui.checkbox
+                       ]
+                    ++ subtitlesButton
+                    ++ [ Ui.checkbox
                             { id = UiId.YouTube YouTube.Types.WideButton
                             , pad = Ui.padXY 6 1
                             , isChecked = model.fillsWindow

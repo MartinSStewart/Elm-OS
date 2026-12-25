@@ -3468,7 +3468,7 @@ shiftIsForCode model =
 
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it
 isn't already. One to a video opens in the Media viewer (WebViewer.OpenVideo), and one to a video
-or a channel on YouTube in the YouTube app.
+or a channel on YouTube, Vimeo or bilibili in the YouTube app.
 -}
 openInWebViewer : String -> Model -> ( Model, List Effect )
 openInWebViewer url model =
