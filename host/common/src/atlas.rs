@@ -3,9 +3,9 @@
 //! covered, 0 to 255. A triangle's colour is multiplied by it, so the atlas only holds
 //! shapes.
 //!
-//! Elm makes it (elm/src/Atlas.elm, from the files in elm/assets: Noto Sans, a pixel
-//! font, the sprites) and sends it as each program starts (`Effect::WriteTexture`); the
-//! host only keeps it, as it does the image texture (images.rs). So nothing about the
+//! Elm makes it (elm/src/Atlas.elm, from the files in elm/assets: a pixel font, the
+//! sprites) and sends it as each program starts, and the glyphs of Noto Sans as they are
+//! first shown (elm/src/ImageCache.elm), with `Effect::WriteTexture`; the host only keeps it, as it does the image texture (images.rs). So nothing about the
 //! atlas is part of the host version: a new font or sprite needs no reflash.
 //!
 //! The host has one atlas of its own, `for_error_screen`, for the screen it draws when

@@ -11,12 +11,15 @@ import Bytes.Decode
 import Bytes.Encode
 import Date exposing (Date)
 import Dict exposing (Dict)
+import FlatArray exposing (FlatArray)
+import Fonts
 import Inspect
 import Interpreter.Types
 import Json.Decode
 import Json.Encode
 import LargeData
 import SourceCode
+import TrueType
 import Wire
 
 
@@ -1330,6 +1333,23 @@ others =
       , arity = 0
       , run = \_ -> Ok (Interpreter.Types.Shared (Inspect.seqDict (Inspect.Show Inspect.string) (Inspect.Show Inspect.string) SourceCode.sourceCode))
       }
+    , two "Fonts.sized" (\file size -> Result.map2 (\file_ size_ -> sizedValue (Fonts.sized file_ size_)) (toFontFile file) (toInt size))
+    , two "Fonts.glyph" (\font code -> Result.map2 (\font_ code_ -> glyphValue (Fonts.glyph font_ code_)) (toSized font) (toInt code))
+    , one "Fonts.advances" (\file -> Result.map (\file_ -> flatArrayValue (Fonts.advances file_)) (toFontFile file))
+    , one "Fonts.asciiKerning" (\file -> Result.map (\file_ -> flatArrayValue (Fonts.asciiKerning file_)) (toFontFile file))
+    , one "Fonts.has"
+        (\value ->
+            case value of
+                Interpreter.Types.Char char ->
+                    Ok (Interpreter.Types.Bool (Fonts.has char))
+
+                _ ->
+                    wrong "a Char"
+        )
+    , one "Fonts.ascent" (\size -> Result.map (\size_ -> Interpreter.Types.Int (Fonts.ascent size_)) (toInt size))
+    , one "Fonts.descent" (\size -> Result.map (\size_ -> Interpreter.Types.Int (Fonts.descent size_)) (toInt size))
+    , { name = "Fonts.underline", arity = 0, run = \_ -> Ok (lineValue Fonts.underline) }
+    , { name = "Fonts.strikethrough", arity = 0, run = \_ -> Ok (lineValue Fonts.strikethrough) }
     , ofText "Date.fromIsoString"
         (\text ->
             case Date.fromIsoString text of
@@ -1344,3 +1364,106 @@ others =
     , one "Debug.todo" (\_ -> Err "Debug.todo stops the program")
     , one "Eco.Crash.crash" (\value -> Result.andThen (\text -> Err ("The program stops itself: " ++ text)) (toText value))
     ]
+
+
+
+-- FONTS
+
+
+{-| Reading a font's file one step at a time would take minutes.
+-}
+toFontFile : Interpreter.Types.Value -> Result String Fonts.File
+toFontFile value =
+    case look value of
+        Interpreter.Types.Variant "Regular" [] ->
+            Ok Fonts.Regular
+
+        Interpreter.Types.Variant "Bold" [] ->
+            Ok Fonts.Bold
+
+        Interpreter.Types.Variant "Italic" [] ->
+            Ok Fonts.Italic
+
+        Interpreter.Types.Variant "BoldItalic" [] ->
+            Ok Fonts.BoldItalic
+
+        Interpreter.Types.Variant "Chinese" [] ->
+            Ok Fonts.Chinese
+
+        Interpreter.Types.Variant "Korean" [] ->
+            Ok Fonts.Korean
+
+        _ ->
+            wrong "a Fonts.File"
+
+
+fontFileValue : Fonts.File -> Interpreter.Types.Value
+fontFileValue file =
+    let
+        name : String
+        name =
+            case file of
+                Fonts.Regular ->
+                    "Regular"
+
+                Fonts.Bold ->
+                    "Bold"
+
+                Fonts.Italic ->
+                    "Italic"
+
+                Fonts.BoldItalic ->
+                    "BoldItalic"
+
+                Fonts.Chinese ->
+                    "Chinese"
+
+                Fonts.Korean ->
+                    "Korean"
+    in
+    Interpreter.Types.Variant name []
+
+
+{-| Without the glyphs it keeps, which only `Fonts.glyph` looks at.
+-}
+sizedValue : Fonts.Sized -> Interpreter.Types.Value
+sizedValue font =
+    Interpreter.Types.Record (Dict.fromList [ ( "file", fontFileValue font.file ), ( "size", Interpreter.Types.Int font.size ) ])
+
+
+toSized : Interpreter.Types.Value -> Result String Fonts.Sized
+toSized value =
+    case ( access "file" value, access "size" value ) of
+        ( Just file, Just size ) ->
+            Result.map2 Fonts.sized (toFontFile file) (toInt size)
+
+        _ ->
+            wrong "a Fonts.Sized"
+
+
+glyphValue : Fonts.Glyph -> Interpreter.Types.Value
+glyphValue glyph =
+    numbersValue
+        [ ( "key", glyph.key )
+        , ( "left", glyph.left )
+        , ( "top", glyph.top )
+        , ( "width", glyph.width )
+        , ( "height", glyph.height )
+        , ( "advance", glyph.advance )
+        , ( "copies", glyph.copies )
+        ]
+
+
+lineValue : TrueType.Line -> Interpreter.Types.Value
+lineValue line =
+    numbersValue [ ( "middle", line.middle ), ( "thickness", line.thickness ) ]
+
+
+flatArrayValue : FlatArray Int -> Interpreter.Types.Value
+flatArrayValue numbers =
+    FlatArray.toList numbers |> List.map Interpreter.Types.Int |> Array.fromList |> Interpreter.Types.Array
+
+
+numbersValue : List ( String, Int ) -> Interpreter.Types.Value
+numbersValue fields =
+    List.map (\( name, number ) -> ( name, Interpreter.Types.Int number )) fields |> Dict.fromList |> Interpreter.Types.Record

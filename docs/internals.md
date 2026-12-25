@@ -195,11 +195,25 @@ copies its file to `/data/large`, so a later build without it still reads the Mo
 on the computer (Code app) keeps the running build's assets.
 
 The assets are the MIDI app's songs (`elm/assets/Midi`), the emoji (`elm/assets/Emoji`, read when
-one is first on screen, see `elm/src/Emoji.elm`) and everything in the texture atlas:
-Noto Sans and the pixel font (`elm/assets/Fonts`) and the sprites (`elm/assets/Sprites`, see
+one is first on screen, see `elm/src/Emoji.elm`), the fonts (`elm/assets/Fonts`, see below) and the
+rest of the texture atlas: the pixel font and the sprites (`elm/assets/Sprites`, see
 `elm/src/Sprites.elm`). Elm makes the atlas from them (`elm/src/Atlas.elm`, with a lossless
 WebP decoder in `elm/src/WebP.elm`) and sends it to the host as each program starts, so a new
 font or sprite needs no flash. `make atlas` writes it as `build/atlas.png`.
+
+## Text: glyphs drawn in Elm from the font files
+
+`elm/src/TrueType.elm` reads the outlines, widths and kerning straight from the TrueType files in
+`elm/assets/Fonts` (`tools/make-fonts.py` fetches them), and `elm/src/GlyphDraw.elm` turns an outline into
+pixels. It also moves the outline's flat edges to whole rows of pixels, up and down only, so that small text is
+sharp, much as FreeType's "light" hinting does. `elm/src/Fonts.elm` says which file has a character: Noto Sans in four styles
+(Latin, Greek, Cyrillic), then a Chinese and Japanese font, then a Korean one.
+
+Nothing is drawn ahead of time. `Sprite` lays text out knowing only what box each glyph is in, and
+`ImageCache.place` draws the glyphs a frame shows that aren't in the atlas yet, just before the frame.
+
+Scripts written from right to left (Arabic, Hebrew) or whose letters join and change shape (Arabic, the Indian
+scripts) aren't supported. Chinese characters that Japanese writes a bit differently have their Chinese shape.
 
 ## Sound files: decoded in Elm as they play
 

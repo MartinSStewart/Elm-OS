@@ -1,4 +1,4 @@
-module Sprites exposing (Name(..), Sprite, all, atlasWrites, file, get)
+module Sprites exposing (Name(..), Sprite, all, atlasWrites, file, get, top)
 
 {-| Every picture in the texture atlas that isn't a glyph: the solid block for flat colours,
 the dot grid over app windows, the mouse cursors, the icons on ascii-collab's

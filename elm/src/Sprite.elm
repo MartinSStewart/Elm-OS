@@ -1,6 +1,5 @@
 module Sprite exposing
-    ( ColorPicture(..)
-    , Decoration(..)
+    ( Decoration(..)
     , Font(..)
     , FontSize(..)
     , Sampling(..)
@@ -8,6 +7,7 @@ module Sprite exposing
     , Style(..)
     , Tile
     , Triangle
+    , Unplaced(..)
     , asVideo
     , asciiChar
     , asciiIndex
@@ -16,12 +16,12 @@ module Sprite exposing
     , circle
     , clipTo
     , colorAt
-    , colorPicture
     , customText
     , customTextSize
     , dotGrid
     , ellipsis
     , encoder
+    , fromAtlas
     , fromImageTexture
     , image
     , imagePart
@@ -38,6 +38,7 @@ module Sprite exposing
     , textSize
     , toDevice
     , triangle
+    , unplaced
     , video
     , videoIn
     , wholeSprite
@@ -61,16 +62,17 @@ and sends to the host) and multiplies the sample by its colour:
     such as the solid block for flat colours, the dot grid tile and the cursors, each
     drawn at UI scale 1 and 2. Sprites.elm says where each is. Shapes sample a sprite in its 1x picture's pixels (`InSprite`), which
     `toDevice` turns into the picture for the UI scale.
-  - Noto Sans, in each style at a few sizes, everywhere else, where NotoSans.elm says
+  - Noto Sans's glyphs, everywhere else, each drawn the first time it is shown, where
+    ImageCache.elm says
 
 A triangle's corners are in UI pixels or device pixels (see Units). Shapes are made in
 UI pixels and `toDevice` scales them; text is drawn straight in device pixels, so on a
 2x screen it uses the font drawn at twice the size rather than blown up pixels. Noto
 Sans is laid out like a browser lays it out: with the font's own unhinted advances and
 kerning, so text at 2x is twice as wide as at 1x (to 1/64 of a device pixel) and wraps
-in the same places. Glyphs start at fractional pixels across; the atlas has each one
-drawn at four quarter-pixel offsets, and the nearest is drawn (`sansRunWidth`). Down, each
-line's baseline is on a whole pixel, which the light hinting fits the glyphs to.
+in the in the same places. Glyphs start at fractional pixels across; each one is drawn at four
+quarter-pixel offsets, and the nearest is shown (`sansRunWidth`). Down, each
+line's baseline is on a whole pixel, which GlyphDraw.elm fits the glyphs to.
 
 Emoji in text are colour pictures (Emoji.elm), in the image texture like `image`'s, and the
 same in every font and colour: a bit bigger than the letters, in Noto Sans as wide as that
@@ -78,21 +80,21 @@ takes, and in the pixel font cut to the characters they are.
 
 -}
 
-import Array exposing (Array)
+import Array
 import Bounds exposing (Bounds)
 import Bytes
 import Bytes.Decode
 import Bytes.Encode
 import Color exposing (Color)
 import Coord exposing (Coord)
-import Dict exposing (Dict)
 import Duration exposing (Duration)
 import Emoji
 import FlatArray exposing (FlatArray)
+import Fonts
 import Image exposing (Image)
-import NotoSans
 import Quantity exposing (Quantity(..))
 import Sprites
+import TrueType
 import Units
 import VideoFile exposing (VideoFile)
 import VideoFile.FileId
@@ -134,6 +136,9 @@ type UvSpace
     | InChunk Image.Chunk
       -- The same, of a chunk of an emoji's picture.
     | InEmoji Emoji.Part
+      -- Pixels of a glyph's box, before the glyph (Fonts.Glyph.key) has a place in the atlas:
+      -- ImageCache.place gives it one (as `AtlasPixels`).
+    | InGlyph Int
       -- The picture of a video (VideoFile.id) at a moment, whatever its size: 0 to 1 across and down.
       -- VideoStream.place has the host decode it, and turns this into which of the frame's videos it is.
     | InVideo { video : VideoFile.FileId.FileId, time : Duration }
@@ -156,6 +161,9 @@ inAtlas scale (Triangle t) =
             Triangle t
 
         InEmoji _ ->
+            Triangle t
+
+        InGlyph _ ->
             Triangle t
 
         InVideo _ ->
@@ -276,6 +284,9 @@ encoder (Triangle t) =
                 InEmoji _ ->
                     tile.left + tile.top * 65536
 
+                InGlyph _ ->
+                    0
+
                 AtlasPixels ->
                     tile.left + tile.top * 65536
 
@@ -306,6 +317,10 @@ encoder (Triangle t) =
 
                     InEmoji _ ->
                         1073741824 + 536870912
+
+                    InGlyph _ ->
+                        -- Never sent: ImageCache.place turns these into AtlasPixels.
+                        0
 
                     AtlasPixels ->
                         0
@@ -800,6 +815,9 @@ triangleColorAt scale ( x, y ) (Triangle t) =
             InEmoji _ ->
                 Nothing
 
+            InGlyph _ ->
+                Nothing
+
             InSprite _ ->
                 Nothing
 
@@ -813,24 +831,27 @@ triangleColorAt scale ( x, y ) (Triangle t) =
                 Nothing
 
 
-{-| What a triangle can show that needs a place in the image texture.
+{-| What a triangle can show that needs a place in a texture: the image texture, or the atlas for a glyph.
 -}
-type ColorPicture
+type Unplaced
     = ImageChunk Image.Chunk
     | EmojiPart Emoji.Part
+    | GlyphPixels Int
 
 
-{-| The colour picture the triangle shows, if it shows one that has no place in the image
-texture yet.
+{-| What the triangle shows, if it shows something that has no place in a texture yet.
 -}
-colorPicture : Triangle a -> Maybe ColorPicture
-colorPicture (Triangle t) =
+unplaced : Triangle a -> Maybe Unplaced
+unplaced (Triangle t) =
     case t.uvSpace of
         InChunk chunk ->
             Just (ImageChunk chunk)
 
         InEmoji part ->
             Just (EmojiPart part)
+
+        InGlyph key ->
+            Just (GlyphPixels key)
 
         AtlasPixels ->
             Nothing
@@ -864,6 +885,34 @@ fromImageTexture ( left, top ) (Triangle t) =
             , c = f t.c
             , tile = Maybe.map (\tile -> { tile | left = tile.left + left, top = tile.top + top }) t.tile
             , uvSpace = InImage
+        }
+
+
+{-| A triangle showing a glyph, showing it from the atlas, where its box's top left pixel is at the given place.
+-}
+fromAtlas : ( Int, Int ) -> Triangle a -> Triangle a
+fromAtlas ( left, top ) (Triangle t) =
+    let
+        dx : Float
+        dx =
+            toFloat left
+
+        dy : Float
+        dy =
+            toFloat top
+
+        { a, b, c } =
+            t
+    in
+    -- Without a function for the corners: this runs for every letter on the screen, every frame.
+    Triangle
+        { a = { x = a.x, y = a.y, u = a.u + dx, v = a.v + dy }
+        , b = { x = b.x, y = b.y, u = b.u + dx, v = b.v + dy }
+        , c = { x = c.x, y = c.y, u = c.u + dx, v = c.v + dy }
+        , color = t.color
+        , sampling = t.sampling
+        , tile = t.tile
+        , uvSpace = AtlasPixels
         }
 
 
@@ -913,6 +962,9 @@ videoIn (Triangle t) =
             Nothing
 
         InEmoji _ ->
+            Nothing
+
+        InGlyph _ ->
             Nothing
 
         AtlasPixels ->
@@ -1127,8 +1179,8 @@ hasGlyph font char =
         Mono ->
             asciiIndex char /= Nothing
 
-        Sans style ->
-            Dict.member char (face (variant style) 0).glyphs
+        Sans _ ->
+            Char.toCode char < Fonts.firstEmojiCode && Fonts.has char
 
 
 monoCharSize : ( Int, Int )
@@ -1262,44 +1314,22 @@ charTexturePosition char =
     )
 
 
-{-| The Noto Sans file for a style.
+{-| The font file for a style.
 -}
-variant : Style -> NotoSans.Variant
-variant style =
+fontFile : Style -> Fonts.File
+fontFile style =
     case style of
         Regular ->
-            NotoSans.regular
+            Fonts.Regular
 
         Bold ->
-            NotoSans.bold
+            Fonts.Bold
 
         Italic ->
-            NotoSans.italic
+            Fonts.Italic
 
         BoldItalic ->
-            NotoSans.boldItalic
-
-
-{-| A Noto Sans face for a size: that size if the atlas has it, otherwise the nearest smaller one.
--}
-face : NotoSans.Variant -> Int -> NotoSans.Face
-face v size =
-    case List.filter (\f -> f.size <= size) v.faces |> List.reverse of
-        f :: _ ->
-            f
-
-        [] ->
-            case v.faces of
-                f :: _ ->
-                    f
-
-                [] ->
-                    { size = size, ascent = size, descent = 0, glyphs = Dict.empty }
-
-
-missingGlyph : NotoSans.Face -> NotoSans.Glyph
-missingGlyph f =
-    Dict.get '?' f.glyphs |> Maybe.withDefault { x = 0, y = 0, w = 0, h = 0, left = 0, top = 0, advance = 0 }
+            Fonts.BoldItalic
 
 
 {-| A distance in font units (1/1000 em) in 1/64 device pixels, for a face of `size`
@@ -1318,14 +1348,11 @@ ascent, Noto Sans's descent).
 lineMetrics : FontSize -> { ascent : Int, descent : Int }
 lineMetrics fontSize =
     let
-        f =
-            face NotoSans.regular (sansSize fontSize)
-
         m =
             monoScale fontSize
     in
-    { ascent = max f.ascent (pixelBaseline * m)
-    , descent = max f.descent ((Tuple.second monoCharSize - pixelBaseline) * m)
+    { ascent = max (Fonts.ascent (sansSize fontSize)) (pixelBaseline * m)
+    , descent = max (Fonts.descent (sansSize fontSize)) ((Tuple.second monoCharSize - pixelBaseline) * m)
     }
 
 
@@ -1396,7 +1423,7 @@ layoutLine fontSize font string =
                 |> (\( end, placed ) -> ( List.reverse placed, end ))
 
         Sans style ->
-            layoutSans style (metrics style) (face (variant style) (sansSize fontSize)).size string
+            layoutSans style (metrics style) (sansSize fontSize) string
 
 
 {-| Where each of a line's Noto Sans characters starts (1/64 device pixels), kerned, for a face
@@ -1415,18 +1442,9 @@ layoutSans style m size string =
 
                 at : Int
                 at =
-                    case FlatArray.get previous m.kerning of
-                        Just after ->
-                            if Dict.isEmpty after then
-                                pen
-
-                            else
-                                pen + (Dict.get code after |> Maybe.withDefault 0)
-
-                        Nothing ->
-                            pen
+                    pen + kernAfter m previous code
             in
-            ( at + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance)
+            ( at + advanceOf m code
             , code
             , ( unitsTo64 size at, OneChar char ) :: acc
             )
@@ -1694,8 +1712,8 @@ customText uiScale fontSize clip segments position =
                         List.reverse spansRev
                 in
                 List.concat (List.reverse glyphsRev)
-                    ++ decorationRun s fontSize deviceClip baseline Underline NotoSans.regular.underline spans
-                    ++ decorationRun s fontSize deviceClip baseline Strikethrough NotoSans.regular.strikethrough spans
+                    ++ decorationRun s fontSize deviceClip baseline Underline Fonts.underline spans
+                    ++ decorationRun s fontSize deviceClip baseline Strikethrough Fonts.strikethrough spans
         )
         (segmentLines (linesBetween firstLine lastLine segments))
         |> List.concat
@@ -1779,7 +1797,7 @@ decorationRun :
     -> { left : Int, right : Int, top : Int, bottom : Int }
     -> Int
     -> Decoration
-    -> NotoSans.Line
+    -> TrueType.Line
     -> List { left64 : Int, right64 : Int, segment : Segment }
     -> List (Triangle Units.DevicePixels)
 decorationRun s fontSize deviceClip baseline decoration line spans =
@@ -1860,6 +1878,10 @@ monoRun s fontSize deviceClip color ( left, top ) string =
                             , if char == ' ' then
                                 acc
 
+                              else if asciiIndex char == Nothing && Fonts.has char then
+                                monoOther color deviceClip (sansSize fontSize * s) ( x, top + pixelBaseline * m ) (charW * m) char
+                                    :: acc
+
                               else
                                 clippedSprite color
                                     deviceClip
@@ -1899,6 +1921,46 @@ monoRun s fontSize deviceClip color ( left, top ) string =
         |> Tuple.second
         |> List.reverse
         |> List.concat
+
+
+{-| A character that the pixel font doesn't have but the others do, in the middle of a pixel font character's
+place, whose left end and baseline are given: at most `size`, and smaller if it wouldn't fit.
+-}
+monoOther :
+    Color
+    -> { left : Int, right : Int, top : Int, bottom : Int }
+    -> Int
+    -> ( Int, Int )
+    -> Int
+    -> Char
+    -> List (Triangle Units.DevicePixels)
+monoOther color deviceClip size ( left, baseline ) width char =
+    let
+        code : Int
+        code =
+            Char.toCode char
+
+        advance : Int
+        advance =
+            (Fonts.glyph (Fonts.sized Fonts.Regular size) code).advance
+
+        fitting : Int
+        fitting =
+            min size (width * 1000 // max 1 advance)
+
+        glyph : Fonts.Glyph
+        glyph =
+            Fonts.glyph (Fonts.sized Fonts.Regular fitting) code
+    in
+    if glyph.width == 0 then
+        []
+
+    else
+        glyphPicture color
+            deviceClip
+            glyph
+            0
+            ( left + (width - advance * fitting // 1000) // 2, baseline )
 
 
 {-| An emoji's picture, `size` device pixels across and down, with its top left corner at a
@@ -1957,7 +2019,7 @@ emojiPicture color deviceClip number size ( left, top ) =
 1/64 device pixels, down in device pixels), drawn with the face for the device size, and
 how wide it is (1/64 UI pixels, as `layoutLine` measures it): it's laid out once, for both.
 Each glyph goes on the whole pixel left of where its pen is, in the atlas copy shifted
-right by the nearest number of 1/`NotoSans.subpixels` pixels to the rest, so its shape is
+right by the nearest number of 1/`Fonts.Glyph.copies` pixels to the rest, so its shape is
 never resampled. Advances and kerning are in font units and the same for every face.
 -}
 sansRunWidth :
@@ -1975,9 +2037,9 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
         m =
             metrics style
 
-        table : FaceTable
-        table =
-            faceTable style (sansSize fontSize * s)
+        font : Fonts.Sized
+        font =
+            Fonts.sized (fontFile style) (sansSize fontSize * s)
 
         step : Char -> ( Int, Int, List (List (Triangle Units.DevicePixels)) ) -> ( Int, Int, List (List (Triangle Units.DevicePixels)) )
         step char ( pen, previous, acc ) =
@@ -1988,47 +2050,33 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
 
                 at : Int
                 at =
-                    case FlatArray.get previous m.kerning of
-                        Just after ->
-                            if Dict.isEmpty after then
-                                pen
+                    pen + kernAfter m previous code
 
-                            else
-                                pen + (Dict.get code after |> Maybe.withDefault 0)
-
-                        Nothing ->
-                            pen
-
-                glyph : NotoSans.Glyph
+                glyph : Fonts.Glyph
                 glyph =
-                    FlatArray.get code table.glyphs |> Maybe.withDefault table.missing
+                    Fonts.glyph font code
             in
             ( at + glyph.advance
             , code
-            , if glyph.w == 0 then
+            , if glyph.width == 0 then
                 acc
 
               else
                 let
-                    -- where the pen is, in 1/subpixels device pixels
+                    -- Where the pen is, in 1/copies device pixels.
                     steps : Int
                     steps =
-                        round (toFloat ((left64 + unitsTo64 table.size at) * NotoSans.subpixels) / 64)
+                        round (toFloat ((left64 + unitsTo64 font.size at) * glyph.copies) / 64)
 
                     copy : Int
                     copy =
-                        modBy NotoSans.subpixels steps
-
-                    penX : Int
-                    penX =
-                        (steps - copy) // NotoSans.subpixels
+                        modBy glyph.copies steps
                 in
-                clippedSprite color
+                glyphPicture color
                     deviceClip
-                    ( penX + glyph.left, baseline + glyph.top )
-                    ( glyph.w, glyph.h )
-                    ( glyph.x + copy * (glyph.w + NotoSans.gap), glyph.y )
-                    ( glyph.w, glyph.h )
+                    glyph
+                    copy
+                    ( (steps - copy) // glyph.copies, baseline )
                     :: acc
             )
 
@@ -2052,7 +2100,7 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
                                 pictureLeft : Int
                                 pictureLeft =
                                     round
-                                        (toFloat (left64 + unitsTo64 table.size pen + unitsTo64 table.size emojiAdvance // 2)
+                                        (toFloat (left64 + unitsTo64 font.size pen + unitsTo64 font.size emojiAdvance // 2)
                                             / 64
                                             - toFloat size
                                             / 2
@@ -2067,95 +2115,26 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
                 ( 0, Char.toCode ' ', [] )
                 (Emoji.pieces (hasGlyph (Sans style)) string)
     in
-    ( List.concat (List.reverse drawn), unitsTo64 (faceTable style (sansSize fontSize)).size end )
+    ( List.concat (List.reverse drawn), unitsTo64 (sansSize fontSize) end )
 
 
-{-| A face's glyphs in a FlatArray by character code (quicker to look up than its Dict,
-or an Array), with the one drawn for characters it doesn't have.
+{-| One of a glyph's copies, with the pen on a whole pixel on the baseline.
 -}
-type alias FaceTable =
-    { size : Int, glyphs : FlatArray NotoSans.Glyph, missing : NotoSans.Glyph }
-
-
-makeFaceTable : NotoSans.Face -> FaceTable
-makeFaceTable f =
-    let
-        missing : NotoSans.Glyph
-        missing =
-            missingGlyph f
-    in
-    { size = f.size
-    , glyphs =
-        Dict.foldl
-            (\char glyph array -> Array.set (Char.toCode char) glyph array)
-            (Array.repeat (Dict.foldl (\char _ high -> max (Char.toCode char) high) 0 f.glyphs + 1) missing)
-            f.glyphs
-            |> FlatArray.fromArray
-    , missing = missing
-    }
-
-
-{-| `face`, as a `FaceTable`.
--}
-faceTable : Style -> Int -> FaceTable
-faceTable style size =
-    let
-        tables : List FaceTable
-        tables =
-            faceTables style
-    in
-    case List.filter (\t -> t.size <= size) tables |> List.reverse of
-        t :: _ ->
-            t
-
-        [] ->
-            case tables of
-                t :: _ ->
-                    t
-
-                [] ->
-                    { size = size
-                    , glyphs = FlatArray.empty
-                    , missing = { x = 0, y = 0, w = 0, h = 0, left = 0, top = 0, advance = 0 }
-                    }
-
-
-{-| Every face of a style as a `FaceTable`, made once.
--}
-faceTables : Style -> List FaceTable
-faceTables style =
-    case style of
-        Regular ->
-            regularFaceTables
-
-        Bold ->
-            boldFaceTables
-
-        Italic ->
-            italicFaceTables
-
-        BoldItalic ->
-            boldItalicFaceTables
-
-
-regularFaceTables : List FaceTable
-regularFaceTables =
-    List.map makeFaceTable NotoSans.regular.faces
-
-
-boldFaceTables : List FaceTable
-boldFaceTables =
-    List.map makeFaceTable NotoSans.bold.faces
-
-
-italicFaceTables : List FaceTable
-italicFaceTables =
-    List.map makeFaceTable NotoSans.italic.faces
-
-
-boldItalicFaceTables : List FaceTable
-boldItalicFaceTables =
-    List.map makeFaceTable NotoSans.boldItalic.faces
+glyphPicture :
+    Color
+    -> { left : Int, right : Int, top : Int, bottom : Int }
+    -> Fonts.Glyph
+    -> Int
+    -> ( Int, Int )
+    -> List (Triangle Units.DevicePixels)
+glyphPicture color deviceClip glyph copy ( penX, baseline ) =
+    clippedSprite color
+        deviceClip
+        ( penX + glyph.left, baseline + glyph.top )
+        ( glyph.width, glyph.height )
+        ( 0, 0 )
+        ( glyph.width, glyph.height )
+        |> List.map (\(Triangle t) -> Triangle { t | uvSpace = InGlyph (glyph.key + copy) })
 
 
 clippedSprite :
@@ -2905,7 +2884,7 @@ pushSegment segment line =
 
 {-| How far text moves the pen (1/64 UI pixels): `layoutLine`'s end, without making
 a list of where each character goes. Word wrap measures every word with this, so it
-looks glyphs up in `Metrics` rather than NotoSans's Dicts.
+looks glyphs up in `Metrics` rather than in the fonts.
 -}
 width64 : FontSize -> Font -> String -> Int
 width64 fontSize font string =
@@ -2952,21 +2931,7 @@ advanceAfter m previous code =
         FlatArray.get (previous * 128 + code) m.asciiPairs |> Maybe.withDefault 0
 
     else
-        let
-            kern : Int
-            kern =
-                case FlatArray.get previous m.kerning of
-                    Just after ->
-                        if Dict.isEmpty after then
-                            0
-
-                        else
-                            Dict.get code after |> Maybe.withDefault 0
-
-                    Nothing ->
-                        0
-        in
-        kern + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance)
+        advanceOf m code
 
 
 {-| Where the rows of one line of Noto Sans start and end when it wraps to `limit` UI pixels:
@@ -3076,74 +3041,57 @@ type alias WordWrap =
 
 
 {-| A Noto Sans style's advances and kerning (font units, the same at every size), in
-FlatArrays indexed by character code: a FlatArray.get is a good deal quicker than a Dict.get
-with a Char, let alone a pair of them. `kerning` has, for each character, how much
-closer or further the characters after it go. `asciiPairs` has, for two ASCII characters
-(at first \* 128 + second), the kerning between them plus the second's advance: one
-look-up for most characters.
+FlatArrays, which are quick to look things up in. `advances` has the characters below 2^16, by their
+code. The others are for two ASCII characters, at first \* 128 + second: `kerning` is how much
+closer or further apart they go, and `asciiPairs` that plus the second's advance, so one look-up for
+most characters.
 -}
 type alias Metrics =
-    { advances : FlatArray Int, missingAdvance : Int, kerning : FlatArray (Dict Int Int), asciiPairs : FlatArray Int }
+    { font : Fonts.Sized, advances : FlatArray Int, kerning : FlatArray Int, asciiPairs : FlatArray Int }
+
+
+advanceOf : Metrics -> Int -> Int
+advanceOf m code =
+    case FlatArray.get code m.advances of
+        Just advance ->
+            advance
+
+        Nothing ->
+            (Fonts.glyph m.font code).advance
 
 
 makeMetrics : Style -> Metrics
 makeMetrics style =
     let
-        v : NotoSans.Variant
-        v =
-            variant style
+        font : Fonts.Sized
+        font =
+            Fonts.sized (fontFile style) (sansSize Small)
 
-        f : NotoSans.Face
-        f =
-            face v 0
-
-        missing : Int
-        missing =
-            (missingGlyph f).advance
-
-        glyphs : List ( Int, Int )
-        glyphs =
-            Dict.toList f.glyphs |> List.map (\( char, glyph ) -> ( Char.toCode char, glyph.advance ))
-
-        kerning : Dict Int (Dict Int Int)
+        kerning : FlatArray Int
         kerning =
-            Dict.foldl
-                (\( first, second ) k acc ->
-                    Dict.update
-                        (Char.toCode first)
-                        (\after -> Just (Dict.insert (Char.toCode second) k (Maybe.withDefault Dict.empty after)))
-                        acc
-                )
-                Dict.empty
-                v.kerning
+            Fonts.asciiKerning (fontFile style)
 
-        advances : Array Int
+        advances : FlatArray Int
         advances =
-            List.foldl
-                (\( code, advance ) array -> Array.set code advance array)
-                (Array.repeat (List.foldl (\( code, _ ) high -> max code high) 0 glyphs + 1) missing)
-                glyphs
+            Fonts.advances (fontFile style)
     in
-    { advances = FlatArray.fromArray advances
-    , missingAdvance = missing
-    , kerning =
-        Dict.foldl
-            (\code after array -> Array.set code after array)
-            (Array.repeat (Dict.foldl (\code _ high -> max code high) 0 kerning + 1) Dict.empty)
-            kerning
-            |> FlatArray.fromArray
+    { font = font
+    , advances = advances
+    , kerning = kerning
     , asciiPairs =
-        FlatArray.initialize (128 * 128)
-            (\i ->
-                let
-                    code : Int
-                    code =
-                        modBy 128 i
-                in
-                (Dict.get (i // 128) kerning |> Maybe.andThen (Dict.get code) |> Maybe.withDefault 0)
-                    + (Array.get code advances |> Maybe.withDefault missing)
-            )
+        FlatArray.indexedMap (\i kern -> kern + (FlatArray.get (modBy 128 i) advances |> Maybe.withDefault 0)) kerning
     }
+
+
+{-| How much closer (negative) or further from the character before it one goes.
+-}
+kernAfter : Metrics -> Int -> Int -> Int
+kernAfter m previous code =
+    if previous < 128 && code < 128 then
+        FlatArray.get (previous * 128 + code) m.kerning |> Maybe.withDefault 0
+
+    else
+        0
 
 
 {-| The metrics for a style, made once.

@@ -9587,9 +9587,9 @@ draw msg beforeDraw =
     case msg of
         GotInput (Ok (System _)) ->
             -- The host's texture atlas is the last program's, or empty: this one's own, made
-            -- from elm/assets. Here rather than in `update`, as making it takes about 0.4 s:
+            -- from elm/assets. Here rather than in `update`, as making it takes a while:
             -- replaying the log would make one for every program start in it.
-            ( beforeDraw
+            ( { beforeDraw | imageCache = ImageCache.empty }
             , List.map
                 (\w -> Effect.WriteTexture { texture = Effect.AtlasTexture, left = w.left, top = w.top, width = w.width, pixels = w.pixels })
                 (Atlas.writes ())

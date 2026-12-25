@@ -1,4 +1,4 @@
-module Atlas exposing (Write, height, width, writes)
+module Atlas exposing (Write, glyphsBottom, glyphsTop, height, width, writes)
 
 {-| The texture atlas that every triangle samples (see Sprite.elm): 2048 x 4096 pixels,
 one byte each, how much of the pixel is covered, 0 to 255. A triangle's colour is
@@ -9,25 +9,20 @@ host only keeps it, as it does the image texture.
     x 0-300, y 0-200     town-collab's 10 x 18 pixel font (elm/assets/Fonts/pixel-font.webp),
                          25 glyphs to a row, each in a 12 x 20 cell, at 1, 1 in it
                          (Sprite.asciiChars says which is which)
+    y 256-3584           the glyphs of Noto Sans that have been on the screen, each drawn the
+                         first time it is (ImageCache.elm, Fonts.elm)
     y 3584-4096          the sprites (Sprites.elm, elm/assets/Sprites)
-    everywhere else      Noto Sans (regular, bold, italic, bold italic) at a few sizes,
-                         antialiased, each glyph at four quarter-pixel offsets
-                         (elm/assets/Fonts/noto-sans.rle, which tools/make-noto-sans.py
-                         draws; it keeps clear of the top left 304 x 256 and of the rows
-                         from 3584 down; NotoSans.elm says where each glyph is)
 
-Every glyph and sprite has its edge pixels repeated once more around it. A triangle
-sampled bilinearly blends in the pixels just outside what it shows, and these make those
-the shape's own edge rather than a neighbour or nothing.
+Every glyph of the pixel font and every sprite has its edge pixels repeated once more around it. A
+triangle sampled bilinearly blends in the pixels just outside what it shows, and these make those
+the shape's own edge rather than a neighbour or nothing. Noto Sans's glyphs have empty pixels around
+them, as their boxes have a bit of room.
 
 -}
 
 import Assets.Fonts
-import Bitwise
-import ByteWords
 import Bytes exposing (Bytes)
 import Bytes.Encode
-import FlatArray exposing (FlatArray)
 import LargeData
 import Sprites
 import WebP
@@ -43,128 +38,29 @@ height =
     4096
 
 
+{-| The rows that ImageCache puts glyphs in, up to but not including the second.
+-}
+glyphsTop : Int
+glyphsTop =
+    256
+
+
+glyphsBottom : Int
+glyphsBottom =
+    Sprites.top
+
+
 {-| Coverage, one byte a pixel, `width` to a row, with the top left one at left, top.
 -}
 type alias Write =
     { left : Int, top : Int, width : Int, pixels : Bytes }
 
 
-{-| The whole atlas, as writes to make in order (later ones over earlier ones). Made
-afresh each time it is asked for (it is 8 MiB: a program sends it as it starts, and
-doesn't keep it).
+{-| The atlas as a program starts, without any glyphs of Noto Sans, as writes to make in order.
 -}
 writes : () -> List Write
 writes () =
-    notoSans (LargeData.get Assets.Fonts.noto_sans_rle)
-        :: pixelFont (LargeData.get Assets.Fonts.pixel_font_webp)
-        :: Sprites.atlasWrites ()
-
-
-
--- NOTO SANS
-
-
-{-| Noto Sans's glyphs over the whole atlas, run-length coded: a 0 byte is followed by
-how many 0s (1-255) it stands for, and any other byte is itself. Read four pixels at a
-time into 32-bit words, and written out 64 KiB at a time.
--}
-notoSans : Bytes -> Write
-notoSans rle =
-    let
-        words =
-            ByteWords.fromBytes rle
-
-        size =
-            Bytes.width rle
-
-        total =
-            width * height
-    in
-    { left = 0
-    , top = 0
-    , width = width
-    , pixels = Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse (chunks words size total 0 { at = 0, zeros = 0 } [])))
-    }
-
-
-chunkWords : Int
-chunkWords =
-    16384
-
-
-{-| The atlas's pixels from `out` on, as chunks (last first), from where `state` has got
-to in the run-length coded bytes.
--}
-chunks : FlatArray Int -> Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> List Bytes.Encode.Encoder
-chunks words size total out state done =
-    if out >= total then
-        done
-
-    else
-        let
-            ( chunk, after ) =
-                chunkOf words size (min chunkWords ((total - out) // 4)) state []
-        in
-        chunks words size total (out + 4 * chunkWords) after (Bytes.Encode.bytes (Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse chunk))) :: done)
-
-
-{-| `left` more words of pixels, each four pixels, the first the lowest byte.
--}
-chunkOf : FlatArray Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> ( List Bytes.Encode.Encoder, { at : Int, zeros : Int } )
-chunkOf words size left state done =
-    if left <= 0 then
-        ( done, state )
-
-    else if state.zeros >= 4 then
-        chunkOf words size (left - 1) { state | zeros = state.zeros - 4 } (Bytes.Encode.unsignedInt32 Bytes.LE 0 :: done)
-
-    else
-        let
-            ( lowest, s0 ) =
-                next words size state
-
-            ( low, s1 ) =
-                next words size s0
-
-            ( high, s2 ) =
-                next words size s1
-
-            ( highest, s3 ) =
-                next words size s2
-        in
-        chunkOf words size (left - 1) s3 (Bytes.Encode.unsignedInt32 Bytes.LE (lowest + 256 * low + 65536 * high + 16777216 * highest) :: done)
-
-
-{-| The next pixel.
--}
-next : FlatArray Int -> Int -> { at : Int, zeros : Int } -> ( Int, { at : Int, zeros : Int } )
-next words size state =
-    if state.zeros > 0 then
-        ( 0, { state | zeros = state.zeros - 1 } )
-
-    else if state.at >= size then
-        ( 0, state )
-
-    else
-        let
-            b =
-                byte state.at words
-        in
-        if b == 0 then
-            ( 0, { at = state.at + 2, zeros = byte (state.at + 1) words - 1 } )
-
-        else
-            ( b, { at = state.at + 1, zeros = 0 } )
-
-
-byte : Int -> FlatArray Int -> Int
-byte i words =
-    case FlatArray.get (Bitwise.shiftRightBy 2 i) words of
-        Just w ->
-            Bitwise.and 255 (Bitwise.shiftRightZfBy (8 * Bitwise.and i 3) w)
-
-        Nothing ->
-            0
+    pixelFont (LargeData.get Assets.Fonts.pixel_font_webp) :: Sprites.atlasWrites ()
 
 
 

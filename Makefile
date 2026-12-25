@@ -26,7 +26,7 @@
 #                   STICK=0 boots without the stick, from that disk. Delete both to start afresh.
 #   make test-install  install Elm OS from the USB image onto a disk with Linux Mint on it, in
 #                   QEMU, and boot that disk without the stick (scripts/test-install.py)
-#   make atlas      build/atlas.png, the texture atlas Elm makes (Noto Sans, pixel font, sprites) to look at
+#   make atlas      build/atlas.png, the texture atlas as Elm makes it at the start (pixel font, sprites) to look at
 #   make format     format every Elm source (tools/format); make format-check fails if one isn't formatted
 #   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx)
 #   make review-tests  run the tests of the custom review rules
