@@ -170,6 +170,9 @@ type Effect
       -- 16-bit, left and right, and whether anything plays after them (else the host
       -- stops the sound card until the next Audio).
     | AudioSamples { startMs : Float, samples : Bytes, more : Bool }
+      -- From the audio process only: HostMessage.MicrophoneHeard's sound without the echo, at
+      -- 48 kHz. The host sends it to the program as HostMessage.MicrophoneSound.
+    | MicrophoneCleaned Bytes
       -- Mount the USB sticks plugged in, read-only, under /media; answered with the
       -- Dir of /media.
     | MountRemovable
@@ -607,6 +610,9 @@ encode effect =
 
         Microphone on ->
             Postcard.variant 43 [ encodeBool on ]
+
+        MicrophoneCleaned samples ->
+            Postcard.variant 45 [ Postcard.bytes samples ]
 
 
 encodeBool : Bool -> Bytes.Encode.Encoder

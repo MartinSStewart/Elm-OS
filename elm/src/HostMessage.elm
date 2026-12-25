@@ -20,6 +20,7 @@ import Display exposing (Display)
 import Effect
 import Install.Types
 import LargeData exposing (LargeData)
+import MicrophoneCleaner
 import MidiViewer.Types
 import Network
 import Network.Ipv4
@@ -154,6 +155,9 @@ type ToElm
     | AudioGraph Bytes (List Audio.SourceData)
       -- To the audio process only: work out these samples.
     | AudioNeed { startMs : Float, frames : Int, sampleRate : Int }
+      -- To the audio process only: the next 20 ms from the microphone, to take the echo out of
+      -- (MicrophoneCleaner.elm).
+    | MicrophoneHeard MicrophoneCleaner.Heard
       -- The audio process started again (it crashed, say), without what it was sent:
       -- Persist.elm sends it all again. Not logged.
     | AudioRestarted
@@ -469,6 +473,22 @@ decoder =
 
                     58 ->
                         Bytes.Decode.map MicrophoneFailed Postcard.decodeString
+
+                    60 ->
+                        Bytes.Decode.map4
+                            (\sampleRate startMs samples played ->
+                                MicrophoneHeard { sampleRate = sampleRate, startMs = startMs, samples = samples, played = played }
+                            )
+                            Postcard.decodeUnsigned
+                            Postcard.decodeFloat64
+                            Postcard.decodeBytes
+                            (Postcard.decodeList
+                                (Bytes.Decode.map3 (\sampleRate startMs samples -> { sampleRate = sampleRate, startMs = startMs, samples = samples })
+                                    Postcard.decodeUnsigned
+                                    Postcard.decodeFloat64
+                                    Postcard.decodeBytes
+                                )
+                            )
 
                     _ ->
                         Bytes.Decode.fail

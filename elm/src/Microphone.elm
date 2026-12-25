@@ -1,9 +1,9 @@
-module Microphone exposing (Microphone, init, louder)
+module Microphone exposing (Microphone, at48kHz, decodeSamples, init, louder)
 
 {-| What the microphone hears (Effect.Microphone, HostMessage.MicrophoneSound), made ready to send to others: at 48 kHz,
 and about as loud whether someone speaks from near or far.
 
-@docs Microphone, init, louder
+@docs Microphone, at48kHz, decodeSamples, init, louder
 
 -}
 

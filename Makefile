@@ -157,7 +157,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: rules rules-fix bench-audio new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -1097,6 +1097,15 @@ bench-audio: $(BUILD)/wire/.done
 	cd $(BUILD)/bench-audio && $(ECO) make $(abspath elm/bench/src/AudioBench.elm) --optimize --output=bench.o
 	$(call LINK_ECO_EXE,$(BUILD)/bench-audio/bench,$(BUILD)/bench-audio/bench.o)
 	$(BUILD)/bench-audio/bench
+
+# Taking echo out of a call (elm/src/EchoCanceller.elm), natively: how long 20 ms of sound takes.
+bench-echo: $(BUILD)/wire/.done
+	@mkdir -p $(BUILD)/bench-echo
+	python3 -I -c 'import json,sys; d=json.load(open("elm/elm.json")); d["source-directories"]=[sys.argv[1],sys.argv[2]]; json.dump(d,open(sys.argv[3],"w"),indent=4)' \
+	  $(abspath $(BUILD)/wire/src) $(abspath elm/bench/src) $(BUILD)/bench-echo/elm.json
+	cd $(BUILD)/bench-echo && $(ECO) make $(abspath elm/bench/src/EchoBench.elm) --optimize --debug --output=bench.o
+	$(call LINK_ECO_EXE,$(BUILD)/bench-echo/bench,$(BUILD)/bench-echo/bench.o)
+	$(BUILD)/bench-echo/bench
 
 # ---- formatting: every Elm source is formatted by tools/format, Elm OS's own Elm formatter,
 # written in Elm (it writes what elm-format 0.8.8 writes, without parentheses that change

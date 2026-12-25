@@ -491,6 +491,9 @@ toInput message =
         HostMessage.AudioNeed _ ->
             Err "sample requests are for the audio process (Persist.elm)"
 
+        HostMessage.MicrophoneHeard _ ->
+            Err "sound with echo is for the audio process (Persist.elm)"
+
         HostMessage.AudioRestarted ->
             Err "Persist.elm handles AudioRestarted"
 
