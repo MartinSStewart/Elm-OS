@@ -164,7 +164,8 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::UdpPacket { .. }
         | ToElm::MicrophoneSound { .. }
         | ToElm::MicrophoneFailed { .. }
-        | ToElm::MicrophoneUsed { .. } => return None,
+        | ToElm::MicrophoneUsed { .. }
+        | ToElm::MicrophoneHeard { .. } => return None,
     })
 }
 

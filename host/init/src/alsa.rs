@@ -593,6 +593,13 @@ impl Microphone {
         Err(last.unwrap_or_else(|| io::Error::other("no hardware parameters")))
     }
 
+    /// Frames heard that `read` hasn't given yet.
+    pub fn pending(&self) -> io::Result<i64> {
+        let mut frames: i64 = 0;
+        ioctl(&self.file, DELAY, &mut frames)?;
+        Ok(frames)
+    }
+
     /// Waits for the next `frames` samples, 16-bit, of one channel.
     pub fn read(&mut self, frames: usize) -> io::Result<Vec<i16>> {
         let frame_bytes = self.channels * self.sample_bytes;

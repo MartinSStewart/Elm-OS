@@ -17,6 +17,9 @@
 //! (the answer says so), the stream stops and the thread waits for a new description,
 //! so an idle computer isn't woken a hundred times a second for nothing.
 //!
+//! It also takes the speakers' sound out of the microphone's, for calls (`clean`), as it is
+//! the one with time for that.
+//!
 //! The audio process is started with the first program (`warm_up`), so the startup sound
 //! doesn't have to wait for it, or at the first description, and again for a program of
 //! another build (`program_started`), whose descriptions are in its own encoding. If it
@@ -31,13 +34,20 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use protocol::{link, AudioSource, Effect, ToElm};
+use protocol::{link, AudioSource, Effect, PlayedSound, ToElm};
 
 use crate::alsa::{Pcm, CARDS_FOUND_BY};
 use crate::programs::Build;
 use crate::sound_driver;
 
 const MAX_CRASHES: usize = 5;
+
+/// How many pieces the card was given `State::played` has at most: half a second.
+const MAX_PLAYED: usize = 50;
+
+/// After this many unanswered pieces (half a second), the audio process isn't given more: it is
+/// stuck, or of a build from before it could do this.
+const MAX_UNANSWERED: usize = 25;
 
 /// The audio process.
 struct Process {
@@ -67,6 +77,10 @@ struct State {
     crashes: VecDeque<Instant>,
     /// Too many crashes: no sound until a program of another build starts.
     gave_up: bool,
+    /// What the card was given lately, for `clean`.
+    played: VecDeque<PlayedSound>,
+    /// How many pieces `clean` gave the audio process since its last answer to one.
+    unanswered: usize,
     /// The answers the audio process sends (start_ms, samples, more to come).
     answers: Option<Sender<(f64, Vec<u8>, bool)>>,
 }
@@ -138,6 +152,7 @@ pub fn graph(build: &Build, graph: Vec<u8>, sources: Vec<AudioSource>) {
                     }
                     Err(e) => log!("audio", "couldn't read from the audio process: {e}"),
                 }
+                s.unanswered = 0;
                 s.process = Some(Process { build: build_name, child, stream, serial });
             }
             Err(e) => {
@@ -155,6 +170,29 @@ pub fn graph(build: &Build, graph: Vec<u8>, sources: Vec<AudioSource>) {
     s.woken = true;
     drop(s);
     shared().wake.notify_all();
+}
+
+/// Has the audio process take what the speakers play out of a piece the microphone heard
+/// (microphone.rs), which then goes to the program. Gives the samples back when there is no
+/// process: it is there once anything plays, and until then there is nothing to take out.
+pub fn clean(sample_rate: u32, start_ms: f64, samples: Vec<u8>) -> Option<Vec<u8>> {
+    let mut s = state();
+    if s.unanswered >= MAX_UNANSWERED || s.process.is_none() {
+        return Some(samples);
+    }
+    let played = s.played.drain(..).collect();
+    let message = ToElm::MicrophoneHeard { sample_rate, start_ms, samples: samples.clone(), played }.to_bytes();
+    let sent = s.process.as_mut().is_some_and(|p| {
+        link::write_message(&mut p.stream, link::FROM_HOST, &protocol::from_host_payload(None, &message)).is_ok()
+    });
+    if !sent {
+        return Some(samples);
+    }
+    s.unanswered += 1;
+    if s.unanswered == MAX_UNANSWERED {
+        log!("audio", "the audio process doesn't take echoes out of the microphone's sound: it goes on with them");
+    }
+    None
 }
 
 /// A program of `build` has started (elm.rs): an audio process of another build is
@@ -191,6 +229,10 @@ fn read_answers(mut stream: UnixStream, serial: u64, answers: Option<Sender<(f64
                                 if let Some(tx) = &answers {
                                     let _ = tx.send((start_ms, samples, more));
                                 }
+                            }
+                            Effect::MicrophoneCleaned { samples } => {
+                                state().unanswered = 0;
+                                crate::elm::send(&ToElm::MicrophoneSound { sample_rate: 48000, samples });
                             }
                             Effect::Log { text } => log!("elm audio", "{text}"),
                             other => log!("audio", "the audio process sent {}; ignored", protocol::effect_name(&other)),
@@ -383,8 +425,18 @@ fn play_on(pcm: Pcm, answers: &Receiver<(f64, Vec<u8>, bool)>) -> bool {
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
             }
-            match pcm.write(got.as_deref().unwrap_or(&silence)) {
+            let samples = got.as_deref().unwrap_or(&silence);
+            match pcm.write(samples) {
                 Ok(slipped) => {
+                    if let Ok(queued) = pcm.delay() {
+                        // Not `next_ms`, which may be up to 20 ms off.
+                        let start_ms = wall_clock_ms() + (queued - period as i64) as f64 * ms_per_frame;
+                        let mut s = state();
+                        if s.played.len() >= MAX_PLAYED {
+                            s.played.pop_front();
+                        }
+                        s.played.push_back(PlayedSound { sample_rate: pcm.rate, start_ms, samples: samples.to_vec() });
+                    }
                     next_ms += period as f64 * ms_per_frame;
                     periods += 1;
                     // More than its buffer holds, so it does play.
@@ -419,5 +471,42 @@ fn play_on(pcm: Pcm, answers: &Receiver<(f64, Vec<u8>, bool)>) -> bool {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The one test here, as they share `state()`.
+    #[test]
+    fn microphone_pieces_go_to_the_audio_process() {
+        assert_eq!(clean(48000, 5.0, vec![1, 0]), Some(vec![1, 0]), "there is no audio process");
+
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let child = std::process::Command::new("true").spawn().unwrap();
+        let played = PlayedSound { sample_rate: 44100, start_ms: 4.0, samples: vec![7, 0, 8, 0] };
+        {
+            let mut s = state();
+            s.process = Some(Process { build: String::new(), child, stream: ours, serial: 1 });
+            s.played.push_back(played.clone());
+        }
+        let mut heard = || {
+            let (kind, payload) = link::read_message(&mut theirs).unwrap();
+            assert_eq!(kind, link::FROM_HOST);
+            protocol::read_from_host_payload(&payload).unwrap().1.to_vec()
+        };
+        let sent = |played| ToElm::MicrophoneHeard { sample_rate: 48000, start_ms: 5.0, samples: vec![1, 0], played }.to_bytes();
+        assert_eq!(clean(48000, 5.0, vec![1, 0]), None);
+        assert_eq!(heard(), sent(vec![played]));
+        // What was played goes only once.
+        assert_eq!(clean(48000, 5.0, vec![1, 0]), None);
+        assert_eq!(heard(), sent(vec![]));
+
+        for _ in 2..MAX_UNANSWERED {
+            assert_eq!(clean(48000, 5.0, vec![1, 0]), None);
+        }
+        assert_eq!(clean(48000, 5.0, vec![1, 0]), Some(vec![1, 0]), "it doesn't answer");
+        stop(&mut state());
     }
 }

@@ -507,7 +507,7 @@ impl Runner {
                 tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
             }
             Effect::UdpListen { port } => udp::listen(port),
-            Effect::Microphone { on } => microphone::turn(on),
+            Effect::Microphone { on } => microphone::turn(on, |_, _, samples| Some(samples)),
             Effect::SoundDriver { .. } => {}
             Effect::ShowVideos { videos } => {
                 // The scene after this one can have the same triangles.
@@ -595,6 +595,7 @@ impl Runner {
             // to it directly.
             Effect::Audio { .. } => {}
             Effect::AudioSamples { .. } => log!("dev", "the Elm program sent AudioSamples, which only the audio process sends"),
+            Effect::MicrophoneCleaned { .. } => log!("dev", "the Elm program sent MicrophoneCleaned, which only the audio process sends"),
             Effect::FollowDeployed => elm::send(&ToElm::Build {
                 status: protocol::BuildStatus::Failed {
                     step: "Going back to the deployed build".into(),
