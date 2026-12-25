@@ -11,6 +11,7 @@ import Effect
 import Expect
 import Json.Decode
 import LargeData
+import SeqDict
 import SoundVolume
 import Test exposing (Test)
 import Time
@@ -68,6 +69,7 @@ suite =
                                     , length = "10:35"
                                     , views = "23 views"
                                     , age = YouTube.Api.Ago "12 years ago"
+                                    , isShort = False
                                     }
                                 , YouTube.Api.ChannelItem { id = uc1, name = "Bunnies", about = "5 subscribers" }
                                 ]
@@ -91,6 +93,7 @@ suite =
                                         , length = "10:35"
                                         , views = "23K views"
                                         , age = YouTube.Api.Ago "1 month ago"
+                                        , isShort = False
                                         }
                                     ]
                               , more = Nothing
@@ -110,8 +113,38 @@ suite =
                           , length = ""
                           , views = "1.2K views"
                           , age = YouTube.Api.At 1795542598
+                          , isShort = False
                           }
                         ]
+            )
+        , Test.test "a feed says which videos are Shorts"
+            (\_ ->
+                String.replace "<yt:videoId>" "<link rel=\"alternate\" href=\"https://www.youtube.com/shorts/aqz-KE-bpKQ\"/><yt:videoId>" feedAnswer
+                    |> YouTube.Api.parseFeed
+                    |> List.map .isShort
+                    |> Expect.equal [ True ]
+            )
+        , Test.test "search results have the Shorts of their shelf"
+            (\_ ->
+                Json.Decode.decodeString YouTube.Api.decodePage shortsAnswer
+                    |> Expect.equal
+                        (Ok
+                            { items =
+                                [ YouTube.Api.VideoItem
+                                    { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ"
+                                    , title = "A short bunny"
+                                    , channel = ""
+                                    , channelId = Just (YouTube.ChannelId.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")
+                                    , thumbnail = thumbnail
+                                    , length = ""
+                                    , views = "45M views"
+                                    , age = YouTube.Api.Ago "3y ago"
+                                    , isShort = True
+                                    }
+                                ]
+                            , more = Nothing
+                            }
+                        )
             )
         , Test.test "a video that can't be played says why"
             (\_ ->
@@ -284,6 +317,75 @@ suite =
                 ]
                     |> Expect.equal [ True, False, True, True ]
             )
+        , Test.test "the subscriptions list all videos, only the normal ones, or only the Shorts"
+            (\_ ->
+                let
+                    model : YouTube.Model
+                    model =
+                        YouTube.init
+                            |> (\init ->
+                                    { init
+                                        | subscriptions = [ { id = uc1, name = "Blender", about = "" } ]
+                                        , feeds =
+                                            SeqDict.singleton uc1
+                                                (YouTube.Api.parseFeed feedAnswer
+                                                    ++ List.map (\video -> { video | isShort = True }) (YouTube.Api.parseFeed feedAnswer)
+                                                    ++ YouTube.Api.parseFeed feedAnswer
+                                                )
+                                    }
+                               )
+
+                    listed : YouTube.Types.Filter -> List Bool
+                    listed filter =
+                        List.map
+                            (\index ->
+                                YouTube.view (Coord.xy 1920 1080) Nothing (Duration.seconds 0) SoundVolume.init { model | filter = filter }
+                                    |> Ui.findInput Ui.init (UiId.YouTube (YouTube.Types.ItemButton index))
+                                    |> (/=) Nothing
+                            )
+                            [ 0, 1, 2 ]
+                in
+                List.map listed [ YouTube.Types.AllVideos, YouTube.Types.NormalVideos, YouTube.Types.ShortVideos ]
+                    |> Expect.equal [ [ True, True, True ], [ True, True, False ], [ True, False, False ] ]
+            )
+        , Test.test "the search results leave out hidden channels"
+            (\_ ->
+                let
+                    visit : YouTube.Visit
+                    visit =
+                        YouTube.init.visit
+
+                    model : YouTube.Model
+                    model =
+                        YouTube.init
+                            |> (\init ->
+                                    { init
+                                        | visit =
+                                            { visit
+                                                | page = YouTube.ResultsPage "bunny"
+                                                , items =
+                                                    Json.Decode.decodeString YouTube.Api.decodePage searchAnswer
+                                                        |> Result.map .items
+                                                        |> Result.withDefault []
+                                            }
+                                    }
+                               )
+
+                    listed : YouTube.Model -> List Bool
+                    listed shown =
+                        List.map
+                            (\index ->
+                                YouTube.view (Coord.xy 1920 1080) Nothing (Duration.seconds 0) SoundVolume.init shown
+                                    |> Ui.findInput Ui.init (UiId.YouTube (YouTube.Types.HideChannelButton index))
+                                    |> (/=) Nothing
+                            )
+                            [ 0, 1 ]
+                in
+                ( listed model
+                , listed { model | hiddenChannels = SeqDict.singleton uc1 "Bunnies" }
+                )
+                    |> Expect.equal ( [ True, True ], [ True, False ] )
+            )
         , Test.test "a Vimeo video plays: its page, its list of streams, then pieces at their own addresses"
             (\_ ->
                 let
@@ -316,6 +418,7 @@ suite =
                             , length = "3:29"
                             , views = ""
                             , age = YouTube.Api.At 1797516809
+                            , isShort = False
                             }
                           ]
                         )
@@ -336,6 +439,7 @@ suite =
                                         , length = "26:06"
                                         , views = "4K views"
                                         , age = YouTube.Api.At 1797971265
+                                        , isShort = False
                                         }
                                     ]
                                 , more = Just "2"
@@ -613,6 +717,13 @@ searchAnswer =
 {"videoRenderer":{"videoId":"no title"}},
 {"channelRenderer":{"channelId":"UC1","title":{"simpleText":"Bunnies"},"videoCountText":{"simpleText":"5 subscribers"}}}]}},
 {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"next page"}}}}]}}}}}"""
+
+
+shortsAnswer : String
+shortsAnswer =
+    """{"contents":[{"gridShelfViewModel":{"contents":[{"shortsLockupViewModel":{
+"onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"aqz-KE-bpKQ","params":"CBS6ARhVQ1NNT1FlQkoyUkFudUZ1bmduUU94TGc%3D"}}},
+"overlayMetadata":{"primaryText":{"content":"A short bunny"},"secondRow":{"metadataParts":[{"text":{"content":"45M views · 3y ago"}}]}}}}]}}]}"""
 
 
 channelAnswer : String

@@ -43,7 +43,9 @@ which are what Elm OS plays.
 
 -}
 
+import Base64
 import Bytes exposing (Bytes)
+import Bytes.Decode
 import Bytes.Encode
 import Date
 import Effect
@@ -72,6 +74,8 @@ type alias Video =
       length : String
     , views : String
     , age : Age
+    , -- One of YouTube's Shorts. Other sites have none.
+      isShort : Bool
     }
 
 
@@ -561,7 +565,7 @@ type Part
 {-| SkipHaltCheck: the JSON it reads has only so many boxes inside each other.
 
 Finds the videos and channels in an answer. They are deep inside, in boxes that differ from page to page and change now and
-then, so this looks in all boxes of the known kinds, and skips the rest (ads, Shorts, playlists...).
+then, so this looks in all boxes of the known kinds, and skips the rest (ads, playlists...).
 -}
 parts : Json.Decode.Decoder (List Part)
 parts =
@@ -576,6 +580,9 @@ parts =
 
                          else if name == "lockupViewModel" then
                             Json.Decode.map (\video -> [ ItemPart (VideoItem video) ]) decodeLockup
+
+                         else if name == "shortsLockupViewModel" then
+                            Json.Decode.map (\video -> [ ItemPart (VideoItem video) ]) decodeShort
 
                          else if name == "channelRenderer" then
                             Json.Decode.map (\channel -> [ ItemPart (ChannelItem channel) ]) decodeFoundChannel
@@ -605,6 +612,7 @@ boxes =
     , "primaryContents"
     , "sectionListRenderer"
     , "itemSectionRenderer"
+    , "gridShelfViewModel"
     , "twoColumnBrowseResultsRenderer"
     , "tabs"
     , "tabRenderer"
@@ -622,8 +630,8 @@ boxes =
 
 decodeVideo : Json.Decode.Decoder Video
 decodeVideo =
-    Json.Decode.map7
-        (\id title channel channelId length views age ->
+    Json.Decode.map8
+        (\id title channel channelId length views age isShort ->
             { id = YouTube.VideoId.YouTubeVideo id
             , title = title
             , channel = channel
@@ -632,19 +640,120 @@ decodeVideo =
             , length = length
             , views = views
             , age = age
+            , isShort = isShort
             }
         )
         (Json.Decode.field "videoId" Json.Decode.string)
         (Json.Decode.field "title" decodeText)
         (optional (Json.Decode.field "ownerText" decodeText) "")
         (Json.Decode.maybe
-            (Json.Decode.at [ "ownerText", "runs" ]
-                (Json.Decode.index 0 (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string))
+            (Json.Decode.oneOf
+                [ Json.Decode.at [ "ownerText", "runs" ]
+                    (Json.Decode.index 0 (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string))
+
+                -- A video that channels made together has only its first channel here.
+                , Json.Decode.at
+                    [ "channelThumbnailSupportedRenderers", "channelThumbnailWithLinkRenderer", "navigationEndpoint", "browseEndpoint", "browseId" ]
+                    Json.Decode.string
+                ]
             )
         )
         (optional (Json.Decode.field "lengthText" decodeText) "")
         (optional (Json.Decode.field "viewCountText" decodeText) "")
         (optional (Json.Decode.field "publishedTimeText" decodeText) "" |> Json.Decode.map Ago)
+        -- A Short among the results leads to the player for Shorts.
+        (optional
+            (Json.Decode.at [ "navigationEndpoint", "reelWatchEndpoint" ] (Json.Decode.succeed True))
+            False
+        )
+
+
+{-| An entry of a shelf of Shorts. It doesn't say whose it is, but the id of its channel is in what the player for Shorts
+is opened with.
+-}
+decodeShort : Json.Decode.Decoder Video
+decodeShort =
+    Json.Decode.map4
+        (\id title details channelId ->
+            let
+                -- "45M views · 3y ago"
+                split : List String
+                split =
+                    String.split " · " details
+            in
+            { id = YouTube.VideoId.YouTubeVideo id
+            , title = title
+            , channel = ""
+            , channelId = channelId
+            , thumbnail = thumbnailUrl id
+            , length = ""
+            , views = List.head split |> Maybe.withDefault ""
+            , age = Ago (List.drop 1 split |> List.head |> Maybe.withDefault "")
+            , isShort = True
+            }
+        )
+        (Json.Decode.at [ "onTap", "innertubeCommand", "reelWatchEndpoint", "videoId" ] Json.Decode.string)
+        (Json.Decode.at [ "overlayMetadata", "primaryText" ] decodeText)
+        (optional
+            (Json.Decode.at [ "overlayMetadata", "secondRow", "metadataParts" ]
+                (Json.Decode.index 0 (Json.Decode.at [ "text" ] decodeText))
+            )
+            ""
+        )
+        (optional
+            (Json.Decode.at [ "onTap", "innertubeCommand", "reelWatchEndpoint", "params" ] Json.Decode.string
+                |> Json.Decode.map shortChannelId
+            )
+            Nothing
+        )
+
+
+{-| The channel's id in a Short's `params`: base64 of a protocol buffer in which field 23 is that id, 24 characters.
+-}
+shortChannelId : String -> Maybe YouTube.ChannelId.ChannelId
+shortChannelId params =
+    String.replace "%3D" "=" params
+        |> Base64.toBytes
+        |> Maybe.andThen
+            (\bytes ->
+                Bytes.Decode.decode
+                    (Bytes.Decode.loop ( Bytes.width bytes, [] )
+                        (\( left, found ) ->
+                            if left <= 0 then
+                                Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse found))
+
+                            else
+                                Bytes.Decode.map
+                                    (\byte -> Bytes.Decode.Loop ( left - 1, byte :: found ))
+                                    Bytes.Decode.unsignedInt8
+                        )
+                    )
+                    bytes
+            )
+        |> Maybe.andThen channelIdIn
+
+
+channelIdIn : List Int -> Maybe YouTube.ChannelId.ChannelId
+channelIdIn bytes =
+    case bytes of
+        -- Field 23, a text of 24 bytes.
+        0xBA :: 0x01 :: 0x18 :: after ->
+            let
+                id : String
+                id =
+                    List.take 24 after |> List.map Char.fromCode |> String.fromList
+            in
+            if String.length id == 24 && String.startsWith "UC" id then
+                Just (YouTube.ChannelId.YouTubeChannel id)
+
+            else
+                Nothing
+
+        _ :: after ->
+            channelIdIn after
+
+        [] ->
+            Nothing
 
 
 {-| The newer kind of entry. It has rows of texts: in some lists the channel's name first, and then how many views and how long ago.
@@ -709,6 +818,7 @@ decodeLockup =
                             , length = length
                             , views = List.head details |> Maybe.withDefault ""
                             , age = Ago (List.drop 1 details |> List.head |> Maybe.withDefault "")
+                            , isShort = False
                             }
                         )
                         (Json.Decode.field "contentId" Json.Decode.string)
@@ -929,6 +1039,8 @@ feedVideo channel entry =
                     _ ->
                         ""
             , age = inside "published" entry |> seconds |> Maybe.map At |> Maybe.withDefault (Ago "")
+            , -- The feed gives a Short the address of the player for Shorts.
+              isShort = String.contains "href=\"https://www.youtube.com/shorts/" entry
             }
 
     else

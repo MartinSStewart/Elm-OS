@@ -391,6 +391,7 @@ feedVideo item =
 
                         Nothing ->
                             YouTube.Api.Ago ""
+                , isShort = False
                 }
 
         Just (YouTube.Api.ChannelTarget _) ->

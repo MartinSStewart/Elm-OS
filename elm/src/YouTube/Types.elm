@@ -1,10 +1,18 @@
-module YouTube.Types exposing (UiId(..))
+module YouTube.Types exposing (Filter(..), UiId(..))
 
 {-| The ids of the YouTube app's elements: here rather than in YouTube.elm, as UiId.elm imports them
 and can't import a module that imports it.
 -}
 
 import YouTube.ChannelId
+
+
+{-| Which of YouTube's videos are listed: Shorts, the others, or both.
+-}
+type Filter
+    = AllVideos
+    | NormalVideos
+    | ShortVideos
 
 
 type UiId
@@ -30,6 +38,13 @@ type UiId
     | ChannelButton YouTube.ChannelId.ChannelId
     | SubscribeButton
     | ClearHistoryButton
+    | FilterButton Filter
+      -- By the place in the list of a video or channel of YouTube's search results.
+    | HideChannelButton Int
+    | UnhideChannelButton YouTube.ChannelId.ChannelId
+      -- Shows the hidden channels, in place of the page.
+    | OptionsButton
+    | OptionsViewport
       -- The player's. Clicking the picture plays and pauses too.
     | Picture
     | PlayButton

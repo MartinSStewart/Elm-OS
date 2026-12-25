@@ -367,6 +367,7 @@ video id title channel picture length views published =
     , length = length
     , views = YouTube.Api.viewsText views
     , age = YouTube.Api.At published
+    , isShort = False
     }
 
 
