@@ -754,8 +754,13 @@ advance playing song rest elapsed =
 {-| What the app plays (`Persist.Config`'s `audio`): from where `playback` says, the rest of
 the library, each song when the one before it ends.
 -}
-audio : Model -> Audio
-audio model =
+audio : App.AppAudio Model
+audio =
+    App.AppAudio soundNow
+
+
+soundNow : Model -> Audio
+soundNow model =
     case model.playback of
         Just playback ->
             case playback.since of

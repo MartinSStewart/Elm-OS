@@ -2,6 +2,7 @@ module Install exposing
     ( Choice(..)
     , Model
     , OutMsg(..)
+    , audio
     , disksListed
     , fromUsbStick
     , init
@@ -101,6 +102,13 @@ onAppOpen _ model =
 onAppClose : App.Event Install.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | confirming = False }, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Install.Types.UiId -> Install.Types.UiId -> Model -> ( Model, OutMsg )

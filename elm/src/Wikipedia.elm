@@ -6,6 +6,7 @@ module Wikipedia exposing
     , Page
     , PageState(..)
     , RequestId(..)
+    , audio
     , gotHttpRequest
     , gotPicture
     , init
@@ -175,6 +176,13 @@ onAppOpen _ model =
 onAppClose : App.Event Wikipedia.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Wikipedia.Types.UiId -> Wikipedia.Types.UiId -> Model -> ( Model, OutMsg )

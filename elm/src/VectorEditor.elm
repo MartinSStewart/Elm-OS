@@ -7,6 +7,7 @@ module VectorEditor exposing
     , NodeId
     , OutMsg(..)
     , Pictures
+    , audio
     , endPan
     , init
     , mouseDown
@@ -1141,6 +1142,13 @@ onAppOpen _ model =
 onAppClose : App.Event VectorEditor.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | mouseDownAt = Nothing, placing = Nothing, panning = False }, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| A click on one of the app's elements. Save saves the picture with the name typed in

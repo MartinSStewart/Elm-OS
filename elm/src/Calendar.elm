@@ -2,6 +2,7 @@ module Calendar exposing
     ( Link
     , Model
     , OutMsg(..)
+    , audio
     , eventInputStyle
     , httpResponse
     , init
@@ -130,6 +131,13 @@ onAppOpen event model =
 onAppClose : App.Event Calendar.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| One of the app's elements was clicked. The offset from UTC (in minutes) says which day

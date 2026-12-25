@@ -1,6 +1,7 @@
 module Replay exposing
     ( Model
     , OutMsg(..)
+    , audio
     , findCalls
     , frame
     , init
@@ -140,6 +141,13 @@ onAppOpen _ model =
 onAppClose : App.Event Replay.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( recordAgain False model, SetRecording True )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 recordAgain : Bool -> Model -> Model

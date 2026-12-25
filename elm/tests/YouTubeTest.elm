@@ -11,6 +11,7 @@ import Effect
 import Expect
 import Json.Decode
 import LargeData
+import SoundVolume
 import Test exposing (Test)
 import Time
 import Ui
@@ -258,7 +259,7 @@ suite =
 
                     hasButton : YouTube.Types.UiId -> Float -> Bool
                     hasButton id secondsStill =
-                        YouTube.view (Coord.xy 1920 1080) Nothing (Duration.seconds secondsStill) model
+                        YouTube.view (Coord.xy 1920 1080) Nothing (Duration.seconds secondsStill) SoundVolume.init model
                             |> Ui.findInput Ui.init (UiId.YouTube id)
                             |> (/=) Nothing
                 in

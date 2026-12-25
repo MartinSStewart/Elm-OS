@@ -9,6 +9,7 @@ module HackerNews exposing
     , OutMsg(..)
     , Page
     , PostPage
+    , audio
     , gotHttpRequest
     , httpRequestIdToString
     , init
@@ -396,6 +397,13 @@ loadComments postId =
 onAppClose : App.Event HackerNews.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event HackerNews.Types.UiId -> HackerNews.Types.UiId -> Model -> ( Model, OutMsg )

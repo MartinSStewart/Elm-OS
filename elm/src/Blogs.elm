@@ -13,6 +13,7 @@ module Blogs exposing
     , RequestId(..)
     , SearchPart(..)
     , SearchState
+    , audio
     , gotHttpRequest
     , gotPicture
     , init
@@ -287,6 +288,13 @@ onAppOpen _ model =
 onAppClose : App.Event Blogs.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Blogs.Types.UiId -> Blogs.Types.UiId -> Model -> ( Model, OutMsg )

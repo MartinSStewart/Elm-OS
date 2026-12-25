@@ -1,6 +1,7 @@
 module ModelViewer exposing
     ( Model
     , OutMsg(..)
+    , audio
     , init
     , onAppClose
     , onAppOpen
@@ -178,6 +179,13 @@ onAppOpen _ model =
 onAppClose : App.Event ModelViewer.Types.UiId -> Model -> ( Model, OutMsg root )
 onAppClose _ model =
     ( { model | editing = Nothing }, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| A click in the viewer. Takes the whole Model, as a tree, to show and edit.

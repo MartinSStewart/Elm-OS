@@ -8,8 +8,8 @@ StopWatch.Types, and it shows a text box and a button. The wiring is in two modu
 
   - UiId: a variant for its elements' ids in `UiId`, and one for the app in `App`.
   - Main: a field in `Model` and `init`, its `AppWiring` (`stopWatchApp`), and a line or
-    branch in `allApps`, `click`, `elementChanged`, `appOf`, `dragSelect`, `signalApp` and
-    `appConfig`.
+    branch in `allApps`, `click`, `elementChanged`, `appOf`, `dragSelect`, `signalApp`,
+    `appAudio` and `appConfig`.
 
 The new code goes after what the last app has in each place. The modules are changed line
 by line, which counts on them being formatted (Formatter), and the rest of their text stays
@@ -345,6 +345,12 @@ wireMain names uiIdVariants appVariants lines =
                 ]
             )
         |> Result.andThen
+            (onApp "appAudio"
+                [ "        " ++ app ++ " ->"
+                , "            wiringAudio (" ++ names.wiring ++ " model)"
+                ]
+            )
+        |> Result.andThen
             (onApp "appConfig"
                 [ "        " ++ app ++ " ->"
                 , "            { name = \"" ++ names.title ++ "\""
@@ -393,6 +399,7 @@ wiring names =
                     Nothing
     , get = .@field
     , set = \\@field model -> { model | @field = @field }
+    , audio = @Module.audio
     , noOutMsg = @Module.NoOutMsg
     , perform =
         \\outMsg model ->
@@ -447,6 +454,7 @@ appModule names =
         """module @Module exposing
     ( Model
     , OutMsg(..)
+    , audio
     , init
     , onAppClose
     , onAppOpen
@@ -550,6 +558,18 @@ onTextInput _ id text model =
 
         @Module.Types.Button ->
             ( model, NoOutMsg )
+
+
+
+-- SOUND
+
+
+{-| What the app plays: nothing so far. `App.AppAudio (\\model -> ...)` plays something, and gives the
+app a volume slider in the app list.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 

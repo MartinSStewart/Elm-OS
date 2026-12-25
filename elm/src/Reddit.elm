@@ -7,6 +7,7 @@ module Reddit exposing
     , RequestId(..)
     , Visit
     , Waiting
+    , audio
     , cookieFilesId
     , cookieStyle
     , gotFiles
@@ -263,6 +264,13 @@ onAppOpen _ model =
 onAppClose : App.Event Reddit.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Reddit.Types.UiId -> Reddit.Types.UiId -> Model -> ( Model, OutMsg )

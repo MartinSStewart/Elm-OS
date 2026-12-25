@@ -5,6 +5,7 @@ module Paint exposing
     , Pictures
     , Saved
     , Stroke
+    , audio
     , chooseColor
     , endPan
     , endStroke
@@ -1319,6 +1320,13 @@ onAppOpen _ model =
 onAppClose : App.Event Paint.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | stroke = Nothing, panning = False }, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| A click on one of the app's elements. Save saves the picture with the name typed in

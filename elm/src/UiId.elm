@@ -112,6 +112,12 @@ type UiId
     | Lazy LazyKey
     | AppListOverlay
     | AppListStart App
+      -- The parts of the app list that aren't buttons: a click there doesn't close the list.
+    | AppListPanel
+      -- The controls on an open app's window while the app list is shown.
+    | WindowCloseButton App
+    | WindowMuteButton App
+    | WindowVolumeSlider App
     | AppListChooseKey
       -- What is typed in the app list, to find an app: nothing to click, only its text's place.
     | AppListText

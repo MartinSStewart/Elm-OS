@@ -2,6 +2,7 @@ module Calculator exposing
     ( Entry(..)
     , Model
     , OutMsg(..)
+    , audio
     , display
     , expression
     , format
@@ -607,6 +608,13 @@ onAppOpen _ model =
 onAppClose : App.Event Calculator.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Calculator.Types.UiId -> Calculator.Types.UiId -> Model -> ( Model, OutMsg )

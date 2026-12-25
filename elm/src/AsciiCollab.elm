@@ -7,6 +7,7 @@ module AsciiCollab exposing
     , Press
     , State(..)
     , SubmitStatus(..)
+    , audio
     , gotRandomBytes
     , init
     , middleMouseDown
@@ -262,6 +263,13 @@ onAppOpen _ model =
 onAppClose : App.Event AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     close model |> toOutMsg
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| Sends what was typed, closes the connection, and forgets the grid: it is saved with

@@ -8,6 +8,7 @@ module Email exposing
     , Session
     , Stage(..)
     , Summary
+    , audio
     , fieldStyle
     , init
     , link
@@ -46,7 +47,6 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color exposing (Color)
 import Coord exposing (Coord)
-import Dict exposing (Dict)
 import Effect exposing (Effect)
 import Email.Imap
 import Email.Types
@@ -282,6 +282,13 @@ onAppOpen _ model =
 onAppClose : App.Event Email.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| A click on one of the app's elements. The Link button needs the text typed in the

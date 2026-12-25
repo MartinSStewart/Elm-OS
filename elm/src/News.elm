@@ -1,5 +1,6 @@
 module News exposing
     ( OutMsg(..)
+    , audio
     , decoder
     , lastDays
     , onAppClose
@@ -1162,6 +1163,13 @@ load requestId old event =
 onAppClose : App.Event News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio News.Types.NewsState
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event News.Types.UiId -> News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )

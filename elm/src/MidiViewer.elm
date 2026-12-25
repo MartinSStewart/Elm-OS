@@ -884,8 +884,13 @@ once; which ones changes every few seconds rather than every frame, as the audio
 process is sent the whole description each time it changes.
 
 -}
-audio : Maybe Time.Posix -> Model -> Audio
-audio now model =
+audio : Maybe Time.Posix -> App.AppAudio Model
+audio now =
+    App.AppAudio (soundNow now)
+
+
+soundNow : Maybe Time.Posix -> Model -> Audio
+soundNow now model =
     case model.song of
         Just song ->
             case song.playingSince of

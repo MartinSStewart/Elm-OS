@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, OutMsg(..), memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
+module DebugInfo exposing (Info, OutMsg(..), audio, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -612,6 +612,13 @@ onAppOpen _ model =
 onAppClose : App.Event DebugInfo.Types.UiId -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio ()
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )

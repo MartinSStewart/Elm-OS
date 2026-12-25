@@ -3,6 +3,7 @@ module TicTacToe exposing
     , Model
     , OutMsg(..)
     , Status(..)
+    , audio
     , init
     , onAppClose
     , onAppOpen
@@ -192,6 +193,13 @@ onAppOpen _ model =
 onAppClose : App.Event TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event TicTacToe.Types.UiId -> TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )

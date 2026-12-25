@@ -31,6 +31,8 @@ type UiId
     | Picture
     | PlayButton
     | SeekBar
+    | MuteButton
+    | VolumeSlider
     | WideButton
     | SubtitlesButton
     | QualityButton Int

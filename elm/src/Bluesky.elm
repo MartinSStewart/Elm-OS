@@ -7,6 +7,7 @@ module Bluesky exposing
     , RequestId(..)
     , Visit
     , Waiting
+    , audio
     , gotHttpRequest
     , gotPicture
     , init
@@ -230,6 +231,13 @@ onAppOpen _ model =
 onAppClose : App.Event Bluesky.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Bluesky.Types.UiId -> Bluesky.Types.UiId -> Model -> ( Model, OutMsg )

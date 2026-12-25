@@ -10,6 +10,7 @@ import Expect
 import HostMessage
 import Main
 import SeqDict
+import SeqSet
 import Test exposing (Test)
 import Ui
 import UiId exposing (UiId)
@@ -91,15 +92,13 @@ openPaint model =
         { model | showAppList = True }
 
 
-{-| The apps open after a right click at this place, with or without the app list shown.
+{-| After pressing the left mouse button at this place and letting go, with the app list shown.
 -}
-rightClick : Int -> Int -> Main.Model -> Bool -> List UiId.App
-rightClick x y model showAppList =
-    (send
-        [ HostMessage.Mouse x y, HostMessage.Button 1 True, HostMessage.Button 1 False ]
-        { model | showAppList = showAppList }
-    ).appDisplays
-        |> SeqDict.keys
+clickInList : Int -> Int -> Main.Model -> Main.Model
+clickInList x y model =
+    send
+        [ HostMessage.Mouse x y, HostMessage.Button 0 True, HostMessage.Button 0 False ]
+        { model | showAppList = True }
 
 
 {-| Whether pressing Shift twice shows the Code app's search over its modules, with the focus
@@ -156,17 +155,50 @@ suite =
                     |> SeqDict.keys
                     |> Expect.equal [ UiId.HackerNewsApp, UiId.CalculatorApp, UiId.PaintApp ]
             )
-        , Test.test "with the app list shown, a right click on a window closes that app only"
+        , Test.test "the Close button on a window closes that app only, and the app list stays"
             (\_ ->
-                -- The Debug app has the left half, and the calculator is right of it.
-                rightClick 20 700 (withApps [ UiId.DebugApp, UiId.CalculatorApp ]) True
-                    |> Expect.equal [ UiId.CalculatorApp ]
+                -- The Debug app has the left half, 956 wide.
+                clickInList 920 17 (withApps [ UiId.DebugApp, UiId.CalculatorApp ])
+                    |> (\model -> ( SeqDict.keys model.appDisplays, model.showAppList ))
+                    |> Expect.equal ( [ UiId.CalculatorApp ], True )
             )
-        , Test.test "with the app list shown, a right click where there is no window closes nothing"
+        , Test.test "every window's Close button can be reached, also with a window in every eighth"
             (\_ ->
-                rightClick 1260 780 (withApps [ UiId.DebugApp, UiId.CalculatorApp ]) True
-                    |> Expect.equal [ UiId.DebugApp, UiId.CalculatorApp ]
+                let
+                    apps : List UiId.App
+                    apps =
+                        [ UiId.AboutApp
+                        , UiId.NetworkApp
+                        , UiId.CalculatorApp
+                        , UiId.WeatherApp
+                        , UiId.MusicApp
+                        , UiId.MidiViewerApp
+                        , UiId.BlogsApp
+                        , UiId.NewsApp
+                        ]
+
+                    closedAt : ( Int, Int ) -> List UiId.App
+                    closedAt ( x, y ) =
+                        let
+                            left : Main.Model
+                            left =
+                                clickInList (x - 36) (y + 17) (withApps apps)
+                        in
+                        List.filter (\app -> not (SeqDict.member app left.appDisplays)) apps
+                in
+                List.concatMap (\y -> List.map (\x -> ( x, y )) [ 474, 956, 1438, 1920 ]) [ 0, 544 ]
+                    |> List.concatMap closedAt
+                    |> SeqSet.fromList
+                    |> SeqSet.size
+                    |> Expect.equal 8
             )
-        , Test.test "without the app list, a right click closes nothing"
-            (\_ -> rightClick 20 700 (withApps [ UiId.DebugApp ]) False |> Expect.equal [ UiId.DebugApp ])
+        , Test.test "a window's volume slider sets the volume of its app only"
+            (\_ ->
+                (clickInList (1920 - 230) 17 (withApps [ UiId.GameBoyApp ])).appVolumes
+                    |> SeqDict.toList
+                    |> List.map (\( app, volume ) -> ( app, volume.level > 0.1 && volume.level < 0.9 ))
+                    |> Expect.equal [ ( UiId.GameBoyApp, True ) ]
+            )
+        , Test.test "a click beside a window's controls hides the app list"
+            (\_ -> (clickInList 300 17 (withApps [ UiId.DebugApp ])).showAppList |> Expect.equal False)
         ]

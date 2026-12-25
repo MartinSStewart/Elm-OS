@@ -1,4 +1,4 @@
-module About exposing (Info, OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, view, windowSizes)
+module About exposing (Info, OutMsg(..), audio, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, view, windowSizes)
 
 {-| The About app: what Elm OS is, and what it is running on.
 -}
@@ -94,6 +94,13 @@ onAppOpen _ model =
 onAppClose : App.Event Never -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio ()
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Never -> Never -> () -> ( (), OutMsg )

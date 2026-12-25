@@ -25,7 +25,6 @@ type UiId
     | GamesButton
     | PauseButton
     | StartOverButton
-    | SoundButton
     | Slider Slider
     | Link
 
@@ -33,6 +32,5 @@ type UiId
 {-| The sliders over a game.
 -}
 type Slider
-    = Volume
-    | Brightness
+    = Brightness
     | Contrast

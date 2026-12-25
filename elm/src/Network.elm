@@ -8,6 +8,7 @@ module Network exposing
     , WifiStatus
     , WiredLink
     , WiredState(..)
+    , audio
     , gotDevice
     , gotScan
     , gotStatus
@@ -398,6 +399,13 @@ onAppOpen _ model =
 onAppClose : App.Event Network.Types.UiId -> Network -> ( Network, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Network
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Network.Types.UiId -> Network.Types.UiId -> Network -> ( Network, OutMsg )

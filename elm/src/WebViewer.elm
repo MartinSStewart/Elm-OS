@@ -764,8 +764,13 @@ fetchedImage result =
 
 {-| What the viewer plays (`Persist.Config`'s `audio`): the sound file shown, while it plays.
 -}
-audio : Model -> Audio
-audio model =
+audio : App.AppAudio Model
+audio =
+    App.AppAudio soundNow
+
+
+soundNow : Model -> Audio
+soundNow model =
     case model.page of
         SoundPage sound ->
             case sound.playingSince of

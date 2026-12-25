@@ -1,4 +1,4 @@
-module App exposing (App, Event, Handlers, KeyPress, bodySize, em, heading, headingSize, hotkeyLabel, sans, smallWindow, smallWindow2)
+module App exposing (App, AppAudio(..), Event, Handlers, KeyPress, bodySize, em, heading, headingSize, hotkeyLabel, sans, smallWindow, smallWindow2)
 
 {-| What the OS needs to know about an app to name it, size its window and draw it: the
 same for every app, so Main has one place that builds this for each.
@@ -7,6 +7,7 @@ Each field is fixed per app, except `view`, which is drawn every frame.
 
 -}
 
+import Audio exposing (Audio)
 import Color
 import Coord exposing (Coord)
 import Keyboard
@@ -30,6 +31,15 @@ type alias App =
       -- constant (the app's `windowSizes`): the layout doesn't change as the app does.
       sizes : Nonempty Layout.Size
     }
+
+
+{-| Whether an app makes sound, and what it should be playing now. Every app module has its
+`audio : App.AppAudio Model`. The app list shows a volume slider and a Mute button on the
+windows of the apps with `AppAudio`, and Main plays their sound at that volume.
+-}
+type AppAudio model
+    = NoAppAudio
+    | AppAudio (model -> Audio)
 
 
 {-| What happens in an app, as each app module handles it. Every app module has these

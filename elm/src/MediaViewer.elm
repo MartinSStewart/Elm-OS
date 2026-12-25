@@ -509,8 +509,13 @@ videoFiles items =
 
 {-| The sound of the video that plays (`Persist.Config`'s `audio`).
 -}
-audio : List Item -> Model -> Audio
-audio items model =
+audio : List Item -> App.AppAudio Model
+audio items =
+    App.AppAudio (soundNow items)
+
+
+soundNow : List Item -> Model -> Audio
+soundNow items model =
     case ( model.playingSince, selectedVideo items model |> Maybe.andThen (\video -> VideoFile.audio video.file) ) of
         ( Just since, Just sound ) ->
             Audio.audioWithConfig

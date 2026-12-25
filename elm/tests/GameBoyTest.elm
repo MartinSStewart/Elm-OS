@@ -16,7 +16,6 @@ import Json.Decode
 import Keyboard
 import LargeData
 import SeqDict
-import SoundVolume
 import Test exposing (Test)
 import TestEvent
 import Time
@@ -346,10 +345,6 @@ suite =
                             |> Expect.equal (List.head left.games |> Maybe.andThen .machine)
                     ]
                     ()
-            )
-        , Test.test "the volume slider sets the volume"
-            (\() ->
-                slide GameBoy.Types.Volume 0.5 GameBoy.init |> .volume |> SoundVolume.percentText |> Expect.equal "50%"
             )
         , Test.test "brightness and contrast change the picture, also of a paused game, and the middle puts it back"
             (\() ->

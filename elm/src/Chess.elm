@@ -384,8 +384,13 @@ playComputer appOpen now model =
 
 {-| What should be playing while the window is open.
 -}
-audio : Model -> Audio
-audio model =
+audio : App.AppAudio Model
+audio =
+    App.AppAudio soundNow
+
+
+soundNow : Model -> Audio
+soundNow model =
     case ( model.game, model.computer.game ) of
         ( Just game, _ ) ->
             Chess.Sounds.audio game.sounds

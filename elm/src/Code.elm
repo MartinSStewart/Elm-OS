@@ -6,6 +6,7 @@ module Code exposing
     , afterEvent
     , applyStash
     , applyStashOn
+    , audio
     , awaitedCommit
     , buildUpdate
     , changeDrawings
@@ -706,6 +707,13 @@ onAppOpen event model =
 onAppClose : App.Event Code.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| A click on one of the app's elements. Takes the pictures Paint and the Vector editor

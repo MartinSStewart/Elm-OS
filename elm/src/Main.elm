@@ -1,6 +1,6 @@
 module Main exposing (Model, Msg, PowerAction, ScreenCapture, persistConfig)
 
-{-| Elm OS: a mouse cursor, a toolbar with a clock, and apps that open from the toolbar,
+{-| Elm OS: a mouse cursor, an app list with a clock, and apps that open from the app list,
 drawn by the UI framework (Ui.elm, from town-collab). Each open app gets a window, laid
 out automatically by the sizes it can be (Layout.elm, `windows`). Among them: the debug app,
 the network app (wired Ethernet: plug in a cable; wifi: pick a network, type its
@@ -562,6 +562,9 @@ type alias Model =
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
     , volume : SoundVolume.Model
+    , -- The volume of each app's own sound (App.AppAudio), under `volume`. An app that isn't here
+      -- is as loud as it gets.
+      appVolumes : SeqDict UiId.App SoundVolume.Model
     , news : News.Types.NewsState
     , hackerNews : HackerNews.Model
     , email : Email.Model
@@ -758,6 +761,7 @@ init =
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
     , volume = SoundVolume.init
+    , appVolumes = SeqDict.empty
     , news = News.Types.NewsNotRequested
     , hackerNews = HackerNews.init
     , email = Email.init
@@ -2211,23 +2215,19 @@ step event unnoted =
             ( model2, chessEffects ++ asciiEffects )
 
         Button 1 True ->
-            if model.showAppList then
-                closeUnderMouse model
+            -- The right button on the paint canvas picks up the colour there.
+            case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                Just paint ->
+                    ( { model | paint = paint }, [] )
 
-            else
-                -- The right button on the paint canvas picks up the colour there.
-                case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
-                    Just paint ->
-                        ( { model | paint = paint }, [] )
+                Nothing ->
+                    case asciiCollabUnderMouse model of
+                        Just ( AsciiCollab.Types.GridArea, position ) ->
+                            -- The right button on ascii-collab's grid asks who wrote what is there.
+                            pressAsciiCollab AsciiCollab.rightMouseDown position model
 
-                    Nothing ->
-                        case asciiCollabUnderMouse model of
-                            Just ( AsciiCollab.Types.GridArea, position ) ->
-                                -- The right button on ascii-collab's grid asks who wrote what is there.
-                                pressAsciiCollab AsciiCollab.rightMouseDown position model
-
-                            _ ->
-                                ( { model | pressed = True }, [] )
+                        _ ->
+                            ( { model | pressed = True }, [] )
 
         Button 2 True ->
             -- The middle button over the paint canvas, or ascii-collab's grid, moves it with the mouse.
@@ -2735,7 +2735,7 @@ refreshWeather now model =
         ( model, [] )
 
 
-{-| A click on a toolbar's app button opens the app on that toolbar's display, or moves
+{-| A click on an app's button in the app list opens the app on that list's display, or moves
 it there if it is open on another one.
 -}
 click : Model -> UiId -> ( Model, List Effect )
@@ -2947,6 +2947,18 @@ click model id =
             , []
             )
 
+        UiId.AppListPanel ->
+            ( model, [] )
+
+        UiId.WindowCloseButton app ->
+            closeApp app model
+
+        UiId.WindowMuteButton app ->
+            ( changeAppVolume app (SoundVolume.toggleMute model.time) model, [] )
+
+        UiId.WindowVolumeSlider _ ->
+            ( model, [] )
+
         UiId.AppListStart app ->
             let
                 display =
@@ -3129,6 +3141,26 @@ elementChanged elementEvent id model =
         UiId.AppListChooseKey ->
             ( model, [] )
 
+        UiId.AppListPanel ->
+            ( model, [] )
+
+        UiId.WindowCloseButton _ ->
+            ( model, [] )
+
+        UiId.WindowMuteButton _ ->
+            ( model, [] )
+
+        UiId.WindowVolumeSlider app ->
+            case elementEvent of
+                Slid level ->
+                    ( changeAppVolume app (SoundVolume.setLevel model.time level) model, [] )
+
+                Clicked ->
+                    ( model, [] )
+
+                TextChanged _ ->
+                    ( model, [] )
+
         UiId.AppListStart _ ->
             ( model, [] )
 
@@ -3190,34 +3222,6 @@ closeApp app model =
 
     else
         ( model, [] )
-
-
-{-| A right click while the list of apps is shown closes the app whose window is there, or
-whose button in the list it is on.
--}
-closeUnderMouse : Model -> ( Model, List Effect )
-closeUnderMouse model =
-    let
-        hovered : List ( UiId, { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } )
-        hovered =
-            hover model
-
-        inList : Maybe UiId.App
-        inList =
-            List.filter (\app -> List.any (\( id, _ ) -> id == UiId.AppListStart app) hovered) allApps
-                |> List.head
-    in
-    case inList of
-        Just app ->
-            closeApp app model
-
-        Nothing ->
-            case windowBehindMouse model of
-                Just ( app, _ ) ->
-                    closeApp app model
-
-                Nothing ->
-                    ( model, [] )
 
 
 {-| What an app does as it opens. It is in appDisplays already.
@@ -3403,6 +3407,18 @@ appOf id =
             Nothing
 
         UiId.AppListChooseKey ->
+            Nothing
+
+        UiId.AppListPanel ->
+            Nothing
+
+        UiId.WindowCloseButton _ ->
+            Nothing
+
+        UiId.WindowMuteButton _ ->
+            Nothing
+
+        UiId.WindowVolumeSlider _ ->
             Nothing
 
         UiId.AppListStart _ ->
@@ -5521,6 +5537,18 @@ dragSelect focus mouse position model =
         UiId.AppListChooseKey ->
             model
 
+        UiId.AppListPanel ->
+            model
+
+        UiId.WindowCloseButton _ ->
+            model
+
+        UiId.WindowMuteButton _ ->
+            model
+
+        UiId.WindowVolumeSlider _ ->
+            model
+
         UiId.AppListStart _ ->
             model
 
@@ -5991,25 +6019,14 @@ windowUnderMouse model =
         Nothing
 
     else
-        windowBehindMouse model
-
-
-{-| As `windowUnderMouse`, but also while the list of apps is over the windows.
--}
-windowBehindMouse : Model -> Maybe ( UiId.App, Coord Units.UiPixels )
-windowBehindMouse model =
-    let
-        display : Display
-        display =
-            mouseDisplay model
-
-        mouse : Coord Units.UiPixels
-        mouse =
-            uiMouse model
-    in
-    List.filter (\( _, bounds ) -> Bounds.contains mouse bounds) (windows model display)
-        |> List.head
-        |> Maybe.map (\( app, bounds ) -> ( app, Coord.minus bounds.topLeft mouse ))
+        let
+            mouse : Coord Units.UiPixels
+            mouse =
+                uiMouse model
+        in
+        List.filter (\( _, bounds ) -> Bounds.contains mouse bounds) (windows model (mouseDisplay model))
+            |> List.head
+            |> Maybe.map (\( app, bounds ) -> ( app, Coord.minus bounds.topLeft mouse ))
 
 
 {-| Device pixels per UI pixel where the mouse is: the cursor's size, and how far the
@@ -6612,8 +6629,8 @@ findInput id model =
         |> List.head
 
 
-{-| Everything the UI framework draws on a display: the toolbar along the top, each
-app open on this display in the window `windows` gives it, the brightness or volume
+{-| Everything the UI framework draws on a display: each app open on this display in the
+window `windows` gives it, the app list over them (`appList`), the brightness or volume
 slider, and on the main display the notifications.
 -}
 displayUi : Model -> Display -> Ui.Element UiId
@@ -6622,12 +6639,34 @@ displayUi model display =
         displaySize =
             Display.uiSize display
 
+        panel : Ui.Element UiId
+        panel =
+            if model.showAppList then
+                appListPanel display model
+
+            else
+                Ui.empty
+
+        -- The part of the display above the app list.
+        popupArea : Coord Units.UiPixels
+        popupArea =
+            Coord.xy (Coord.xRaw displaySize) (Coord.yRaw displaySize - Coord.yRaw (Ui.size panel))
+
+        -- What is in the top right corner goes under the controls of the window there.
+        top : Int
+        top =
+            if model.showAppList then
+                Coord.yRaw (Ui.size (windowControls UiId.DebugApp model)) + 8
+
+            else
+                8
+
         recording : ( Coord Units.UiPixels, Ui.Element UiId )
         recording =
             case model.screenCapture of
                 Just (Recording capture) ->
                     if capture.display.id == display.id then
-                        recordingIcon displaySize
+                        recordingIcon top displaySize
 
                     else
                         ( Coord.origin, Ui.empty )
@@ -6653,34 +6692,21 @@ displayUi model display =
             )
         )
         (windows model display)
-        ++ [ ( Coord.origin
-             , if model.showAppList then
-                Ui.el2
-                    { pad = Ui.padXY 0 0
-                    , style = Ui.FillOnly (Color.rgba255 0 0 0 150)
-                    }
-                    (Ui.columnFromTop
-                        0
-                        [ \_ -> toolbar model display
-                        , Ui.center2 (appOpenList display model (Units.ui 800))
-                        ]
-                    )
-                    { width = Just (Coord.xRaw displaySize), height = Just (Coord.yRaw displaySize) }
-                    |> Ui.elWithId UiId.AppListOverlay { pad = Ui.padXY 0 0, style = Ui.NoBorderOrFill }
+        ++ [ if model.showAppList then
+                ( Coord.origin, appList model display panel )
 
-               else
-                Ui.empty
-             )
+             else
+                ( Coord.origin, Ui.empty )
            , -- The brightness or the volume slider, whichever changed last: they go in the same place.
              if adjustedAt model.volume.lastAdjusted > adjustedAt model.brightness.lastAdjusted then
                 SoundVolume.view
-                    displaySize
+                    popupArea
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.volume
 
              else
                 Brightness.view
-                    displaySize
+                    popupArea
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.brightness
            , recording
@@ -6688,7 +6714,16 @@ displayUi model display =
                 Notifications.view
                     { displayWidth = Coord.xRaw displaySize
                     , -- Under the recording icon, when there is one.
-                      top = Coord.yRaw (Coord.plus (Tuple.first recording) (Ui.size (Tuple.second recording))) + 8
+                      top =
+                        case model.screenCapture of
+                            Just (Recording _) ->
+                                Coord.yRaw (Coord.plus (Tuple.first recording) (Ui.size (Tuple.second recording))) + 8
+
+                            Just (PrintScreenHeld _) ->
+                                top
+
+                            Nothing ->
+                                top
                     }
                     model.notifications
 
@@ -6701,8 +6736,8 @@ displayUi model display =
 {-| In the top right corner of the display being recorded, until Print Screen stops it. It isn't
 in the recording (`capturedUi`).
 -}
-recordingIcon : Coord Units.UiPixels -> ( Coord Units.UiPixels, Ui.Element UiId )
-recordingIcon displaySize =
+recordingIcon : Int -> Coord Units.UiPixels -> ( Coord Units.UiPixels, Ui.Element UiId )
+recordingIcon top displaySize =
     let
         icon : Ui.Element UiId
         icon =
@@ -6714,7 +6749,7 @@ recordingIcon displaySize =
                     ]
                 )
     in
-    ( Coord.xy (Coord.xRaw displaySize - Coord.xRaw (Ui.size icon) - 8) 8, icon )
+    ( Coord.xy (Coord.xRaw displaySize - Coord.xRaw (Ui.size icon) - 8) top, icon )
 
 
 adjustedAt : Maybe Time.Posix -> Int
@@ -6846,7 +6881,7 @@ windowGap =
 
 {-| How Main reaches an app: where its Model is in Main's, its event handlers
 (App.Handlers), and what to do with the `OutMsg` they give. Each app has one, made the same
-way: a new app needs its own, and a line in `signalApp`, `click` and `elementChanged`, which
+way: a new app needs its own, and a line in `signalApp`, `appAudio`, `click` and `elementChanged`, which
 Code.NewApp writes (the Code app's "New app" button, or `make new-app NAME=...`).
 -}
 type alias AppWiring appModel id outMsg =
@@ -6855,6 +6890,8 @@ type alias AppWiring appModel id outMsg =
       ownId : UiId -> Maybe id
     , get : Model -> appModel
     , set : appModel -> Model -> Model
+    , -- What the app plays, if it is one that makes sound.
+      audio : App.AppAudio appModel
     , -- The app's OutMsg that asks for nothing. After a key, it also means the key goes
       -- to the focused text box.
       noOutMsg : outMsg
@@ -6963,7 +7000,7 @@ appListKeyChooser shortcut =
                     Ui.colorText Color.dimTextColor ("This list opens with: " ++ AppList.keyName shortcut.code)
 
                 AppList.Choosing ->
-                    Ui.bigText "Press the key to open this list with (Escape cancels)"
+                    Ui.text "Press the key to open this list with (Escape cancels)"
 
                 AppList.Refused reason ->
                     Ui.colorText Color.errorColor ("That key " ++ reason ++ ". Press another (Escape cancels)")
@@ -7130,6 +7167,133 @@ signalApp signal app model =
 
         UiId.YouTubeApp ->
             runSignal (youTubeApp model) signal model
+
+
+{-| What an app plays, if it is one that makes sound.
+-}
+appAudio : UiId.App -> Model -> App.AppAudio Model
+appAudio app model =
+    case app of
+        UiId.AboutApp ->
+            wiringAudio (aboutApp model)
+
+        UiId.NewsApp ->
+            wiringAudio (newsApp model)
+
+        UiId.HackerNewsApp ->
+            wiringAudio (hackerNewsApp model)
+
+        UiId.EmailApp ->
+            wiringAudio (emailApp model)
+
+        UiId.WebViewerApp ->
+            wiringAudio (webViewerApp model)
+
+        UiId.AsciiCollabApp ->
+            wiringAudio (asciiCollabApp model)
+
+        UiId.CalculatorApp ->
+            wiringAudio (calculatorApp model)
+
+        UiId.TicTacToeApp ->
+            wiringAudio (ticTacToeApp model)
+
+        UiId.PaintApp ->
+            wiringAudio (paintApp model)
+
+        UiId.VectorEditorApp ->
+            wiringAudio (vectorEditorApp model)
+
+        UiId.CodeApp ->
+            wiringAudio (codeApp model)
+
+        UiId.EditorApp ->
+            wiringAudio (editorApp model)
+
+        UiId.MediaViewerApp ->
+            wiringAudio (mediaViewerApp model)
+
+        UiId.InstallApp ->
+            wiringAudio (installApp model)
+
+        UiId.GitApp ->
+            wiringAudio (gitApp model)
+
+        UiId.ModelViewerApp ->
+            wiringAudio (modelViewerApp model)
+
+        UiId.MidiViewerApp ->
+            wiringAudio (midiViewerApp model)
+
+        UiId.DebugApp ->
+            wiringAudio (debugApp model)
+
+        UiId.NetworkApp ->
+            wiringAudio (networkApp model)
+
+        UiId.WeatherApp ->
+            wiringAudio (weatherApp model)
+
+        UiId.ChessApp ->
+            wiringAudio (chessApp model)
+
+        UiId.BlueskyApp ->
+            wiringAudio (blueskyApp model)
+
+        UiId.BlogsApp ->
+            wiringAudio (blogsApp model)
+
+        UiId.RedditApp ->
+            wiringAudio (redditApp model)
+
+        UiId.GameBoyApp ->
+            wiringAudio (gameBoyApp model)
+
+        UiId.WorldMapApp ->
+            wiringAudio (worldMapApp model)
+
+        UiId.WikipediaApp ->
+            wiringAudio (wikipediaApp model)
+
+        UiId.MusicApp ->
+            wiringAudio (musicApp model)
+
+        UiId.SpreadsheetApp ->
+            wiringAudio (spreadsheetApp model)
+
+        UiId.SyncthingApp ->
+            wiringAudio (syncthingApp model)
+
+        UiId.AtChatApp ->
+            wiringAudio (atChatApp model)
+
+        UiId.CalendarApp ->
+            wiringAudio (calendarApp model)
+
+        UiId.YouTubeApp ->
+            wiringAudio (youTubeApp model)
+
+
+wiringAudio : AppWiring appModel id outMsg -> App.AppAudio Model
+wiringAudio wiring =
+    case wiring.audio of
+        App.NoAppAudio ->
+            App.NoAppAudio
+
+        App.AppAudio soundNow ->
+            App.AppAudio (\model -> soundNow (wiring.get model))
+
+
+{-| The volume of an app's own sound, under the computer's.
+-}
+appVolume : UiId.App -> Model -> SoundVolume.Model
+appVolume app model =
+    SeqDict.get app model.appVolumes |> Maybe.withDefault (SoundVolume.initAt 1)
+
+
+changeAppVolume : UiId.App -> (SoundVolume.Model -> SoundVolume.Model) -> Model -> Model
+changeAppVolume app change model =
+    { model | appVolumes = SeqDict.insert app (change (appVolume app model)) model.appVolumes }
 
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
@@ -7314,6 +7478,7 @@ aboutApp _ =
     , ownId = \_ -> Nothing
     , get = \_ -> ()
     , set = \() model -> model
+    , audio = About.audio
     , noOutMsg = About.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7344,6 +7509,7 @@ debugApp _ =
                     Nothing
     , get = \_ -> ()
     , set = \() model -> model
+    , audio = DebugInfo.audio
     , noOutMsg = DebugInfo.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7374,6 +7540,7 @@ editorApp _ =
                     Nothing
     , get = \_ -> ()
     , set = \() model -> model
+    , audio = Editor.audio
     , noOutMsg = Editor.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7407,6 +7574,7 @@ newsApp _ =
                     Nothing
     , get = .news
     , set = \news model -> { model | news = news }
+    , audio = News.audio
     , noOutMsg = News.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7440,6 +7608,7 @@ weatherApp _ =
                     Nothing
     , get = .weather
     , set = \weather model -> { model | weather = weather }
+    , audio = Weather.audio
     , noOutMsg = Weather.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7473,6 +7642,7 @@ networkApp _ =
                     Nothing
     , get = .network
     , set = \network model -> { model | network = network }
+    , audio = Network.audio
     , noOutMsg = Network.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7518,6 +7688,7 @@ hackerNewsApp _ =
                     Nothing
     , get = .hackerNews
     , set = \hackerNews model -> { model | hackerNews = hackerNews }
+    , audio = HackerNews.audio
     , noOutMsg = HackerNews.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7551,6 +7722,7 @@ emailApp _ =
                     Nothing
     , get = .email
     , set = \email model -> { model | email = email }
+    , audio = Email.audio
     , noOutMsg = Email.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7587,6 +7759,7 @@ webViewerApp _ =
                     Nothing
     , get = .webViewer
     , set = \webViewer model -> { model | webViewer = webViewer }
+    , audio = WebViewer.audio
     , noOutMsg = WebViewer.NoOutMsg
     , perform = performWebViewer
     , handlers =
@@ -7613,6 +7786,7 @@ asciiCollabApp main_ =
                     Nothing
     , get = .asciiCollab
     , set = \asciiCollab model -> { model | asciiCollab = asciiCollab }
+    , audio = AsciiCollab.audio
     , noOutMsg = AsciiCollab.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7658,6 +7832,7 @@ calculatorApp main_ =
                     Nothing
     , get = .calculator
     , set = \calculator model -> { model | calculator = calculator }
+    , audio = Calculator.audio
     , noOutMsg = Calculator.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7694,6 +7869,7 @@ ticTacToeApp _ =
                     Nothing
     , get = .ticTacToe
     , set = \ticTacToe model -> { model | ticTacToe = ticTacToe }
+    , audio = TicTacToe.audio
     , noOutMsg = TicTacToe.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7735,6 +7911,7 @@ paintApp _ =
                 model.paint.saved
                 paint.saved
                 { model | paint = { paint | saved = Drawing.keepCommitted Drawing.Painted (Code.headDrawings model.code) model.paint.saved paint.saved } }
+    , audio = Paint.audio
     , noOutMsg = Paint.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7787,6 +7964,7 @@ vectorEditorApp _ =
                 model.vectorEditor.saved
                 vectorEditor.saved
                 { model | vectorEditor = { vectorEditor | saved = Drawing.keepCommitted Drawing.Vector (Code.headDrawings model.code) model.vectorEditor.saved vectorEditor.saved } }
+    , audio = VectorEditor.audio
     , noOutMsg = VectorEditor.NoOutMsg
     , perform =
         \outMsg model ->
@@ -7832,6 +8010,7 @@ codeApp model =
                     Nothing
     , get = .code
     , set = \code model2 -> { model2 | code = code }
+    , audio = Code.audio
     , noOutMsg = Code.NoOutMsg
     , perform =
         \outMsg model2 ->
@@ -7875,6 +8054,7 @@ mediaViewerApp model =
                     Nothing
     , get = .mediaViewer
     , set = \mediaViewer model2 -> { model2 | mediaViewer = mediaViewer }
+    , audio = MediaViewer.audio model.media
     , noOutMsg = MediaViewer.NoOutMsg
     , perform =
         \outMsg model2 ->
@@ -7976,6 +8156,7 @@ installApp _ =
                     Nothing
     , get = .install
     , set = \install model -> { model | install = install }
+    , audio = Install.audio
     , noOutMsg = Install.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8009,6 +8190,7 @@ gitApp model =
                     Nothing
     , get = .git
     , set = \git model2 -> { model2 | git = git }
+    , audio = Git.audio
     , noOutMsg = Git.NoOutMsg
     , perform =
         \outMsg model2 ->
@@ -8064,6 +8246,7 @@ modelViewerApp model =
                     Nothing
     , get = .modelViewer
     , set = \modelViewer model2 -> { model2 | modelViewer = modelViewer }
+    , audio = ModelViewer.audio
     , noOutMsg = ModelViewer.NoOutMsg
     , perform =
         \outMsg current ->
@@ -8105,7 +8288,7 @@ replaceModel changed current =
 
 
 midiViewerApp : Model -> AppWiring MidiViewer.Model MidiViewer.Types.UiId MidiViewer.OutMsg
-midiViewerApp _ =
+midiViewerApp main_ =
     { app = UiId.MidiViewerApp
     , ownId =
         \uiId ->
@@ -8117,6 +8300,7 @@ midiViewerApp _ =
                     Nothing
     , get = .midiViewer
     , set = \midiViewer model -> { model | midiViewer = midiViewer }
+    , audio = MidiViewer.audio main_.time
     , noOutMsg = MidiViewer.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8153,6 +8337,7 @@ chessApp _ =
                     Nothing
     , get = .chess
     , set = \chess model -> { model | chess = chess }
+    , audio = Chess.audio
     , noOutMsg = Chess.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8197,6 +8382,7 @@ blueskyApp _ =
                     Nothing
     , get = .bluesky
     , set = \bluesky model -> { model | bluesky = bluesky }
+    , audio = Bluesky.audio
     , noOutMsg = Bluesky.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8230,6 +8416,7 @@ blogsApp _ =
                     Nothing
     , get = .blogs
     , set = \blogs model -> { model | blogs = blogs }
+    , audio = Blogs.audio
     , noOutMsg = Blogs.NoOutMsg
     , perform = performBlogs
     , handlers =
@@ -8256,6 +8443,7 @@ redditApp _ =
                     Nothing
     , get = .reddit
     , set = \reddit model -> { model | reddit = reddit }
+    , audio = Reddit.audio
     , noOutMsg = Reddit.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8299,6 +8487,7 @@ gameBoyApp _ =
                     Nothing
     , get = .gameBoy
     , set = \gameBoy model -> { model | gameBoy = gameBoy }
+    , audio = GameBoy.audio
     , noOutMsg = GameBoy.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8349,6 +8538,7 @@ worldMapApp _ =
                     Nothing
     , get = .worldMap
     , set = \worldMap model -> { model | worldMap = worldMap }
+    , audio = WorldMap.audio
     , noOutMsg = WorldMap.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8382,6 +8572,7 @@ wikipediaApp _ =
                     Nothing
     , get = .wikipedia
     , set = \wikipedia model -> { model | wikipedia = wikipedia }
+    , audio = Wikipedia.audio
     , noOutMsg = Wikipedia.NoOutMsg
     , perform = performWikipedia
     , handlers =
@@ -8423,6 +8614,7 @@ musicApp _ =
                     Nothing
     , get = .music
     , set = \music model -> { model | music = music }
+    , audio = Music.audio
     , noOutMsg = Music.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8476,6 +8668,7 @@ spreadsheetApp main_ =
                     Nothing
     , get = .spreadsheet
     , set = \spreadsheet model -> { model | spreadsheet = spreadsheet }
+    , audio = Spreadsheet.audio
     , noOutMsg = Spreadsheet.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8740,6 +8933,7 @@ syncthingApp _ =
                     Nothing
     , get = .syncthing
     , set = \syncthing model -> { model | syncthing = syncthing }
+    , audio = Syncthing.audio
     , noOutMsg = Syncthing.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8773,6 +8967,7 @@ atChatApp main_ =
                     Nothing
     , get = .atChat
     , set = \atChat model -> { model | atChat = atChat }
+    , audio = AtChat.audio
     , noOutMsg = AtChat.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8835,6 +9030,7 @@ replayApp main_ =
                     Nothing
     , get = .replay
     , set = \replay model -> { model | replay = replay }
+    , audio = Replay.audio
     , noOutMsg = Replay.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8893,6 +9089,7 @@ calendarApp main_ =
                     Nothing
     , get = .calendar
     , set = \calendar model -> { model | calendar = calendar }
+    , audio = Calendar.audio
     , noOutMsg = Calendar.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8945,6 +9142,7 @@ youTubeApp _ =
                     Nothing
     , get = .youTube
     , set = \youTube model -> { model | youTube = youTube }
+    , audio = YouTube.audio
     , noOutMsg = YouTube.NoOutMsg
     , perform =
         \outMsg model ->
@@ -8954,6 +9152,12 @@ youTubeApp _ =
 
                 YouTube.Requests effects ->
                     ( model, List.map youTubeEffect effects )
+
+                YouTube.SetVolume level ->
+                    ( changeAppVolume UiId.YouTubeApp (SoundVolume.setLevel model.time level) model, [] )
+
+                YouTube.ToggleMute ->
+                    ( changeAppVolume UiId.YouTubeApp (SoundVolume.toggleMute model.time) model, [] )
     , handlers =
         { onAppOpen = YouTube.onAppOpen
         , onAppClose = YouTube.onAppClose
@@ -9328,7 +9532,14 @@ appConfig app model =
 
         UiId.YouTubeApp ->
             { name = "YouTube"
-            , view = \size -> YouTube.view size model.time model.uiState.mouseStill.seconds model.youTube
+            , view =
+                \size ->
+                    YouTube.view
+                        size
+                        model.time
+                        model.uiState.mouseStill.seconds
+                        (appVolume UiId.YouTubeApp model)
+                        model.youTube
             , sizes = YouTube.windowSizes
             }
 
@@ -9534,20 +9745,26 @@ audio model =
 
             Nothing ->
                 Audio.silence
-        , MidiViewer.audio model.time model.midiViewer
-        , if appIsOpen UiId.ChessApp model then
-            Chess.audio model.chess
-
-          else
-            Audio.silence
-        , WebViewer.audio model.webViewer
-        , Music.audio model.music
-        , MediaViewer.audio model.media model.mediaViewer
-        , YouTube.audio model.youTube
-        , GameBoy.audio model.gameBoy
-        , AtChat.audio model.atChat
+        , Audio.group (List.map (\app -> appSound app model) allApps)
         ]
         |> SoundVolume.apply model.volume
+
+
+{-| What an app plays now, at its volume.
+-}
+appSound : UiId.App -> Model -> Audio
+appSound app model =
+    case appAudio app model of
+        App.AppAudio soundNow ->
+            if app == UiId.ChessApp && not (appIsOpen app model) then
+                -- The computer can still make its move after the window closes.
+                Audio.silence
+
+            else
+                soundNow model |> SoundVolume.apply (appVolume app model)
+
+        App.NoAppAudio ->
+            Audio.silence
 
 
 {-| A second of A (440 Hz), quietly, faded in and out so it doesn't click.
@@ -9866,53 +10083,129 @@ clock room model =
 
 
 
--- TOOLBAR AND ABOUT PAGE
+-- APP LIST
 
 
-appOpenList : Display -> Model -> Quantity Int Units.UiPixels -> Ui.Element UiId
-appOpenList display model width =
+{-| The app list, over the windows: a panel along the bottom (`appListPanel`), and on each
+window its controls (`windowControls`). The panel is lower than half of the display, so it
+doesn't cover the controls of the windows in the bottom half.
+-}
+appList : Model -> Display -> Ui.Element UiId -> Ui.Element UiId
+appList model display panel =
     let
-        shown : List ( UiId.App, Bounds Units.UiPixels )
-        shown =
-            windows model display
+        displaySize : Coord Units.UiPixels
+        displaySize =
+            Display.uiSize display
 
-        openHere : UiId.App -> Bool
-        openHere app =
-            List.any (\( windowApp, _ ) -> windowApp == app) shown
+        controls : ( UiId.App, Bounds Units.UiPixels ) -> ( Coord Units.UiPixels, Ui.Element UiId )
+        controls ( app, { topLeft, bottomRight } ) =
+            let
+                element : Ui.Element UiId
+                element =
+                    windowControls app model
+            in
+            ( Coord.xy (Coord.xRaw bottomRight - Coord.xRaw (Ui.size element)) (Coord.yRaw topLeft), element )
+    in
+    Ui.elWithSize
+        { size = displaySize, pad = Ui.noPadding, style = Ui.FillOnly (Color.rgba255 0 0 0 150) }
+        (\_ ->
+            Ui.inFrontClipped
+                displaySize
+                (( Coord.xy 0 (Coord.yRaw displaySize - Coord.yRaw (Ui.size panel)), panel )
+                    :: List.map controls (windows model display)
+                )
+        )
+        |> Ui.elWithId UiId.AppListOverlay { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
 
+
+{-| What is in the top right corner of an open app's window while the app list is shown: its
+volume, if it makes sound, and a button to close it.
+-}
+windowControls : UiId.App -> Model -> Ui.Element UiId
+windowControls app model =
+    let
+        closeButton : Ui.Element UiId
+        closeButton =
+            Ui.button { id = UiId.WindowCloseButton app, pad = Ui.padXY 16 1 } (Ui.text "Close")
+    in
+    Ui.elWithId
+        UiId.AppListPanel
+        { pad = Ui.padXY 6 6, style = Ui.defaultElBorderAndFill }
+        (Ui.row
+            16
+            (case appAudio app model of
+                App.AppAudio _ ->
+                    [ SoundVolume.controls
+                        { muteId = UiId.WindowMuteButton app
+                        , sliderId = UiId.WindowVolumeSlider app
+                        , sliderWidth = Units.ui 160
+                        }
+                        (appVolume app model)
+                    , closeButton
+                    ]
+
+                App.NoAppAudio ->
+                    [ closeButton ]
+            )
+        )
+
+
+{-| Along the bottom of the display: a button for each app, what is typed to find one, and
+the row of `toolbar`. What is typed is under the buttons, so it stays where it is as fewer
+of them are left.
+-}
+appListPanel : Display -> Model -> Ui.Element UiId
+appListPanel display model =
+    let
+        displayWidth : Int
+        displayWidth =
+            Coord.xRaw (Display.uiSize display)
+
+        inside : Quantity Int Units.UiPixels
+        inside =
+            Units.ui (displayWidth - 16)
+    in
+    Ui.elWithId
+        UiId.AppListPanel
+        { pad = Ui.padXY 8 8, style = Ui.FillOnly Color.fillColor }
+        (Ui.column
+            8
+            [ appButtons display model inside
+            , Ui.centerX inside (appListTyped model)
+            , toolbar model inside
+            ]
+        )
+
+
+{-| What is typed in the app list, to find an app.
+-}
+appListTyped : Model -> Ui.Element UiId
+appListTyped model =
+    let
         typed : String
         typed =
             appListText model
+    in
+    if typed == "" then
+        Ui.colorText Color.dimTextColor "Type to find an app"
 
-        found : List ( UiId.App, String )
-        found =
-            appsFound model
+    else if List.isEmpty (appsFound model) then
+        Ui.colorText Color.errorColor ("No app is called \"" ++ typed ++ "\"")
 
-        typedLine : Ui.Element UiId
-        typedLine =
-            Ui.el { pad = Ui.padXY 0 8, style = Ui.NoBorderOrFill }
-                (if typed == "" then
-                    Ui.colorText Color.dimTextColor "Type to find an app"
+    else
+        Ui.text typed
 
-                 else if List.isEmpty found then
-                    Ui.colorText Color.errorColor ("No app is called \"" ++ typed ++ "\"")
 
-                 else
-                    Ui.bigText typed
-                )
+{-| A button for each app `appsFound` finds, in rows as wide as fit in `width`.
+-}
+appButtons : Display -> Model -> Quantity Int Units.UiPixels -> Ui.Element UiId
+appButtons display model width =
+    let
+        openHere : List UiId.App
+        openHere =
+            List.map Tuple.first (windows model display)
 
-        hint : Ui.Element UiId
-        hint =
-            if List.isEmpty shown then
-                Ui.empty
-
-            else
-                Ui.el { pad = { top = 0, bottom = 8, left = 0, right = 0 }, style = Ui.NoBorderOrFill }
-                    (Ui.colorText Color.dimTextColor "Right click an open app to close it")
-
-        small =
-            Ui.padXY 12 6
-
+        row : List (Ui.Element UiId) -> Ui.Element UiId
         row items =
             Ui.centerX width (Ui.row 4 (List.reverse items))
     in
@@ -9921,23 +10214,26 @@ appOpenList display model width =
             let
                 item : Ui.Element UiId
                 item =
-                    Ui.checkbox { id = UiId.AppListStart app, pad = small, isChecked = openHere app } (Ui.bigText name)
+                    Ui.checkbox
+                        { id = UiId.AppListStart app, pad = Ui.padXY 12 6, isChecked = List.member app openHere }
+                        (Ui.bigText name)
             in
-            if i == 0 && String.trim typed /= "" then
+            if i == 0 && String.trim (appListText model) /= "" then
                 -- The one Enter opens.
                 Ui.withOutlineColor Color.focusedUiColor item
 
             else
                 item
         )
-        found
+        (appsFound model)
         |> List.foldl
             (\item state ->
                 let
+                    itemWidth : Int
                     itemWidth =
-                        Coord.xRaw (Ui.size item)
+                        Coord.xRaw (Ui.size item) + 4
                 in
-                if state.width + itemWidth < Units.inUi width then
+                if state.width + itemWidth <= Units.inUi width then
                     { rows = state.rows
                     , currentRow = item :: state.currentRow
                     , width = state.width + itemWidth
@@ -9948,17 +10244,14 @@ appOpenList display model width =
             )
             { rows = [], currentRow = [], width = 0 }
         |> (\state -> row state.currentRow :: state.rows |> List.reverse)
-        |> (::) (Ui.centerX width hint)
-        |> (::) (Ui.centerX width typedLine)
-        |> (\items -> items ++ [ Ui.centerX width (appListKeyChooser model.appListShortcut) ])
         |> Ui.column 4
 
 
-{-| The toolbar on a display. An app's button looks pressed where the app is open; on
-another display it moves the app there.
+{-| The bottom row of the app list: the power buttons, the key that opens the list, and the
+battery and clock.
 -}
-toolbar : Model -> Display -> Ui.Element UiId
-toolbar model display =
+toolbar : Model -> Quantity Int Units.UiPixels -> Ui.Element UiId
+toolbar model width =
     let
         small =
             Ui.padXY 6 3
@@ -9996,50 +10289,48 @@ toolbar model display =
                     , Ui.button { id = UiId.PowerOffButton, pad = small } (Ui.text "Power off")
                     ]
     in
-    Ui.el2
-        { pad = Ui.padXY 8 8, style = Ui.NoBorderOrFill }
-        (Ui.rowFromLeft
-            8
-            [ Ui.fixed2 (Ui.row 4 buttons)
-            , \target ->
-                let
-                    room : Int
-                    room =
-                        Maybe.withDefault 0 target.width
-                in
-                Ui.right
-                    { width = Units.ui room }
-                    (Ui.row
-                        8
-                        [ case BootInfo.batteryText model.bootInfo of
-                            Just text ->
-                                Ui.el
-                                    { pad = Ui.padXY 6 3
-                                    , style =
-                                        Ui.BorderAndFill
-                                            { borderWidth = 2
-                                            , borderColor = Color.outlineColor
-                                            , fillColor = Color.fillColor
-                                            }
-                                    }
-                                    (Ui.colorText
-                                        (if BootInfo.batteryLow model.bootInfo then
-                                            Color.errorColor
+    Ui.rowFromLeft
+        8
+        [ Ui.fixed2 (Ui.row 4 buttons)
+        , Ui.fixed2 (appListKeyChooser model.appListShortcut)
+        , \target ->
+            let
+                room : Int
+                room =
+                    Maybe.withDefault 0 target.width
+            in
+            Ui.right
+                { width = Units.ui room }
+                (Ui.row
+                    8
+                    [ case BootInfo.batteryText model.bootInfo of
+                        Just text ->
+                            Ui.el
+                                { pad = Ui.padXY 6 3
+                                , style =
+                                    Ui.BorderAndFill
+                                        { borderWidth = 2
+                                        , borderColor = Color.outlineColor
+                                        , fillColor = Color.fillColor
+                                        }
+                                }
+                                (Ui.colorText
+                                    (if BootInfo.batteryLow model.bootInfo then
+                                        Color.errorColor
 
-                                         else
-                                            Color.textColor
-                                        )
-                                        text
+                                     else
+                                        Color.textColor
                                     )
+                                    text
+                                )
 
-                            Nothing ->
-                                Ui.empty
-                        , clock (Units.ui room) model
-                        ]
-                    )
-            ]
-        )
-        { width = Just (Coord.xRaw (Display.uiSize display)), height = Nothing }
+                        Nothing ->
+                            Ui.empty
+                    , clock (Units.ui room) model
+                    ]
+                )
+        ]
+        { width = Just (Units.inUi width), height = Nothing }
 
 
 {-| A brightness key or the debug app's - and + buttons: one step brighter (1) or darker (-1).

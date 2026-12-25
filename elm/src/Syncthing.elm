@@ -15,6 +15,7 @@ module Syncthing exposing
     , Nearby
     , Opening
     , OutMsg(..)
+    , audio
     , certificateMade
     , init
     , onAppClose
@@ -1569,6 +1570,13 @@ onAppOpen _ model =
 onAppClose : App.Event Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | error = "" }, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| One of the app's elements was clicked.

@@ -4,6 +4,7 @@ module Weather exposing
     , OutMsg(..)
     , Place
     , WeatherState(..)
+    , audio
     , decodeForecast
     , decodePlace
     , defaultGeoUrl
@@ -528,6 +529,13 @@ onAppOpen _ model =
 onAppClose : App.Event Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio WeatherState
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event Weather.Types.UiId -> Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )

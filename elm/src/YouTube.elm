@@ -57,6 +57,7 @@ import OneOrGreater
 import Quantity
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
+import SoundVolume
 import Sprite
 import Streamed
 import TextInput
@@ -178,6 +179,9 @@ type Effect
 type OutMsg
     = NoOutMsg
     | Requests (List Effect)
+      -- The app's volume, which Main keeps as the app list sets it too: to this level (0 to 1).
+    | SetVolume Float
+    | ToggleMute
 
 
 init : Model
@@ -306,7 +310,11 @@ onAppClose event model =
 
 onClick : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id model =
-    click event id model |> toOutMsg
+    if id == YouTube.Types.MuteButton then
+        ( model, ToggleMute )
+
+    else
+        click event id model |> toOutMsg
 
 
 click : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> Model -> ( Model, List Effect )
@@ -399,6 +407,13 @@ click event id model =
             changePlayer (YouTube.Player.playOrPause event.time) event.time model
 
         YouTube.Types.SeekBar ->
+            ( model, [] )
+
+        YouTube.Types.MuteButton ->
+            -- `onClick` handles it.
+            ( model, [] )
+
+        YouTube.Types.VolumeSlider ->
             ( model, [] )
 
         YouTube.Types.WideButton ->
@@ -535,7 +550,7 @@ onKey event press model =
                 ( model, NoOutMsg )
 
 
-{-| The seek bar was moved: the video goes there.
+{-| The seek bar was moved: the video goes there. Or the volume's slider was.
 -}
 onSlide : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide event id level model =
@@ -545,6 +560,9 @@ onSlide event id level model =
             event.time
             model
             |> toOutMsg
+
+    else if id == YouTube.Types.VolumeSlider then
+        ( model, SetVolume level )
 
     else
         ( model, NoOutMsg )
@@ -973,8 +991,13 @@ videoFiles model =
             []
 
 
-audio : Model -> Audio
-audio model =
+audio : App.AppAudio Model
+audio =
+    App.AppAudio soundNow
+
+
+soundNow : Model -> Audio
+soundNow model =
     case model.player of
         Just player ->
             YouTube.Player.audio player
@@ -1397,28 +1420,28 @@ controlsShownFor =
     Duration.seconds 2
 
 
-{-| `mouseStill` is how long ago the mouse moved.
+{-| `mouseStill` is how long ago the mouse moved, and `volume` the app's, which Main keeps.
 -}
-view : Coord Units.UiPixels -> Maybe Time.Posix -> Duration -> Model -> Ui.Element UiId
-view windowSize time mouseStill model =
+view : Coord Units.UiPixels -> Maybe Time.Posix -> Duration -> SoundVolume.Model -> Model -> Ui.Element UiId
+view windowSize time mouseStill volume model =
     case ( model.fillsWindow, model.player ) of
         ( True, Just player ) ->
-            filledView windowSize time mouseStill model player
+            filledView windowSize time mouseStill volume model player
 
         _ ->
-            windowView windowSize time model
+            windowView windowSize time volume model
 
 
 {-| Only the video, and its controls in front of it while the mouse moves.
 -}
-filledView : Coord Units.UiPixels -> Maybe Time.Posix -> Duration -> Model -> YouTube.Player.Player -> Ui.Element UiId
-filledView size time mouseStill model player =
+filledView : Coord Units.UiPixels -> Maybe Time.Posix -> Duration -> SoundVolume.Model -> Model -> YouTube.Player.Player -> Ui.Element UiId
+filledView size time mouseStill volume model player =
     let
         controls : Ui.Element UiId
         controls =
             Ui.el
                 { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
-                (controlsView (Coord.xRaw size - 2 * windowPadding) time model player)
+                (controlsView (Coord.xRaw size - 2 * windowPadding) time volume model player)
     in
     Ui.inFrontClipped size
         (if mouseStill |> Quantity.lessThan controlsShownFor then
@@ -1431,8 +1454,8 @@ filledView size time mouseStill model player =
         )
 
 
-windowView : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-windowView windowSize time model =
+windowView : Coord Units.UiPixels -> Maybe Time.Posix -> SoundVolume.Model -> Model -> Ui.Element UiId
+windowView windowSize time volume model =
     let
         inside : Coord Units.UiPixels
         inside =
@@ -1442,7 +1465,7 @@ windowView windowSize time model =
         page size =
             case ( model.visit.page, model.player ) of
                 ( WatchPage video, Just player ) ->
-                    watchView size time model video player
+                    watchView size time volume model video player
 
                 _ ->
                     pageViewport size (listView size time model) model
@@ -1855,15 +1878,16 @@ describedText text target =
 watchView :
     Coord Units.UiPixels
     -> Maybe Time.Posix
+    -> SoundVolume.Model
     -> Model
     -> YouTube.Api.Video
     -> YouTube.Player.Player
     -> Ui.Element UiId
-watchView size time model video player =
+watchView size time volume model video player =
     let
         controls : Int -> Ui.Element UiId
         controls inWidth =
-            controlsView inWidth time model player
+            controlsView inWidth time volume model player
 
         controlsHeight : Int
         controlsHeight =
@@ -2107,8 +2131,8 @@ subtitlesView size time model player =
 
 {-| The row under the picture.
 -}
-controlsView : Int -> Maybe Time.Posix -> Model -> YouTube.Player.Player -> Ui.Element UiId
-controlsView width time model player =
+controlsView : Int -> Maybe Time.Posix -> SoundVolume.Model -> Model -> YouTube.Player.Player -> Ui.Element UiId
+controlsView width time volume model player =
     let
         length : Int
         length =
@@ -2159,7 +2183,13 @@ controlsView width time model player =
                 gap
                 (Ui.left (Coord.x (Ui.size (timeText length))) (timeText position)
                     :: List.map quality (YouTube.Player.qualities player)
-                    ++ [ Ui.checkbox
+                    ++ [ SoundVolume.controls
+                            { muteId = UiId.YouTube YouTube.Types.MuteButton
+                            , sliderId = UiId.YouTube YouTube.Types.VolumeSlider
+                            , sliderWidth = Units.ui 80
+                            }
+                            volume
+                       , Ui.checkbox
                             { id = UiId.YouTube YouTube.Types.SubtitlesButton
                             , pad = Ui.padXY 6 1
                             , isChecked = model.showsSubtitles

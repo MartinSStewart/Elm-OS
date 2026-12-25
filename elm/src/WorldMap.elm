@@ -8,6 +8,7 @@ module WorldMap exposing
     , Tile
     , TileId
     , TileState(..)
+    , audio
     , dragBy
     , endDrag
     , fetchTiles
@@ -366,6 +367,13 @@ onAppOpen _ model =
 onAppClose : App.Event WorldMap.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | dragging = False }, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event WorldMap.Types.UiId -> WorldMap.Types.UiId -> Model -> ( Model, OutMsg )

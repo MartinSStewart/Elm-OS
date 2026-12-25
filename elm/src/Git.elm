@@ -1,6 +1,7 @@
 module Git exposing
     ( OutMsg(..)
     , Request
+    , audio
     , baseRequestId
     , checkedOut
     , checkoutFileRequestId
@@ -66,7 +67,6 @@ import Nonempty exposing (Nonempty(..))
 import Quantity
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
-import Set exposing (Set)
 import Sprite
 import Time
 import Ui
@@ -131,6 +131,13 @@ onAppOpen request event model =
 onAppClose : App.Event Git.Types.UiId -> Git.Types.Model -> ( Git.Types.Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Git.Types.Model
+audio =
+    App.NoAppAudio
 
 
 onClick : Request -> App.Event Git.Types.UiId -> Git.Types.UiId -> Git.Types.Model -> ( Git.Types.Model, OutMsg )
