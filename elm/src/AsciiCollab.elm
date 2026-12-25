@@ -1234,6 +1234,9 @@ onClick event uiId model =
         AsciiCollab.Types.CancelButton ->
             ( { model | notifyMe = NotShown }, FocusGrid [] )
 
+        AsciiCollab.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 
 -- EMAIL NOTIFICATIONS
@@ -1572,7 +1575,8 @@ view lazyCache window focused time model =
         ( width, height ) =
             Coord.toTuple canvas
     in
-    Ui.el
+    Ui.elWithId
+        (UiId.AsciiCollab AsciiCollab.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.inFrontClipped canvas
             (case model.state of

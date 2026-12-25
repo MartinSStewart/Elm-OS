@@ -1340,6 +1340,9 @@ click id model =
                 Nothing ->
                     model
 
+        VectorEditor.Types.AppFrame ->
+            model
+
 
 
 -- VIEW
@@ -1406,7 +1409,8 @@ onCanvas windowSize model inWindow =
 
 view : Screen -> Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Pictures -> Model -> Ui.Element UiId
 view screen windowSize usages pictures model =
-    Ui.el
+    Ui.elWithId
+        (UiId.VectorEditor VectorEditor.Types.AppFrame)
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title model (Coord.xRaw windowSize - 16)

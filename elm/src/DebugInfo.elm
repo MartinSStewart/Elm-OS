@@ -85,7 +85,7 @@ line label value size2 =
 view : Info a -> Coord Units.UiPixels -> Ui.Element UiId
 view model size =
     App.smallWindow
-        { title = "Elm OS debug", size = size }
+        { id = UiId.DebugInfo DebugInfo.Types.AppFrame, title = "Elm OS debug", size = size }
         (\size2 ->
             let
                 rendererLine =

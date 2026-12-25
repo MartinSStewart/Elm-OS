@@ -339,6 +339,9 @@ click event uiId model =
             -- Main finds the link under the mouse and gives it to `openLink`.
             ( model, [] )
 
+        Bluesky.Types.AppFrame ->
+            ( model, [] )
+
 
 withEntry : Int -> Model -> (Bluesky.Api.Entry -> ( Model, List Effect )) -> ( Model, List Effect )
 withEntry index model change =
@@ -931,7 +934,8 @@ view savedPictures windowSize time model =
         button id label color =
             Ui.button2 { id = UiId.Bluesky id, pad = Ui.padXY 6 0 } (Ui.colorText2 color label)
     in
-    Ui.el2
+    Ui.elWithId2
+        (UiId.Bluesky Bluesky.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap

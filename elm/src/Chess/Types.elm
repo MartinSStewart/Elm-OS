@@ -10,7 +10,7 @@ import Chess.Rules
 
 
 type UiId
-    = Panel
+    = AppFrame
     | TokenBox
     | LogIn
     | LogOut

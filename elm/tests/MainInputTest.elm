@@ -3,17 +3,48 @@ module MainInputTest exposing (suite)
 {-| Which app the mouse and the keys reach (Main.update).
 -}
 
+import About.Types
+import AtChat.Types
+import Blogs.Types
+import Bluesky.Types
+import Calculator.Types
+import Calendar.Types
+import Chess.Types
 import Code
+import Code.Types
 import Coord
+import DebugInfo.Types
 import Editor.Types
+import Email.Types
 import Expect
+import GameBoy.Types
+import Git.Types
+import HackerNews.Types
 import HostMessage
+import Install.Types
 import Main
+import MediaViewer.Types
+import MidiViewer.Types
+import ModelViewer.Types
+import Music.Types
+import Network.Types
+import News.Types
+import Paint.Types
+import Reddit.Types
 import SeqDict
 import SeqSet
+import Spreadsheet.Types
+import Syncthing.Types
 import Test exposing (Test)
+import TicTacToe.Types
 import Ui
 import UiId exposing (UiId)
+import VectorEditor.Types
+import Weather.Types
+import WebViewer.Types
+import Wikipedia.Types
+import WorldMap.Types
+import YouTube.Types
 
 
 send : List HostMessage.ToElm -> Main.Model -> Main.Model
@@ -125,6 +156,51 @@ doubleShiftSearches showModules =
     pressed.code.moduleSearch /= Nothing
 
 
+{-| Presses the left mouse button at this place and lets go.
+-}
+clickAt : Int -> Int -> Main.Model -> Main.Model
+clickAt x y model =
+    send [ HostMessage.Mouse x y, HostMessage.Button 0 True, HostMessage.Button 0 False ] model
+
+
+{-| Each app, and what has the focus after a click where nothing in it takes the click.
+-}
+appFrames : List ( UiId.App, UiId )
+appFrames =
+    [ ( UiId.AboutApp, UiId.About About.Types.AppFrame )
+    , ( UiId.DebugApp, UiId.DebugInfo DebugInfo.Types.AppFrame )
+    , ( UiId.NetworkApp, UiId.Network Network.Types.AppFrame )
+    , ( UiId.WeatherApp, UiId.Weather Weather.Types.AppFrame )
+    , ( UiId.NewsApp, UiId.News News.Types.AppFrame )
+    , ( UiId.HackerNewsApp, UiId.HackerNews HackerNews.Types.AppFrame )
+    , ( UiId.EmailApp, UiId.Email Email.Types.AppFrame )
+    , ( UiId.WebViewerApp, UiId.WebViewer WebViewer.Types.AppFrame )
+    , ( UiId.CalculatorApp, UiId.Calculator Calculator.Types.AppFrame )
+    , ( UiId.TicTacToeApp, UiId.TicTacToe TicTacToe.Types.AppFrame )
+    , ( UiId.PaintApp, UiId.Paint Paint.Types.AppFrame )
+    , ( UiId.VectorEditorApp, UiId.VectorEditor VectorEditor.Types.AppFrame )
+    , ( UiId.CodeApp, UiId.Code Code.Types.AppFrame )
+    , ( UiId.MediaViewerApp, UiId.MediaViewer MediaViewer.Types.AppFrame )
+    , ( UiId.GitApp, UiId.Git Git.Types.AppFrame )
+    , ( UiId.ModelViewerApp, UiId.ModelViewer ModelViewer.Types.AppFrame )
+    , ( UiId.MidiViewerApp, UiId.MidiViewer MidiViewer.Types.AppFrame )
+    , ( UiId.ChessApp, UiId.Chess Chess.Types.AppFrame )
+    , ( UiId.BlueskyApp, UiId.Bluesky Bluesky.Types.AppFrame )
+    , ( UiId.BlogsApp, UiId.Blogs Blogs.Types.AppFrame )
+    , ( UiId.RedditApp, UiId.Reddit Reddit.Types.AppFrame )
+    , ( UiId.GameBoyApp, UiId.GameBoy GameBoy.Types.AppFrame )
+    , ( UiId.WorldMapApp, UiId.WorldMap WorldMap.Types.AppFrame )
+    , ( UiId.WikipediaApp, UiId.Wikipedia Wikipedia.Types.AppFrame )
+    , ( UiId.MusicApp, UiId.Music Music.Types.AppFrame )
+    , ( UiId.SpreadsheetApp, UiId.Spreadsheet Spreadsheet.Types.AppFrame )
+    , ( UiId.SyncthingApp, UiId.Syncthing Syncthing.Types.AppFrame )
+    , ( UiId.AtChatApp, UiId.AtChat AtChat.Types.AppFrame )
+    , ( UiId.CalendarApp, UiId.Calendar Calendar.Types.AppFrame )
+    , ( UiId.YouTubeApp, UiId.YouTube YouTube.Types.AppFrame )
+    , ( UiId.InstallApp, UiId.Install Install.Types.AppFrame )
+    ]
+
+
 suite : Test
 suite =
     Test.describe "Which app input reaches"
@@ -201,4 +277,33 @@ suite =
             )
         , Test.test "a click beside a window's controls hides the app list"
             (\_ -> (clickInList 300 17 (withApps [ UiId.DebugApp ])).showAppList |> Expect.equal False)
+        , Test.test "a click at the edge of any app's window gives the app the focus"
+            (\_ ->
+                List.map
+                    (\( app, _ ) -> ( app, (clickAt 0 0 (withApps [ app ])).uiState.focus ))
+                    appFrames
+                    |> Expect.equal (List.map (\( app, frame ) -> ( app, Just frame )) appFrames)
+            )
+        , Test.test "a click in the text editor's window beside the text goes to its text box"
+            (\_ -> (clickAt 3 3 (withApps [ UiId.EditorApp ])).uiState.focus |> Expect.equal (Just (UiId.Editor Editor.Types.Input)))
+        , Test.test "a click in another app's window moves the focus there"
+            (\_ ->
+                -- The Debug app has the left half, 956 wide.
+                withApps [ UiId.DebugApp, UiId.HackerNewsApp ]
+                    |> clickAt 3 3
+                    |> clickAt 964 3
+                    |> .uiState
+                    |> .focus
+                    |> Expect.equal (Just (UiId.HackerNews HackerNews.Types.AppFrame))
+            )
+        , Test.test "Escape in a text box leaves the focus in the app"
+            (\_ ->
+                (withApps [ UiId.EditorApp ] |> clickAt 3 3 |> send [ HostMessage.Key 1 True False ]).uiState.focus
+                    |> Expect.equal (Just (UiId.Editor Editor.Types.AppFrame))
+            )
+        , Test.test "an app opened from the app list gets the focus"
+            (\_ ->
+                (withApps [ UiId.CalculatorApp ] |> clickAt 3 3 |> openPaint).uiState.focus
+                    |> Expect.equal (Just (UiId.Paint Paint.Types.AppFrame))
+            )
         ]

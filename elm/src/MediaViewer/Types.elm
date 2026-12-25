@@ -6,7 +6,8 @@ MediaViewer.elm because UiId.elm holds them (see its note).
 
 
 type UiId
-    = PreviewList
+    = AppFrame
+    | PreviewList
       -- The picture's place in the list: Main's, newest first, then the texture atlas.
     | Preview Int
     | ImageArea

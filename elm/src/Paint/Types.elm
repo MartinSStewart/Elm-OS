@@ -25,7 +25,8 @@ type Space
 
 
 type UiId
-    = ClearButton
+    = AppFrame
+    | ClearButton
     | UndoButton
     | RedoButton
     | Canvas

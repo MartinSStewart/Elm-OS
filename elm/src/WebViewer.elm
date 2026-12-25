@@ -246,6 +246,9 @@ onClick event uiId model =
             -- Main opens it (`go`).
             ( model, NoOutMsg )
 
+        WebViewer.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 {-| Enter in the address box loads the page. Alt with the left and right arrows goes back
 and forward, and Ctrl+R loads the page again. With a sound shown, Space plays or pauses it and
@@ -329,6 +332,9 @@ onSlide event id level model =
             ( model, NoOutMsg )
 
         WebViewer.Types.PageLink ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -973,7 +979,8 @@ view lazyCache savedPictures windowSize now model =
         modeOption id mode label =
             { id = UiId.WebViewer id, isSelected = model.mode == mode, label = Ui.text label }
     in
-    Ui.el2
+    Ui.elWithId2
+        (UiId.WebViewer WebViewer.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap

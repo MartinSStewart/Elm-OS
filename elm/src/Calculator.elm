@@ -623,7 +623,7 @@ onClick _ id model =
         Calculator.Types.KeyButton key ->
             ( press key model, NoOutMsg )
 
-        Calculator.Types.Panel ->
+        Calculator.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -733,19 +733,16 @@ focus colour around it.
 -}
 view : Bool -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view focused windowSize model =
-    Ui.elWithId (UiId.Calculator Calculator.Types.Panel)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (App.smallWindow
-            { title = "Calculator", size = windowSize }
-            (\size ->
-                let
-                    number : Ui.Element UiId
-                    number =
-                        displayBox focused (Coord.xRaw size) model
-                in
-                Ui.column gap
-                    (number :: keypad (size |> Coord.minus (Coord.xy 0 (Coord.yRaw (Ui.size number) + gap))) model)
-            )
+    App.smallWindow
+        { id = UiId.Calculator Calculator.Types.AppFrame, title = "Calculator", size = windowSize }
+        (\size ->
+            let
+                number : Ui.Element UiId
+                number =
+                    displayBox focused (Coord.xRaw size) model
+            in
+            Ui.column gap
+                (number :: keypad (size |> Coord.minus (Coord.xy 0 (Coord.yRaw (Ui.size number) + gap))) model)
         )
 
 

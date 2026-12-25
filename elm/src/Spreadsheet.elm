@@ -253,6 +253,9 @@ onClick _ id model =
         Spreadsheet.Types.Rows ->
             ( model, NoOutMsg )
 
+        Spreadsheet.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the formula bar, if that has the focus.
 -}
@@ -473,6 +476,9 @@ onTextInput _ id text model =
         Spreadsheet.Types.Rows ->
             ( model, NoOutMsg )
 
+        Spreadsheet.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 
 -- VIEW
@@ -546,7 +552,7 @@ view windowSize model =
             Spreadsheet.Formula.evaluate model.cells
     in
     App.smallWindow
-        { title = "Spreadsheet", size = windowSize }
+        { id = UiId.Spreadsheet Spreadsheet.Types.AppFrame, title = "Spreadsheet", size = windowSize }
         (\_ ->
             Ui.column
                 4

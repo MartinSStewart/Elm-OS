@@ -232,6 +232,9 @@ onClick event uiId model =
         Wikipedia.Types.PageViewport _ ->
             ( model, NoOutMsg )
 
+        Wikipedia.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 {-| Enter in the search box searches. Escape, or Alt with the left arrow, goes back, Alt
 with the right arrow goes forward, and Ctrl+R loads the page again.
@@ -633,7 +636,8 @@ textInputStyle windowSize =
 
 view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view lazyCache savedPictures windowSize model =
-    Ui.el2
+    Ui.elWithId2
+        (UiId.Wikipedia Wikipedia.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap

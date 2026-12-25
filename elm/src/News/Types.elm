@@ -9,7 +9,8 @@ import Effect
 
 
 type UiId
-    = Viewport
+    = AppFrame
+    | Viewport
 
 
 type alias Day =

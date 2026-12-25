@@ -233,6 +233,9 @@ onClick history event id model =
         Replay.Types.ValueButton path ->
             ( { model | expanded = toggled path model.expanded }, NoOutMsg )
 
+        Replay.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 backToEditing : Model -> ( Model, OutMsg )
 backToEditing model =
@@ -548,7 +551,9 @@ view { size, versionHere } history model =
                 FoundCalls _ ->
                     scrolling Replay.Types.FoundCallsViewport (\width -> foundCalls (Replay.Stepper.foundCalls model.stepper) width (newestTime history) model)
     in
-    Ui.el2 { pad = { top = 8, bottom = 8, left = 8, right = 8 }, style = Ui.windowBorderAndFill }
+    Ui.elWithId2
+        (UiId.Replay Replay.Types.AppFrame)
+        { pad = { top = 8, bottom = 8, left = 8, right = 8 }, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop 6
             [ Ui.fixed2 header
             , if not (Code.narrow size) then

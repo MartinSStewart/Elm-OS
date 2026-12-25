@@ -311,7 +311,7 @@ onClick _ id before =
         GameBoy.Types.GamesViewport ->
             ( model, NoOutMsg )
 
-        GameBoy.Types.Panel ->
+        GameBoy.Types.AppFrame ->
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesButton ->
@@ -442,7 +442,7 @@ onSlide _ id level model =
         GameBoy.Types.GamesViewport ->
             ( model, NoOutMsg )
 
-        GameBoy.Types.Panel ->
+        GameBoy.Types.AppFrame ->
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesButton ->
@@ -1348,7 +1348,7 @@ searchStyle =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow
-        { title = "Game Boy", size = windowSize }
+        { id = UiId.GameBoy GameBoy.Types.AppFrame, title = "Game Boy", size = windowSize }
         (\size ->
             let
                 target : Ui.TargetSize
@@ -1410,17 +1410,13 @@ playingView model playing size =
         , Ui.fixed2
             (Ui.centerX
                 (Coord.x size)
-                (Ui.elWithId
-                    (UiId.GameBoy GameBoy.Types.Panel)
-                    { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-                    (case playing.screen of
-                        Just { image } ->
-                            Ui.image
-                                { size = screenSize, scale = toFloat scale, image = image, sampling = Sprite.Nearest }
+                (case playing.screen of
+                    Just { image } ->
+                        Ui.image
+                            { size = screenSize, scale = toFloat scale, image = image, sampling = Sprite.Nearest }
 
-                        Nothing ->
-                            Ui.center { size = screenSize } (Ui.text "")
-                    )
+                    Nothing ->
+                        Ui.center { size = screenSize } (Ui.text "")
                 )
             )
         , dimText "Arrow keys, X is A, Z is B, Enter is Start, Backspace is Select"

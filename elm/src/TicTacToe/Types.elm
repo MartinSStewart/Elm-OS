@@ -8,4 +8,4 @@ a module that imports it.
 type UiId
     = Square Int
     | NewGameButton
-    | Panel
+    | AppFrame

@@ -422,7 +422,7 @@ view lazyCache window sources picking =
             files picking.tab sources
     in
     App.smallWindow2
-        { title = "Attach a file" }
+        { id = UiId.FilePicker FilePicker.Types.Overlay, title = "Attach a file" }
         (Ui.columnFromTop
             gap
             [ Ui.rowFromRight gap
@@ -453,7 +453,6 @@ view lazyCache window sources picking =
             ]
         )
         { width = Just (Coord.xRaw window), height = Just (Coord.yRaw window) }
-        |> Ui.elWithId (UiId.FilePicker FilePicker.Types.Overlay) { pad = Ui.padXY 0 0, style = Ui.NoBorderOrFill }
 
 
 tabName : FilePicker.Types.Tab -> String

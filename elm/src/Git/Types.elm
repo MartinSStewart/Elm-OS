@@ -37,7 +37,8 @@ type alias FileChange =
 
 
 type UiId
-    = RefreshButton
+    = AppFrame
+    | RefreshButton
       -- Checks for a newer deployed build now, and switches to it.
     | PullButton
     | ListViewport

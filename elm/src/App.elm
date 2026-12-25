@@ -151,9 +151,10 @@ smallWindowPadding =
 
 {-| `smallWindow` made exactly the target size, with its rows given the room under the title.
 -}
-smallWindow2 : { title : String } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
-smallWindow2 { title } rows =
-    Ui.el2
+smallWindow2 : { id : UiId, title : String } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
+smallWindow2 { id, title } rows =
+    Ui.elWithId2
+        id
         { pad = { left = smallWindowPadding, right = smallWindowPadding, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             4
@@ -167,12 +168,13 @@ smallWindow2 { title } rows =
         )
 
 
-{-| A small app's window: a bordered box with a title above its rows.
+{-| A small app's window: a bordered box with a title above its rows. `id` is the app's
+`AppFrame`, which gets the focus when a click in the window gives it to nothing else.
 -}
-smallWindow : { title : String, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
-smallWindow { title, size } rows =
+smallWindow : { id : UiId, title : String, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
+smallWindow { id, title, size } rows =
     smallWindow2
-        { title = title }
+        { id = id, title = title }
         (\target -> rows (Coord.xy (Maybe.withDefault 0 target.width) (Maybe.withDefault 0 target.height)))
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

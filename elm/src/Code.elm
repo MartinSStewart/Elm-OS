@@ -1271,7 +1271,7 @@ onClickHelp :
     -> ( Model, Ui.Model UiId, List Effect )
 onClickHelp pictures id boxStyle typeCheck uiState model =
     case id of
-        Code.Types.Window ->
+        Code.Types.AppFrame ->
             -- A click around the text still types into it.
             if model.module_ == Nothing || not (codeShown model) then
                 ( model, uiState, [] )
@@ -5505,7 +5505,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                 )
     in
     Ui.elWithId
-        (UiId.Code Code.Types.Window)
+        (UiId.Code Code.Types.AppFrame)
         -- The code shows in whole lines, so what's left of the window's height under them
         -- goes below the status line.
         { pad =

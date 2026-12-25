@@ -3758,6 +3758,9 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.MessageLink _ ->
             ( model, NoOutMsg )
 
+        AtChat.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 {-| Enter sends what is in the focused box, Escape stops a reply or an edit, or goes back. With
 `NoOutMsg` a key goes on to the text box.
@@ -3923,6 +3926,9 @@ onTextInput event id text model =
         AtChat.Types.DmThreadListButton _ _ ->
             ( model, NoOutMsg )
 
+        AtChat.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 
 -- VIEW
@@ -4013,7 +4019,8 @@ conversationWidth windowSize =
 
 view : Coord Units.UiPixels -> Maybe Int -> Model -> Ui.Element UiId
 view windowSize utcOffsetMinutes model =
-    Ui.el2
+    Ui.elWithId2
+        (UiId.AtChat AtChat.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         ((case model.connection of
             Outdated version ->

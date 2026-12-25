@@ -76,7 +76,8 @@ type Status
 
 
 type UiId
-    = RefreshButton
+    = AppFrame
+    | RefreshButton
       -- A region of a disk: the disk's name and the region's first byte.
     | RegionButton String Int
     | WholeDiskButton String

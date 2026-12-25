@@ -378,6 +378,9 @@ click event uiId model =
             -- Main finds the link under the mouse and gives it to `openLink`.
             ( model, [] )
 
+        Reddit.Types.AppFrame ->
+            ( model, [] )
+
 
 typedText : Reddit.Types.UiId -> App.Event Reddit.Types.UiId -> String
 typedText id event =
@@ -933,7 +936,8 @@ view savedPictures windowSize time model =
                   }
                 ]
     in
-    Ui.el2
+    Ui.elWithId2
+        (UiId.Reddit Reddit.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap

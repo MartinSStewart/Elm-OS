@@ -38,7 +38,8 @@ type Style
 
 
 type UiId
-    = UrlInput
+    = AppFrame
+    | UrlInput
     | GoButton
     | BackButton
     | ForwardButton

@@ -417,6 +417,9 @@ onClick _ id model =
         WorldMap.Types.ResultsCloseButton ->
             ( { model | search = NoSearch }, NoOutMsg )
 
+        WorldMap.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 onKey : App.Event WorldMap.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
@@ -495,6 +498,9 @@ onTextInput _ id text model =
             ( model, NoOutMsg )
 
         WorldMap.Types.ResultsCloseButton ->
+            ( model, NoOutMsg )
+
+        WorldMap.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -921,7 +927,8 @@ view windowSize model =
         status =
             Ui.ellipsisText2 { color = Color.textColor, font = App.sans } (statusText model)
     in
-    Ui.el2
+    Ui.elWithId2
+        (UiId.WorldMap WorldMap.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap

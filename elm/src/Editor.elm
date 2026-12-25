@@ -89,7 +89,7 @@ view windowSize textInput =
                    )
     in
     Ui.elWithId
-        (UiId.Editor Editor.Types.Window)
+        (UiId.Editor Editor.Types.AppFrame)
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             6
@@ -166,7 +166,7 @@ onClick _ id model =
         Editor.Types.Input ->
             ( model, NoOutMsg )
 
-        Editor.Types.Window ->
+        Editor.Types.AppFrame ->
             -- A click on the window around the text still types into it.
             ( model, FocusText )
 

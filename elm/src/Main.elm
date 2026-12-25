@@ -1518,7 +1518,7 @@ step event unnoted =
                         , uiState =
                             (if model.uiState.focus == Just (UiId.MediaViewer MediaViewer.Types.AddressInput) && not model.mediaViewer.videos.isOpen then
                                 -- The panel the box is in went away, as the video came: keys are for the video now.
-                                Ui.setFocus Nothing model.uiState
+                                Ui.setFocus (Just (UiId.MediaViewer MediaViewer.Types.AppFrame)) model.uiState
 
                              else
                                 model.uiState
@@ -1905,298 +1905,7 @@ step event unnoted =
                     ( model2, asciiEffects )
 
         Button 0 True ->
-            let
-                cursor =
-                    uiMouse model
-            in
-            if model.paint.pickingColor then
-                -- The paint program's colour picker: this click, wherever it is, only chooses.
-                ( { model
-                    | paint =
-                        case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
-                            Just paint ->
-                                paint
-
-                            Nothing ->
-                                Paint.chooseColor (colorUnderMouse model) model.paint
-                  }
-                , []
-                )
-
-            else if model.showUiBorders then
-                -- The outline mode's UI Source Map: a click on one of its lines opens the
-                -- Code app there; anywhere else it shows where the element under the mouse
-                -- was made, and doesn't press it.
-                case sourceMapLineUnderMouse model of
-                    Just source ->
-                        openSource source model
-
-                    Nothing ->
-                        let
-                            display : Display
-                            display =
-                                mouseDisplay model
-                        in
-                        ( { model
-                            | uiSourceMap =
-                                case Ui.sourcesAt model.uiState cursor (displayUi model display) of
-                                    [] ->
-                                        Nothing
-
-                                    found ->
-                                        Just { display = display.id, sources = List.map .source found }
-                          }
-                        , []
-                        )
-
-            else if zoomUnderMouse model /= Nothing then
-                ( case zoomUnderMouse model of
-                    Just { window, mouse } ->
-                        { model
-                            | pictureZoom = PictureZoom.press window mouse model.pictureZoom
-                            , pressed = True
-                            , uiState = Ui.setFocus Nothing model.uiState
-                        }
-
-                    Nothing ->
-                        model
-                , []
-                )
-
-            else
-                case hover model of
-                    ( UiId.MediaViewer MediaViewer.Types.ImageArea, _ ) :: _ ->
-                        ( { model
-                            | mediaViewer = MediaViewer.startDragging model.mediaViewer
-                            , uiState = Ui.setFocus Nothing model.uiState
-                          }
-                        , []
-                        )
-
-                    ( UiId.WorldMap WorldMap.Types.Canvas, _ ) :: _ ->
-                        ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
-
-                    ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
-                        let
-                            press =
-                                if model.shift then
-                                    Paint.lineTo
-
-                                else
-                                    Paint.startStroke
-                        in
-                        ( { model
-                            | paint = press (Coord.minus relativePositionToUi cursor) model.paint
-                            , uiState = Ui.setFocus Nothing model.uiState
-                          }
-                        , []
-                        )
-
-                    ( UiId.VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
-                        ( { model
-                            | vectorEditor =
-                                VectorEditor.mouseDown
-                                    (appUiSize UiId.VectorEditorApp model)
-                                    { ctrl = model.ctrl, shift = model.shift }
-                                    (Coord.minus relativePositionToUi cursor)
-                                    model.vectorEditor
-                            , uiState = Ui.setFocus Nothing model.uiState
-                          }
-                        , []
-                        )
-
-                    ( UiId.Chess (Chess.Types.Square square), { relativePositionToUi } ) :: _ ->
-                        pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
-
-                    ( UiId.Chess (Chess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
-                        pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
-
-                    ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
-                        pressAsciiCollab AsciiCollab.mouseDown (Coord.minus relativePositionToUi cursor) model
-
-                    ( UiId.HackerNews HackerNews.Types.CommentLink, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                case HackerNews.linkedPost url of
-                                    Just postId ->
-                                        click model (UiId.HackerNews (HackerNews.Types.PostButton postId))
-
-                                    Nothing ->
-                                        if HackerNews.isExternalLink url then
-                                            openInWebViewer url model
-
-                                        else
-                                            ( model, [] )
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.Wikipedia Wikipedia.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                case Wikipedia.openLink url model.wikipedia of
-                                    Just ( wikipedia, outMsg ) ->
-                                        performWikipedia outMsg { model | wikipedia = wikipedia }
-
-                                    Nothing ->
-                                        openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.Blogs Blogs.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                case Blogs.openLink url model.blogs of
-                                    Just ( blogs, outMsg ) ->
-                                        performBlogs outMsg { model | blogs = blogs }
-
-                                    Nothing ->
-                                        openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.GameBoy GameBoy.Types.AuthorLink, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just author ->
-                                let
-                                    ( gameBoy, outMsg ) =
-                                        GameBoy.searchAuthor author model.gameBoy
-                                in
-                                (gameBoyApp model).perform outMsg { model | gameBoy = gameBoy }
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.GameBoy GameBoy.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.AtChat (AtChat.Types.MessageLink _), { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.Email Email.Types.MessageLink, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.Bluesky Bluesky.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                case Bluesky.openLink url model.bluesky of
-                                    Just ( bluesky, Bluesky.Requests effects ) ->
-                                        ( { model | bluesky = bluesky }, List.map blueskyEffect effects )
-
-                                    Just ( bluesky, Bluesky.NoOutMsg ) ->
-                                        ( { model | bluesky = bluesky }, [] )
-
-                                    Nothing ->
-                                        openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.YouTube YouTube.Types.TextLink, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.Reddit Reddit.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                case Reddit.openLink url model.reddit of
-                                    Just ( reddit, Reddit.Requests effects ) ->
-                                        ( { model | reddit = reddit }, List.map redditEffect effects )
-
-                                    Just ( reddit, Reddit.NoOutMsg ) ->
-                                        ( { model | reddit = reddit }, [] )
-
-                                    Nothing ->
-                                        openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
-                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                            Just url ->
-                                openInWebViewer url model
-
-                            Nothing ->
-                                ( model, [] )
-
-                    ( id, { relativePositionToUi, ui } ) :: _ ->
-                        let
-                            model2 : Model
-                            model2 =
-                                { model
-                                    | uiState =
-                                        Ui.onMouseDown
-                                            (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                                            model.shift
-                                            relativePositionToUi
-                                            cursor
-                                            id
-                                            ui
-                                            model.uiState
-                                }
-
-                            ( model3, effects ) =
-                                case findInput id model2 of
-                                    Just ( display, Ui.SliderType slider ) ->
-                                        slide display id slider model2
-
-                                    Just ( _, Ui.ButtonType _ ) ->
-                                        click model2 id
-
-                                    Just ( _, Ui.TextInputType _ ) ->
-                                        click model2 id
-
-                                    Just ( _, Ui.ViewportType _ ) ->
-                                        click model2 id
-
-                                    Nothing ->
-                                        click model2 id
-                        in
-                        case ( id, model3.ctrl ) of
-                            ( UiId.Code Code.Types.Input, True ) ->
-                                -- Ctrl+click on a name goes to its definition (or from
-                                -- its definition to where it is used), and on a picture of
-                                -- Assets.Drawings opens it in Paint or the Vector editor.
-                                case
-                                    Code.drawingAt model3.uiState model3.code
-                                        |> Maybe.andThen (\function -> openDrawing function model3)
-                                of
-                                    Just ( model4, openEffects ) ->
-                                        ( model4, effects ++ openEffects )
-
-                                    Nothing ->
-                                        ctrlClickName id model3 effects
-
-                            _ ->
-                                -- Only a press on the focused text box itself starts a
-                                -- drag selection (a button that moves the focus to a
-                                -- text box, like the module list, must not).
-                                ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
-
-                    [] ->
-                        ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
+            pressLeft model
 
         Button 0 False ->
             let
@@ -2779,6 +2488,9 @@ click model id =
         UiId.DebugInfo appId ->
             elementApp (debugApp model) Clicked appId model
 
+        UiId.About appId ->
+            elementApp (aboutApp model) Clicked appId model
+
         UiId.Calculator appId ->
             elementApp (calculatorApp model) Clicked appId model
 
@@ -2991,7 +2703,7 @@ click model id =
                 closeApp app model
 
             else
-                openApp app display model
+                openFromList app model
 
 
 {-| A text box of an app's has new text (typed, pasted...), or the mouse moved one of its sliders.
@@ -3013,6 +2725,9 @@ elementChanged elementEvent id model =
 
         UiId.DebugInfo appId ->
             elementApp (debugApp model) elementEvent appId model
+
+        UiId.About appId ->
+            elementApp (aboutApp model) elementEvent appId model
 
         UiId.Calculator appId ->
             elementApp (calculatorApp model) elementEvent appId model
@@ -3234,7 +2949,7 @@ closeApp app model =
                 , pictureZoom = PictureZoom.closeIn app model.pictureZoom
                 , filePicker = FilePicker.closeIn app model.filePicker
                 , uiState =
-                    if Maybe.andThen appOf model.uiState.focus == Just app then
+                    if hasFocus app model then
                         Ui.setFocus Nothing model.uiState
 
                     else
@@ -3268,6 +2983,9 @@ appOf id =
     case id of
         UiId.DebugInfo _ ->
             Just UiId.DebugApp
+
+        UiId.About _ ->
+            Just UiId.AboutApp
 
         UiId.Editor _ ->
             Just UiId.EditorApp
@@ -3446,6 +3164,26 @@ appOf id =
 
         UiId.AppListStart _ ->
             Nothing
+
+
+{-| Whether an app has the focus: one of its elements does. Its window is outlined then, and keys
+go to it (`keyTarget`).
+-}
+hasFocus : UiId.App -> Model -> Bool
+hasFocus app model =
+    Maybe.andThen appOf model.uiState.focus == Just app
+
+
+{-| Opens an app that was picked in the app list, and gives it the focus. An app that opens in
+another way doesn't get it, as something else may be being typed in then.
+-}
+openFromList : UiId.App -> Model -> ( Model, List Effect )
+openFromList app model =
+    let
+        ( opened, effects ) =
+            openApp app (mouseDisplay model) model
+    in
+    signalApp AppFocused app opened |> Tuple.mapSecond (\more -> effects ++ more)
 
 
 {-| Opens an app on the display the mouse is on, unless it is open already (then it stays
@@ -5302,6 +5040,9 @@ dragSelect focus mouse position model =
         UiId.Network Network.Types.NetworkListViewport ->
             model
 
+        UiId.Network Network.Types.AppFrame ->
+            model
+
         UiId.PowerOffButton ->
             model
 
@@ -5347,10 +5088,13 @@ dragSelect focus mouse position model =
         UiId.TicTacToe _ ->
             model
 
-        UiId.Editor Editor.Types.Window ->
+        UiId.Editor Editor.Types.AppFrame ->
             model
 
         UiId.DebugInfo _ ->
+            model
+
+        UiId.About _ ->
             model
 
         UiId.Weather _ ->
@@ -6449,6 +6193,331 @@ pressAsciiCollab press position model =
         { model | asciiCollab = press (appEvent (asciiCollabApp model) model) position model.asciiCollab }
 
 
+{-| The left mouse button went down. The app whose window that was in has the focus then, unless the
+press moved the focus somewhere else.
+-}
+pressLeft : Model -> ( Model, List Effect )
+pressLeft model =
+    let
+        ( pressed, effects ) =
+            pressElement model
+    in
+    case windowUnderMouse model of
+        Just ( app, _ ) ->
+            if
+                -- These clicks only point at something, and don't press it.
+                not model.paint.pickingColor
+                    && not model.showUiBorders
+                    && (pressed.uiState.focus == Nothing || pressed.uiState.focus == model.uiState.focus)
+                    && appIsOpen app pressed
+            then
+                signalApp AppFocused app pressed |> Tuple.mapSecond (\more -> effects ++ more)
+
+            else
+                ( pressed, effects )
+
+        Nothing ->
+            ( pressed, effects )
+
+
+{-| Presses what is under the mouse.
+-}
+pressElement : Model -> ( Model, List Effect )
+pressElement model =
+    let
+        cursor =
+            uiMouse model
+    in
+    if model.paint.pickingColor then
+        -- The paint program's colour picker: this click, wherever it is, only chooses.
+        ( { model
+            | paint =
+                case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                    Just paint ->
+                        paint
+
+                    Nothing ->
+                        Paint.chooseColor (colorUnderMouse model) model.paint
+          }
+        , []
+        )
+
+    else if model.showUiBorders then
+        -- The outline mode's UI Source Map: a click on one of its lines opens the
+        -- Code app there; anywhere else it shows where the element under the mouse
+        -- was made, and doesn't press it.
+        case sourceMapLineUnderMouse model of
+            Just source ->
+                openSource source model
+
+            Nothing ->
+                let
+                    display : Display
+                    display =
+                        mouseDisplay model
+                in
+                ( { model
+                    | uiSourceMap =
+                        case Ui.sourcesAt model.uiState cursor (displayUi model display) of
+                            [] ->
+                                Nothing
+
+                            found ->
+                                Just { display = display.id, sources = List.map .source found }
+                  }
+                , []
+                )
+
+    else if zoomUnderMouse model /= Nothing then
+        ( case zoomUnderMouse model of
+            Just { window, mouse } ->
+                { model
+                    | pictureZoom = PictureZoom.press window mouse model.pictureZoom
+                    , pressed = True
+                    , uiState = Ui.setFocus Nothing model.uiState
+                }
+
+            Nothing ->
+                model
+        , []
+        )
+
+    else
+        case hover model of
+            ( UiId.MediaViewer MediaViewer.Types.ImageArea, _ ) :: _ ->
+                ( { model
+                    | mediaViewer = MediaViewer.startDragging model.mediaViewer
+                    , uiState = Ui.setFocus Nothing model.uiState
+                  }
+                , []
+                )
+
+            ( UiId.WorldMap WorldMap.Types.Canvas, _ ) :: _ ->
+                ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
+
+            ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
+                let
+                    press =
+                        if model.shift then
+                            Paint.lineTo
+
+                        else
+                            Paint.startStroke
+                in
+                ( { model
+                    | paint = press (Coord.minus relativePositionToUi cursor) model.paint
+                    , uiState = Ui.setFocus Nothing model.uiState
+                  }
+                , []
+                )
+
+            ( UiId.VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
+                ( { model
+                    | vectorEditor =
+                        VectorEditor.mouseDown
+                            (appUiSize UiId.VectorEditorApp model)
+                            { ctrl = model.ctrl, shift = model.shift }
+                            (Coord.minus relativePositionToUi cursor)
+                            model.vectorEditor
+                    , uiState = Ui.setFocus Nothing model.uiState
+                  }
+                , []
+                )
+
+            ( UiId.Chess (Chess.Types.Square square), { relativePositionToUi } ) :: _ ->
+                pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
+
+            ( UiId.Chess (Chess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
+                pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
+
+            ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
+                pressAsciiCollab AsciiCollab.mouseDown (Coord.minus relativePositionToUi cursor) model
+
+            ( UiId.HackerNews HackerNews.Types.CommentLink, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        case HackerNews.linkedPost url of
+                            Just postId ->
+                                click model (UiId.HackerNews (HackerNews.Types.PostButton postId))
+
+                            Nothing ->
+                                if HackerNews.isExternalLink url then
+                                    openInWebViewer url model
+
+                                else
+                                    ( model, [] )
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.Wikipedia Wikipedia.Types.Link, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        case Wikipedia.openLink url model.wikipedia of
+                            Just ( wikipedia, outMsg ) ->
+                                performWikipedia outMsg { model | wikipedia = wikipedia }
+
+                            Nothing ->
+                                openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.Blogs Blogs.Types.Link, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        case Blogs.openLink url model.blogs of
+                            Just ( blogs, outMsg ) ->
+                                performBlogs outMsg { model | blogs = blogs }
+
+                            Nothing ->
+                                openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.GameBoy GameBoy.Types.AuthorLink, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just author ->
+                        let
+                            ( gameBoy, outMsg ) =
+                                GameBoy.searchAuthor author model.gameBoy
+                        in
+                        (gameBoyApp model).perform outMsg { model | gameBoy = gameBoy }
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.GameBoy GameBoy.Types.Link, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.AtChat (AtChat.Types.MessageLink _), { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.Email Email.Types.MessageLink, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.Bluesky Bluesky.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        case Bluesky.openLink url model.bluesky of
+                            Just ( bluesky, Bluesky.Requests effects ) ->
+                                ( { model | bluesky = bluesky }, List.map blueskyEffect effects )
+
+                            Just ( bluesky, Bluesky.NoOutMsg ) ->
+                                ( { model | bluesky = bluesky }, [] )
+
+                            Nothing ->
+                                openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.YouTube YouTube.Types.TextLink, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.Reddit Reddit.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        case Reddit.openLink url model.reddit of
+                            Just ( reddit, Reddit.Requests effects ) ->
+                                ( { model | reddit = reddit }, List.map redditEffect effects )
+
+                            Just ( reddit, Reddit.NoOutMsg ) ->
+                                ( { model | reddit = reddit }, [] )
+
+                            Nothing ->
+                                openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( id, { relativePositionToUi, ui } ) :: _ ->
+                let
+                    model2 : Model
+                    model2 =
+                        { model
+                            | uiState =
+                                Ui.onMouseDown
+                                    (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                                    model.shift
+                                    relativePositionToUi
+                                    cursor
+                                    id
+                                    ui
+                                    model.uiState
+                        }
+
+                    ( model3, effects ) =
+                        case findInput id model2 of
+                            Just ( display, Ui.SliderType slider ) ->
+                                slide display id slider model2
+
+                            Just ( _, Ui.ButtonType _ ) ->
+                                click model2 id
+
+                            Just ( _, Ui.TextInputType _ ) ->
+                                click model2 id
+
+                            Just ( _, Ui.ViewportType _ ) ->
+                                click model2 id
+
+                            Nothing ->
+                                click model2 id
+                in
+                case ( id, model3.ctrl ) of
+                    ( UiId.Code Code.Types.Input, True ) ->
+                        -- Ctrl+click on a name goes to its definition (or from
+                        -- its definition to where it is used), and on a picture of
+                        -- Assets.Drawings opens it in Paint or the Vector editor.
+                        case
+                            Code.drawingAt model3.uiState model3.code
+                                |> Maybe.andThen (\function -> openDrawing function model3)
+                        of
+                            Just ( model4, openEffects ) ->
+                                ( model4, effects ++ openEffects )
+
+                            Nothing ->
+                                ctrlClickName id model3 effects
+
+                    _ ->
+                        -- Only a press on the focused text box itself starts a
+                        -- drag selection (a button that moves the focus to a
+                        -- text box, like the module list, must not).
+                        ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
+
+            [] ->
+                ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
+
+
 {-| A mouse button went up, wherever the mouse is.
 -}
 releaseAsciiCollab :
@@ -6699,9 +6768,8 @@ displayUi model display =
         (\( app, bounds ) ->
             ( bounds.topLeft
             , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
-                |> (if Maybe.andThen appOf model.uiState.focus == Just app then
-                        -- The focus is in it: its outline is a focused text box's.
-                        Ui.withOutlineColor Color.highlightColor
+                |> (if hasFocus app model then
+                        focusOutline
 
                     else
                         identity
@@ -6749,6 +6817,24 @@ displayUi model display =
                 ( Coord.origin, Ui.empty )
            ]
         |> Ui.inFront
+
+
+{-| The window of the app with the focus, with an outline in front of it: an app's own border would
+be under a zoomed picture or a video that fills the window.
+-}
+focusOutline : Ui.Element UiId -> Ui.Element UiId
+focusOutline window =
+    Ui.inFront
+        [ ( Coord.origin, window )
+        , ( Coord.origin
+          , Ui.elWithSize
+                { size = Ui.size window
+                , pad = Ui.noPadding
+                , style = Ui.BorderOnly { borderWidth = 2, borderColor = Color.focusedUiColor }
+                }
+                (\_ -> Ui.empty)
+          )
+        ]
 
 
 {-| In the top right corner of the display being recorded, until Print Screen stops it. It isn't
@@ -6904,6 +6990,9 @@ Code.NewApp writes (the Code app's "New app" button, or `make new-app NAME=...`)
 -}
 type alias AppWiring appModel id outMsg =
     { app : UiId.App
+    , -- The element all of the app's others are in: what has the focus when the app does,
+      -- but nothing in it that takes keys itself, such as a text box.
+      frame : UiId
     , -- The app's own id, if this is one of its elements.
       ownId : UiId -> Maybe id
     , get : Model -> appModel
@@ -6925,6 +7014,8 @@ type AppSignal
     = AppOpened
     | AppClosed
     | AppKey App.KeyPress
+      -- Something in the app should have the focus: it was clicked, or opened from the app list.
+    | AppFocused
 
 
 {-| What happened to one of an app's elements.
@@ -6949,7 +7040,7 @@ appListKey key model =
         AppList.OpenFirst ->
             case appsFound model of
                 ( app, _ ) :: _ ->
-                    openApp app (mouseDisplay model) { model | showAppList = False }
+                    openFromList app { model | showAppList = False }
 
                 [] ->
                     ( model, [] )
@@ -7122,6 +7213,13 @@ signalApp signal app model =
 
                 AppKey _ ->
                     runSignal (codeApp model) signal model
+
+                AppFocused ->
+                    if Replay.isShown model.replay then
+                        runSignal (replayApp model) signal model
+
+                    else
+                        runSignal (codeApp model) signal model
 
         UiId.MediaViewerApp ->
             runSignal (mediaViewerApp model) signal model
@@ -7324,7 +7422,23 @@ runSignal wiring signal model =
             runApp wiring .onAppClose noEffects model
 
         AppKey press ->
-            runApp wiring (\handlers event -> handlers.onKey event press) (typeKey wiring.app press.key) model
+            let
+                ( after, effects ) =
+                    runApp wiring (\handlers event -> handlers.onKey event press) (typeKey wiring.app press.key) model
+            in
+            if hasFocus wiring.app model && after.uiState.focus == Nothing && appIsOpen wiring.app after then
+                -- The key left a text box (Escape does): the app still has the focus.
+                focusOn (Just wiring.frame) after |> Tuple.mapSecond (\_ -> effects)
+
+            else
+                ( after, effects )
+
+        AppFocused ->
+            if hasFocus wiring.app model then
+                noEffects model
+
+            else
+                focusOn (Just wiring.frame) model
 
 
 {-| Lets an app know about something that happened to one of its elements.
@@ -7445,7 +7559,7 @@ changeUiState app changed model =
     { model
         | uiState =
             { focus =
-                if changed.focus == Nothing && Maybe.andThen appOf model.uiState.focus /= Just app then
+                if changed.focus == Nothing && not (hasFocus app model) then
                     model.uiState.focus
 
                 else
@@ -7490,10 +7604,18 @@ showText id text model =
     focusOn (Just id) { model | uiState = Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) model.uiState }
 
 
-aboutApp : Model -> AppWiring () Never About.OutMsg
+aboutApp : Model -> AppWiring () About.Types.UiId About.OutMsg
 aboutApp _ =
     { app = UiId.AboutApp
-    , ownId = \_ -> Nothing
+    , frame = UiId.About About.Types.AppFrame
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.About appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
     , get = \_ -> ()
     , set = \() model -> model
     , audio = About.audio
@@ -7517,6 +7639,7 @@ aboutApp _ =
 debugApp : Model -> AppWiring () DebugInfo.Types.UiId DebugInfo.OutMsg
 debugApp _ =
     { app = UiId.DebugApp
+    , frame = UiId.DebugInfo DebugInfo.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7548,6 +7671,7 @@ debugApp _ =
 editorApp : Model -> AppWiring () Editor.Types.UiId Editor.OutMsg
 editorApp _ =
     { app = UiId.EditorApp
+    , frame = UiId.Editor Editor.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7582,6 +7706,7 @@ editorApp _ =
 newsApp : Model -> AppWiring News.Types.NewsState News.Types.UiId News.OutMsg
 newsApp _ =
     { app = UiId.NewsApp
+    , frame = UiId.News News.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7616,6 +7741,7 @@ newsApp _ =
 weatherApp : Model -> AppWiring Weather.WeatherState Weather.Types.UiId Weather.OutMsg
 weatherApp _ =
     { app = UiId.WeatherApp
+    , frame = UiId.Weather Weather.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7650,6 +7776,7 @@ weatherApp _ =
 networkApp : Model -> AppWiring Network Network.Types.UiId Network.OutMsg
 networkApp _ =
     { app = UiId.NetworkApp
+    , frame = UiId.Network Network.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7696,6 +7823,7 @@ networkApp _ =
 hackerNewsApp : Model -> AppWiring HackerNews.Model HackerNews.Types.UiId HackerNews.OutMsg
 hackerNewsApp _ =
     { app = UiId.HackerNewsApp
+    , frame = UiId.HackerNews HackerNews.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7730,6 +7858,7 @@ hackerNewsApp _ =
 emailApp : Model -> AppWiring Email.Model Email.Types.UiId Email.OutMsg
 emailApp _ =
     { app = UiId.EmailApp
+    , frame = UiId.Email Email.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7767,6 +7896,7 @@ emailApp _ =
 webViewerApp : Model -> AppWiring WebViewer.Model WebViewer.Types.UiId WebViewer.OutMsg
 webViewerApp _ =
     { app = UiId.WebViewerApp
+    , frame = UiId.WebViewer WebViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7794,6 +7924,7 @@ webViewerApp _ =
 asciiCollabApp : Model -> AppWiring AsciiCollab.Model AsciiCollab.Types.UiId AsciiCollab.OutMsg
 asciiCollabApp main_ =
     { app = UiId.AsciiCollabApp
+    , frame = UiId.AsciiCollab AsciiCollab.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7840,6 +7971,7 @@ asciiCollabApp main_ =
 calculatorApp : Model -> AppWiring Calculator.Model Calculator.Types.UiId Calculator.OutMsg
 calculatorApp main_ =
     { app = UiId.CalculatorApp
+    , frame = UiId.Calculator Calculator.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7859,7 +7991,7 @@ calculatorApp main_ =
                     ( model, [] )
 
                 Calculator.TakeFocus ->
-                    focusOn (Just (UiId.Calculator Calculator.Types.Panel)) model
+                    focusOn (Just (UiId.Calculator Calculator.Types.AppFrame)) model
 
                 Calculator.Copy text ->
                     ( { model | clipboard = text }, [] )
@@ -7877,6 +8009,7 @@ calculatorApp main_ =
 ticTacToeApp : Model -> AppWiring TicTacToe.Model TicTacToe.Types.UiId TicTacToe.OutMsg
 ticTacToeApp _ =
     { app = UiId.TicTacToeApp
+    , frame = UiId.TicTacToe TicTacToe.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7896,7 +8029,7 @@ ticTacToeApp _ =
                     ( model, [] )
 
                 TicTacToe.TakeFocus ->
-                    focusOn (Just (UiId.TicTacToe TicTacToe.Types.Panel)) model
+                    focusOn (Just (UiId.TicTacToe TicTacToe.Types.AppFrame)) model
     , handlers =
         { onAppOpen = TicTacToe.onAppOpen
         , onAppClose = TicTacToe.onAppClose
@@ -7914,6 +8047,7 @@ shows (`drawingsChanged`).
 paintApp : Model -> AppWiring Paint.Model Paint.Types.UiId Paint.OutMsg
 paintApp _ =
     { app = UiId.PaintApp
+    , frame = UiId.Paint Paint.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7967,6 +8101,7 @@ paintApp _ =
 vectorEditorApp : Model -> AppWiring VectorEditor.Model VectorEditor.Types.UiId VectorEditor.OutMsg
 vectorEditorApp _ =
     { app = UiId.VectorEditorApp
+    , frame = UiId.VectorEditor VectorEditor.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8018,6 +8153,7 @@ vectorEditorApp _ =
 codeApp : Model -> AppWiring Code.Model Code.Types.UiId Code.OutMsg
 codeApp model =
     { app = UiId.CodeApp
+    , frame = UiId.Code Code.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8062,6 +8198,7 @@ codeApp model =
 mediaViewerApp : Model -> AppWiring MediaViewer.Model MediaViewer.Types.UiId MediaViewer.OutMsg
 mediaViewerApp model =
     { app = UiId.MediaViewerApp
+    , frame = UiId.MediaViewer MediaViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8164,6 +8301,7 @@ mediaViewerApp model =
 installApp : Model -> AppWiring Install.Model Install.Types.UiId Install.OutMsg
 installApp _ =
     { app = UiId.InstallApp
+    , frame = UiId.Install Install.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8198,6 +8336,7 @@ installApp _ =
 gitApp : Model -> AppWiring Git.Types.Model Git.Types.UiId Git.OutMsg
 gitApp model =
     { app = UiId.GitApp
+    , frame = UiId.Git Git.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8254,6 +8393,7 @@ gitApp model =
 modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.OutMsg EditedModel)
 modelViewerApp model =
     { app = UiId.ModelViewerApp
+    , frame = UiId.ModelViewer ModelViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8308,6 +8448,7 @@ replaceModel changed current =
 midiViewerApp : Model -> AppWiring MidiViewer.Model MidiViewer.Types.UiId MidiViewer.OutMsg
 midiViewerApp main_ =
     { app = UiId.MidiViewerApp
+    , frame = UiId.MidiViewer MidiViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8345,6 +8486,7 @@ midiViewerApp main_ =
 chessApp : Model -> AppWiring Chess.Model Chess.Types.UiId Chess.OutMsg
 chessApp _ =
     { app = UiId.ChessApp
+    , frame = UiId.Chess Chess.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8367,7 +8509,7 @@ chessApp _ =
                     ( model, effects )
 
                 Chess.TakeFocus ->
-                    focusOn (Just (UiId.Chess Chess.Types.Panel)) model
+                    focusOn (Just (UiId.Chess Chess.Types.AppFrame)) model
 
                 Chess.ClearTokenBox effects ->
                     ( { model
@@ -8390,6 +8532,7 @@ chessApp _ =
 blueskyApp : Model -> AppWiring Bluesky.Model Bluesky.Types.UiId Bluesky.OutMsg
 blueskyApp _ =
     { app = UiId.BlueskyApp
+    , frame = UiId.Bluesky Bluesky.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8424,6 +8567,7 @@ blueskyApp _ =
 blogsApp : Model -> AppWiring Blogs.Model Blogs.Types.UiId Blogs.OutMsg
 blogsApp _ =
     { app = UiId.BlogsApp
+    , frame = UiId.Blogs Blogs.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8451,6 +8595,7 @@ blogsApp _ =
 redditApp : Model -> AppWiring Reddit.Model Reddit.Types.UiId Reddit.OutMsg
 redditApp _ =
     { app = UiId.RedditApp
+    , frame = UiId.Reddit Reddit.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8495,6 +8640,7 @@ gameBoyEffect effect =
 gameBoyApp : Model -> AppWiring GameBoy.Model GameBoy.Types.UiId GameBoy.OutMsg
 gameBoyApp _ =
     { app = UiId.GameBoyApp
+    , frame = UiId.GameBoy GameBoy.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8514,7 +8660,7 @@ gameBoyApp _ =
                     ( model, [] )
 
                 GameBoy.TakeFocus ->
-                    focusOn (Just (UiId.GameBoy GameBoy.Types.Panel)) model
+                    focusOn (Just (UiId.GameBoy GameBoy.Types.AppFrame)) model
 
                 GameBoy.Requests effects ->
                     ( model, List.map gameBoyEffect effects )
@@ -8546,6 +8692,7 @@ gameBoyApp _ =
 worldMapApp : Model -> AppWiring WorldMap.Model WorldMap.Types.UiId WorldMap.OutMsg
 worldMapApp _ =
     { app = UiId.WorldMapApp
+    , frame = UiId.WorldMap WorldMap.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8580,6 +8727,7 @@ worldMapApp _ =
 wikipediaApp : Model -> AppWiring Wikipedia.Model Wikipedia.Types.UiId Wikipedia.OutMsg
 wikipediaApp _ =
     { app = UiId.WikipediaApp
+    , frame = UiId.Wikipedia Wikipedia.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8622,6 +8770,7 @@ musicGet request url =
 musicApp : Model -> AppWiring Music.Model Music.Types.UiId Music.OutMsg
 musicApp _ =
     { app = UiId.MusicApp
+    , frame = UiId.Music Music.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8676,6 +8825,7 @@ spreadsheetApp main_ =
             ( { model | uiState = uiState }, [] )
     in
     { app = UiId.SpreadsheetApp
+    , frame = UiId.Spreadsheet Spreadsheet.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8941,6 +9091,7 @@ removeMedia isIt model =
 syncthingApp : Model -> AppWiring Syncthing.Model Syncthing.Types.UiId Syncthing.OutMsg
 syncthingApp _ =
     { app = UiId.SyncthingApp
+    , frame = UiId.Syncthing Syncthing.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8975,6 +9126,7 @@ syncthingApp _ =
 atChatApp : Model -> AppWiring AtChat.Model AtChat.Types.UiId AtChat.OutMsg
 atChatApp main_ =
     { app = UiId.AtChatApp
+    , frame = UiId.AtChat AtChat.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9046,6 +9198,7 @@ atChatApp main_ =
 replayApp : Model -> AppWiring Replay.Model Replay.Types.UiId Replay.OutMsg
 replayApp main_ =
     { app = UiId.CodeApp
+    , frame = UiId.Replay Replay.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9105,6 +9258,7 @@ openCodeEditor model =
 calendarApp : Model -> AppWiring Calendar.Model Calendar.Types.UiId Calendar.OutMsg
 calendarApp main_ =
     { app = UiId.CalendarApp
+    , frame = UiId.Calendar Calendar.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9158,6 +9312,7 @@ calendarApp main_ =
 youTubeApp : Model -> AppWiring YouTube.Model YouTube.Types.UiId YouTube.OutMsg
 youTubeApp _ =
     { app = UiId.YouTubeApp
+    , frame = UiId.YouTube YouTube.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9355,7 +9510,7 @@ appConfig app model =
             , view =
                 \size ->
                     Calculator.view
-                        (Maybe.andThen appOf model.uiState.focus == Just UiId.CalculatorApp)
+                        (hasFocus UiId.CalculatorApp model)
                         size
                         model.calculator
             , sizes = Calculator.windowSizes

@@ -537,6 +537,9 @@ click uiId model =
                 PostsPage ->
                     ( model, [] )
 
+        HackerNews.Types.AppFrame ->
+            ( model, [] )
+
 
 {-| Drops the comments opened longest ago while more than `maxKeptComments` are kept.
 -}
@@ -1083,7 +1086,8 @@ windowSizes =
 -}
 view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view lazyCache windowSize model =
-    Ui.el2
+    Ui.elWithId2
+        (UiId.HackerNews HackerNews.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.page of
             PostsPage ->

@@ -1682,6 +1682,9 @@ onClick event id model =
                 Nothing ->
                     ( model, NoOutMsg )
 
+        Syncthing.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 connectToTyped : Int -> Model -> ( Model, OutMsg )
 connectToTyped now model =
@@ -1789,7 +1792,7 @@ dimText =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow2
-        { title = "Syncthing" }
+        { id = UiId.Syncthing Syncthing.Types.AppFrame, title = "Syncthing" }
         (Ui.columnFromTop
             gap
             [ Ui.viewport2

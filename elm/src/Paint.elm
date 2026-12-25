@@ -1539,6 +1539,9 @@ onSlide _ id level model =
         Paint.Types.FitButton ->
             ( model, NoOutMsg )
 
+        Paint.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 onTextInput : App.Event Paint.Types.UiId -> Paint.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
@@ -1664,6 +1667,9 @@ click windowSize id model =
         Paint.Types.FitButton ->
             fit windowSize model
 
+        Paint.Types.AppFrame ->
+            model
+
 
 {-| Makes this the brush's colour (and what the sliders show), and ends the colour picking.
 Moving a slider makes it opaque again.
@@ -1742,7 +1748,8 @@ view lazyCache windowSize mouse usages pictures model =
         box =
             boxSize windowSize
     in
-    Ui.el
+    Ui.elWithId
+        (UiId.Paint Paint.Types.AppFrame)
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title model (Coord.xRaw windowSize - 16)

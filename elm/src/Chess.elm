@@ -1471,7 +1471,7 @@ onClick event id model =
         Chess.Types.MovesViewport ->
             ( model, NoOutMsg )
 
-        Chess.Types.Panel ->
+        Chess.Types.AppFrame ->
             ( model, NoOutMsg )
 
         Chess.Types.TokenBox ->
@@ -1689,16 +1689,13 @@ challengeStyle =
 
 view : Chess.Board.Screen -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
 view screen windowSize time model =
-    Ui.elWithId (UiId.Chess Chess.Types.Panel)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (App.smallWindow
-            { title = "Chess", size = windowSize }
-            (\_ ->
-                Ui.row Chess.Board.panelGap
-                    [ boardView screen (boardLayout windowSize model) model
-                    , panelView screen windowSize (millis time) model
-                    ]
-            )
+    App.smallWindow
+        { id = UiId.Chess Chess.Types.AppFrame, title = "Chess", size = windowSize }
+        (\_ ->
+            Ui.row Chess.Board.panelGap
+                [ boardView screen (boardLayout windowSize model) model
+                , panelView screen windowSize (millis time) model
+                ]
         )
 
 

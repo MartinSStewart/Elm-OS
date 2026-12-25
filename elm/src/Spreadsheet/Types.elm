@@ -6,7 +6,8 @@ imports them and can't import a module that imports it.
 
 
 type UiId
-    = FormulaBar
+    = AppFrame
+    | FormulaBar
       -- A cell, by its index (Spreadsheet.Formula).
     | Cell Int
     | Rows

@@ -3,6 +3,7 @@ module About exposing (Info, OutMsg(..), audio, onAppClose, onAppOpen, onClick, 
 {-| The About app: what Elm OS is, and what it is running on.
 -}
 
+import About.Types
 import App
 import Coord exposing (Coord)
 import Layout
@@ -44,7 +45,7 @@ view windowSize info =
             Maybe.withDefault "?"
     in
     App.smallWindow
-        { title = "Elm OS", size = windowSize }
+        { id = UiId.About About.Types.AppFrame, title = "Elm OS", size = windowSize }
         (\size ->
             Ui.column
                 4
@@ -86,12 +87,12 @@ type OutMsg
     = NoOutMsg
 
 
-onAppOpen : App.Event Never -> () -> ( (), OutMsg )
+onAppOpen : App.Event About.Types.UiId -> () -> ( (), OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event Never -> () -> ( (), OutMsg )
+onAppClose : App.Event About.Types.UiId -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
@@ -103,23 +104,23 @@ audio =
     App.NoAppAudio
 
 
-onClick : App.Event Never -> Never -> () -> ( (), OutMsg )
+onClick : App.Event About.Types.UiId -> About.Types.UiId -> () -> ( (), OutMsg )
 onClick _ _ model =
     ( model, NoOutMsg )
 
 
-onKey : App.Event Never -> App.KeyPress -> () -> ( (), OutMsg )
+onKey : App.Event About.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event Never -> Never -> Float -> () -> ( (), OutMsg )
+onSlide : App.Event About.Types.UiId -> About.Types.UiId -> Float -> () -> ( (), OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event Never -> Never -> String -> () -> ( (), OutMsg )
+onTextInput : App.Event About.Types.UiId -> About.Types.UiId -> String -> () -> ( (), OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

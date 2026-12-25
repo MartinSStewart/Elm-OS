@@ -182,6 +182,9 @@ onClick utcOffsetMinutes event id model =
         Calendar.Types.LinksViewport ->
             ( model, NoOutMsg )
 
+        Calendar.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 {-| A key was pressed. Return adds what is typed; with no text box focused the arrows move
 between days. With `NoOutMsg` the key then goes to the text box, if that has the focus.
@@ -274,6 +277,9 @@ onTextInput _ id text model =
             ( model, NoOutMsg )
 
         Calendar.Types.LinksViewport ->
+            ( model, NoOutMsg )
+
+        Calendar.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -772,7 +778,7 @@ dayGap =
 view : Maybe Time.Posix -> Maybe Int -> Maybe String -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view time utcOffsetMinutes timeZone windowSize model =
     App.smallWindow
-        { title = "Calendar", size = windowSize }
+        { id = UiId.Calendar Calendar.Types.AppFrame, title = "Calendar", size = windowSize }
         (\size ->
             case time of
                 Just time2 ->

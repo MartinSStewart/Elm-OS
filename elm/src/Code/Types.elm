@@ -13,7 +13,7 @@ import SeqDict exposing (SeqDict)
 UiId.elm holds them (see its note).
 -}
 type UiId
-    = Window
+    = AppFrame
     | Input
     | ModulesViewport
     | ModulesButton

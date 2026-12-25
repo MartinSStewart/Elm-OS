@@ -8,7 +8,8 @@ import Music.SongId
 
 
 type UiId
-    = LibraryButton
+    = AppFrame
+    | LibraryButton
     | FindButton
     | AddressInput
     | AddButton

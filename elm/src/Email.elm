@@ -477,6 +477,9 @@ click uiId model =
             -- Main opens it in the website viewer.
             ( model, [] )
 
+        Email.Types.AppFrame ->
+            ( model, [] )
+
 
 {-| Lists the inbox, once the message being fetched is there if one is.
 -}
@@ -1069,7 +1072,8 @@ view windowSize model =
         width =
             Coord.xRaw windowSize - 2 * windowPadding
     in
-    Ui.el2
+    Ui.elWithId2
+        (UiId.Email Email.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         ((case model.account of
             Nothing ->

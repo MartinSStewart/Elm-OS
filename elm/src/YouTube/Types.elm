@@ -16,7 +16,8 @@ type Filter
 
 
 type UiId
-    = SearchInput
+    = AppFrame
+    | SearchInput
     | SearchButton
     | SearchBilibiliButton
     | BackButton

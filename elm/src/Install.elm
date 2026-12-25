@@ -185,6 +185,9 @@ click id model =
         Install.Types.ListViewport ->
             ( model, [] )
 
+        Install.Types.AppFrame ->
+            ( model, [] )
+
 
 choose : String -> Maybe Choice -> Model -> Model
 choose disk choice model =
@@ -324,7 +327,7 @@ windowSizes =
 view : Model -> Coord Units.UiPixels -> Ui.Element UiId
 view model size =
     App.smallWindow2
-        { title = "Install Elm OS" }
+        { id = UiId.Install Install.Types.AppFrame, title = "Install Elm OS" }
         (body model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

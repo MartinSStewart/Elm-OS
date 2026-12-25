@@ -13,6 +13,7 @@ An app can only make its own ids: the elm-review rule OnlyOwnUiIds checks that.
 
 -}
 
+import About.Types
 import AsciiCollab.Types
 import AtChat.Types
 import Blogs.Types
@@ -51,6 +52,7 @@ import YouTube.Types
 
 type UiId
     = DebugInfo DebugInfo.Types.UiId
+    | About About.Types.UiId
     | Editor Editor.Types.UiId
     | Weather Weather.Types.UiId
     | PowerOffButton

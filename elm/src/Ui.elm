@@ -49,6 +49,7 @@ module Ui exposing
     , el
     , el2
     , elWithId
+    , elWithId2
     , elWithSize
     , elementToScreenshot
     , ellipsisText2
@@ -2961,6 +2962,13 @@ styleWithBorderColor color style =
 el2 : { pad : Padding, style : Style } -> (TargetSize -> Element id) -> TargetSize -> Element id
 el2 data child target =
     el data (child (insidePadding data.pad target)) |> fitTo target
+
+
+{-| `elWithId` whose child is given the target less the padding.
+-}
+elWithId2 : id -> { pad : Padding, style : Style } -> (TargetSize -> Element id) -> TargetSize -> Element id
+elWithId2 id data child target =
+    elWithId id data (child (insidePadding data.pad target)) |> fitTo target
 
 
 {-| `button` whose child is given the target less the padding.

@@ -65,7 +65,8 @@ type Comment
 
 
 type UiId
-    = AddressInput
+    = AppFrame
+    | AddressInput
     | GoButton
     | BlogsButton
     | PostsButton

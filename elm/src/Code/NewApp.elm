@@ -389,6 +389,7 @@ wiring names =
             """@fieldApp : Model -> AppWiring @Module.Model @Module.Types.UiId @Module.OutMsg
 @fieldApp _ =
     { app = UiId.@ModuleApp
+    , frame = UiId.@Module @Module.Types.AppFrame
     , ownId =
         \\uiId ->
             case uiId of
@@ -443,7 +444,9 @@ imports them and can't import a module that imports it.
 
 
 type UiId
-    = TextInput
+    = -- The whole window: it gets the focus when a click in it gives it to nothing else.
+      AppFrame
+    | TextInput
     | Button
 """
 
@@ -533,6 +536,9 @@ onClick _ id model =
         @Module.Types.Button ->
             ( { model | shown = model.typed }, NoOutMsg )
 
+        @Module.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the text box, if that has the focus.
 -}
@@ -557,6 +563,9 @@ onTextInput _ id text model =
             ( { model | typed = text }, NoOutMsg )
 
         @Module.Types.Button ->
+            ( model, NoOutMsg )
+
+        @Module.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -593,7 +602,7 @@ textInputStyle =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow
-        { title = "@title", size = windowSize }
+        { id = UiId.@Module @Module.Types.AppFrame, title = "@title", size = windowSize }
         (\\size ->
             Ui.column
                 8
