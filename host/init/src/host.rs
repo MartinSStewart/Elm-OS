@@ -597,7 +597,7 @@ impl Host {
                     tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
                 }
                 Effect::UdpListen { port } => udp::listen(port),
-                Effect::Microphone { on } => microphone::turn(on),
+                Effect::Microphone { on } => microphone::turn(on, crate::audio::clean),
                 Effect::SoundDriver { older } => crate::audio::change_driver(older),
                 Effect::ShowVideos { videos } => {
                     self.videos.show(&videos);
@@ -629,6 +629,7 @@ impl Host {
                 Effect::Audio { graph, sources } => crate::audio::graph(&elm::build(), graph, sources),
                 // Only the audio process sends it (audio.rs reads its own).
                 Effect::AudioSamples { .. } => log!("host", "the Elm program sent AudioSamples, which only the audio process sends"),
+                Effect::MicrophoneCleaned { .. } => log!("host", "the Elm program sent MicrophoneCleaned, which only the audio process sends"),
             }
         }
         if cursor_dirty {

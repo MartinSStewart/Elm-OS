@@ -387,6 +387,13 @@ pub enum Effect {
     /// Has a laptop's sound go through the older of the kernel's two drivers, which plays but
     /// has no built-in microphones, or through the newer again. Nothing on other computers.
     SoundDriver { older: bool },
+    /// From the audio process only: `ToElm::MicrophoneHeard`'s sound without what the speakers
+    /// played, one channel, 16-bit little-endian, 48000 a second. The host sends it to the
+    /// program as `ToElm::MicrophoneSound`.
+    MicrophoneCleaned {
+        #[serde(with = "serde_bytes")]
+        samples: Vec<u8>,
+    },
 }
 
 /// A video on the screen.
@@ -824,6 +831,27 @@ pub enum ToElm {
     /// The microphone that sound comes from, before the first of it and when it becomes
     /// another.
     MicrophoneUsed { name: String },
+    /// To the audio process only: 20 ms from the microphone, one channel, 16-bit little-endian,
+    /// the first sample heard at `start_ms` (as `AudioNeed`'s), and what the sound card was given
+    /// to play since the last of these. Answered with `Effect::MicrophoneCleaned`.
+    MicrophoneHeard {
+        sample_rate: u32,
+        start_ms: f64,
+        #[serde(with = "serde_bytes")]
+        samples: Vec<u8>,
+        played: Vec<PlayedSound>,
+    },
+}
+
+/// A piece the sound card was given (`ToElm::MicrophoneHeard`): left and right, 16-bit
+/// little-endian, the first heard at `start_ms`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayedSound {
+    pub sample_rate: u32,
+    pub start_ms: f64,
+    #[serde(with = "serde_bytes")]
+    pub samples: Vec<u8>,
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -1071,6 +1099,7 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::VideoData { .. } => "VideoData",
         Effect::Microphone { .. } => "Microphone",
         Effect::SoundDriver { .. } => "SoundDriver",
+        Effect::MicrophoneCleaned { .. } => "MicrophoneCleaned",
     }
 }
 
@@ -1159,9 +1188,10 @@ mod tests {
             Effect::VideoData { .. } => "videoData",
             Effect::Microphone { .. } => "microphone",
             Effect::SoundDriver { .. } => "soundDriver",
+            Effect::MicrophoneCleaned { .. } => "microphoneCleaned",
         }
     }
-    const EFFECT_TAGS: usize = 45;
+    const EFFECT_TAGS: usize = 46;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -1225,9 +1255,10 @@ mod tests {
             ToElm::MicrophoneSound { .. } => "microphoneSound",
             ToElm::MicrophoneFailed { .. } => "microphoneFailed",
             ToElm::MicrophoneUsed { .. } => "microphoneUsed",
+            ToElm::MicrophoneHeard { .. } => "microphoneHeard",
         }
     }
-    const TO_ELM_TAGS: usize = 60;
+    const TO_ELM_TAGS: usize = 61;
 
     #[test]
     fn reads_the_render_example() {
