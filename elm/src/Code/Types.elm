@@ -3,6 +3,8 @@ module Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Files, Gi
 import Bytes exposing (Bytes)
 import Code.Index
 import Code.Module
+import Code.StashId
+import Git.CommitHash
 import LargeData exposing (LargeData)
 import SeqDict exposing (SeqDict)
 
@@ -148,7 +150,7 @@ top of it, on `branch`. `commit` is "" when the code isn't a commit's (a build m
 computer from code with changes that weren't committed).
 -}
 type alias Head =
-    { commit : String
+    { commit : Git.CommitHash.CommitHash
     , branch : String
     , files : SeqDict String Code.Module.Module
     }
@@ -162,8 +164,8 @@ modules `saved` and the removed `removed`, with the commit's text of each in `ba
 applying the stash first fetches `base` from GitHub.
 -}
 type alias Stash =
-    { id : Int
-    , commit : String
+    { id : Code.StashId.StashId
+    , commit : Git.CommitHash.CommitHash
     , branch : String
     , saved : SeqDict String Code.Module.Module
     , removed : List String
@@ -177,7 +179,7 @@ type GitStatus
     = GitIdle
     | GitWorking GitWork
       -- The commit made and the branch it was pushed to.
-    | GitPushed String String
+    | GitPushed Git.CommitHash.CommitHash String
       -- The step that failed and what went wrong.
     | GitFailed String String
 
@@ -190,7 +192,7 @@ type alias GitWork =
     , step : GitStep
     , token : String
     , message : String
-    , base : String
+    , base : Git.CommitHash.CommitHash
     , branch : String
 
     -- The modules, by name, with their text, and those the commit removes.
@@ -211,9 +213,9 @@ type GitStep
     | MakingTree
     | MakingCommit
       -- Moving the branch on to the new commit.
-    | Pushing String
+    | Pushing Git.CommitHash.CommitHash
       -- Making a new branch for the commit, since the branch had moved on.
-    | MakingBranch String String
+    | MakingBranch Git.CommitHash.CommitHash String
 
 
 {-| The modules' text: the head's, and the changes to it, for views that are drawn lazily

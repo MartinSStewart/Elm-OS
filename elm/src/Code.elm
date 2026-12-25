@@ -110,6 +110,7 @@ import Code.Merge
 import Code.Module
 import Code.Move
 import Code.NewApp
+import Code.StashId
 import Code.Suggest
 import Code.Tree
 import Code.Types
@@ -132,6 +133,7 @@ import Drawing
 import Effect exposing (Effect)
 import Formatter
 import Generated.PackageInterfaces
+import Git.CommitHash
 import Git.Diff
 import Json.Encode
 import Keyboard
@@ -321,7 +323,7 @@ are taken from there.
 -}
 runningHead : SeqDict String Code.Module.Module -> Code.Types.Head
 runningHead before =
-    { commit = BuildInfo.commit
+    { commit = Git.CommitHash.fromString BuildInfo.commit
     , branch = BuildInfo.branch
     , files = Code.Module.fromTexts before runningCommitTexts
     }
@@ -1860,7 +1862,7 @@ syncChanges model uiState =
 
                 key : String
                 key =
-                    name ++ ":" ++ model.head.commit ++ ":" ++ String.fromInt (String.length baseline)
+                    name ++ ":" ++ Git.CommitHash.toString model.head.commit ++ ":" ++ String.fromInt (String.length baseline)
 
                 editor : CodeEditor.Model
                 editor =
@@ -2303,10 +2305,10 @@ conflictsLeft =
 from changes no commit has. Once those are committed here, it is that commit (the code is
 the same).
 -}
-runningCommit : Model -> Maybe String
+runningCommit : Model -> Maybe Git.CommitHash.CommitHash
 runningCommit model =
     if List.isEmpty BuildInfo.base then
-        Just BuildInfo.commit
+        Just (Git.CommitHash.fromString BuildInfo.commit)
 
     else if not (differsFromRunning model) && SeqDict.isEmpty (modulesToCommit model) && List.isEmpty model.removed then
         Just model.head.commit
@@ -2320,7 +2322,7 @@ everything the running program (a build made here) was made from. Once the deplo
 has it, CI has built what runs, and the host can follow the deployed builds again without
 dropping any change.
 -}
-awaitedCommit : Model -> Maybe String
+awaitedCommit : Model -> Maybe Git.CommitHash.CommitHash
 awaitedCommit model =
     case model.git.status of
         Code.Types.GitPushed commit _ ->
@@ -2391,7 +2393,7 @@ httpResponse n result uiState model =
 {-| A commit made here was pushed: it is the head now, like after `git commit`, and the
 changes it holds are no longer changes (those saved since it was started are).
 -}
-committed : Code.Types.GitWork -> String -> String -> Model -> Model
+committed : Code.Types.GitWork -> Git.CommitHash.CommitHash -> String -> Model -> Model
 committed work commit branch model =
     let
         files : SeqDict String Code.Module.Module
@@ -2537,7 +2539,7 @@ starts, that it is the one asked for here.
 -}
 treeId : Model -> String
 treeId model =
-    "tree-" ++ String.fromInt model.nextId ++ "-" ++ String.left 12 model.head.commit
+    "tree-" ++ String.fromInt model.nextId ++ "-" ++ String.left 12 (Git.CommitHash.toString model.head.commit)
 
 
 buildInfoModule : String -> Model -> String
@@ -2567,7 +2569,7 @@ buildInfoModule tree model =
          , ""
          , "commit : String"
          , "commit ="
-         , "    " ++ elmString model.head.commit
+         , "    " ++ elmString (Git.CommitHash.toString model.head.commit)
          , ""
          , ""
          , "branch : String"
@@ -2663,7 +2665,7 @@ testFact model =
                         "working"
 
                     Code.Types.GitPushed commit branch ->
-                        "pushed " ++ commit ++ " " ++ branch
+                        "pushed " ++ Git.CommitHash.toString commit ++ " " ++ branch
 
                     Code.Types.GitFailed step why ->
                         "failed " ++ step ++ ": " ++ why
@@ -2765,7 +2767,7 @@ programStarted build uiState model =
                 stashChanges
                     ("Elm OS started other code ("
                         ++ (if build == "" then
-                                "the one installed, " ++ shortCommit BuildInfo.commit
+                                "the one installed, " ++ shortCommit (Git.CommitHash.fromString BuildInfo.commit)
 
                             else
                                 build
@@ -2954,7 +2956,7 @@ stashChanges reason uiState model =
 
         stash : Code.Types.Stash
         stash =
-            { id = withBox.nextId
+            { id = Code.StashId.fromInt withBox.nextId
             , commit = withBox.head.commit
             , branch = withBox.head.branch
             , saved = saved
@@ -3013,7 +3015,7 @@ made on, and the modules are that commit's exactly, the open one too. Build and 
 it; with other Model types than the running build's, the build first asks for a migration
 from them, as for any edit (Effect.Build).
 -}
-checkoutCommit : String -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+checkoutCommit : Git.CommitHash.CommitHash -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
 checkoutCommit sha files uiState model =
     let
         byName : SeqDict String String
@@ -3025,7 +3027,7 @@ checkoutCommit sha files uiState model =
                 |> SeqDict.fromList
 
         ( stashed, stashedUiState ) =
-            stashChanges ("Before going to " ++ String.left 7 sha) uiState model
+            stashChanges ("Before going to " ++ String.left 7 (Git.CommitHash.toString sha)) uiState model
     in
     reloadOpen
         ( { stashed
@@ -3035,7 +3037,7 @@ checkoutCommit sha files uiState model =
                 Just
                     (Code.Types.BuildFailed goingToCommit
                         ("The Code app is at commit "
-                            ++ String.left 7 sha
+                            ++ String.left 7 (Git.CommitHash.toString sha)
                             ++ " now, exactly as it was committed."
                             ++ (if List.length stashed.stashes > List.length model.stashes then
                                     " Your changes are in a stash on "
@@ -3053,20 +3055,20 @@ checkoutCommit sha files uiState model =
         )
 
 
-shortCommit : String -> String
+shortCommit : Git.CommitHash.CommitHash -> String
 shortCommit commit =
-    if commit == "" then
+    if commit == Git.CommitHash.none then
         "code that wasn't committed"
 
     else
-        String.left 7 commit
+        String.left 7 (Git.CommitHash.toString commit)
 
 
 {-| Applies the stash with this id to the modules, like `git stash pop`: what it changed is
 merged with what changed since (Code.Merge). Where both changed the same lines, both are
 written between conflict markers, to choose from; then the stash is kept, else it goes.
 -}
-applyStash : Int -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+applyStash : Code.StashId.StashId -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
 applyStash id uiState model =
     case List.filter (\stash -> stash.id == id) model.stashes of
         stash :: _ ->
@@ -3146,11 +3148,11 @@ applyStash id uiState model =
 {-| The commit whose text a stash from before stashes needs before it applies (its
 `base`), if the stash with this id is one.
 -}
-stashBaseCommit : Int -> Model -> Maybe String
+stashBaseCommit : Code.StashId.StashId -> Model -> Maybe Git.CommitHash.CommitHash
 stashBaseCommit id model =
     case List.filter (\stash -> stash.id == id) model.stashes of
         stash :: _ ->
-            if stash.baseKnown || stash.commit == "" then
+            if stash.baseKnown || stash.commit == Git.CommitHash.none then
                 Nothing
 
             else
@@ -3163,7 +3165,7 @@ stashBaseCommit id model =
 {-| Applies the stash with this id, with the text of its commit's modules (`files`, by
 path under elm/src, as the Git app fetched them) as its base.
 -}
-applyStashOn : Int -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+applyStashOn : Code.StashId.StashId -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
 applyStashOn id files uiState model =
     let
         withBase : Code.Types.Stash -> Code.Types.Stash
@@ -3190,7 +3192,7 @@ applyStashOn id files uiState model =
 
 {-| Deletes the stash with this id.
 -}
-dropStash : Int -> Model -> Model
+dropStash : Code.StashId.StashId -> Model -> Model
 dropStash id model =
     { model | stashes = List.filter (\stash -> stash.id /= id) model.stashes }
 
@@ -6253,25 +6255,24 @@ commitView width model =
                 }
 
         where_ =
-            case ( model.head.commit, model.head.branch ) of
-                ( "", _ ) ->
-                    line Color.errorColor noCommitToStartFrom
+            if model.head.commit == Git.CommitHash.none then
+                line Color.errorColor noCommitToStartFrom
 
-                ( base, branch ) ->
-                    line Color.dimTextColor
-                        ("On top of commit "
-                            ++ String.left 12 base
-                            ++ (if branch == "" then
-                                    ", on a new branch."
+            else
+                line Color.dimTextColor
+                    ("On top of commit "
+                        ++ String.left 12 (Git.CommitHash.toString model.head.commit)
+                        ++ (if model.head.branch == "" then
+                                ", on a new branch."
 
-                                else
-                                    ", pushed to "
-                                        ++ branch
-                                        ++ " (or to a new branch, if "
-                                        ++ branch
-                                        ++ " has moved on since)."
-                               )
-                        )
+                            else
+                                ", pushed to "
+                                    ++ model.head.branch
+                                    ++ " (or to a new branch, if "
+                                    ++ model.head.branch
+                                    ++ " has moved on since)."
+                           )
+                    )
 
         status =
             case model.git.status of
@@ -6282,7 +6283,7 @@ commitView width model =
                     [ line Color.textColor "Committing and pushing..." ]
 
                 Code.Types.GitPushed commit branch ->
-                    [ line Color.successColor ("Pushed commit " ++ String.left 12 commit ++ " to " ++ branch ++ ".") ]
+                    [ line Color.successColor ("Pushed commit " ++ String.left 12 (Git.CommitHash.toString commit) ++ " to " ++ branch ++ ".") ]
 
                 Code.Types.GitFailed step why ->
                     [ line Color.errorColor (step ++ " failed. " ++ why) ]

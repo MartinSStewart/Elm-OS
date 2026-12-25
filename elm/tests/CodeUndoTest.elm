@@ -6,6 +6,7 @@ import Code.Module
 import Code.Types
 import CodeEditor
 import Expect
+import Git.CommitHash
 import Keyboard
 import SeqDict
 import Test exposing (Test)
@@ -170,7 +171,7 @@ start =
         init =
             Code.init
     in
-    open "A" { code = { init | head = { commit = "", branch = "main", files = Code.Module.fromTexts SeqDict.empty (SeqDict.fromList original) } }, ui = Ui.init }
+    open "A" { code = { init | head = { commit = Git.CommitHash.none, branch = "main", files = Code.Module.fromTexts SeqDict.empty (SeqDict.fromList original) } }, ui = Ui.init }
 
 
 {-| Every module's text, the open one's as its text box has it.

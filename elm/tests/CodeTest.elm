@@ -2,6 +2,7 @@ module CodeTest exposing (annotating, checkingOut, committingPictures, history, 
 
 import Code
 import Code.Module
+import Code.StashId
 import Code.Types
 import CodeEditor
 import CodeEditor.Declarations
@@ -9,6 +10,7 @@ import Coord exposing (Coord)
 import Drawing
 import Effect exposing (Effect)
 import Expect
+import Git.CommitHash
 import Keyboard
 import Quantity
 import Replay
@@ -160,14 +162,14 @@ running =
 
                     after =
                         Code.committed work
-                            "ccc"
+                            (Git.CommitHash.fromString "ccc")
                             "dev"
                             { model | saved = modulesOf [ ( "Color", "changed" ), ( "Main", "changed since" ) ], removed = [ "Ui" ] }
                 in
                 ( ( after.head.commit, SeqDict.get "Color" after.head.files |> Maybe.map Code.Module.text, SeqDict.member "Ui" after.head.files )
                 , ( SeqDict.keys after.saved, after.removed )
                 )
-                    |> Expect.equal ( ( "ccc", Just "changed", False ), ( [ "Main" ], [] ) )
+                    |> Expect.equal ( ( Git.CommitHash.fromString "ccc", Just "changed", False ), ( [ "Main" ], [] ) )
             )
         , Test.test "the host's copies of the types a migration is between replace the ones there were"
             (\_ ->
@@ -240,14 +242,14 @@ stashing =
             builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
 
         onColor text =
-            { model | stashes = [ { id = 7, commit = model.head.commit, branch = "", saved = modulesOf [ ( "Color", text ) ], removed = [], base = modulesOf [ ( "Color", builtColor ) ], baseKnown = True, reason = "test" } ] }
+            { model | stashes = [ { id = Code.StashId.fromInt 7, commit = model.head.commit, branch = "", saved = modulesOf [ ( "Color", text ) ], removed = [], base = modulesOf [ ( "Color", builtColor ) ], baseKnown = True, reason = "test" } ] }
 
         firstLine =
             String.lines builtColor |> List.head |> Maybe.withDefault ""
 
         -- The stash as a migration makes it from changes from before stashes: on commit ccc, base not known.
         fromBefore m =
-            { m | stashes = List.map (\stash -> { stash | commit = "ccc", base = SeqDict.empty, baseKnown = False }) m.stashes }
+            { m | stashes = List.map (\stash -> { stash | commit = Git.CommitHash.fromString "ccc", base = SeqDict.empty, baseKnown = False }) m.stashes }
 
         -- Color at commit ccc: without its sixth line, which came since.
         olderColor =
@@ -257,7 +259,7 @@ stashing =
             onColor (String.replace firstLine (firstLine ++ " -- stashed") builtColor)
 
         clashing =
-            Code.applyStash 7 Ui.init (Code.save (String.replace firstLine (firstLine ++ " -- here") builtColor) { stashedOnColor | module_ = Just "Color" })
+            Code.applyStash (Code.StashId.fromInt 7) Ui.init (Code.save (String.replace firstLine (firstLine ++ " -- here") builtColor) { stashedOnColor | module_ = Just "Color" })
                 |> Tuple.first
     in
     Test.describe "Stashes"
@@ -282,7 +284,7 @@ stashing =
             )
         , Test.test "other code starting forgets what was said about the last commit"
             (\_ ->
-                Code.programStarted "new" Ui.init { model | git = { status = Code.Types.GitPushed "abc" "side", requests = 3 } }
+                Code.programStarted "new" Ui.init { model | git = { status = Code.Types.GitPushed (Git.CommitHash.fromString "abc") "side", requests = 3 } }
                     |> Tuple.first
                     |> .git
                     |> Expect.equal { status = Code.Types.GitIdle, requests = 3 }
@@ -321,7 +323,7 @@ stashing =
             (\_ -> Code.programStarted "new" Ui.init model |> Tuple.first |> .stashes |> Expect.equal [])
         , Test.test "a stash that doesn't clash applies and goes"
             (\_ ->
-                Code.applyStash 7 Ui.init (onColor added)
+                Code.applyStash (Code.StashId.fromInt 7) Ui.init (onColor added)
                     |> Tuple.first
                     |> (\after -> ( Code.moduleText "Color" after, after.stashes ))
                     |> Expect.equal ( Just added, [] )
@@ -354,18 +356,18 @@ stashing =
             )
         , Test.test "a stash from before stashes asks for its commit's text first"
             (\_ ->
-                Code.stashBaseCommit 7 (fromBefore (onColor added)) |> Expect.equal (Just "ccc")
+                Code.stashBaseCommit (Code.StashId.fromInt 7) (fromBefore (onColor added)) |> Expect.equal (Just (Git.CommitHash.fromString "ccc"))
             )
         , Test.test "and then merges only what it changed"
             (\_ ->
                 -- What changed since its commit (the sixth line) stays, and so does the stash's change.
-                Code.applyStashOn 7 (SeqDict.fromList [ ( "Color.elm", olderColor ) ]) Ui.init (fromBefore { model | stashes = (onColor (olderColor ++ "\n\nadded : Int\nadded =\n    1\n")).stashes })
+                Code.applyStashOn (Code.StashId.fromInt 7) (SeqDict.fromList [ ( "Color.elm", olderColor ) ]) Ui.init (fromBefore { model | stashes = (onColor (olderColor ++ "\n\nadded : Int\nadded =\n    1\n")).stashes })
                     |> Tuple.first
                     |> (\after -> ( Code.moduleText "Color" after, after.stashes ))
                     |> Expect.equal ( Just added, [] )
             )
         , Test.test "Delete stash"
-            (\_ -> (Code.dropStash 7 (onColor added)).stashes |> Expect.equal [])
+            (\_ -> (Code.dropStash (Code.StashId.fromInt 7) (onColor added)).stashes |> Expect.equal [])
         ]
 
 
@@ -1017,7 +1019,7 @@ checkingOut =
 
         ( checkedOut, uiState ) =
             Code.checkoutCommit
-                (String.repeat 40 "a")
+                (Git.CommitHash.fromString (String.repeat 40 "a"))
                 (SourceCode.sourceCode
                     |> SeqDict.toList
                     |> List.map (\( name, text ) -> ( String.replace "." "/" name ++ ".elm", text ))
@@ -1053,7 +1055,7 @@ checkingOut =
         , Test.test "the changes go in a stash, and the modules are the commit's"
             (\_ ->
                 ( List.map (\stash -> SeqDict.keys stash.saved) checkedOut.stashes, SeqDict.keys checkedOut.saved, checkedOut.head.commit )
-                    |> Expect.equal ( [ [ "Ui" ] ], [], String.repeat 40 "a" )
+                    |> Expect.equal ( [ [ "Ui" ] ], [], Git.CommitHash.fromString (String.repeat 40 "a") )
             )
         , Test.test "the box shows the commit's text"
             (\_ -> CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) |> Expect.equal changed)

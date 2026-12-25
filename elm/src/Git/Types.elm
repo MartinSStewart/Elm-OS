@@ -4,7 +4,9 @@ module Git.Types exposing (Checkout, Commit, Context, Detail(..), FileChange, He
 imports them and can't import a module that imports it.
 -}
 
+import Code.StashId
 import Code.Types
+import Git.CommitHash
 import SeqDict exposing (SeqDict)
 import Time
 
@@ -12,8 +14,8 @@ import Time
 {-| A commit of Elm OS's repository, as GitHub lists it.
 -}
 type alias Commit =
-    { sha : String
-    , parents : List String
+    { sha : Git.CommitHash.CommitHash
+    , parents : List Git.CommitHash.CommitHash
     , -- The first line of the message.
       subject : String
     , -- The rest of the message.
@@ -40,13 +42,13 @@ type UiId
     | PullButton
     | ListViewport
       -- A row of the graph, by its commit's hash (or "uncommitted"): click it to see what it changed.
-    | RowButton String
+    | RowButton Git.CommitHash.CommitHash
       -- Fetches the selected commit's Elm sources for the Code app to build: going back
       -- (or on) to that commit, with a migration made here if its Model's types differ.
-    | CheckoutButton String
+    | CheckoutButton Git.CommitHash.CommitHash
       -- Applies a stash of the Code app's to its modules (Code.applyStash), or deletes it, by its id.
-    | ApplyStashButton Int
-    | DropStashButton Int
+    | ApplyStashButton Code.StashId.StashId
+    | DropStashButton Code.StashId.StashId
     | DetailViewport
       -- Asks for the commits before the oldest ones shown.
     | OlderButton
@@ -65,20 +67,20 @@ type alias Model =
 
     -- Every commit seen so far, by hash. A commit never changes, so these are kept
     -- when a refresh fails or finds fewer.
-    , commits : SeqDict String Commit
+    , commits : SeqDict Git.CommitHash.CommitHash Commit
 
     -- What went wrong with the last refresh, if something did.
     , error : Maybe String
 
     -- The commit clicked (or "uncommitted"), whose changes show under the graph.
-    , selected : Maybe String
+    , selected : Maybe Git.CommitHash.CommitHash
 
     -- What each commit changed, as far as asked for.
-    , details : SeqDict String Detail
+    , details : SeqDict Git.CommitHash.CommitHash Detail
 
     -- The uncommitted changes are the saved modules against these texts of them in the
     -- commit `baseCommit` (Nothing: the commit has no such module), fetched from GitHub.
-    , baseCommit : String
+    , baseCommit : Git.CommitHash.CommitHash
     , bases : SeqDict String (Maybe String)
     , baseGeneration : Int
     , baseWaiting : List ( Int, String )
@@ -97,7 +99,7 @@ first, then each file. `todo` are still to be asked for, `waiting` asked for (by
 place in the list), and `files` have come, by path under elm/src.
 -}
 type alias Checkout =
-    { sha : String
+    { sha : Git.CommitHash.CommitHash
     , generation : Int
     , todo : List ( Int, String )
     , waiting : List ( Int, String )
@@ -105,7 +107,7 @@ type alias Checkout =
     , error : Maybe String
 
     -- The stash (by id) whose commit's text this is for, or Nothing to go to the commit.
-    , forStash : Maybe Int
+    , forStash : Maybe Code.StashId.StashId
     }
 
 
@@ -116,7 +118,7 @@ type Detail
 
 
 type alias Head =
-    { name : String, sha : String }
+    { name : String, sha : Git.CommitHash.CommitHash }
 
 
 init : Model
@@ -128,7 +130,7 @@ init =
     , error = Nothing
     , selected = Nothing
     , details = SeqDict.empty
-    , baseCommit = ""
+    , baseCommit = Git.CommitHash.none
     , bases = SeqDict.empty
     , baseGeneration = 0
     , baseWaiting = []
@@ -144,8 +146,8 @@ no commit has), the commit the Code app's next commit goes on top of
 stashes, and the time.
 -}
 type alias Context =
-    { running : String
-    , base : String
+    { running : Git.CommitHash.CommitHash
+    , base : Git.CommitHash.CommitHash
     , uncommitted : List ( String, String )
     , stashes : List Code.Types.Stash
     , now : Maybe Time.Posix

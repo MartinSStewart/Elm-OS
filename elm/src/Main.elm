@@ -67,6 +67,7 @@ import GameBoy
 import GameBoy.Types
 import Generated.ModelTree
 import Git
+import Git.CommitHash
 import Git.Types
 import HackerNews
 import HackerNews.Types
@@ -4641,7 +4642,7 @@ type HttpRequestId
     | CodeDeployedCheck
       -- What a commit changed (Git.detailRequestId), and the texts of the changed modules
       -- in the commit the uncommitted changes are on top of.
-    | GitDetailRequest String
+    | GitDetailRequest Git.CommitHash.CommitHash
     | GitBaseRequest Int Int
     | GitTreeRequest Int
     | GitFileRequest Int Int
@@ -4808,7 +4809,7 @@ stringToHttpRequestId string =
             Just (ChessRequest tag)
 
         [ "gitdetail", sha ] ->
-            Just (GitDetailRequest sha)
+            Just (GitDetailRequest (Git.CommitHash.fromString sha))
 
         [ "gitbase", generation, i ] ->
             Maybe.map2 GitBaseRequest (String.toInt generation) (String.toInt i)

@@ -5729,7 +5729,7 @@ args_Code_Types_GitStatus put value i =
         Code.Types.GitPushed a0 a1 ->
             case i of
                 0 ->
-                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.GitPushed new a1))) a0
+                    ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.GitPushed new a1))) a0
 
                 _ ->
                     ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.GitPushed a0 new))) a1
@@ -5788,12 +5788,12 @@ args_Code_Types_GitStep put value i =
             ModelTree.noChild i
 
         Code.Types.Pushing a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.Pushing new))) a0
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.Pushing new))) a0
 
         Code.Types.MakingBranch a0 a1 ->
             case i of
                 0 ->
-                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.MakingBranch new a1))) a0
+                    ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.MakingBranch new a1))) a0
 
                 _ ->
                     ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.MakingBranch a0 new))) a1
@@ -5837,7 +5837,7 @@ field_Code_Types_GitWork put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | message = x })) value.message
 
         4 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
 
         5 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
@@ -5862,7 +5862,7 @@ tree_Code_Types_Head put value =
 field_Code_Types_Head put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
@@ -5894,10 +5894,10 @@ tree_Code_Types_Stash put value =
 field_Code_Types_Stash put value i =
     case i of
         0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Code.StashId.StashId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
 
         2 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
@@ -8472,7 +8472,7 @@ tree_Git_Types_Checkout put value =
 field_Git_Types_Checkout put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
 
         1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | generation = x })) value.generation
@@ -8490,7 +8490,7 @@ field_Git_Types_Checkout put value i =
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
 
         _ ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | forStash = x })) value.forStash
+            ModelTree.maybe (ModelTree.opaqueTree "Code.StashId.StashId") (ModelTree.Put (\x -> ModelTree.apply put { value | forStash = x })) value.forStash
 
 
 tree_Git_Types_Commit put value =
@@ -8500,10 +8500,10 @@ tree_Git_Types_Commit put value =
 field_Git_Types_Commit put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
 
         1 ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | parents = x })) value.parents
+            ModelTree.list (ModelTree.opaqueTree "Git.CommitHash.CommitHash") (ModelTree.Put (\x -> ModelTree.apply put { value | parents = x })) value.parents
 
         2 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | subject = x })) value.subject
@@ -8577,7 +8577,7 @@ field_Git_Types_Head put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
         _ ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
 
 
 tree_Git_Types_Model put value =
@@ -8596,19 +8596,19 @@ field_Git_Types_Model put value i =
             ModelTree.list tree_Git_Types_Head (ModelTree.Put (\x -> ModelTree.apply put { value | heads = x })) value.heads
 
         3 ->
-            ModelTree.seqDict ModelTree.string tree_Git_Types_Commit (ModelTree.Put (\x -> ModelTree.apply put { value | commits = x })) value.commits
+            ModelTree.seqDict (ModelTree.opaqueTree "Git.CommitHash.CommitHash") tree_Git_Types_Commit (ModelTree.Put (\x -> ModelTree.apply put { value | commits = x })) value.commits
 
         4 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
 
         5 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
+            ModelTree.maybe (ModelTree.opaqueTree "Git.CommitHash.CommitHash") (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
 
         6 ->
-            ModelTree.seqDict ModelTree.string tree_Git_Types_Detail (ModelTree.Put (\x -> ModelTree.apply put { value | details = x })) value.details
+            ModelTree.seqDict (ModelTree.opaqueTree "Git.CommitHash.CommitHash") tree_Git_Types_Detail (ModelTree.Put (\x -> ModelTree.apply put { value | details = x })) value.details
 
         7 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | baseCommit = x })) value.baseCommit
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\x -> ModelTree.apply put { value | baseCommit = x })) value.baseCommit
 
         8 ->
             ModelTree.seqDict ModelTree.string (ModelTree.maybe ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | bases = x })) value.bases
@@ -8668,16 +8668,16 @@ args_Git_Types_UiId put value i =
             ModelTree.noChild i
 
         Git.Types.RowButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Git.Types.RowButton new))) a0
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\new -> ModelTree.apply put (Git.Types.RowButton new))) a0
 
         Git.Types.CheckoutButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Git.Types.CheckoutButton new))) a0
+            ModelTree.opaqueTree "Git.CommitHash.CommitHash" (ModelTree.Put (\new -> ModelTree.apply put (Git.Types.CheckoutButton new))) a0
 
         Git.Types.ApplyStashButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Git.Types.ApplyStashButton new))) a0
+            ModelTree.opaqueTree "Code.StashId.StashId" (ModelTree.Put (\new -> ModelTree.apply put (Git.Types.ApplyStashButton new))) a0
 
         Git.Types.DropStashButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Git.Types.DropStashButton new))) a0
+            ModelTree.opaqueTree "Code.StashId.StashId" (ModelTree.Put (\new -> ModelTree.apply put (Git.Types.DropStashButton new))) a0
 
         Git.Types.DetailViewport ->
             ModelTree.noChild i

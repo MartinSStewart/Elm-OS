@@ -13,6 +13,7 @@ waiting for that parent, which the line then joins.
 -}
 
 import Dict exposing (Dict)
+import Git.CommitHash
 import Git.Types
 
 
@@ -59,7 +60,7 @@ order commits =
     let
         byId : Dict String Git.Types.Commit
         byId =
-            Dict.fromList (List.map (\commit -> ( commit.sha, commit )) commits)
+            Dict.fromList (List.map (\commit -> ( Git.CommitHash.toString commit.sha, commit )) commits)
 
         -- How many commits (of those here) have it as a parent, and so must come first.
         childCounts : Dict String Int
@@ -75,12 +76,12 @@ order commits =
                                 counts2
                         )
                         counts
-                        commit.parents
+                        (List.map Git.CommitHash.toString commit.parents)
                 )
                 (Dict.map (\_ _ -> 0) byId)
                 byId
     in
-    topological (Dict.size byId) byId childCounts (Dict.values byId |> List.filter (\commit -> Dict.get commit.sha childCounts == Just 0)) []
+    topological (Dict.size byId) byId childCounts (Dict.values byId |> List.filter (\commit -> Dict.get (Git.CommitHash.toString commit.sha) childCounts == Just 0)) []
 
 
 topological : Int -> Dict String Git.Types.Commit -> Dict String Int -> List Git.Types.Commit -> List Git.Types.Commit -> List Git.Types.Commit
@@ -113,12 +114,12 @@ topological stepsLeft byId counts ready done =
                                         ( counts3, ready2 )
                             )
                             ( counts, [] )
-                            next.parents
+                            (List.map Git.CommitHash.toString next.parents)
                 in
                 topological (stepsLeft - 1) byId counts2 (others ++ newlyReady) (next :: done)
 
 
-assign : List (Maybe String) -> List Git.Types.Commit -> List Row
+assign : List (Maybe Git.CommitHash.CommitHash) -> List Git.Types.Commit -> List Row
 assign lanes commits =
     case commits of
         [] ->
@@ -139,7 +140,7 @@ assign lanes commits =
                         [] ->
                             firstFree lanes
 
-                released : List (Maybe String)
+                released : List (Maybe Git.CommitHash.CommitHash)
                 released =
                     padTo lane lanes
                         |> List.indexedMap
@@ -195,7 +196,7 @@ indexesWhere isWanted items =
 
 {-| The first lane that waits for nothing, which may be one past the last.
 -}
-firstFree : List (Maybe String) -> Int
+firstFree : List (Maybe Git.CommitHash.CommitHash) -> Int
 firstFree lanes =
     case indexesWhere (\wanted -> wanted == Nothing) lanes of
         first :: _ ->
@@ -207,12 +208,12 @@ firstFree lanes =
 
 {-| `lanes` with at least a lane `n`.
 -}
-padTo : Int -> List (Maybe String) -> List (Maybe String)
+padTo : Int -> List (Maybe Git.CommitHash.CommitHash) -> List (Maybe Git.CommitHash.CommitHash)
 padTo n lanes =
     lanes ++ List.repeat (n + 1 - List.length lanes) Nothing
 
 
-setLane : Int -> Maybe String -> List (Maybe String) -> List (Maybe String)
+setLane : Int -> Maybe Git.CommitHash.CommitHash -> List (Maybe Git.CommitHash.CommitHash) -> List (Maybe Git.CommitHash.CommitHash)
 setLane n value lanes =
     padTo n lanes
         |> List.indexedMap
@@ -225,7 +226,7 @@ setLane n value lanes =
             )
 
 
-trimEnd : List (Maybe String) -> List (Maybe String)
+trimEnd : List (Maybe Git.CommitHash.CommitHash) -> List (Maybe Git.CommitHash.CommitHash)
 trimEnd lanes =
     case List.reverse lanes of
         Nothing :: rest ->
