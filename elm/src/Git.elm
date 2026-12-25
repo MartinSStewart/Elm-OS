@@ -1038,30 +1038,41 @@ relativeTime now then_ =
 -- WHAT THE COMMITS SAY
 
 
-{-| The hashes of a commit and everything before it, among the commits known.
+{-| The hashes of a commit and everything before it, among the commits known. A history that takes more
+than `maxSteps` to walk is cut short: its oldest commits are left out.
 -}
 ancestors : SeqDict String Git.Types.Commit -> String -> Set String
 ancestors commits start =
-    collect commits [ start ] Set.empty
+    collect maxSteps commits [ start ] Set.empty
 
 
-collect : SeqDict String Git.Types.Commit -> List String -> Set String -> Set String
-collect commits todo seen =
+{-| A step looks at one parent of a commit.
+-}
+maxSteps : Int
+maxSteps =
+    100000
+
+
+collect : Int -> SeqDict String Git.Types.Commit -> List String -> Set String -> Set String
+collect stepsLeft commits todo seen =
     case todo of
         [] ->
             seen
 
         sha :: rest ->
-            if Set.member sha seen then
-                collect commits rest seen
+            if stepsLeft <= 0 then
+                seen
+
+            else if Set.member sha seen then
+                collect (stepsLeft - 1) commits rest seen
 
             else
                 case SeqDict.get sha commits of
                     Just commit ->
-                        collect commits (commit.parents ++ rest) (Set.insert sha seen)
+                        collect (stepsLeft - 1) commits (commit.parents ++ rest) (Set.insert sha seen)
 
                     Nothing ->
-                        collect commits rest seen
+                        collect (stepsLeft - 1) commits rest seen
 
 
 {-| Whether what is known can't rule out that `sha`, which wasn't found among `found` (the

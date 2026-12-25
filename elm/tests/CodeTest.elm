@@ -1,16 +1,17 @@
-module CodeTest exposing (annotating, checkingOut, committingPictures, history, localNavigation, moduleSearch, navigation, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
+module CodeTest exposing (annotating, checkingOut, committingPictures, history, localNavigation, moduleSearch, navigation, recentCalls, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
 
 import Code
 import Code.Module
 import Code.Types
 import CodeEditor
 import CodeEditor.Declarations
-import Coord
+import Coord exposing (Coord)
 import Drawing
 import Effect exposing (Effect)
 import Expect
 import Keyboard
 import Quantity
+import Replay
 import SeqDict exposing (SeqDict)
 import SourceCode
 import Test exposing (Test)
@@ -19,6 +20,7 @@ import TypeCheck
 import TypeCheckWorker
 import Ui
 import UiId exposing (UiId)
+import Units
 
 
 {-| The Code app fills its window whatever it shows: the code, the list of modules or a
@@ -40,7 +42,7 @@ suite =
             sizeIn window m
 
         sizeIn size m =
-            Ui.size (Code.view Ui.noLazyCache size (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
+            Ui.size (Code.view Ui.noLazyCache (Replay.tabs Replay.init) size (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
 
         failed =
             Just (Code.Types.BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
@@ -267,6 +269,24 @@ stashing =
             (\_ -> boxText installedUi |> Expect.equal builtMain)
         , Test.test "a restart of the same program changes nothing"
             (\_ -> Code.programStarted "old" (box oldMain) changed |> Tuple.first |> Expect.equal changed)
+        , Test.test "an installed program (no build name) is other code, and then itself"
+            (\_ ->
+                let
+                    started =
+                        Code.programStarted "" (box oldMain) { changed | program = "" } |> Tuple.first
+                in
+                ( List.length started.stashes
+                , Code.programStarted "" (box oldMain) started |> Tuple.first |> Expect.equal started
+                )
+                    |> (\( stashes, restarted ) -> Expect.all [ \_ -> Expect.equal 1 stashes, \_ -> restarted ] ())
+            )
+        , Test.test "other code starting forgets what was said about the last commit"
+            (\_ ->
+                Code.programStarted "new" Ui.init { model | git = { status = Code.Types.GitPushed "abc" "side", requests = 3 } }
+                    |> Tuple.first
+                    |> .git
+                    |> Expect.equal { status = Code.Types.GitIdle, requests = 3 }
+            )
         , Test.test "a picture no commit has isn't stashed, and has its function on the new code too"
             (\_ ->
                 let
@@ -801,6 +821,64 @@ annotating =
         ]
 
 
+{-| Alt+Enter's "Find its recent calls", which Main has to do, and "Edit this function" for a call that was found.
+-}
+recentCalls : Test
+recentCalls =
+    let
+        window : Coord Units.UiPixels
+        window =
+            Coord.xy 832 1035
+
+        textThatRan : String
+        textThatRan =
+            Code.moduleText "Calculator" Code.init |> Maybe.withDefault ""
+
+        lineOf : String -> String -> Int
+        lineOf start text =
+            String.lines text
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( _, line ) -> String.startsWith start line)
+                |> List.head
+                |> Maybe.map (\( index, _ ) -> index + 1)
+                |> Maybe.withDefault 0
+
+        -- With a function added above the others.
+        changed : String
+        changed =
+            String.replace "onClick : " "added : Int -> Int\nadded a =\n    a\n\n\nonClick : " textThatRan
+
+        ( edited, editedUi ) =
+            let
+                code : Code.Model
+                code =
+                    Code.init
+            in
+            Code.editRunning window { module_ = "Calculator", line = lineOf "onClick _" textThatRan } Ui.init { code | saved = modulesOf [ ( "Calculator", changed ) ] }
+    in
+    Test.describe "Recent calls"
+        [ Test.test "opens your version of the function"
+            (\_ ->
+                ( edited.module_
+                , CodeEditor.cursorLineAndColumn (Ui.getCodeEditor (UiId.Code Code.Types.Input) editedUi) |> Tuple.first
+                )
+                    |> Expect.equal ( Just "Calculator", lineOf "onClick : " changed - 1 )
+            )
+        , Test.test "knows that it was changed"
+            (\_ -> List.map (Code.versionHere editedUi edited) [ "Calculator", "Color", "List" ] |> Expect.equal [ Code.ChangedVersion, Code.SameVersion, Code.NoVersion ])
+        , Test.test "are asked for from the Alt+Enter menu"
+            (\_ ->
+                let
+                    event =
+                        TestEvent.sized window
+                in
+                Code.onClick [] TypeCheck.emptyCache { event | uiState = editedUi.uiState, focus = Just Code.Types.Input } (Code.Types.ActionButton 2) (Code.openActions editedUi edited)
+                    |> Tuple.second
+                    |> Expect.equal (Code.FindCalls "Calculator.onClick")
+            )
+        ]
+
+
 {-| Alt+Enter in the migration made here: writing the function for a type (WireGen.Generate.migrationOf).
 -}
 writeMigration : Test
@@ -962,7 +1040,17 @@ checkingOut =
                 effects
     in
     Test.describe "Going to a commit"
-        [ Test.test "the changes go in a stash, and the modules are the commit's"
+        [ Test.test "no build is said to have failed once its note is closed"
+            (\_ ->
+                let
+                    view : Code.Model -> Ui.Element UiId
+                    view model =
+                        Code.view Ui.noLazyCache (Replay.tabs Replay.init) (Coord.xy 1920 1035) (CodeEditor.withText "") "" "" "" Nothing False TypeCheck.emptyCache model
+                in
+                view { checkedOut | showErrors = False }
+                    |> Expect.equal (view { checkedOut | showErrors = False, build = Nothing })
+            )
+        , Test.test "the changes go in a stash, and the modules are the commit's"
             (\_ ->
                 ( List.map (\stash -> SeqDict.keys stash.saved) checkedOut.stashes, SeqDict.keys checkedOut.saved, checkedOut.head.commit )
                     |> Expect.equal ( [ [ "Ui" ] ], [], String.repeat 40 "a" )
@@ -1020,6 +1108,9 @@ clickCode id uiState model =
             ( clicked, changedUiState, effects )
 
         Code.KeyUsed ->
+            ( clicked, uiState, [] )
+
+        Code.FindCalls _ ->
             ( clicked, uiState, [] )
 
         Code.NoOutMsg ->

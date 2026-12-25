@@ -46,7 +46,8 @@ effects =
     , Effect.WifiDisconnect
     , Effect.Power Effect.PowerOff
     , Effect.Power Effect.Restart
-    , Effect.Power Effect.Sleep
+    , Effect.Power (Effect.Sleep { wakeAt = Nothing })
+    , Effect.Power (Effect.Sleep { wakeAt = Just (Time.millisToPosix 1796342400000) })
     , Effect.Http
         { id = "weather"
         , method = "GET"

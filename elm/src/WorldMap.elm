@@ -838,9 +838,11 @@ dropOldTiles visible tiles =
 -- VIEW
 
 
+{-| Only room for the window's border: what is in it goes to the screen's edge.
+-}
 windowPadding : Int
 windowPadding =
-    4
+    1
 
 
 gap : Int

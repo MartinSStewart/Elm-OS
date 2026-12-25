@@ -80,38 +80,42 @@ order commits =
                 (Dict.map (\_ _ -> 0) byId)
                 byId
     in
-    topological byId childCounts (Dict.values byId |> List.filter (\commit -> Dict.get commit.sha childCounts == Just 0)) []
+    topological (Dict.size byId) byId childCounts (Dict.values byId |> List.filter (\commit -> Dict.get commit.sha childCounts == Just 0)) []
 
 
-topological : Dict String Git.Types.Commit -> Dict String Int -> List Git.Types.Commit -> List Git.Types.Commit -> List Git.Types.Commit
-topological byId counts ready done =
-    case List.sortBy (\commit -> negate commit.time) ready of
-        [] ->
-            List.reverse done
+topological : Int -> Dict String Git.Types.Commit -> Dict String Int -> List Git.Types.Commit -> List Git.Types.Commit -> List Git.Types.Commit
+topological stepsLeft byId counts ready done =
+    if stepsLeft <= 0 then
+        List.reverse done
 
-        next :: others ->
-            let
-                ( counts2, newlyReady ) =
-                    List.foldl
-                        (\parent ( counts3, ready2 ) ->
-                            case ( Dict.get parent counts3, Dict.get parent byId ) of
-                                ( Just count, Just parentCommit ) ->
-                                    if count == 1 then
-                                        ( Dict.insert parent 0 counts3, parentCommit :: ready2 )
+    else
+        case List.sortBy (\commit -> negate commit.time) ready of
+            [] ->
+                List.reverse done
 
-                                    else
-                                        ( Dict.insert parent (count - 1) counts3, ready2 )
+            next :: others ->
+                let
+                    ( counts2, newlyReady ) =
+                        List.foldl
+                            (\parent ( counts3, ready2 ) ->
+                                case ( Dict.get parent counts3, Dict.get parent byId ) of
+                                    ( Just count, Just parentCommit ) ->
+                                        if count == 1 then
+                                            ( Dict.insert parent 0 counts3, parentCommit :: ready2 )
 
-                                ( Just _, Nothing ) ->
-                                    ( counts3, ready2 )
+                                        else
+                                            ( Dict.insert parent (count - 1) counts3, ready2 )
 
-                                ( Nothing, _ ) ->
-                                    ( counts3, ready2 )
-                        )
-                        ( counts, [] )
-                        next.parents
-            in
-            topological byId counts2 (others ++ newlyReady) (next :: done)
+                                    ( Just _, Nothing ) ->
+                                        ( counts3, ready2 )
+
+                                    ( Nothing, _ ) ->
+                                        ( counts3, ready2 )
+                            )
+                            ( counts, [] )
+                            next.parents
+                in
+                topological (stepsLeft - 1) byId counts2 (others ++ newlyReady) (next :: done)
 
 
 assign : List (Maybe String) -> List Git.Types.Commit -> List Row

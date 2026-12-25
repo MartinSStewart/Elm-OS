@@ -1,4 +1,4 @@
-module Interpreter.Native exposing (access, describe, equal, isCoreModule, look, native, operator, toInspect)
+module Interpreter.Native exposing (access, describe, equal, hasUnavailable, isCoreModule, isUnavailable, look, native, operator, toInspect)
 
 {-| What the interpreter doesn't run as Elm code: the functions elm/core has in JavaScript or C++,
 and a few that would be slow to interpret. Also looking into the running program's values.
@@ -17,6 +17,7 @@ import Json.Decode
 import Json.Encode
 import LargeData
 import SourceCode
+import Wire
 
 
 {-| Modules that may use kernel code.
@@ -186,7 +187,7 @@ dictFromSorted pairs =
 
         levels : Int -> Int
         levels count =
-            if count == 0 then
+            if count <= 0 then
                 0
 
             else
@@ -209,7 +210,7 @@ dictFromSorted pairs =
                 let
                     middle : Int
                     middle =
-                        (from + to) // 2
+                        from + (to - from) // 2
                 in
                 case Array.get middle entries of
                     Just ( key, value ) ->
@@ -234,6 +235,8 @@ dictFromSorted pairs =
     tree 1 0 (Array.length entries)
 
 
+{-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
+-}
 dictPairs : Interpreter.Types.Value -> List ( Interpreter.Types.Value, Interpreter.Types.Value ) -> List ( Interpreter.Types.Value, Interpreter.Types.Value )
 dictPairs tree after =
     case look tree of
@@ -244,7 +247,9 @@ dictPairs tree after =
             after
 
 
-{-| The value as the rest of the Replay app shows it.
+{-| SkipHaltCheck: a value has only so many inside each other.
+
+The value as the Msgs tab (Replay.elm) shows it.
 -}
 toInspect : Interpreter.Types.Value -> Inspect.Value
 toInspect value =
@@ -380,10 +385,45 @@ pairOf value =
             Nothing
 
 
+{-| Whether it is what a LargeData kept that is gone, or something worked out from that.
+-}
+isUnavailable : Interpreter.Types.Value -> Bool
+isUnavailable value =
+    case look value of
+        Interpreter.Types.Shared shared ->
+            Inspect.isUnavailable shared
+
+        _ ->
+            False
+
+
+{-| `isUnavailable`, or something in it is: not looked for in what is still Shared.
+-}
+hasUnavailable : Interpreter.Types.Value -> Bool
+hasUnavailable value =
+    case value of
+        Interpreter.Types.Tuple items ->
+            List.any hasUnavailable items
+
+        Interpreter.Types.List items ->
+            List.any hasUnavailable items
+
+        Interpreter.Types.Variant _ items ->
+            List.any hasUnavailable items
+
+        Interpreter.Types.Record fields ->
+            List.any hasUnavailable (Dict.values fields)
+
+        _ ->
+            isUnavailable value
+
+
 
 -- COMPARING
 
 
+{-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
+-}
 equal : Interpreter.Types.Value -> Interpreter.Types.Value -> Bool
 equal left right =
     case ( look left, look right ) of
@@ -461,6 +501,8 @@ allEqual left right =
             List.isEmpty right
 
 
+{-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
+-}
 order : Interpreter.Types.Value -> Interpreter.Types.Value -> Result String Order
 order left right =
     case ( look left, look right ) of
@@ -1033,6 +1075,7 @@ pairsOfKeys =
                 Nothing ->
                     False
 
+        -- SkipHaltCheck: a tree has only so many inside each other, and `look` doesn't add any.
         findInDict : Interpreter.Types.Value -> Interpreter.Types.Value -> Result String Interpreter.Types.Value
         findInDict key tree =
             case look tree of
@@ -1177,6 +1220,8 @@ isJson name =
     List.member name [ "JsonNull", "JsonBool", "JsonNumber", "JsonString", "JsonArray", "JsonObject" ]
 
 
+{-| SkipHaltCheck: the JSON it reads has only so many values inside each other.
+-}
 fromJson : Json.Decode.Decoder Interpreter.Types.Value
 fromJson =
     Json.Decode.oneOf
@@ -1195,6 +1240,8 @@ fromJson =
         ]
 
 
+{-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
+-}
 toJson : Interpreter.Types.Value -> Json.Encode.Value
 toJson value =
     case look value of
@@ -1269,12 +1316,16 @@ others =
                 Interpreter.Types.Variant "LargeData" [ contents ] ->
                     Ok contents
 
-                _ ->
-                    Err "The Model was saved after this msg, so its LargeData can't be read any more"
+                found ->
+                    if isUnavailable found then
+                        Ok found
+
+                    else
+                        Err "This isn't a LargeData"
         )
     , one "Elm.Kernel.Shim.largeDataSet" (\value -> Ok (Interpreter.Types.Variant "LargeData" [ value ]))
     , ofText "Elm.Kernel.Shim.assetBytes"
-        (\key -> Interpreter.Types.Shared (Inspect.Lazy (\() -> Inspect.BytesValue (LargeData.get (LargeData.asset "Interpreter.Native.AssetBytes" Just key)))))
+        (\key -> Interpreter.Types.Shared (Inspect.Lazy (\() -> Inspect.BytesValue (LargeData.get (Wire.assetAsSaved key)))))
     , { name = "SourceCode.sourceCode"
       , arity = 0
       , run = \_ -> Ok (Interpreter.Types.Shared (Inspect.seqDict (Inspect.Show Inspect.string) (Inspect.Show Inspect.string) SourceCode.sourceCode))

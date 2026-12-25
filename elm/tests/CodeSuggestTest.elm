@@ -67,6 +67,31 @@ suite =
             (\_ ->
                 Expect.equal [ [], [], [] ] [ suggest "-- Ui.te", suggest "\"Ui.te", suggest "m" ]
             )
+        , Test.test "not on a keyword"
+            (\_ ->
+                let
+                    onKeyword : String -> List String
+                    onKeyword before =
+                        Code.Suggest.suggest
+                            { before = before
+                            , localNames = [ "init", "iffy", "types" ]
+                            , fieldNames = \() -> [ "index", "offset" ]
+                            , moduleNames = []
+                            , textOf = source
+                            , packageModules = []
+                            , packageNames = \_ -> Nothing
+                            }
+                            |> List.map .text
+                in
+                Expect.equal
+                    [ [], [], [], [], [ "init" ] ]
+                    [ onKeyword "    in"
+                    , onKeyword "    if"
+                    , onKeyword "    , of"
+                    , onKeyword "type"
+                    , onKeyword "    ini"
+                    ]
+            )
         , Test.test "a record's fields after its dot"
             (\_ ->
                 Expect.equal

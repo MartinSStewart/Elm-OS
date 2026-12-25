@@ -1,5 +1,7 @@
 module AtChat exposing
     ( Actions
+    , Attachment
+    , CallPeers
     , Composing(..)
     , Connection
     , Content
@@ -11,10 +13,18 @@ module AtChat exposing
     , Request(..)
     , Scroll(..)
     , State
+    , UploadState
+    , audio
+    , callClosed
+    , callPacket
+    , callSocketId
+    , filePicked
     , formInputStyle
     , gotPicture
     , gotPictureResponse
     , gotRandomBytes
+    , gotShieldedFile
+    , gotUploadResponse
     , init
     , onAppClose
     , onAppOpen
@@ -50,9 +60,11 @@ script and cut down to what this needs). Those types must be the deployed versio
 import AesGcm
 import App
 import Array
+import AtChat.Call
 import AtChat.ChannelName
 import AtChat.CustomEmoji
 import AtChat.DmChannel
+import AtChat.Effect.Lamdera
 import AtChat.Effect.Time
 import AtChat.EmailAddress
 import AtChat.Emoji
@@ -79,6 +91,7 @@ import AtChat.UserAgent
 import AtChat.UserSession
 import AtChat.VisibleMessages
 import AtChat.X25519
+import Audio exposing (Audio)
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
@@ -87,12 +100,15 @@ import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Hex
 import Hkdf
+import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
+import NonemptyDict
 import NonemptySet exposing (NonemptySet)
 import NonemptyString exposing (NonemptyString)
+import Opus
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Sprite
@@ -102,7 +118,6 @@ import Ui
 import UiId exposing (UiId)
 import Units
 import WebViewer.Picture
-import Wire
 import WireCodecs
 
 
@@ -149,6 +164,17 @@ type alias Model =
       -- their addresses.
       pictures : SeqDict String { number : Int, state : PictureState, key : Maybe Bytes }
     , pictureCounter : Int
+    , -- Counts the files sent: each upload's number, which its answer comes back with.
+      uploadCounter : Int
+    , -- The call joined: its room's socket is open, or opening.
+      call : Maybe AtChat.Call.CallId
+    , -- What the server calls this connection (YouConnected): a call's room asks for it.
+      lamderaId : Maybe String
+    , -- The sound of the call: each person's Opus decoder, by who sent it ("<userId> <clientId>"),
+      -- and when what they said so far stops playing.
+      callVoices : SeqDict String { decoder : Opus.Decoder, playsUntil : Int }
+    , -- What was heard lately, 20 ms a piece, each from when it plays.
+      callSound : List { startAt : Int, source : Audio.Source }
     }
 
 
@@ -191,7 +217,37 @@ type alias LoggedInData =
     -- conversation that is open.
     , selectedMessage : Maybe Int
     , composing : Composing
+    , -- The files that go with the next message (a new one or a reply), by their number in
+      -- it: the message's text has [!1] where the first one is.
+      attachments : SeqDict Int Attachment
+    , -- Who is in each call going on, by the call.
+      calls : SeqDict AtChat.Call.CallId CallPeers
     }
+
+
+type alias CallPeers =
+    SeqDict ( AtChat.Id.Id AtChat.Id.UserId, AtChat.Effect.Lamdera.ClientId ) AtChat.Call.RemoteCallData
+
+
+{-| A file picked to go with a message. In an encrypted direct message it is sent encrypted with
+a key of its own, `key`, which goes inside the encrypted message.
+-}
+type alias Attachment =
+    { name : String
+    , mimeType : String
+    , size : Int
+    , imageSize : Maybe ( Int, Int )
+    , key : Maybe Bytes
+    , upload : Int
+    , state : UploadState
+    }
+
+
+type UploadState
+    = Encrypting
+    | Uploading
+    | Uploaded AtChat.FileStatus.FileHash
+    | UploadFailed String
 
 
 {-| What the message box writes.
@@ -226,6 +282,12 @@ type Request
     = FetchPicture Int String
     | -- The key is an encrypted file's: the worker decrypts it first.
       DecodePicture Int (Maybe Bytes) (LargeData Bytes)
+      -- The file picker, to pick a file to send.
+    | PickFile
+      -- A file to encrypt with AES-256-GCM in a worker (Workers.ShieldFile), by its upload's number.
+    | ShieldFile Int { key : Bytes, iv : Bytes } (LargeData Bytes)
+      -- A POST of a file to the server, by its upload's number.
+    | Upload Int { url : String, headers : List ( String, String ), body : LargeData Bytes }
 
 
 {-| How the conversation's viewport moves after a change. The model before the change is
@@ -265,6 +327,11 @@ init =
     , ivCounter = 0
     , pictures = SeqDict.empty
     , pictureCounter = 0
+    , uploadCounter = 0
+    , call = Nothing
+    , lamderaId = Nothing
+    , callVoices = SeqDict.empty
+    , callSound = []
     }
 
 
@@ -360,7 +427,16 @@ retryDelay =
 connection, and the host kept it; otherwise it is gone.
 -}
 webSocketsOpen : List String -> Model -> ( Model, List Effect )
-webSocketsOpen ids model =
+webSocketsOpen ids modelBefore =
+    let
+        model : Model
+        model =
+            if List.member callSocketId ids then
+                modelBefore
+
+            else
+                callClosed modelBefore
+    in
     if List.member socketId ids then
         ( model, [] )
 
@@ -548,7 +624,7 @@ send toBackend model =
             Bytes.Encode.encode
                 (Bytes.Encode.sequence
                     [ Bytes.Encode.unsignedInt8 0
-                    , Wire.encodeInt appVersion
+                    , WireCodecs.encodeInt appVersion
                     , WireCodecs.encodeAtChatToBackend toBackend
                     ]
                 )
@@ -590,7 +666,7 @@ decodeFromServer length =
             (\tag ->
                 case tag of
                     0 ->
-                        Wire.decodeInt
+                        WireCodecs.decodeInt
                             |> Bytes.Decode.andThen
                                 (\version ->
                                     -- What is left, read once the version is known to be ours.
@@ -609,7 +685,7 @@ decodeFromServer length =
 -}
 varIntLength : Int -> Int
 varIntLength n =
-    Bytes.width (Bytes.Encode.encode (Wire.encodeInt n))
+    Bytes.width (Bytes.Encode.encode (WireCodecs.encodeInt n))
 
 
 host : List Effect -> OutMsg
@@ -671,6 +747,8 @@ loggedIn loginData selected model =
                         , thread = Nothing
                         , selectedMessage = Nothing
                         , composing = NewMessage
+                        , attachments = SeqDict.empty
+                        , calls = SeqDict.map (\_ peers -> NonemptyDict.toSeqDict peers) loginData.voiceChatPeers
                         }
                 , code = ""
             }
@@ -761,10 +839,12 @@ updateFromBackend toFrontend model =
                             LoggedIn
                                 { data
                                     | local = AtChat.Local.updateFromBackend AtChat.FrontendExtra.changeUpdate Nothing localMsg data.local
+                                    , calls = callsAfter localMsg data.calls
                                 }
                       }
                     , hostAndScroll (FollowNewMessages model) []
                     )
+                        |> andThen (callJoined localMsg)
 
                 CheckingLogin ->
                     ( model, NoOutMsg )
@@ -797,8 +877,8 @@ updateFromBackend toFrontend model =
                 Err () ->
                     ( { model | state = LoginForm (EnterEmail Nothing) }, NoOutMsg )
 
-        AtChat.Protocol.YouConnected _ ->
-            ( model, NoOutMsg )
+        AtChat.Protocol.YouConnected (AtChat.Effect.Lamdera.ClientId lamderaId) ->
+            ( { model | lamderaId = Just lamderaId }, NoOutMsg )
 
         AtChat.Protocol.AdminToFrontend _ ->
             ( model, NoOutMsg )
@@ -928,6 +1008,285 @@ changeLocally time change data model =
         { model | state = LoggedIn { data | local = local2 } }
 
 
+
+-- CALLS
+
+
+{-| The socket of the call joined. Joining a call is opening it: the server then tells everyone.
+-}
+callSocketId : String
+callSocketId =
+    "at-chat-call"
+
+
+{-| A conversation's call: a channel's, or a direct message's.
+-}
+callOf : AtChat.Id.GuildOrDmId -> AtChat.Call.CallId
+callOf guildOrDmId =
+    case guildOrDmId of
+        AtChat.Id.GuildOrDmId_Guild id ->
+            AtChat.Call.GuildRoomId id
+
+        AtChat.Id.GuildOrDmId_Dm id ->
+            AtChat.Call.DmRoomId id
+
+
+{-| The address of a call's room. A direct message's room is named by both people, so that it is
+the same at both ends.
+-}
+callUrl : AtChat.Id.Id AtChat.Id.UserId -> String -> AtChat.Call.CallId -> String
+callUrl userId lamderaId callId =
+    let
+        room : String
+        room =
+            case callId of
+                AtChat.Call.DmRoomId { otherUserId } ->
+                    String.fromInt (min (AtChat.Id.toInt userId) (AtChat.Id.toInt otherUserId))
+                        ++ "-"
+                        ++ String.fromInt (max (AtChat.Id.toInt userId) (AtChat.Id.toInt otherUserId))
+
+                AtChat.Call.GuildRoomId id ->
+                    "guild-" ++ AtChat.Id.toString id.guildId ++ "-" ++ AtChat.Id.toString id.channelId
+
+        encodedId : String
+        encodedId =
+            lamderaId
+                |> String.replace "+" "%2B"
+                |> String.replace "/" "%2F"
+                |> String.replace "=" "%3D"
+    in
+    "wss://at-chat.app/file/websocket/" ++ room ++ "?clientId=" ++ encodedId
+
+
+{-| Who is in which call, after a change the server sent.
+-}
+callsAfter : AtChat.Protocol.LocalMsg -> SeqDict AtChat.Call.CallId CallPeers -> SeqDict AtChat.Call.CallId CallPeers
+callsAfter localMsg calls =
+    let
+        withPeers : AtChat.Call.ConnectionId -> (CallPeers -> CallPeers) -> SeqDict AtChat.Call.CallId CallPeers
+        withPeers { roomId } change =
+            let
+                peers : CallPeers
+                peers =
+                    change (SeqDict.get roomId calls |> Maybe.withDefault SeqDict.empty)
+            in
+            if SeqDict.isEmpty peers then
+                SeqDict.remove roomId calls
+
+            else
+                SeqDict.insert roomId peers calls
+    in
+    case localMsg of
+        AtChat.Protocol.ServerChange (AtChat.Protocol.Server_VoiceChatChange change) ->
+            case change of
+                AtChat.Call.Server_OtherJoined _ connection callData ->
+                    withPeers connection (SeqDict.insert connection.otherClientId callData)
+
+                AtChat.Call.Server_Left _ connection ->
+                    withPeers connection (SeqDict.remove connection.otherClientId)
+
+                AtChat.Call.Server_SetRemoteCallData connection callData ->
+                    withPeers connection (SeqDict.insert connection.otherClientId callData)
+
+                AtChat.Call.Server_YouJoined _ _ ->
+                    calls
+
+                AtChat.Call.Server_RecordingChanged _ _ ->
+                    calls
+
+        AtChat.Protocol.ServerChange _ ->
+            calls
+
+        AtChat.Protocol.LocalChange _ _ ->
+            calls
+
+
+{-| Once in a call, everyone is told this app sends no sound or picture: it only listens.
+-}
+callJoined : AtChat.Protocol.LocalMsg -> Model -> ( Model, OutMsg )
+callJoined localMsg model =
+    case model.state of
+        LoggedIn data ->
+            if isYouJoined localMsg then
+                changeLocally
+                    (Time.millisToPosix model.now)
+                    (AtChat.Protocol.Local_VoiceChatChange
+                        (AtChat.Call.Local_SetRemoteCallData { audioInputEnabled = False, videoInputEnabled = False, screenShareEnabled = False })
+                    )
+                    data
+                    model
+                    |> Tuple.mapSecond host
+
+            else
+                ( model, NoOutMsg )
+
+        CheckingLogin ->
+            ( model, NoOutMsg )
+
+        LoginForm _ ->
+            ( model, NoOutMsg )
+
+
+isYouJoined : AtChat.Protocol.LocalMsg -> Bool
+isYouJoined localMsg =
+    case localMsg of
+        AtChat.Protocol.ServerChange (AtChat.Protocol.Server_VoiceChatChange (AtChat.Call.Server_YouJoined _ _)) ->
+            True
+
+        AtChat.Protocol.ServerChange _ ->
+            False
+
+        AtChat.Protocol.LocalChange _ _ ->
+            False
+
+
+{-| Joins the open conversation's call, or leaves it. Joining another call leaves the one before.
+-}
+toggleCall : Model -> ( Model, OutMsg )
+toggleCall model =
+    case model.state of
+        LoggedIn data ->
+            case Maybe.map2 Tuple.pair model.lamderaId data.selected of
+                Just ( lamderaId, guildOrDmId ) ->
+                    let
+                        callId : AtChat.Call.CallId
+                        callId =
+                            callOf guildOrDmId
+
+                        ( left, leaveEffects ) =
+                            leaveCall data model
+                    in
+                    if model.call == Just callId then
+                        ( left, host leaveEffects )
+
+                    else
+                        ( { left | call = Just callId }
+                        , host
+                            (leaveEffects
+                                ++ [ Effect.WebSocketOpen
+                                        { id = callSocketId
+                                        , url = callUrl (AtChat.Local.model data.local).localUser.session.userId lamderaId callId
+                                        , headers =
+                                            case model.sessionCookie of
+                                                Just cookie ->
+                                                    [ ( "Cookie", cookie ) ]
+
+                                                Nothing ->
+                                                    []
+                                        }
+                                   ]
+                            )
+                        )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        CheckingLogin ->
+            ( model, NoOutMsg )
+
+        LoginForm _ ->
+            ( model, NoOutMsg )
+
+
+leaveCall : LoggedInData -> Model -> ( Model, List Effect )
+leaveCall data model =
+    case model.call of
+        Just _ ->
+            let
+                ( left, effects ) =
+                    changeLocally (Time.millisToPosix model.now) (AtChat.Protocol.Local_VoiceChatChange (AtChat.Call.Local_Leave (Time.millisToPosix model.now))) data model
+            in
+            ( { left | call = Nothing }, Effect.WebSocketClose callSocketId :: effects )
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| The call's socket closed: by the server, or the network.
+-}
+callClosed : Model -> Model
+callClosed model =
+    { model | call = Nothing, callVoices = SeqDict.empty, callSound = [] }
+
+
+{-| A piece of sound or picture from someone in the call: who sent it (its label's length, then the
+label), what it is (0 camera, 1 sound, 2 screen), whether it is a key frame, its codec, its time
+(8 bytes), then the data. Sound is Opus, which plays a little after it comes, so that pieces that
+come late still follow on.
+-}
+callPacket : Bytes -> Model -> ( Model, OutMsg )
+callPacket data model =
+    let
+        header : Bytes.Decode.Decoder ( String, Int, Int )
+        header =
+            Bytes.Decode.unsignedInt8
+                |> Bytes.Decode.andThen
+                    (\labelLength ->
+                        Bytes.Decode.map2 (\label kind -> ( label, kind, labelLength ))
+                            (Bytes.Decode.string labelLength)
+                            Bytes.Decode.unsignedInt8
+                    )
+    in
+    case Bytes.Decode.decode header data |> Maybe.andThen (\found -> Maybe.map (\_ -> found) model.call) of
+        Just ( sender, 1, labelLength ) ->
+            let
+                skipped : Int
+                skipped =
+                    labelLength + 12
+
+                opus : Bytes
+                opus =
+                    Bytes.Decode.decode
+                        (Bytes.Decode.bytes skipped |> Bytes.Decode.andThen (\_ -> Bytes.Decode.bytes (Bytes.width data - skipped)))
+                        data
+                        |> Maybe.withDefault (Bytes.Encode.encode (Bytes.Encode.sequence []))
+
+                voice : { decoder : Opus.Decoder, playsUntil : Int }
+                voice =
+                    SeqDict.get sender model.callVoices |> Maybe.withDefault { decoder = Opus.init, playsUntil = 0 }
+
+                ( samples, decoder ) =
+                    Opus.decode opus voice.decoder
+
+                -- Starts again a little ahead when it has fallen behind, or got too far ahead.
+                startAt : Int
+                startAt =
+                    if voice.playsUntil < model.now || voice.playsUntil > model.now + 500 then
+                        model.now + callDelay
+
+                    else
+                        voice.playsUntil
+            in
+            ( { model
+                | callVoices =
+                    SeqDict.insert sender
+                        { decoder = decoder, playsUntil = startAt + List.length samples // 48 }
+                        model.callVoices
+                , callSound =
+                    { startAt = startAt, source = Audio.fromSamples 48000 samples }
+                        :: List.filter (\piece -> piece.startAt > model.now - 1000) model.callSound
+              }
+            , NoOutMsg
+            )
+
+        _ ->
+            ( model, NoOutMsg )
+
+
+{-| Milliseconds between a call's sound coming and playing.
+-}
+callDelay : Int
+callDelay =
+    100
+
+
+{-| The call's sound.
+-}
+audio : Model -> Audio
+audio model =
+    Audio.group (List.map (\piece -> Audio.audio piece.source (Time.millisToPosix piece.startAt)) model.callSound)
+
+
 {-| Opens a channel or a direct message, or one of its threads: the server sends its newest
 messages.
 -}
@@ -977,14 +1336,52 @@ select guildOrDmId thread model =
                                 }
                                 AtChat.UserSession.EmptyPlaceholder
 
-                ( model2, effects ) =
+                -- Files picked for one conversation don't go to another.
+                moved : Bool
+                moved =
+                    data.selected /= Just guildOrDmId || data.thread /= thread
+
+                draft : String
+                draft =
+                    if moved then
+                        withoutAttachments data.attachments model.draft
+
+                    else
+                        model.draft
+
+                ( selectedModel, effects ) =
                     changeLocally
                         (Time.millisToPosix model.now)
                         (AtChat.Protocol.Local_CurrentlyViewing { markMessagesAsViewed = True } viewing)
-                        { data | selected = Just guildOrDmId, thread = thread, selectedMessage = Nothing, composing = NewMessage }
-                        { model | showingSidebar = False }
+                        { data
+                            | selected = Just guildOrDmId
+                            , thread = thread
+                            , selectedMessage = Nothing
+                            , composing = NewMessage
+                            , attachments =
+                                if moved then
+                                    SeqDict.empty
+
+                                else
+                                    data.attachments
+                        }
+                        { model | showingSidebar = False, draft = draft }
             in
-            ( model2, hostAndScroll ScrollToBottom effects ) |> withE2ee |> withPictures
+            ( selectedModel
+            , Do
+                { noActions
+                    | effects = effects
+                    , scroll = ScrollToBottom
+                    , setDraft =
+                        if draft == model.draft then
+                            Nothing
+
+                        else
+                            Just draft
+                }
+            )
+                |> withE2ee
+                |> withPictures
 
         CheckingLogin ->
             ( model, NoOutMsg )
@@ -1210,8 +1607,8 @@ sendDraft : Maybe Int -> App.Event AtChat.Types.UiId -> Model -> ( Model, OutMsg
 sendDraft utcOffsetMinutes event model =
     case model.state of
         LoggedIn data ->
-            case Maybe.map2 Tuple.pair (opened data) (NonemptyString.fromString (String.trim model.draft)) of
-                Just ( open, text ) ->
+            case Maybe.map3 (\open text files -> ( open, text, files )) (opened data) (NonemptyString.fromString (String.trim model.draft)) (sentAttachments data) of
+                Just ( open, text, files ) ->
                     let
                         time : Time.Posix
                         time =
@@ -1237,10 +1634,10 @@ sendDraft utcOffsetMinutes event model =
                                                     (\key ->
                                                         case open of
                                                             OpenChannel _ conversation ->
-                                                                encryptedChange time timeZone local key otherUserId text data.composing conversation model
+                                                                encryptedChange time timeZone local key otherUserId text files data.composing conversation model
 
                                                             OpenThread _ _ conversation ->
-                                                                encryptedChange time timeZone local key otherUserId text data.composing conversation model
+                                                                encryptedChange time timeZone local key otherUserId text files data.composing conversation model
                                                     )
                                             )
 
@@ -1250,11 +1647,27 @@ sendDraft utcOffsetMinutes event model =
                                 Nothing ->
                                     Nothing
 
+                        -- An edit leaves the files picked for the next message.
+                        keptAttachments : SeqDict Int Attachment
+                        keptAttachments =
+                            case data.composing of
+                                Editing _ ->
+                                    data.attachments
+
+                                NewMessage ->
+                                    SeqDict.empty
+
+                                ReplyingTo _ ->
+                                    SeqDict.empty
+
+                                ConfirmingDelete _ ->
+                                    SeqDict.empty
+
                         sendChange : AtChat.Protocol.LocalChange -> Model -> ( Model, OutMsg )
                         sendChange change model1 =
                             let
                                 ( model2, effects ) =
-                                    changeLocally time change { data | composing = NewMessage } { model1 | draft = "" }
+                                    changeLocally time change { data | composing = NewMessage, attachments = keptAttachments } { model1 | draft = "" }
                             in
                             ( model2, Do { noActions | effects = effects, setDraft = Just "", scroll = ScrollToBottom } ) |> withE2ee
                     in
@@ -1269,10 +1682,10 @@ sendDraft utcOffsetMinutes event model =
                             sendChange
                                 (case open of
                                     OpenChannel guildOrDmId conversation ->
-                                        composedChange time timeZone guildOrDmId text data.composing conversation
+                                        composedChange time timeZone guildOrDmId text files data.composing conversation
 
                                     OpenThread guildOrDmId _ conversation ->
-                                        composedChange time timeZone guildOrDmId text data.composing conversation
+                                        composedChange time timeZone guildOrDmId text files data.composing conversation
                                 )
                                 model
 
@@ -1291,14 +1704,15 @@ composedChange :
     -> AtChat.Effect.Time.Zone
     -> AtChat.Id.GuildOrDmId
     -> NonemptyString
+    -> SeqDict (AtChat.Id.Id AtChat.FileStatus.FileId) AtChat.FileStatus.Attachment
     -> Composing
     -> Conversation messageId
     -> AtChat.Protocol.LocalChange
-composedChange time timeZone guildOrDmId text composing conversation =
+composedChange time timeZone guildOrDmId text files composing conversation =
     let
         new : Maybe (AtChat.Id.Id messageId) -> AtChat.Protocol.LocalChange
         new replyTo =
-            AtChat.Protocol.Local_SendMessage time timeZone guildOrDmId text (conversation.replyRoute replyTo) SeqDict.empty []
+            AtChat.Protocol.Local_SendMessage time timeZone guildOrDmId text (conversation.replyRoute replyTo) files []
     in
     case composing of
         NewMessage ->
@@ -2047,11 +2461,12 @@ encryptedChange :
     -> Bytes
     -> AtChat.Id.Id AtChat.Id.UserId
     -> NonemptyString
+    -> SeqDict (AtChat.Id.Id AtChat.FileStatus.FileId) AtChat.FileStatus.Attachment
     -> Composing
     -> Conversation messageId
     -> Model
     -> ( AtChat.Protocol.LocalChange, Model )
-encryptedChange time timeZone local key otherUserId text composing conversation model =
+encryptedChange time timeZone local key otherUserId text files composing conversation model =
     let
         richText : Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
         richText =
@@ -2082,7 +2497,7 @@ encryptedChange time timeZone local key otherUserId text composing conversation 
                         message.content.attachedFiles
 
                     _ ->
-                        SeqDict.empty
+                        files
             }
 
         ( iv, model2 ) =
@@ -2100,7 +2515,18 @@ encryptedChange time timeZone local key otherUserId text composing conversation 
             AtChat.Protocol.Local_SendEncryptedMessage
                 time
                 { otherUserId = otherUserId }
-                SeqSet.empty
+                (SeqDict.values files
+                    |> List.filterMap
+                        (\attachment ->
+                            case attachment of
+                                AtChat.FileStatus.Stored file ->
+                                    Just file.fileHash
+
+                                AtChat.FileStatus.PeerToPeer _ ->
+                                    Nothing
+                        )
+                    |> SeqSet.fromList
+                )
                 encrypted
                 (encryptWith key notificationIv (Bytes.Encode.encode (Bytes.Encode.string (String.left 200 (plainText local (Nonempty.toList richText))))))
                 (conversation.replyRoute replyTo)
@@ -2130,6 +2556,330 @@ encryptedChange time timeZone local key otherUserId text composing conversation 
                 encrypted
     , model3
     )
+
+
+
+-- ATTACHMENTS
+
+
+{-| The biggest file at-chat takes (its FileStatus.maxUploadSize).
+-}
+maxUploadSize : Int
+maxUploadSize =
+    100 * 1024 * 1024
+
+
+{-| A file picked in the file picker (FilePicker.elm), to go with the message being written:
+it is uploaded now, encrypted first in an encrypted direct message, and [!n] goes in the text
+where it is.
+-}
+filePicked : { name : String, mimeType : String, bytes : LargeData Bytes, imageSize : Maybe ( Int, Int ) } -> Model -> ( Model, OutMsg )
+filePicked file model =
+    case model.state of
+        LoggedIn data ->
+            case opened data of
+                Just open ->
+                    let
+                        local : AtChat.LocalState.LocalState
+                        local =
+                            AtChat.Local.model data.local
+
+                        number : Int
+                        number =
+                            (SeqDict.keys data.attachments |> List.maximum |> Maybe.withDefault 0) + 1
+
+                        size : Int
+                        size =
+                            LargeData.width file.bytes
+
+                        reference : String
+                        reference =
+                            "[!" ++ String.fromInt number ++ "]"
+
+                        draft : String
+                        draft =
+                            if String.isEmpty model.draft || String.endsWith " " model.draft then
+                                model.draft ++ reference
+
+                            else
+                                model.draft ++ " " ++ reference
+
+                        attach : Maybe Bytes -> UploadState -> List Request -> ( Model, OutMsg )
+                        attach key state requests =
+                            ( mapLoggedIn
+                                (\data2 ->
+                                    { data2
+                                        | attachments =
+                                            SeqDict.insert
+                                                number
+                                                { name = file.name
+                                                , mimeType = file.mimeType
+                                                , size = size
+                                                , imageSize = file.imageSize
+                                                , key = key
+                                                , upload = model.uploadCounter
+                                                , state = state
+                                                }
+                                                data2.attachments
+                                    }
+                                )
+                                { model | uploadCounter = model.uploadCounter + 1, draft = draft }
+                            , Do { noActions | requests = requests, setDraft = Just draft }
+                            )
+
+                        -- Nothing when it isn't encrypted; Just Nothing without the key.
+                        encryption : Maybe (Maybe Bytes)
+                        encryption =
+                            case openDm open of
+                                Just otherUserId ->
+                                    if isEncrypted local otherUserId then
+                                        Just (dmKey local otherUserId model)
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+                    in
+                    if size > maxUploadSize then
+                        attach Nothing (UploadFailed "It is bigger than 100 MB") []
+
+                    else
+                        case encryption of
+                            Just (Just conversationKey) ->
+                                let
+                                    key : Bytes
+                                    key =
+                                        fileKey conversationKey model
+                                in
+                                attach
+                                    (Just key)
+                                    Encrypting
+                                    [ ShieldFile model.uploadCounter
+                                        { key = key, iv = Hkdf.hmacSha256 key (Bytes.Encode.encode (Bytes.Encode.string "iv")) |> firstBytes 12 }
+                                        file.bytes
+                                    ]
+
+                            Just Nothing ->
+                                ( { model | privateKeyError = Just "Enter your private key to send files in this encrypted conversation." }, NoOutMsg )
+
+                            Nothing ->
+                                attach
+                                    Nothing
+                                    Uploading
+                                    [ Upload model.uploadCounter
+                                        { url = fileDomain ++ "/file/upload"
+                                        , headers = ( "Content-Type", file.mimeType ) :: cookieHeader model
+                                        , body = file.bytes
+                                        }
+                                    ]
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        CheckingLogin ->
+            ( model, NoOutMsg )
+
+        LoginForm _ ->
+            ( model, NoOutMsg )
+
+
+{-| A file's own key, for an encrypted direct message: made from the conversation's key, which
+nobody else has, and what makes this file different from every other one this app sent.
+-}
+fileKey : Bytes -> Model -> Bytes
+fileKey conversationKey model =
+    Hkdf.hmacSha256
+        conversationKey
+        (Bytes.Encode.encode
+            (Bytes.Encode.string
+                ("file " ++ String.fromInt model.uploadCounter ++ " " ++ String.fromInt model.now ++ " " ++ Maybe.withDefault "" model.clientId)
+            )
+        )
+
+
+firstBytes : Int -> Bytes -> Bytes
+firstBytes count bytes =
+    Bytes.Decode.decode (Bytes.Decode.bytes count) bytes |> Maybe.withDefault (zeros count)
+
+
+fileDomain : String
+fileDomain =
+    "https://at-chat.app"
+
+
+{-| Uploads are the logged in user's: the server knows them by the session cookie.
+-}
+cookieHeader : Model -> List ( String, String )
+cookieHeader model =
+    case model.sessionCookie of
+        Just cookie ->
+            [ ( "Cookie", cookie ) ]
+
+        Nothing ->
+            []
+
+
+{-| A worker's answer to a `ShieldFile`: the file encrypted, to upload.
+-}
+gotShieldedFile : Int -> Maybe (LargeData Bytes) -> Model -> ( Model, OutMsg )
+gotShieldedFile upload result model =
+    case result of
+        Just cipherText ->
+            ( setUploadState upload Uploading model
+            , Do
+                { noActions
+                    | requests =
+                        [ Upload upload
+                            { url = fileDomain ++ "/file/upload-encrypted"
+                            , headers = ( "Content-Type", "application/octet-stream" ) :: cookieHeader model
+                            , body =
+                                -- No thumbnail: its length, 0, then the file.
+                                Bytes.Encode.sequence [ Bytes.Encode.unsignedInt32 Bytes.BE 0, Bytes.Encode.bytes (LargeData.get cipherText) ]
+                                    |> Bytes.Encode.encode
+                                    |> LargeData.set
+                            }
+                        ]
+                }
+            )
+
+        Nothing ->
+            ( setUploadState upload (UploadFailed "It couldn't be encrypted") model, NoOutMsg )
+
+
+{-| The server's answer to an `Upload`: where the file is now.
+-}
+gotUploadResponse : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, OutMsg )
+gotUploadResponse upload result model =
+    ( setUploadState
+        upload
+        (case result of
+            Ok response ->
+                case Effect.bodyToString response.body |> Maybe.andThen (\text -> Json.Decode.decodeString (Json.Decode.field "hash" Json.Decode.string) text |> Result.toMaybe) of
+                    Just hash ->
+                        if response.status >= 200 && response.status < 300 then
+                            Uploaded (AtChat.FileStatus.fileHash hash)
+
+                        else
+                            UploadFailed ("The server said " ++ String.fromInt response.status)
+
+                    Nothing ->
+                        UploadFailed ("The server said " ++ String.fromInt response.status)
+
+            Err error ->
+                UploadFailed (Effect.httpErrorToString error)
+        )
+        model
+    , NoOutMsg
+    )
+
+
+setUploadState : Int -> UploadState -> Model -> Model
+setUploadState upload state model =
+    mapLoggedIn
+        (\data ->
+            { data
+                | attachments =
+                    SeqDict.map
+                        (\_ attachment ->
+                            if attachment.upload == upload then
+                                { attachment | state = state }
+
+                            else
+                                attachment
+                        )
+                        data.attachments
+            }
+        )
+        model
+
+
+{-| The message box's text without the places of these files.
+-}
+withoutAttachments : SeqDict Int Attachment -> String -> String
+withoutAttachments attachments text =
+    List.foldl (\number sofar -> String.replace ("[!" ++ String.fromInt number ++ "]") "" sofar) text (SeqDict.keys attachments)
+
+
+{-| The files that go with the message being sent: none with an edit, else those picked, once
+all are uploaded (Nothing while any isn't).
+-}
+sentAttachments : LoggedInData -> Maybe (SeqDict (AtChat.Id.Id AtChat.FileStatus.FileId) AtChat.FileStatus.Attachment)
+sentAttachments data =
+    case data.composing of
+        Editing _ ->
+            Just SeqDict.empty
+
+        NewMessage ->
+            readyAttachments data
+
+        ReplyingTo _ ->
+            readyAttachments data
+
+        ConfirmingDelete _ ->
+            readyAttachments data
+
+
+{-| The files picked, once all are uploaded; Nothing while any isn't.
+-}
+readyAttachments : LoggedInData -> Maybe (SeqDict (AtChat.Id.Id AtChat.FileStatus.FileId) AtChat.FileStatus.Attachment)
+readyAttachments data =
+    SeqDict.toList data.attachments
+        |> List.foldr
+            (\( number, attachment ) sofar ->
+                case attachment.state of
+                    Uploaded hash ->
+                        Maybe.map
+                            (\files ->
+                                ( AtChat.Id.fromInt number
+                                , AtChat.FileStatus.Stored
+                                    { fileName = AtChat.FileName.fromString attachment.name
+                                    , fileSize = attachment.size
+                                    , metadata =
+                                        Maybe.map
+                                            (\( width, height ) ->
+                                                AtChat.FileStatus.FileMetadata_Image
+                                                    { imageSize = Coord.xy width height
+                                                    , orientation = Nothing
+                                                    , gpsLocation = Nothing
+                                                    , cameraOwner = Nothing
+                                                    , exposureTime = Nothing
+                                                    , fNumber = Nothing
+                                                    , focalLength = Nothing
+                                                    , isoSpeedRating = Nothing
+                                                    , make = Nothing
+                                                    , model = Nothing
+                                                    , software = Nothing
+                                                    , userComment = Nothing
+                                                    }
+                                            )
+                                            attachment.imageSize
+                                    , contentType = AtChat.FileStatus.contentType attachment.mimeType
+                                    , fileHash = hash
+                                    , isEncrypted =
+                                        case attachment.key of
+                                            Just key ->
+                                                AtChat.FileStatus.IsEncrypted (AtChat.FileStatus.AesPrivateKey key) AtChat.FileStatus.NoEncryptedThumbnail
+
+                                            Nothing ->
+                                                AtChat.FileStatus.IsNotEncrypted
+                                    }
+                                )
+                                    :: files
+                            )
+                            sofar
+
+                    Encrypting ->
+                        Nothing
+
+                    Uploading ->
+                        Nothing
+
+                    UploadFailed _ ->
+                        Nothing
+            )
+            (Just [])
+        |> Maybe.map SeqDict.fromList
 
 
 
@@ -2490,6 +3240,38 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.SendButton ->
             sendDraft utcOffsetMinutes event model
 
+        AtChat.Types.CallButton ->
+            toggleCall model
+
+        AtChat.Types.AttachButton ->
+            case model.state of
+                LoggedIn _ ->
+                    ( model, Do { noActions | requests = [ PickFile ] } )
+
+                CheckingLogin ->
+                    ( model, NoOutMsg )
+
+                LoginForm _ ->
+                    ( model, NoOutMsg )
+
+        AtChat.Types.RemoveAttachmentButton number ->
+            case model.state of
+                LoggedIn data ->
+                    let
+                        draft : String
+                        draft =
+                            withoutAttachments (SeqDict.filter (\key _ -> key == number) data.attachments) model.draft
+                    in
+                    ( mapLoggedIn (\data2 -> { data2 | attachments = SeqDict.remove number data2.attachments }) { model | draft = draft }
+                    , Do { noActions | setDraft = Just draft }
+                    )
+
+                CheckingLogin ->
+                    ( model, NoOutMsg )
+
+                LoginForm _ ->
+                    ( model, NoOutMsg )
+
         AtChat.Types.CancelButton ->
             case model.state of
                 LoggedIn data ->
@@ -2847,6 +3629,15 @@ onTextInput event id text model =
         AtChat.Types.SendButton ->
             ( model, NoOutMsg )
 
+        AtChat.Types.AttachButton ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.CallButton ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.RemoveAttachmentButton _ ->
+            ( model, NoOutMsg )
+
         AtChat.Types.CancelButton ->
             ( model, NoOutMsg )
 
@@ -2899,9 +3690,11 @@ windowSizes =
     Nonempty Layout.HalfScreen [ Layout.QuarterScreen ]
 
 
+{-| Only room for the window's border: what is in it goes to the screen's edge.
+-}
 windowPadding : Int
 windowPadding =
-    4
+    1
 
 
 gap : Int
@@ -2946,7 +3739,7 @@ textInputStyle : Coord Units.UiPixels -> TextInput.Style
 textInputStyle windowSize =
     { font = Sprite.Sans Sprite.Regular
     , fontSize = Sprite.Small
-    , width = Units.ui (max 60 (conversationWidth windowSize - sendButtonWidth - gap))
+    , width = Units.ui (max 60 (conversationWidth windowSize - 2 * sendButtonWidth - 2 * gap))
     , masked = False
     }
 
@@ -3589,6 +4382,63 @@ userName local userId =
             "Someone"
 
 
+{-| Joins or leaves the open conversation's call.
+-}
+callButton : LoggedInData -> Model -> Ui.Element UiId
+callButton data model =
+    case data.selected of
+        Just guildOrDmId ->
+            Ui.button
+                { id = UiId.AtChat AtChat.Types.CallButton, pad = Ui.padXY 6 0 }
+                (Ui.text
+                    (if model.call == Just (callOf guildOrDmId) then
+                        "Leave call"
+
+                     else
+                        "Join call"
+                    )
+                )
+
+        Nothing ->
+            Ui.empty
+
+
+{-| Who is in the open conversation's call, if one is going on.
+-}
+callLines : Int -> AtChat.LocalState.LocalState -> LoggedInData -> Model -> List (Ui.Element UiId)
+callLines width local data model =
+    case data.selected of
+        Just guildOrDmId ->
+            let
+                callId : AtChat.Call.CallId
+                callId =
+                    callOf guildOrDmId
+
+                others : List String
+                others =
+                    SeqDict.get callId data.calls
+                        |> Maybe.withDefault SeqDict.empty
+                        |> SeqDict.keys
+                        |> List.map (\( userId, _ ) -> userName local userId)
+
+                names : List String
+                names =
+                    if model.call == Just callId then
+                        "you (listening)" :: others
+
+                    else
+                        others
+            in
+            if List.isEmpty names then
+                []
+
+            else
+                [ Ui.text (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui width) ("In the call: " ++ String.join ", " names)) ]
+
+        Nothing ->
+            []
+
+
 conversationView :
     Coord Units.UiPixels
     -> AtChat.Effect.Time.Zone
@@ -3621,6 +4471,10 @@ conversationView windowSize timeZone narrow data local model =
 
         header : Ui.Element UiId
         header =
+            Ui.column 2 (titleRow :: callLines width local data model)
+
+        titleRow : Ui.Element UiId
+        titleRow =
             Ui.row
                 gap
                 ((if narrow || data.thread /= Nothing then
@@ -3629,7 +4483,8 @@ conversationView windowSize timeZone narrow data local model =
                   else
                     []
                  )
-                    ++ [ heading (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 120)) title)
+                    ++ [ heading (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 220)) title)
+                       , callButton data model
                        , case model.connection of
                             Connected ->
                                 Ui.empty
@@ -3644,10 +4499,12 @@ conversationView windowSize timeZone narrow data local model =
             Ui.column
                 2
                 (e2eeLines width local open model
+                    ++ attachmentLines width data
                     ++ [ composingLine width local data open model
                        , Ui.row
                             gap
                             [ Ui.textInput { id = UiId.AtChat AtChat.Types.MessageInput, style = textInputStyle windowSize, isValid = True }
+                            , Ui.button { id = UiId.AtChat AtChat.Types.AttachButton, pad = Ui.padXY 6 0 } (Ui.text "File")
                             , Ui.button { id = UiId.AtChat AtChat.Types.SendButton, pad = Ui.padXY 6 0 } (Ui.text "Send")
                             ]
                        ]
@@ -3684,6 +4541,43 @@ conversationView windowSize timeZone narrow data local model =
 
         Nothing ->
             Ui.column gap [ header, Ui.colorText Color.dimTextColor "Pick a channel or a person." ]
+
+
+{-| Above the message box: the files that go with the next message, and how far each upload is.
+-}
+attachmentLines : Int -> LoggedInData -> List (Ui.Element UiId)
+attachmentLines width data =
+    SeqDict.toList data.attachments
+        |> List.map
+            (\( number, attachment ) ->
+                let
+                    ( color, status ) =
+                        case attachment.state of
+                            Encrypting ->
+                                ( Color.dimTextColor, "encrypting" )
+
+                            Uploading ->
+                                ( Color.dimTextColor, "uploading" )
+
+                            Uploaded _ ->
+                                ( Color.dimTextColor, sizeToString attachment.size )
+
+                            UploadFailed reason ->
+                                ( Color.errorColor, "not sent: " ++ reason )
+                in
+                Ui.row
+                    gap
+                    [ Ui.colorText
+                        color
+                        (Sprite.ellipsis
+                            Sprite.Small
+                            (Sprite.Sans Sprite.Regular)
+                            (Units.ui (width - 80))
+                            ("[!" ++ String.fromInt number ++ "] " ++ attachment.name ++ ", " ++ status)
+                        )
+                    , Ui.button { id = UiId.AtChat (AtChat.Types.RemoveAttachmentButton number), pad = Ui.padXY 6 0 } (Ui.text "Remove")
+                    ]
+            )
 
 
 {-| Above the box of a direct message: what its end-to-end encryption needs from the user.

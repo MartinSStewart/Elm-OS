@@ -551,7 +551,7 @@ addLine rawLine state =
                 String.length line - String.length (dropStars line)
 
             content =
-                parseInlines (String.trim (dropStars line))
+                parseInlines (String.length line) (String.trim (dropStars line))
         in
         if List.isEmpty content then
             -- The empty `*` a new day's page starts with.
@@ -589,7 +589,7 @@ endTopic state =
     else
         { topics =
             { heading = Maybe.withDefault "" state.heading
-            , items = toTree (List.reverse state.bullets)
+            , items = toTree (List.length state.bullets) (List.reverse state.bullets)
             }
                 :: state.topics
         , heading = Nothing
@@ -600,19 +600,23 @@ endTopic state =
 {-| Bullets, in order with their depth, as a tree. A bullet deeper than the one before
 it is its child, even if it skips a level.
 -}
-toTree : List ( Int, List News.Types.Inline ) -> List News.Types.Item
-toTree bullets =
-    case bullets of
-        [] ->
-            []
+toTree : Int -> List ( Int, List News.Types.Inline ) -> List News.Types.Item
+toTree stepsLeft bullets =
+    if stepsLeft <= 0 then
+        []
 
-        ( depth, content ) :: rest ->
-            let
-                children =
-                    takeWhile (\( d, _ ) -> d > depth) rest
-            in
-            News.Types.Item { content = content, children = toTree children }
-                :: toTree (List.drop (List.length children) rest)
+    else
+        case bullets of
+            [] ->
+                []
+
+            ( depth, content ) :: rest ->
+                let
+                    children =
+                        takeWhile (\( d, _ ) -> d > depth) rest
+                in
+                News.Types.Item { content = content, children = toTree (stepsLeft - 1) children }
+                    :: toTree (stepsLeft - 1) (List.drop (List.length children) rest)
 
 
 takeWhile : (a -> Bool) -> List a -> List a
@@ -654,114 +658,118 @@ removeComments text =
 -- INLINE MARKUP
 
 
-parseInlines : String -> List News.Types.Inline
-parseInlines text =
-    inlines (String.toList text) [] []
+parseInlines : Int -> String -> List News.Types.Inline
+parseInlines stepsLeft text =
+    inlines stepsLeft (String.toList text) [] []
         |> mergeText
 
 
 {-| Reads `chars`. `text` is plain text so far, reversed; `done` is what's been read
 before it, reversed.
 -}
-inlines : List Char -> List Char -> List News.Types.Inline -> List News.Types.Inline
-inlines chars text done =
-    let
-        flush =
-            if List.isEmpty text then
-                done
+inlines : Int -> List Char -> List Char -> List News.Types.Inline -> List News.Types.Inline
+inlines stepsLeft chars text done =
+    if stepsLeft <= 0 then
+        List.reverse done
 
-            else
-                News.Types.Text (String.fromList (List.reverse text)) :: done
+    else
+        let
+            flush =
+                if List.isEmpty text then
+                    done
 
-        continue rest new =
-            inlines rest [] (List.reverse new ++ flush)
-    in
-    case chars of
-        [] ->
-            List.reverse flush
+                else
+                    News.Types.Text (String.fromList (List.reverse text)) :: done
 
-        '[' :: '[' :: rest ->
-            case splitAtClose [ ']', ']' ] rest of
-                Just ( inside, after ) ->
-                    let
-                        ( trail, afterTrail ) =
-                            span Char.isAlpha after
-                    in
-                    continue afterTrail (wikiLink (String.fromList inside) (String.fromList trail))
+            continue rest new =
+                inlines (stepsLeft - 1) rest [] (List.reverse new ++ flush)
+        in
+        case chars of
+            [] ->
+                List.reverse flush
 
-                Nothing ->
-                    inlines rest ('[' :: '[' :: text) done
+            '[' :: '[' :: rest ->
+                case splitAtClose [ ']', ']' ] rest of
+                    Just ( inside, after ) ->
+                        let
+                            ( trail, afterTrail ) =
+                                span Char.isAlpha after
+                        in
+                        continue afterTrail (wikiLink (stepsLeft - 1) (String.fromList inside) (String.fromList trail))
 
-        '[' :: rest ->
-            case splitAtClose [ ']' ] rest of
-                Just ( inside, after ) ->
-                    if startsWith [ 'h', 't', 't', 'p' ] inside || startsWith [ '/', '/' ] inside then
-                        continue after [ externalLink (String.fromList inside) ]
+                    Nothing ->
+                        inlines (stepsLeft - 1) rest ('[' :: '[' :: text) done
 
-                    else
-                        inlines rest ('[' :: text) done
+            '[' :: rest ->
+                case splitAtClose [ ']' ] rest of
+                    Just ( inside, after ) ->
+                        if startsWith [ 'h', 't', 't', 'p' ] inside || startsWith [ '/', '/' ] inside then
+                            continue after [ externalLink (stepsLeft - 1) (String.fromList inside) ]
 
-                Nothing ->
-                    inlines rest ('[' :: text) done
+                        else
+                            inlines (stepsLeft - 1) rest ('[' :: text) done
 
-        '{' :: '{' :: rest ->
-            case templateEnd rest 0 [] of
-                Just ( inside, after ) ->
-                    continue after (template (String.fromList inside))
+                    Nothing ->
+                        inlines (stepsLeft - 1) rest ('[' :: text) done
 
-                Nothing ->
-                    inlines rest ('{' :: '{' :: text) done
+            '{' :: '{' :: rest ->
+                case templateEnd rest 0 [] of
+                    Just ( inside, after ) ->
+                        continue after (template (stepsLeft - 1) (String.fromList inside))
 
-        '\'' :: '\'' :: rest ->
-            -- Italics, bold or both: '' ''' or '''''. Four are a bold with an apostrophe before it.
-            let
-                ( more, afterQuotes ) =
-                    span (\char -> char == '\'') rest
-            in
-            case List.length more of
-                0 ->
-                    continue afterQuotes [ News.Types.Toggle News.Types.ToggleItalic ]
+                    Nothing ->
+                        inlines (stepsLeft - 1) rest ('{' :: '{' :: text) done
 
-                1 ->
-                    continue afterQuotes [ News.Types.Toggle News.Types.ToggleBold ]
+            '\'' :: '\'' :: rest ->
+                -- Italics, bold or both: '' ''' or '''''. Four are a bold with an apostrophe before it.
+                let
+                    ( more, afterQuotes ) =
+                        span (\char -> char == '\'') rest
+                in
+                case List.length more of
+                    0 ->
+                        continue afterQuotes [ News.Types.Toggle News.Types.ToggleItalic ]
 
-                2 ->
-                    inlines afterQuotes [] (News.Types.Toggle News.Types.ToggleBold :: News.Types.Text "'" :: flush)
+                    1 ->
+                        continue afterQuotes [ News.Types.Toggle News.Types.ToggleBold ]
 
-                _ ->
-                    continue afterQuotes [ News.Types.Toggle News.Types.ToggleBoldItalic ]
+                    2 ->
+                        inlines (stepsLeft - 1) afterQuotes [] (News.Types.Toggle News.Types.ToggleBold :: News.Types.Text "'" :: flush)
 
-        '<' :: rest ->
-            case splitAtClose [ '>' ] rest of
-                Just ( tag, after ) ->
-                    if startsWith [ 'r', 'e', 'f' ] tag then
-                        -- A footnote, which these pages don't use: leave it out.
-                        continue (skipRef tag after) []
+                    _ ->
+                        continue afterQuotes [ News.Types.Toggle News.Types.ToggleBoldItalic ]
 
-                    else
-                        -- <small>, <sup> and the like: keep what's inside.
-                        continue after []
+            '<' :: rest ->
+                case splitAtClose [ '>' ] rest of
+                    Just ( tag, after ) ->
+                        if startsWith [ 'r', 'e', 'f' ] tag then
+                            -- A footnote, which these pages don't use: leave it out.
+                            continue (skipRef tag after) []
 
-                Nothing ->
-                    inlines rest ('<' :: text) done
+                        else
+                            -- <small>, <sup> and the like: keep what's inside.
+                            continue after []
 
-        '&' :: rest ->
-            case entity rest of
-                Just ( char, after ) ->
-                    inlines after (char :: text) done
+                    Nothing ->
+                        inlines (stepsLeft - 1) rest ('<' :: text) done
 
-                Nothing ->
-                    inlines rest ('&' :: text) done
+            '&' :: rest ->
+                case entity rest of
+                    Just ( char, after ) ->
+                        inlines (stepsLeft - 1) after (char :: text) done
 
-        char :: rest ->
-            inlines rest (char :: text) done
+                    Nothing ->
+                        inlines (stepsLeft - 1) rest ('&' :: text) done
+
+            char :: rest ->
+                inlines (stepsLeft - 1) rest (char :: text) done
 
 
 {-| [[Article]], [[Article|label]], and a "trail" of letters straight after it
 ([[Israel]]i), which the label takes in.
 -}
-wikiLink : String -> String -> List News.Types.Inline
-wikiLink inside trail =
+wikiLink : Int -> String -> String -> List News.Types.Inline
+wikiLink stepsLeft inside trail =
     let
         ( target, label ) =
             case String.split "|" inside of
@@ -786,20 +794,20 @@ wikiLink inside trail =
     else
         [ News.Types.WikiLink
             { article = article
-            , label = plainText (parseInlines (String.trim label)) ++ trail
+            , label = plainText (parseInlines stepsLeft (String.trim label)) ++ trail
             }
         ]
 
 
 {-| [<https://example.com/story> (Source)][https://example.com/story (Source)], where the label is optional.
 -}
-externalLink : String -> News.Types.Inline
-externalLink inside =
+externalLink : Int -> String -> News.Types.Inline
+externalLink stepsLeft inside =
     case String.indexes " " inside of
         space :: _ ->
             News.Types.ExternalLink
                 { url = String.left space inside
-                , label = plainText (parseInlines (String.dropLeft (space + 1) inside)) |> String.trim
+                , label = plainText (parseInlines stepsLeft (String.dropLeft (space + 1) inside)) |> String.trim
                 }
 
         [] ->
@@ -808,8 +816,8 @@ externalLink inside =
 
 {-| What a `{{template|...}}` stands for, for the ones these pages use inline.
 -}
-template : String -> List News.Types.Inline
-template inside =
+template : Int -> String -> List News.Types.Inline
+template stepsLeft inside =
     let
         parts =
             splitTopLevel (String.toList inside) 0 [] []
@@ -831,22 +839,22 @@ template inside =
             convert positional
 
         "small" ->
-            parseInlines (arg 1)
+            parseInlines stepsLeft (arg 1)
 
         "sub" ->
-            parseInlines (arg 1)
+            parseInlines stepsLeft (arg 1)
 
         "sup" ->
-            parseInlines (arg 1)
+            parseInlines stepsLeft (arg 1)
 
         "nowrap" ->
-            parseInlines (arg 1)
+            parseInlines stepsLeft (arg 1)
 
         "noitalic" ->
-            parseInlines (arg 1)
+            parseInlines stepsLeft (arg 1)
 
         "lang" ->
-            parseInlines (arg 2)
+            parseInlines stepsLeft (arg 2)
 
         "circa" ->
             [ News.Types.Text (String.trim ("c. " ++ arg 1)) ]

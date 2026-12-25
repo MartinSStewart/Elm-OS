@@ -4,6 +4,7 @@ module Rules.Config exposing (FromDeclaration(..), FromImports(..), rules)
 the same as elm/review/src/ReviewConfig.elm's).
 -}
 
+import Rules.Halts
 import Rules.OnlyOwnUiIds
 import Rules.QualifiedImports
 import Rules.Rule
@@ -12,14 +13,16 @@ import Rules.Rule
 {-| What the rules collect from a module's imports: a variant for each rule.
 -}
 type FromImports
-    = OnlyOwnUiIdsImports
+    = HaltsImports
+    | OnlyOwnUiIdsImports
     | QualifiedImportsImports (List Rules.QualifiedImports.FromImport)
 
 
 {-| What they collect from a declaration.
 -}
 type FromDeclaration
-    = OnlyOwnUiIds Rules.OnlyOwnUiIds.Collected
+    = Halts Rules.Halts.Collected
+    | OnlyOwnUiIds Rules.OnlyOwnUiIds.Collected
     | QualifiedImports Rules.QualifiedImports.FromDeclaration
 
 
@@ -39,6 +42,9 @@ rules =
 
                             QualifiedImportsImports _ ->
                                 Nothing
+
+                            HaltsImports ->
+                                Nothing
                 , wrapDeclaration = OnlyOwnUiIds
                 , unwrapDeclaration =
                     \declaration ->
@@ -47,6 +53,9 @@ rules =
                                 Just one
 
                             QualifiedImports _ ->
+                                Nothing
+
+                            Halts _ ->
                                 Nothing
                 }
                 (Rules.OnlyOwnUiIds.rule systemIds)
@@ -65,6 +74,9 @@ rules =
                             OnlyOwnUiIdsImports ->
                                 Nothing
 
+                            HaltsImports ->
+                                Nothing
+
                             QualifiedImportsImports one ->
                                 Just one
                 , wrapDeclaration = QualifiedImports
@@ -74,12 +86,46 @@ rules =
                             OnlyOwnUiIds _ ->
                                 Nothing
 
+                            Halts _ ->
+                                Nothing
+
                             QualifiedImports one ->
                                 Just one
                 }
                 Rules.QualifiedImports.rule
                 |> Rules.Rule.CheckedRule
-      , reportsIn = \moduleName -> not (List.any (isIn moduleName) notInOurStyle)
+      , reportsIn = isInOurStyle
+      }
+    , { rule =
+            Rules.Rule.lift
+                { wrapImports = \() -> HaltsImports
+                , unwrapImports =
+                    \imports ->
+                        case imports of
+                            HaltsImports ->
+                                Just ()
+
+                            OnlyOwnUiIdsImports ->
+                                Nothing
+
+                            QualifiedImportsImports _ ->
+                                Nothing
+                , wrapDeclaration = Halts
+                , unwrapDeclaration =
+                    \declaration ->
+                        case declaration of
+                            Halts one ->
+                                Just one
+
+                            OnlyOwnUiIds _ ->
+                                Nothing
+
+                            QualifiedImports _ ->
+                                Nothing
+                }
+                (Rules.Halts.rule isInOurStyle)
+                |> Rules.Rule.CheckedRule
+      , reportsIn = isInOurStyle
       }
     ]
 
@@ -90,6 +136,11 @@ original, so changes to that can be copied across.
 notInOurStyle : List String
 notInOurStyle =
     [ "Evergreen", "Generated", "Compiler", "Common", "Data", "Extra", "WireGen", "Assets", "AtChat" ]
+
+
+isInOurStyle : String -> Bool
+isInOurStyle moduleName =
+    not (List.any (isIn moduleName) notInOurStyle)
 
 
 isIn : String -> String -> Bool
@@ -112,6 +163,7 @@ systemIds =
             ]
       }
     , { moduleName = "Notifications", variants = [ "NotificationButton" ] }
+    , { moduleName = "FilePicker", variants = [ "FilePicker" ] }
     , { moduleName = "PictureZoom", variants = [ "PictureZoomOverlay" ] }
     , { moduleName = "SavedPictures", variants = [ "SaveablePicture", "SavePictureButton" ] }
     ]

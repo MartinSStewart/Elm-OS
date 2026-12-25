@@ -23,13 +23,17 @@ down).
 encode : Image.Pixels -> Bytes
 encode picture =
     let
+        pixels : Array Int
+        pixels =
+            Image.toArray picture
+
         argb : Array Int
         argb =
-            Array.map (\p -> p // 256 + modBy 256 p * 16777216) picture.pixels
+            Array.map (\p -> p // 256 + modBy 256 p * 16777216) pixels
 
         opaque : Bool
         opaque =
-            List.all (\p -> modBy 256 p == 255) (Array.toList picture.pixels)
+            List.all (\p -> modBy 256 p == 255) (Array.toList pixels)
 
         tokens : List Token
         tokens =
@@ -321,7 +325,7 @@ codeOf limit counts =
     let
         lengths : Array Int
         lengths =
-            codeLengths limit counts
+            codeLengths 64 limit counts
 
         used : List ( Int, Int )
         used =
@@ -358,47 +362,51 @@ codeOf limit counts =
 {-| Huffman code lengths for these counts, at most `limit` long (counts are halved until
 they fit). A single symbol gets length 1.
 -}
-codeLengths : Int -> Array Int -> Array Int
-codeLengths limit counts =
-    let
-        none : Array Int
-        none =
-            Array.repeat (Array.length counts) 0
-
-        leaves : List ( Int, List Int )
-        leaves =
-            Array.toIndexedList counts
-                |> List.filter (\( _, n ) -> n > 0)
-                |> List.map (\( symbol, n ) -> ( n, [ symbol ] ))
-                |> List.sortBy Tuple.first
-
-        deeper : List Int -> Array Int -> Array Int
-        deeper symbols depths =
-            List.foldl (\s d -> Array.set s ((Array.get s d |> Maybe.withDefault 0) + 1) d) depths symbols
-
-        merge : List ( Int, List Int ) -> Array Int -> Array Int
-        merge trees depths =
-            case trees of
-                ( a, aSymbols ) :: ( b, bSymbols ) :: rest ->
-                    merge (insert ( a + b, aSymbols ++ bSymbols ) rest) (deeper aSymbols (deeper bSymbols depths))
-
-                _ ->
-                    depths
-
-        lengths : Array Int
-        lengths =
-            case leaves of
-                [ ( _, [ symbol ] ) ] ->
-                    Array.set symbol 1 none
-
-                _ ->
-                    merge leaves none
-    in
-    if Array.foldl max 0 lengths > limit then
-        codeLengths limit (Array.map (\n -> (n + 1) // 2) counts)
+codeLengths : Int -> Int -> Array Int -> Array Int
+codeLengths stepsLeft limit counts =
+    if stepsLeft <= 0 then
+        Array.repeat (Array.length counts) 0
 
     else
-        lengths
+        let
+            none : Array Int
+            none =
+                Array.repeat (Array.length counts) 0
+
+            leaves : List ( Int, List Int )
+            leaves =
+                Array.toIndexedList counts
+                    |> List.filter (\( _, n ) -> n > 0)
+                    |> List.map (\( symbol, n ) -> ( n, [ symbol ] ))
+                    |> List.sortBy Tuple.first
+
+            deeper : List Int -> Array Int -> Array Int
+            deeper symbols depths =
+                List.foldl (\s d -> Array.set s ((Array.get s d |> Maybe.withDefault 0) + 1) d) depths symbols
+
+            merge : List ( Int, List Int ) -> Array Int -> Array Int
+            merge trees depths =
+                case trees of
+                    ( a, aSymbols ) :: ( b, bSymbols ) :: rest ->
+                        merge (insert ( a + b, aSymbols ++ bSymbols ) rest) (deeper aSymbols (deeper bSymbols depths))
+
+                    _ ->
+                        depths
+
+            lengths : Array Int
+            lengths =
+                case leaves of
+                    [ ( _, [ symbol ] ) ] ->
+                        Array.set symbol 1 none
+
+                    _ ->
+                        merge leaves none
+        in
+        if Array.foldl max 0 lengths > limit then
+            codeLengths (stepsLeft - 1) limit (Array.map (\n -> (n + 1) // 2) counts)
+
+        else
+            lengths
 
 
 {-| Into a list sorted by weight, after the others of the same weight.
@@ -522,7 +530,7 @@ runLengths previous lengths done =
                     n =
                         min run 138
                 in
-                runLengths previous (List.drop n lengths) ({ symbol = 18, extraBits = 7, extra = n - 11 } :: done)
+                runLengths previous (List.drop (max 1 n) lengths) ({ symbol = 18, extraBits = 7, extra = n - 11 } :: done)
 
             else if length == 0 && run >= 3 then
                 let
@@ -530,7 +538,7 @@ runLengths previous lengths done =
                     n =
                         min run 10
                 in
-                runLengths previous (List.drop n lengths) ({ symbol = 17, extraBits = 3, extra = n - 3 } :: done)
+                runLengths previous (List.drop (max 1 n) lengths) ({ symbol = 17, extraBits = 3, extra = n - 3 } :: done)
 
             else if length /= 0 && length == previous && run >= 3 then
                 let
@@ -538,7 +546,7 @@ runLengths previous lengths done =
                     n =
                         min run 6
                 in
-                runLengths previous (List.drop n lengths) ({ symbol = 16, extraBits = 2, extra = n - 3 } :: done)
+                runLengths previous (List.drop (max 1 n) lengths) ({ symbol = 16, extraBits = 2, extra = n - 3 } :: done)
 
             else
                 runLengths

@@ -304,3 +304,6 @@ after app ( code, outMsg ) =
 
         Code.KeyUsed ->
             { app | code = code }
+
+        Code.FindCalls _ ->
+            { app | code = code }

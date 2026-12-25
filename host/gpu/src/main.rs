@@ -25,7 +25,7 @@
 //!             corner, an 0xRRGGBBAA colour as Elm sends them, its flags (bilinear,
 //!             image texture) and the rectangle it repeats.
 //!   fd 3   <- cursor commands, one per line, handled on their own thread so the
-//!             cursor moves while a frame is drawing: "m CONNECTOR X Y" moves it,
+//!             cursor moves while a frame is drawing (cursors.rs): "m CONNECTOR X Y" moves it,
 //!             "c RGBA W H HX HY PIXELS" redraws it with that fill colour (W H HX HY PIXELS is
 //!             the picture, common::cursor::Picture::line).
 //!
@@ -41,18 +41,19 @@
 //! works, but /init's own rasteriser is lighter for that case, so we refuse it unless
 //! ELMOS_RENDERER=gpu forces us on.
 
+mod cursors;
 mod ffi;
 
 use common::atlas::{Tri, ATLAS_H, ATLAS_W};
 use common::images::{Texture, IMAGES_H, IMAGES_W};
-use common::cursor::{Picture, PLANE as CURSOR_PLANE};
 use common::drm;
 use common::video::{Colors, Shared, Shown};
+use cursors::{Cursor, CursorPlane};
 use ffi::*;
 use std::collections::HashMap;
 use std::ffi::{c_void, CStr, CString};
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::sync::Arc;
 use std::time::Instant;
@@ -427,93 +428,6 @@ impl Timer {
             }
         }
         result
-    }
-}
-
-/// A display's cursor plane: a 64 x 64 GBM buffer we write the cursor image into.
-struct CursorPlane {
-    connector: u32,
-    crtc: u32,
-    bo: *mut gbm_bo,
-}
-
-/// The cursor planes of every display; the cursor shows on one at a time.
-struct Cursors {
-    card: Arc<File>,
-    planes: Vec<CursorPlane>,
-    /// The connector the cursor is on now.
-    on: u32,
-}
-
-// SAFETY: after setup, only the cursor thread uses the buffers.
-unsafe impl Send for Cursors {}
-
-impl CursorPlane {
-    /// Blank until /init sends Elm's cursor.
-    unsafe fn new(gbm: *mut gbm_device, card: &File, out: &drm::Output) -> Option<CursorPlane> {
-        let bo = gbm_bo_create(
-            gbm,
-            CURSOR_PLANE as u32,
-            CURSOR_PLANE as u32,
-            GBM_FORMAT_ARGB8888,
-            GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE,
-        );
-        let c = CursorPlane { connector: out.connector, crtc: out.crtc, bo };
-        if bo.is_null() || !c.draw(card, &Picture::default().plane_image(0), [0, 0]) {
-            eprintln!("[gpu] no cursor plane on {}", out.name);
-            return None;
-        }
-        Some(c)
-    }
-
-    /// Puts this image (Picture::plane_image) on the plane, its hot spot `hot`.
-    fn draw(&self, card: &File, img: &[u32], hot: [usize; 2]) -> bool {
-        // SAFETY: the buffer is 64 x 64 ARGB, the size of img.
-        unsafe {
-            if gbm_bo_write(self.bo, img.as_ptr() as *const c_void, img.len() * 4) != 0 {
-                return false;
-            }
-        }
-        // Setting the cursor again makes drivers that copy it (virtio-gpu) take the new image.
-        drm::set_cursor(card, self.crtc, unsafe { gbm_bo_get_handle(self.bo) } as u32, CURSOR_PLANE as u32, hot)
-    }
-}
-
-impl Cursors {
-    fn run(mut self) {
-        // SAFETY: /init gives us fd 3 for this.
-        let input = BufReader::new(unsafe { File::from_raw_fd(3) });
-        for line in input.lines() {
-            let Ok(line) = line else { break };
-            let words: Vec<&str> = line.split(' ').collect();
-            if let ["c", fill, picture @ ..] = words.as_slice() {
-                let (Ok(fill), Some(picture)) = (fill.parse::<u32>(), Picture::parse(picture)) else {
-                    continue;
-                };
-                let img = picture.plane_image(fill);
-                for p in &self.planes {
-                    p.draw(&self.card, &img, picture.hot);
-                }
-                continue;
-            }
-            let f: Vec<i64> = words.iter().skip(1).filter_map(|v| v.parse::<i64>().ok()).collect();
-            match (words.first().copied(), f.as_slice()) {
-                (Some("m"), &[connector, x, y]) => {
-                    let connector = connector as u32;
-                    if connector != self.on {
-                        // Off screen on the display it leaves.
-                        for p in self.planes.iter().filter(|p| p.connector == self.on) {
-                            drm::move_cursor(&self.card, p.crtc, -2 * CURSOR_PLANE as i32, 0);
-                        }
-                        self.on = connector;
-                    }
-                    for p in self.planes.iter().filter(|p| p.connector == connector) {
-                        drm::move_cursor(&self.card, p.crtc, x as i32, y as i32);
-                    }
-                }
-                _ => {}
-            }
-        }
     }
 }
 
@@ -936,21 +850,14 @@ fn main() {
             .filter_map(|h| CursorPlane::new(gbm, &card, &h.out))
             .collect();
         let hw_cursor = planes.len() == heads.len();
-        if hw_cursor {
-            for p in &planes[1..] {
-                drm::move_cursor(&card, p.crtc, -2 * CURSOR_PLANE as i32, 0);
-            }
-            let cursors = Cursors {
-                card: card.clone(),
-                on: heads[0].out.connector,
-                planes,
-            };
-            std::thread::spawn(move || cursors.run());
+        let cursor = if hw_cursor {
+            Some(Cursor::start(card.clone(), planes))
         } else {
             for p in &planes {
-                drm::move_cursor(&card, p.crtc, -2 * CURSOR_PLANE as i32, 0);
+                p.hide(&card);
             }
-        }
+            None
+        };
         for h in &heads {
             let o = &h.out;
             println!(
@@ -1052,6 +959,9 @@ fn main() {
                     flags: drm::PAGE_FLIP_EVENT,
                     ..Default::default()
                 };
+                if let Some(cursor) = cursor.as_ref().filter(|_| i == 0) {
+                    cursor.before_flip();
+                }
                 if drm::ioctl(&card, drm::IOCTL_MODE_PAGE_FLIP, &mut flip) {
                     pending += 1;
                 } else {
@@ -1061,6 +971,9 @@ fn main() {
             }
             let queued = now_us();
             let shown = wait_for_flips(&card, pending);
+            if let Some(cursor) = &cursor {
+                cursor.flipped();
+            }
             for (head, next) in heads.iter_mut().zip(next_bos) {
                 gbm_surface_release_buffer(head.gs, head.shown);
                 head.shown = next;

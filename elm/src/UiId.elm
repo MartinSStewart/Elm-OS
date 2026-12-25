@@ -18,11 +18,13 @@ import AtChat.Types
 import Blogs.Types
 import Bluesky.Types
 import Calculator.Types
+import Calendar.Types
 import Chess.Types
 import Code.Types
 import DebugInfo.Types
 import Editor.Types
 import Email.Types
+import FilePicker.Types
 import GameBoy.Types
 import Git.Types
 import HackerNews.Types
@@ -44,6 +46,7 @@ import Weather.Types
 import WebViewer.Types
 import Wikipedia.Types
 import WorldMap.Types
+import YouTube.Types
 
 
 type UiId
@@ -93,12 +96,16 @@ type UiId
     | Syncthing Syncthing.Types.UiId
     | AtChat AtChat.Types.UiId
     | Replay Replay.Types.UiId
+    | Calendar Calendar.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
       -- A web picture, which a click zooms, and its Save button (SavedPictures.saveable).
     | SaveablePicture { address : String, description : String }
     | SavePictureButton { address : String, description : String }
       -- What a zoomed picture covers a window with (PictureZoom.elm).
     | PictureZoomOverlay
+      -- The file picker, over the window of the app that asked for a file (FilePicker.elm).
+    | FilePicker FilePicker.Types.UiId
+    | YouTube YouTube.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -142,7 +149,8 @@ type App
     | SpreadsheetApp
     | SyncthingApp
     | AtChatApp
-    | ReplayApp
+    | CalendarApp
+    | YouTubeApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

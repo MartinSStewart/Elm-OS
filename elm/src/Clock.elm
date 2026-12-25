@@ -1,4 +1,4 @@
-module Clock exposing (age, timeOnly, toString)
+module Clock exposing (age, date, longClock, timeOnly, timeWithSeconds, toString, utcOffsetLabel)
 
 {-| The date and time to show, from the host's wall clock (HostMessage.Tick).
 
@@ -8,6 +8,7 @@ until there is one the time is shown in UTC.
 
 -}
 
+import Date exposing (Date)
 import Time
 
 
@@ -39,6 +40,60 @@ toString utcOffsetMinutes time =
                 Nothing ->
                     " UTC"
            )
+
+
+{-| Like "14:05:09", with the offset in minutes from UTC.
+-}
+timeWithSeconds : Int -> Time.Posix -> String
+timeWithSeconds utcOffsetMinutes time =
+    let
+        zone =
+            Time.customZone utcOffsetMinutes []
+
+        two n =
+            String.padLeft 2 '0' (String.fromInt n)
+    in
+    two (Time.toHour zone time)
+        ++ ":"
+        ++ two (Time.toMinute zone time)
+        ++ ":"
+        ++ two (Time.toSecond zone time)
+
+
+{-| Like "Thursday 24 December 2026".
+-}
+date : Date -> String
+date day =
+    weekday (Date.weekday day)
+        ++ " "
+        ++ String.fromInt (Date.day day)
+        ++ " "
+        ++ month (Date.month day)
+        ++ " "
+        ++ String.fromInt (Date.year day)
+
+
+{-| Like "UTC", "UTC+1" or "UTC-3:30".
+-}
+utcOffsetLabel : Int -> String
+utcOffsetLabel minutes =
+    if minutes == 0 then
+        "UTC"
+
+    else
+        (if minutes < 0 then
+            "UTC-"
+
+         else
+            "UTC+"
+        )
+            ++ String.fromInt (abs minutes // 60)
+            ++ (if modBy 60 (abs minutes) == 0 then
+                    ""
+
+                else
+                    ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 (abs minutes)))
+               )
 
 
 {-| Like "14:05", or "13:05 UTC" without an offset: for when there's no room for the date.
@@ -90,6 +145,26 @@ age time created =
 
         Nothing ->
             ""
+
+
+{-| Milliseconds as minutes and seconds, or hours, minutes and seconds: 1:05, 1:01:05
+-}
+longClock : Int -> String
+longClock ms =
+    let
+        two : Int -> String
+        two number =
+            String.padLeft 2 '0' (String.fromInt (modBy 60 number))
+
+        seconds : Int
+        seconds =
+            ms // 1000
+    in
+    if seconds >= 3600 then
+        String.fromInt (seconds // 3600) ++ ":" ++ two (seconds // 60) ++ ":" ++ two seconds
+
+    else
+        String.fromInt (seconds // 60) ++ ":" ++ two seconds
 
 
 weekday : Time.Weekday -> String

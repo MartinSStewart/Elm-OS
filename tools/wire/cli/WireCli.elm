@@ -45,6 +45,7 @@ type alias Flags =
     , options : Generate.Options
 
     -- `--draft yes` (in options): build even if the Model's types changed with no migration.
+    -- `--debug no` (in options): refuse code that uses Debug.
     -- `--freeze yes`: freeze the program as a new version instead (`make migration`),
     -- `--version <n>` as that version rather than the one after the newest.
     , freeze : Bool
@@ -308,7 +309,7 @@ flags args =
                                     { src = src
                                     , out = out
                                     , runtime = runtime
-                                    , options = { entry = entry, config = config, model = model, msg = msg, draft = Dict.get "draft" d == Just "yes" }
+                                    , options = { entry = entry, config = config, model = model, msg = msg, draft = Dict.get "draft" d == Just "yes", debug = Dict.get "debug" d /= Just "no" }
                                     , freeze = Dict.get "freeze" d == Just "yes"
                                     , version = Dict.get "version" d |> Maybe.andThen String.toInt
                                     , freezeLocal = Dict.get "freeze-local" d

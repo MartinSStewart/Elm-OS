@@ -118,7 +118,18 @@ webp("webp lossless", rgba_img(), lossless=True)
 webp("webp animation's first picture", smooth_rgb(), save_all=True, append_images=[noise_rgb()], quality=60)
 b = io.BytesIO(); smooth_rgb().save(b, "WEBP", quality=75); data = b.getvalue()
 cases.append(("webp cut short", data[: len(data) // 2], None, "WebP cut short", W, H, 1000))
-out = ["module ImageDecodeTest exposing (suite)", "", "{-| Pictures made by Python's Pillow (scripts/make-image-decode-test.py), with the pixels Pillow reads", "from them.", "-}", "", "import Array exposing (Array)", "import Bytes exposing (Bytes)", "import Bytes.Encode", "import Expect", "import Jpeg", "import Png", "import Test exposing (Test)", "import WebP", "", ""]
+# Shrunk to half: decoded at half its size, so against the average of each 2 x 2 pixels.
+def halved(name, im, tol, **kw):
+    b = io.BytesIO(); im.save(b, "JPEG", **kw); data = b.getvalue()
+    back = Image.open(io.BytesIO(data)).convert("RGBA")
+    pixel = lambda x, y: tuple(sum(back.getpixel((2 * x + i, 2 * y + j))[c] for i in (0, 1) for j in (0, 1)) // 4 for c in range(4))
+    cases.append((name, data, [pixel(x, y) for y in range(H // 2) for x in range(W // 2)], tol, W // 2, H // 2, 13))
+halved("jpeg 4:4:4 at half size", smooth_rgb(), 6, quality=95, subsampling=0)
+halved("jpeg 4:2:2 at half size", smooth_rgb(), 12, quality=90, subsampling=1)
+halved("jpeg 4:2:0 at half size", smooth_rgb(), 12, quality=90, subsampling=2)
+halved("jpeg grey at half size", smooth_rgb().convert("L"), 6, quality=90)
+halved("jpeg progressive at half size", smooth_rgb(), 12, quality=90, subsampling=2, progressive=True)
+out = ["module ImageDecodeTest exposing (suite)", "", "{-| Pictures made by Python's Pillow (scripts/make-image-decode-test.py), with the pixels Pillow reads", "from them.", "-}", "", "import Array", "import Bytes exposing (Bytes)", "import Bytes.Encode", "import Expect", "import Image", "import Jpeg", "import Png", "import Test exposing (Test)", "import WebP", "", ""]
 out.append("suite : Test")
 out.append("suite =")
 out.append('    Test.describe "Png, Jpeg and WebP"')
@@ -130,23 +141,26 @@ for i, (name, data, pixels, tol, w, h, limit) in enumerate(cases):
     else:
         lines.append(f'Test.test "{name}" (\\_ -> check {tol} {w} {h} (bytes file{i}) ({dec}) pixels{i})')
 out.append("        [ " + "\n        , ".join(lines) + "\n        ]")
-out += ["", "", """check : Int -> Int -> Int -> Bytes -> (Bytes -> Result String { width : Int, height : Int, pixels : Array Int }) -> List Int -> Expect.Expectation
+out += ["", "", """check : Int -> Int -> Int -> Bytes -> (Bytes -> Result String Image.Pixels) -> List Int -> Expect.Expectation
 check tolerance width height data decode expected =
     case decode data of
         Ok picture ->
             let
+                pixels =
+                    Image.toArray picture
+
                 channel shift pixel =
                     modBy 256 (pixel // shift)
 
                 worst =
                     List.map2
                         (\\a b -> List.maximum (List.map (\\shift -> abs (channel shift a - channel shift b)) [ 16777216, 65536, 256, 1 ]) |> Maybe.withDefault 0)
-                        (Array.toList picture.pixels)
+                        (Array.toList pixels)
                         expected
                         |> List.maximum
                         |> Maybe.withDefault 0
             in
-            Expect.equal ( ( width, height, Array.length picture.pixels ), True )
+            Expect.equal ( ( width, height, Array.length pixels ), True )
                 ( ( picture.width, picture.height, List.length expected ), worst <= tolerance )
 
         Err error ->

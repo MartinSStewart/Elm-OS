@@ -9,6 +9,7 @@ import LargeData
 import Music
 import Music.Archive
 import Music.Types
+import SoundOgg
 import Test exposing (Test)
 import TestEvent
 import Time
@@ -114,6 +115,20 @@ tests =
                     , "http://creativecommons.org/publicdomain/zero/1.0/"
                     ]
                     |> Expect.equal [ "CC BY-NC-SA 4.0", "CC0" ]
+            )
+        , Test.test "a song whose MP3 is too big is its Ogg file, with the MP3's names"
+            (\() ->
+                Json.Decode.decodeString
+                    (Music.Archive.decodeTracks { identifier = "ab", title = "Album", artist = "Artist", licence = "CC0" })
+                    """{"files":[{"name":"one.ogg","size":"5000"},{"name":"one.mp3","size":"20000000","title":"One","artist":"Someone"}]}"""
+                    |> Expect.equal (Ok [ { title = "One", artist = "Someone", url = "https://archive.org/download/ab/one.ogg" } ])
+            )
+        , Test.test "a song from another device has the names its file says, and else those in the file's name"
+            (\() ->
+                Music.addFile Nothing { url = "a", name = "Someone - One.ogg" } (LargeData.set SoundOgg.tone) Music.init
+                    |> Result.andThen (Music.addFile Nothing { url = "b", name = "Someone - One.mp3" } (LargeData.set ToneMp3.bytes))
+                    |> Result.map (\model -> List.map (\song -> ( song.title, song.artist )) model.songs)
+                    |> Expect.equal (Ok [ ( "Tone", "Tester" ), ( "One", "Someone" ) ])
             )
         , Test.test "one MP3 for each song, the biggest that fits"
             (\() ->

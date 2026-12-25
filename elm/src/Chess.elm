@@ -1521,15 +1521,10 @@ onClick event id model =
             host (openGame now gameId model)
 
         Chess.Types.Square square ->
-            if browsed model == Nothing then
-                host (pressSquare now square model)
-
-            else
-                -- Back to the game as it stands.
-                ( { model | browsing = Nothing }, NoOutMsg )
+            clickSquare now square model
 
         Chess.Types.SquareCopy square _ ->
-            onClick event (Chess.Types.Square square) model
+            clickSquare now square model
 
         Chess.Types.ShowMove moves ->
             ( { model | browsing = Maybe.andThen (Chess.History.show moves) (history model) }, NoOutMsg )
@@ -1596,6 +1591,16 @@ onClick event id model =
                 ( { model | game = Nothing, error = Nothing }
                 , close (Maybe.andThen .connection model.game)
                 )
+
+
+clickSquare : Int -> Int -> Model -> ( Model, OutMsg )
+clickSquare now square model =
+    if browsed model == Nothing then
+        host (pressSquare now square model)
+
+    else
+        -- Back to the game as it stands.
+        ( { model | browsing = Nothing }, NoOutMsg )
 
 
 {-| Enter in a text box does what its button does, and the left and right arrows go through the

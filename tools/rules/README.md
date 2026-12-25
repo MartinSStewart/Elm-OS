@@ -24,9 +24,24 @@ changes. The native build puts that file in the program (ship.js, elm/src/Checke
 Code app has every module checked from the start, and "Build and run" only checks what was changed.
 It is compiled from build/wire, where the encoders of what the rules collect are.
 
-`QualifiedImports` and `OnlyOwnUiIds` are here. elm-review still has its own versions of them
-(elm/review/src), to compare with; which modules a rule leaves out is in elm/src/Rules/Config.elm.
+`QualifiedImports`, `OnlyOwnUiIds` and `Halts` are here. For the first two, elm-review still has its own
+versions (elm/review/src), to compare with; which modules a rule leaves out is in elm/src/Rules/Config.elm.
 elm-review also checks elm/tests, which this doesn't: it has no interfaces for the test package.
+
+## Halts
+
+A function that calls itself for ever locks up all of Elm OS. `Halts` (elm/src/Rules/Halts.elm)
+reports each one that it can't tell stops. Every call has to be given something closer to an end:
+a part of a value, a shorter list or string, or a number that gets closer to one it is compared with.
+Where there is no such thing, give the function its steps left as an `Int`.
+
+It rejects some functions that do stop. If steps left don't make sense either, start the function's
+comment with `SkipHaltCheck` and say why:
+
+    {-| SkipHaltCheck: the JSON it reads has only so many comments inside each other.
+    -}
+
+It doesn't see functions that are only slow, or `Bytes.Decode.loop`.
 
 ## How a rule works
 

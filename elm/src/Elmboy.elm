@@ -4747,20 +4747,24 @@ type PPUInterrupt
 
 parseSprites : Array Int -> Array Sprite -> Array Sprite
 parseSprites objectAttributeMemory acc =
-    let
-        parsedSprite =
-            Maybe.map4 Sprite
-                (Array.get 0 objectAttributeMemory)
-                (Array.get 1 objectAttributeMemory)
-                (Array.get 2 objectAttributeMemory)
-                (Array.get 3 objectAttributeMemory)
-    in
-    case parsedSprite of
-        Just sprite ->
-            parseSprites (Array.slice 4 (Array.length objectAttributeMemory) objectAttributeMemory) (Array.push sprite acc)
+    if Array.isEmpty objectAttributeMemory then
+        acc
 
-        Nothing ->
-            acc
+    else
+        let
+            parsedSprite =
+                Maybe.map4 Sprite
+                    (Array.get 0 objectAttributeMemory)
+                    (Array.get 1 objectAttributeMemory)
+                    (Array.get 2 objectAttributeMemory)
+                    (Array.get 3 objectAttributeMemory)
+        in
+        case parsedSprite of
+            Just sprite ->
+                parseSprites (Array.slice 4 (Array.length objectAttributeMemory) objectAttributeMemory) (Array.push sprite acc)
+
+            Nothing ->
+                acc
 
 
 setSprites : Array Sprite -> PPU -> PPU
@@ -5228,7 +5232,7 @@ fetchTileLines mapAddress lcdc tileMapX tileMapY tileLine amount vram =
 
 fetchTileLinesHelp : MemoryAddress -> Int -> ( Int, Int ) -> Int -> Int -> RAM -> List RawPixel -> List RawPixel
 fetchTileLinesHelp mapAddress lcdc ( tileMapX, tileMapY ) tileLine amount vram acc =
-    if amount == 0 then
+    if amount <= 0 then
         acc
 
     else
@@ -8855,7 +8859,7 @@ emulateCycles cycles gameBoy =
             emulateNextInstruction gameBoy
 
         remainingCycles =
-            cycles - emulatedGameBoy.lastInstructionCycles
+            cycles - max 1 emulatedGameBoy.lastInstructionCycles
     in
     if remainingCycles <= 0 then
         gameBoy

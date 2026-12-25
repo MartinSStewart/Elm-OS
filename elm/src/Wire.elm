@@ -1,7 +1,9 @@
 module Wire exposing
     ( Decoder
     , Value
+    , afterSnapshot
     , asset
+    , assetAsSaved
     , decodeArray
     , decodeBool
     , decodeBytes
@@ -61,14 +63,18 @@ module Wire exposing
     , encodeTuple2
     , encodeTuple3
     , encodeUnit
+    , evict
     , fail
     , fromBytes
+    , kvEntries
     , lazy
     , map1
     , map2
     , map3
     , map4
     , map5
+    , storeBytes
+    , storedBytes
     , succeed
     , toBytes
     )
@@ -117,6 +123,14 @@ codecs of the types it was written with (see `shape` in elm/src/WireGen/Generate
 
 A JSON value (Json.Encode.Value), which Lamdera can't send, is written here as its
 JSON text, as a String.
+
+
+## What apps can't use
+
+This is also the only module that can use the functions of packages that defeat an opaque type:
+`Kv.foldUnordered`, and those of LargeData that aren't for keeping a value and reading it back. So
+only the OS's own modules can import it: tools/wire refuses to build anything else (`restricted` in
+elm/src/WireGen/Generate.elm).
 
 -}
 
@@ -322,7 +336,7 @@ JavaScript build: the bytes may differ, but each decodes to the same Kv.
 -}
 encodeKv : (k -> Value) -> (v -> Value) -> Kv k v -> Value
 encodeKv encKey encValue kv =
-    encodeList (encodeTuple2 encKey encValue) (Kv.foldUnordered (\k v acc -> ( k, v ) :: acc) [] kv)
+    encodeList (encodeTuple2 encKey encValue) (kvEntries kv)
 
 
 encodeMaybe : (a -> Value) -> Maybe a -> Value
@@ -486,6 +500,55 @@ decodeBytes =
     decodeInt |> Bytes.Decode.andThen Bytes.Decode.bytes
 
 
+{-| A Kv's entries, in an order that comes from the keys' hashes. It gives away what is in an opaque
+key, by trying guesses in a type that looks the same; and it changes when a variant is renamed or
+moved, and between the native and the JavaScript build. So it is only for what is read back as the
+same Kv, or shown.
+-}
+kvEntries : Kv k v -> List ( k, v )
+kvEntries kv =
+    Kv.foldUnordered (\k v acc -> ( k, v ) :: acc) [] kv
+
+
+{-| The name Bytes are saved under in LargeData's files.
+-}
+bytesType : String
+bytesType =
+    "Bytes.Bytes"
+
+
+{-| Writes the Bytes to a file, if they aren't in one yet, and gives its key. The file's format is 0:
+every version reads it the same way, as it does the host's.
+-}
+storeBytes : LargeData Bytes -> String
+storeBytes data =
+    LargeData.store bytesType 0 (\bytes -> Bytes.Encode.encode (encodeBytes bytes)) decodeBytes data
+
+
+{-| The Bytes in the file with this key, from `storeBytes` or the host, read when they are first used.
+Nothing when there is no such file.
+-}
+storedBytes : String -> Maybe (LargeData Bytes)
+storedBytes key =
+    LargeData.stored { typeName = bytesType, current = True } (Bytes.Decode.decode decodeBytes) key
+
+
+{-| See LargeData: called once a snapshot is encoded, it gives the files the snapshot needs, and drops
+the values that nothing saved.
+-}
+afterSnapshot : Bytes -> List String
+afterSnapshot snapshot =
+    LargeData.afterSnapshot snapshot
+
+
+{-| Takes values that are in files out of memory, to be read again when used, until this many bytes
+are left. Gives how many bytes it took out.
+-}
+evict : Int -> Int
+evict keep =
+    LargeData.evict keep
+
+
 {-| Reads what `encodeLargeData` wrote, lazily: the file is read when the value is first used.
 Fails when the file isn't there. A file in format `format` (or with none: one the host wrote)
 is read with `dec`; one in another format is first brought up to `format` with what
@@ -540,6 +603,13 @@ decodeLargeData typeName format older dec =
 asset : String -> Decoder a -> String -> LargeData a
 asset typeName dec key =
     LargeData.asset typeName (Bytes.Decode.decode dec) key
+
+
+{-| The whole of a file of elm/assets, as `encodeBytes` wrote it.
+-}
+assetAsSaved : String -> LargeData Bytes
+assetAsSaved key =
+    LargeData.asset "Wire.assetAsSaved" Just key
 
 
 decodeBool : Decoder Bool

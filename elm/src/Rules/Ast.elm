@@ -38,10 +38,12 @@ module Rules.Ast exposing
     , declarationName
     , declarationNames
     , expressions
+    , expressionsIn
     , infos
     , mapDeclaration
     , mapModule
     , noComments
+    , patternNames
     , replace
     , uncheck
     , uncheckDeclaration
@@ -100,10 +102,12 @@ type alias Region =
 
 {-| A node's type, and where its name comes from, if it is one. The type of a type (in an
 annotation) is the type it names, with its aliases filled in. `tipe ()` works it out: that takes a
-while for a big record such as Main's Model, so only ask where a rule needs it.
+while for a big record such as Main's Model, so only ask where a rule needs it. `scheme` is the type
+its definition has, for a top level value or a constructor: with its type variables, where `tipe` has
+what they are here.
 -}
 type alias Typed =
-    { tipe : () -> Compiler.IR.Canonical.Type String, origin : Origin }
+    { tipe : () -> Compiler.IR.Canonical.Type String, origin : Origin, scheme : Maybe (Compiler.IR.Canonical.Type String) }
 
 
 type Origin
@@ -860,66 +864,82 @@ declarationNames declaration =
 -}
 boundNames : Declaration region info -> List String
 boundNames declaration =
-    declarationParts declaration []
-        |> List.concatMap
-            (\part ->
-                case part of
-                    ExprPart (Expr data) ->
-                        case data.node of
-                            Let definitions _ ->
-                                List.filterMap
-                                    (\definition ->
-                                        case definition of
-                                            LetDefinition let_ ->
-                                                Just let_.definition.name
+    declarationParts declaration [] |> List.concatMap partNames
 
-                                            LetDestructuring _ ->
-                                                Nothing
 
-                                            UnparsedLet _ ->
-                                                Nothing
-                                    )
-                                    definitions
+{-| The names a pattern gives, and the fields it takes.
+-}
+patternNames : Pattern region info -> List String
+patternNames pattern =
+    patternParts pattern [] |> List.concatMap partNames
 
-                            _ ->
-                                []
 
-                    PatternPart (Pattern data) ->
-                        case data.node of
-                            VariablePattern name ->
-                                [ name ]
+partNames : Part region info -> List String
+partNames part =
+    case part of
+        ExprPart (Expr data) ->
+            case data.node of
+                Let definitions _ ->
+                    List.filterMap
+                        (\definition ->
+                            case definition of
+                                LetDefinition let_ ->
+                                    Just let_.definition.name
 
-                            RecordPattern fields _ ->
-                                List.map .name fields
+                                LetDestructuring _ ->
+                                    Nothing
 
-                            AsPattern _ name ->
-                                [ name.name ]
+                                UnparsedLet _ ->
+                                    Nothing
+                        )
+                        definitions
 
-                            _ ->
-                                []
+                _ ->
+                    []
 
-                    AnnotationPart _ ->
-                        []
-            )
+        PatternPart (Pattern data) ->
+            case data.node of
+                VariablePattern name ->
+                    [ name ]
+
+                RecordPattern fields _ ->
+                    List.map .name fields
+
+                AsPattern _ name ->
+                    [ name.name ]
+
+                _ ->
+                    []
+
+        AnnotationPart _ ->
+            []
 
 
 {-| Every expression in a declaration, the ones inside others too.
 -}
 expressions : Declaration region info -> List (Expr region info)
 expressions declaration =
-    declarationParts declaration []
-        |> List.filterMap
-            (\part ->
-                case part of
-                    ExprPart expr ->
-                        Just expr
+    declarationParts declaration [] |> List.filterMap partExpr
 
-                    PatternPart _ ->
-                        Nothing
 
-                    AnnotationPart _ ->
-                        Nothing
-            )
+{-| An expression and all those inside it.
+-}
+expressionsIn : Expr region info -> List (Expr region info)
+expressionsIn expr =
+    exprParts expr [] |> List.filterMap partExpr
+
+
+partExpr : Part region info -> Maybe (Expr region info)
+partExpr part =
+    case part of
+        ExprPart expr ->
+            Just expr
+
+        PatternPart _ ->
+            Nothing
+
+        AnnotationPart _ ->
+            Nothing
 
 
 {-| The info of every node in a declaration.

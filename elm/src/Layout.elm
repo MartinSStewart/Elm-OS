@@ -98,7 +98,7 @@ arrange windows =
                     )
                     ( [], [] )
     in
-    List.foldl place settled waiting
+    List.foldl (place screenCells) settled waiting
         |> grow
         |> List.sortBy .age
         |> List.map (\window -> ( window.app, window.slot ))
@@ -130,41 +130,45 @@ windowsThatFit windows =
 
 {-| Puts one more window among the others.
 -}
-place : ( Int, Window a ) -> List (Placed a) -> List (Placed a)
-place ( age, window ) placed =
-    let
-        inSlot : Slot -> Placed a
-        inSlot slot =
-            { app = window.app, sizes = window.sizes, slot = slot, age = age }
+place : Int -> ( Int, Window a ) -> List (Placed a) -> List (Placed a)
+place stepsLeft ( age, window ) placed =
+    if stepsLeft <= 0 then
+        placed
 
-        room : Int
-        room =
-            screenCells - List.foldl (\other sum -> sum + cellCount (sizeOf other.slot)) 0 placed
-    in
-    case firstJust (\size -> freeSlot size placed) (biggestFirst window.sizes) of
-        Just slot ->
-            inSlot slot :: placed
+    else
+        let
+            inSlot : Slot -> Placed a
+            inSlot slot =
+                { app = window.app, sizes = window.sizes, slot = slot, age = age }
 
-        Nothing ->
-            case List.filter (\size -> cellCount size <= room) (biggestFirst window.sizes) of
-                size :: _ ->
-                    List.map
-                        (\other ->
-                            { size = sizeOf other.slot, before = Just other.slot, inSlot = \slot -> { other | slot = slot } }
-                        )
-                        placed
-                        ++ [ { size = size, before = Nothing, inSlot = inSlot } ]
-                        |> List.sortBy (\moving -> -(cellCount moving.size))
-                        |> moveTogether []
+            room : Int
+            room =
+                screenCells - List.foldl (\other sum -> sum + cellCount (sizeOf other.slot)) 0 placed
+        in
+        case firstJust (\size -> freeSlot size placed) (biggestFirst window.sizes) of
+            Just slot ->
+                inSlot slot :: placed
 
-                [] ->
-                    case shrinkBiggest placed of
-                        Just smaller ->
-                            place ( age, window ) smaller
-
-                        Nothing ->
-                            -- Doesn't happen: `windowsThatFit` left only windows that fit.
+            Nothing ->
+                case List.filter (\size -> cellCount size <= room) (biggestFirst window.sizes) of
+                    size :: _ ->
+                        List.map
+                            (\other ->
+                                { size = sizeOf other.slot, before = Just other.slot, inSlot = \slot -> { other | slot = slot } }
+                            )
                             placed
+                            ++ [ { size = size, before = Nothing, inSlot = inSlot } ]
+                            |> List.sortBy (\moving -> -(cellCount moving.size))
+                            |> moveTogether []
+
+                    [] ->
+                        case shrinkBiggest placed of
+                            Just smaller ->
+                                place (stepsLeft - 1) ( age, window ) smaller
+
+                            Nothing ->
+                                -- Doesn't happen: `windowsThatFit` left only windows that fit.
+                                placed
 
 
 {-| The free slot of a size that leaves the most of the other free slots free: so an eighth

@@ -138,8 +138,8 @@ toString localizer context tipe =
                 written : List String
                 written =
                     List.map
-                        (\( field, fieldType ) -> field ++ " : " ++ toString localizer Top fieldType)
-                        (Compiler.IR.Canonical.fieldsToList fields)
+                        (\( field, Compiler.IR.Canonical.FieldType _ fieldType ) -> field ++ " : " ++ toString localizer Top fieldType)
+                        (List.sortBy (\( _, Compiler.IR.Canonical.FieldType index _ ) -> index) (Dict.toList fields))
             in
             case ( extension, written ) of
                 ( Nothing, [] ) ->
@@ -207,7 +207,7 @@ homes tipe found =
             List.foldl homes (Set.insert home found) (List.map Tuple.second arguments)
 
         Compiler.IR.Canonical.TRecord fields _ ->
-            List.foldl homes found (List.map Tuple.second (Compiler.IR.Canonical.fieldsToList fields))
+            List.foldl homes found (List.map (\(Compiler.IR.Canonical.FieldType _ fieldType) -> fieldType) (Dict.values fields))
 
         Compiler.IR.Canonical.TUnit ->
             found

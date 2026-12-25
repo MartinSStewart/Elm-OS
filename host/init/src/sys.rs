@@ -61,6 +61,29 @@ pub fn lock_console() {
     }
 }
 
+/// Stops the kernel from drawing the text console, where our log lines go, once we draw on the
+/// display ourselves (`drawing`): nobody sees it under Elm, but the kernel would still draw each
+/// line into the graphics card's memory, and every line on the screen again when it scrolls.
+/// Without a display of ours the text shows again. Only as PID 1.
+pub fn hide_console_text(drawing: bool) {
+    if !is_pid1() {
+        return;
+    }
+    const KDSETMODE: libc::c_ulong = 0x4B3A;
+    const KD_TEXT: libc::c_ulong = 0;
+    const KD_GRAPHICS: libc::c_ulong = 1;
+    // SAFETY: plain system calls on a file descriptor we own.
+    unsafe {
+        let fd = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+        if fd < 0 || libc::ioctl(fd, KDSETMODE as _, if drawing { KD_GRAPHICS } else { KD_TEXT }) < 0 {
+            log!("host", "couldn't change what the text console shows: {}", std::io::Error::last_os_error());
+        }
+        if fd >= 0 {
+            libc::close(fd);
+        }
+    }
+}
+
 /// Restarts, or powers off, once Elm's files are on the data disk. Only as PID 1:
 /// anywhere else this would be someone's computer.
 pub fn reboot(power_off: bool) {

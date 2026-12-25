@@ -285,6 +285,8 @@ type alias Forecast =
     , days : List Day
     , -- The place's offset from UTC now, daylight saving included (timezone=auto).
       utcOffsetSeconds : Maybe Int
+    , -- The place's time zone, such as "Europe/Stockholm".
+      timeZone : Maybe String
     }
 
 
@@ -362,8 +364,8 @@ decodePlace =
 
 decodeForecast : Json.Decode.Decoder Forecast
 decodeForecast =
-    Json.Decode.map3
-        (\toForecast days offset -> toForecast days offset)
+    Json.Decode.map4
+        (\toForecast days offset timeZone -> toForecast days offset timeZone)
         (Json.Decode.field "current"
             (Json.Decode.map5 Forecast
                 (Json.Decode.field "temperature_2m" Json.Decode.float)
@@ -382,6 +384,7 @@ decodeForecast =
             )
         )
         (Json.Decode.maybe (Json.Decode.field "utc_offset_seconds" Json.Decode.int))
+        (Json.Decode.maybe (Json.Decode.field "timezone" Json.Decode.string))
 
 
 {-| WMO weather interpretation codes, as open-meteo uses them.

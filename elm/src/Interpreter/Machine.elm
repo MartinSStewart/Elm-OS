@@ -5,6 +5,7 @@ do some steps for each frame, and the rest of Elm OS keeps running meanwhile.
 -}
 
 import Dict exposing (Dict)
+import Inspect
 import Interpreter.Native
 import Interpreter.Program
 import Interpreter.Types
@@ -187,7 +188,7 @@ valueOf module_ name program =
                     Just ( machine.program, value )
 
                 Running _ ->
-                    if times == 0 then
+                    if times <= 0 then
                         Nothing
 
                     else
@@ -223,141 +224,145 @@ canOpen { function, arguments } =
 -}
 advance : Int -> Machine -> Machine
 advance budget machine =
-    case machine.status of
-        Running state ->
-            let
-                ( left, pause ) =
-                    run machine.wanted machine.program.globals budget state
+    if budget <= 0 then
+        machine
 
-                after : Machine
-                after =
-                    { machine | steps = machine.steps + budget - left }
+    else
+        case machine.status of
+            Running state ->
+                let
+                    ( left, pause ) =
+                        run machine.wanted machine.program.globals budget state
 
-                opened : Opened
-                opened =
-                    machine.opened
-            in
-            case pause of
-                OutOfSteps next ->
-                    { after | status = Running next }
+                    after : Machine
+                    after =
+                        { machine | steps = machine.steps + budget - left }
 
-                NeedsGlobal module_ name next ->
-                    let
-                        -- Reading a big module takes a frame's time by itself.
-                        leftAfter : Interpreter.Program.Program -> Int
-                        leftAfter program =
-                            if Dict.size program.modules > Dict.size machine.program.modules then
-                                0
+                    opened : Opened
+                    opened =
+                        machine.opened
+                in
+                case pause of
+                    OutOfSteps next ->
+                        { after | status = Running next }
 
-                            else
-                                left
-                    in
-                    case Interpreter.Program.global module_ name machine.program of
-                        Interpreter.Program.Known program value ->
-                            advance (leftAfter program) { after | program = program, status = Running (Give value next) }
+                    NeedsGlobal module_ name next ->
+                        let
+                            -- Reading a big module takes a frame's time by itself.
+                            leftAfter : Interpreter.Program.Program -> Int
+                            leftAfter program =
+                                if Dict.size program.modules > Dict.size machine.program.modules then
+                                    0
 
-                        Interpreter.Program.ToEvaluate program body ->
-                            advance (leftAfter program)
-                                { after
-                                    | program = program
-                                    , status = Running (Evaluate body { locals = Dict.empty, isOpened = False } (KeepGlobal (module_ ++ "." ++ name) next))
-                                }
+                                else
+                                    left
+                        in
+                        case Interpreter.Program.global module_ name machine.program of
+                            Interpreter.Program.Known program value ->
+                                advance (min (budget - 1) (leftAfter program)) { after | program = program, status = Running (Give value next) }
 
-                        Interpreter.Program.Missing problem ->
-                            { after | status = Stuck problem }
-
-                StoreGlobal name value next ->
-                    advance left { after | program = Interpreter.Program.store name value machine.program, status = Running (Give value next) }
-
-                SawValue key value next ->
-                    advance left { after | opened = { opened | values = Dict.insert key value opened.values }, status = Running (Give value next) }
-
-                SawCall key function arguments next ->
-                    advance left
-                        { after
-                            | opened = { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
-                            , status = Running (Apply function arguments next)
-                        }
-
-                SawRest body function arguments next ->
-                    advance left
-                        { after
-                            | opened =
-                                case lastCall opened.values body of
-                                    Just key ->
-                                        { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
-
-                                    Nothing ->
-                                        opened
-                            , status = Running (Apply function arguments next)
-                        }
-
-                SawInner code function arguments next ->
-                    let
-                        key : Key
-                        key =
-                            keyOf code.body.region
-
-                        isHere : Bool
-                        isHere =
-                            Maybe.map (isInside code) machine.home |> Maybe.withDefault False
-                    in
-                    advance left
-                        { after
-                            | opened =
-                                if isHere then
-                                    { opened
-                                        | inner =
-                                            Dict.update key
-                                                (\calls -> Just ({ function = function, arguments = arguments } :: List.take 999 (Maybe.withDefault [] calls)))
-                                                opened.inner
+                            Interpreter.Program.ToEvaluate program body ->
+                                advance (min (budget - 1) (leftAfter program))
+                                    { after
+                                        | program = program
+                                        , status = Running (Evaluate body { locals = Dict.empty, isOpened = False } (KeepGlobal (module_ ++ "." ++ name) next))
                                     }
 
-                                else
-                                    opened
-                            , status =
-                                -- The values in it are kept for its first call.
-                                invoke (isHere && canOpen { function = function, arguments = arguments } && not (Dict.member key opened.inner)) function arguments next
-                                    |> applied
-                                    |> Running
-                        }
+                            Interpreter.Program.Missing problem ->
+                                { after | status = Stuck problem }
 
-                FoundCall function arguments next ->
-                    let
-                        number : Int
-                        number =
-                            Dict.size machine.found
-                    in
-                    advance left
-                        { after
-                            | found = Dict.insert number { call = { function = function, arguments = arguments }, result = Nothing } machine.found
-                            , wanted =
-                                if number + 1 < mostFound then
-                                    machine.wanted
+                    StoreGlobal name value next ->
+                        advance (min (budget - 1) left) { after | program = Interpreter.Program.store name value machine.program, status = Running (Give value next) }
 
-                                else
-                                    Nothing
-                            , status = invoke False function arguments (GaveResult number next) |> applied |> Running
-                        }
+                    SawValue key value next ->
+                        advance (min (budget - 1) left) { after | opened = { opened | values = Dict.insert key value opened.values }, status = Running (Give value next) }
 
-                FoundResult number value next ->
-                    advance left
-                        { after
-                            | found = Dict.update number (Maybe.map (\found -> { found | result = Just value })) machine.found
-                            , status = Running (Give value next)
-                        }
+                    SawCall key function arguments next ->
+                        advance (min (budget - 1) left)
+                            { after
+                                | opened = { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
+                                , status = Running (Apply function arguments next)
+                            }
 
-                Ended value ->
-                    { after | status = Finished value }
+                    SawRest body function arguments next ->
+                        advance (min (budget - 1) left)
+                            { after
+                                | opened =
+                                    case lastCall opened.values body of
+                                        Just key ->
+                                            { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
 
-                Failed problem ->
-                    { after | status = Stuck problem }
+                                        Nothing ->
+                                            opened
+                                , status = Running (Apply function arguments next)
+                            }
 
-        Finished _ ->
-            machine
+                    SawInner code function arguments next ->
+                        let
+                            key : Key
+                            key =
+                                keyOf code.body.region
 
-        Stuck _ ->
-            machine
+                            isHere : Bool
+                            isHere =
+                                Maybe.map (isInside code) machine.home |> Maybe.withDefault False
+                        in
+                        advance (min (budget - 1) left)
+                            { after
+                                | opened =
+                                    if isHere then
+                                        { opened
+                                            | inner =
+                                                Dict.update key
+                                                    (\calls -> Just ({ function = function, arguments = arguments } :: List.take 999 (Maybe.withDefault [] calls)))
+                                                    opened.inner
+                                        }
+
+                                    else
+                                        opened
+                                , status =
+                                    -- The values in it are kept for its first call.
+                                    invoke (isHere && canOpen { function = function, arguments = arguments } && not (Dict.member key opened.inner)) function arguments next
+                                        |> applied
+                                        |> Running
+                            }
+
+                    FoundCall function arguments next ->
+                        let
+                            number : Int
+                            number =
+                                Dict.size machine.found
+                        in
+                        advance (min (budget - 1) left)
+                            { after
+                                | found = Dict.insert number { call = { function = function, arguments = arguments }, result = Nothing } machine.found
+                                , wanted =
+                                    if number + 1 < mostFound then
+                                        machine.wanted
+
+                                    else
+                                        Nothing
+                                , status = invoke False function arguments (GaveResult number next) |> applied |> Running
+                            }
+
+                    FoundResult number value next ->
+                        advance (min (budget - 1) left)
+                            { after
+                                | found = Dict.update number (Maybe.map (\found -> { found | result = Just value })) machine.found
+                                , status = Running (Give value next)
+                            }
+
+                    Ended value ->
+                        { after | status = Finished value }
+
+                    Failed problem ->
+                        { after | status = Stuck problem }
+
+            Finished _ ->
+                machine
+
+            Stuck _ ->
+                machine
 
 
 keyOf : Interpreter.Types.Region -> Key
@@ -686,7 +691,11 @@ give value next =
                     Give result after
 
                 Err problem ->
-                    Paused (Failed (problem ++ " in " ++ native.name))
+                    if List.any Interpreter.Native.hasUnavailable [ first, value ] then
+                        Give unavailable after
+
+                    else
+                        Paused (Failed (problem ++ " in " ++ native.name))
 
         AndRight second scope after ->
             case Interpreter.Native.look value of
@@ -694,7 +703,11 @@ give value next =
                     Give value after
 
                 _ ->
-                    Evaluate second scope after
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Evaluate second scope after
 
         OrRight second scope after ->
             case Interpreter.Native.look value of
@@ -702,7 +715,11 @@ give value next =
                     Give value after
 
                 _ ->
-                    Evaluate second scope after
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Evaluate second scope after
 
         Branch then_ else_ scope after ->
             case Interpreter.Native.look value of
@@ -713,10 +730,14 @@ give value next =
                     Evaluate else_ scope after
 
                 _ ->
-                    Paused (Failed "The `if` got something else than a Bool")
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Paused (Failed "The `if` got something else than a Bool")
 
         Bind pattern parts body scope after ->
-            case bind pattern value scope.locals of
+            case bindAlways pattern value scope.locals of
                 Just locals ->
                     letNext parts body { scope | locals = locals } after
 
@@ -725,10 +746,13 @@ give value next =
 
         Match branches scope after ->
             case matching (Interpreter.Native.look value) branches scope.locals of
-                Just ( locals, body ) ->
+                Fits locals body ->
                     Evaluate body { scope | locals = locals } after
 
-                Nothing ->
+                CantTell ->
+                    Give unavailable after
+
+                FitsNone ->
                     Paused (Failed ("The debugger can't look into " ++ unseen value ++ ", which a `case` does here"))
 
         FieldOf field after ->
@@ -737,7 +761,11 @@ give value next =
                     Give found after
 
                 Nothing ->
-                    Paused (Failed ("The debugger can't get ." ++ field ++ " of " ++ unseen value))
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Paused (Failed ("The debugger can't get ." ++ field ++ " of " ++ unseen value))
 
         UpdateFields fields scope after ->
             case Interpreter.Native.look value of
@@ -745,7 +773,11 @@ give value next =
                     fieldsNext known fields scope after
 
                 _ ->
-                    Paused (Failed ("The debugger can't change a field of " ++ unseen value))
+                    if Interpreter.Native.isUnavailable value then
+                        Give value after
+
+                    else
+                        Paused (Failed ("The debugger can't change a field of " ++ unseen value))
 
         FieldsLeft done name fields scope after ->
             fieldsNext (Dict.insert name value done) fields scope after
@@ -764,19 +796,155 @@ unseen value =
             Interpreter.Program.preview value
 
 
-matching : Interpreter.Types.Value -> List ( Interpreter.Types.Pattern, Interpreter.Types.Expression ) -> Dict String Interpreter.Types.Value -> Maybe ( Dict String Interpreter.Types.Value, Interpreter.Types.Expression )
+{-| What a `case`, an `if` or a function gives that needs a value that is gone (Inspect.unavailable): that
+value again, so that the rest still runs.
+-}
+unavailable : Interpreter.Types.Value
+unavailable =
+    Interpreter.Types.Shared Inspect.unavailable
+
+
+type Matching
+    = Fits (Dict String Interpreter.Types.Value) Interpreter.Types.Expression
+    | FitsNone
+      -- It depends on a value that is gone.
+    | CantTell
+
+
+matching : Interpreter.Types.Value -> List ( Interpreter.Types.Pattern, Interpreter.Types.Expression ) -> Dict String Interpreter.Types.Value -> Matching
 matching value branches locals =
     case branches of
         ( pattern, body ) :: rest ->
             case bind pattern value locals of
                 Just bound ->
-                    Just ( bound, body )
+                    Fits bound body
 
                 Nothing ->
-                    matching value rest locals
+                    if needsUnavailable pattern value then
+                        CantTell
+
+                    else
+                        matching value rest locals
 
         [] ->
-            Nothing
+            FitsNone
+
+
+{-| SkipHaltCheck: a pattern has only so many inside each other.
+
+Whether the pattern looks into a value that is gone.
+-}
+needsUnavailable : Interpreter.Types.Pattern -> Interpreter.Types.Value -> Bool
+needsUnavailable pattern value =
+    let
+        -- Not if one of the others doesn't fit anyway.
+        inAny : List Interpreter.Types.Pattern -> List Interpreter.Types.Value -> Bool
+        inAny patterns values =
+            List.map2 Tuple.pair patterns values
+                |> List.filter (\( inner, item ) -> bind inner item Dict.empty == Nothing)
+                |> (\misfits -> not (List.isEmpty misfits) && List.all (\( inner, item ) -> needsUnavailable inner item) misfits)
+    in
+    case pattern of
+        Interpreter.Types.Anything ->
+            False
+
+        Interpreter.Types.Named _ ->
+            False
+
+        Interpreter.Types.Fields _ ->
+            Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.Alias inner _ ->
+            needsUnavailable inner value
+
+        Interpreter.Types.TuplePattern patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Tuple items ->
+                    inAny patterns items
+
+                _ ->
+                    Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.ListPattern patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.List items ->
+                    List.length patterns == List.length items && inAny patterns items
+
+                _ ->
+                    Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.ConsPattern first rest ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.List (item :: items) ->
+                    inAny [ first, rest ] [ item, Interpreter.Types.List items ]
+
+                _ ->
+                    Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.VariantPattern name patterns ->
+            case Interpreter.Native.look value of
+                Interpreter.Types.Variant variant arguments ->
+                    variant == name && inAny patterns arguments
+
+                _ ->
+                    Interpreter.Native.isUnavailable value
+
+        Interpreter.Types.LiteralPattern _ ->
+            Interpreter.Native.isUnavailable value
+
+
+{-| `bind` for a `let` or a function's argument, where the pattern always fits: what it names in a value that
+is gone is gone too.
+-}
+bindAlways : Interpreter.Types.Pattern -> Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bindAlways pattern value locals =
+    case bind pattern value locals of
+        Just bound ->
+            Just bound
+
+        Nothing ->
+            if needsUnavailable pattern value then
+                Just (List.foldl (\name found -> Dict.insert name unavailable found) locals (namesIn pattern))
+
+            else
+                Nothing
+
+
+namesIn : Interpreter.Types.Pattern -> List String
+namesIn pattern =
+    case pattern of
+        Interpreter.Types.Anything ->
+            []
+
+        Interpreter.Types.Named name ->
+            [ name ]
+
+        Interpreter.Types.Fields fields ->
+            fields
+
+        Interpreter.Types.Alias inner name ->
+            name :: namesIn inner
+
+        Interpreter.Types.TuplePattern patterns ->
+            List.concatMap namesIn patterns
+
+        Interpreter.Types.ListPattern patterns ->
+            List.concatMap namesIn patterns
+
+        Interpreter.Types.ConsPattern first rest ->
+            namesIn first ++ namesIn rest
+
+        Interpreter.Types.VariantPattern _ patterns ->
+            List.concatMap namesIn patterns
+
+        Interpreter.Types.LiteralPattern _ ->
+            []
+
+
+argumentsAlways : List Interpreter.Types.Pattern -> List Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+argumentsAlways patterns values locals =
+    List.map2 Tuple.pair patterns values
+        |> List.foldl (\( pattern, value ) found -> Maybe.andThen (bindAlways pattern value) found) (Just locals)
 
 
 {-| The locals with those the pattern names, or Nothing if the value isn't like the pattern.
@@ -930,7 +1098,7 @@ invoke isOpened value new next =
                 in
                 case function of
                     Interpreter.Types.Closure { name, code, scope, siblings } ->
-                        case bindAll code.parameters now (withSiblings siblings { scope | isOpened = False }) of
+                        case argumentsAlways code.parameters now (withSiblings siblings { scope | isOpened = False }) of
                             Just locals ->
                                 Ok (Evaluate code.body { locals = locals, isOpened = isOpened } after)
 
@@ -938,9 +1106,16 @@ invoke isOpened value new next =
                                 Err ("The debugger can't look into an argument of " ++ name)
 
                     Interpreter.Types.Builtin native ->
-                        native.run now
-                            |> Result.map (\result -> Give result after)
-                            |> Result.mapError (\problem -> problem ++ " in " ++ native.name)
+                        case native.run now of
+                            Ok result ->
+                                Ok (Give result after)
+
+                            Err problem ->
+                                if List.any Interpreter.Native.hasUnavailable now then
+                                    Ok (Give unavailable after)
+
+                                else
+                                    Err (problem ++ " in " ++ native.name)
 
                     Interpreter.Types.Constructor name _ ->
                         Ok (Give (Interpreter.Types.Variant name now) after)
@@ -949,7 +1124,11 @@ invoke isOpened value new next =
                         Ok (Give (Interpreter.Types.Record (List.map2 Tuple.pair fields now |> Dict.fromList)) after)
 
         _ ->
-            Err ("The debugger can't call " ++ Interpreter.Program.preview value)
+            if Interpreter.Native.isUnavailable value then
+                Ok (Give unavailable next)
+
+            else
+                Err ("The debugger can't call " ++ Interpreter.Program.preview value)
 
 
 arityOf : Interpreter.Types.Function -> Int

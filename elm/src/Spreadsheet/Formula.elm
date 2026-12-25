@@ -161,20 +161,20 @@ message error =
 -}
 evaluate : Dict Int String -> Dict Int Value
 evaluate cells =
-    Dict.foldl (\index _ done -> Tuple.second (valueOf cells Set.empty index done)) Dict.empty cells
+    Dict.foldl (\index _ done -> Tuple.second (valueOf cells (Dict.size cells + 1) Set.empty index done)) Dict.empty cells
 
 
 {-| A cell's value. `visiting` are the cells being worked out that led here, and `done` the
 values already known, so each cell is worked out once.
 -}
-valueOf : Dict Int String -> Set Int -> Int -> Dict Int Value -> ( Value, Dict Int Value )
-valueOf cells visiting index done =
+valueOf : Dict Int String -> Int -> Set Int -> Int -> Dict Int Value -> ( Value, Dict Int Value )
+valueOf cells stepsLeft visiting index done =
     case Dict.get index done of
         Just value ->
             ( value, done )
 
         Nothing ->
-            if Set.member index visiting then
+            if stepsLeft <= 0 || Set.member index visiting then
                 ( Failed Circular, done )
 
             else
@@ -190,7 +190,7 @@ valueOf cells visiting index done =
                         else if String.startsWith "=" source then
                             case parse (String.dropLeft 1 source) of
                                 Ok expression ->
-                                    case calculate cells (Set.insert index visiting) expression done of
+                                    case calculate cells (stepsLeft - 1) (Set.insert index visiting) expression done of
                                         ( Ok number, after ) ->
                                             if isNaN number || isInfinite number then
                                                 ( Failed TooBig, after )
@@ -230,28 +230,32 @@ sheet stays as it is. Text that isn't a formula is unchanged.
 moved : Int -> Int -> String -> String
 moved right down source =
     if String.startsWith "=" (String.trim source) then
-        String.fromList (movedHelp right down (String.toList source) [])
+        String.fromList (movedHelp (String.length source) right down (String.toList source) [])
 
     else
         source
 
 
-movedHelp : Int -> Int -> List Char -> List Char -> List Char
-movedHelp right down chars done =
-    case chars of
-        [] ->
-            List.reverse done
+movedHelp : Int -> Int -> Int -> List Char -> List Char -> List Char
+movedHelp stepsLeft right down chars done =
+    if stepsLeft <= 0 then
+        List.reverse done
 
-        char :: rest ->
-            if Char.isAlphaNum char || char == '.' then
-                let
-                    ( word, after ) =
-                        takeWhile (\c -> Char.isAlphaNum c || c == '.') chars []
-                in
-                movedHelp right down after (List.foldl (::) done (String.toList (movedWord right down word)))
+    else
+        case chars of
+            [] ->
+                List.reverse done
 
-            else
-                movedHelp right down rest (char :: done)
+            char :: rest ->
+                if Char.isAlphaNum char || char == '.' then
+                    let
+                        ( word, after ) =
+                            takeWhile (\c -> Char.isAlphaNum c || c == '.') chars []
+                    in
+                    movedHelp (stepsLeft - 1) right down after (List.foldl (::) done (String.toList (movedWord right down word)))
+
+                else
+                    movedHelp (stepsLeft - 1) right down rest (char :: done)
 
 
 movedWord : Int -> Int -> String -> String
@@ -308,14 +312,14 @@ type alias Calculation a =
     Dict Int Value -> ( Result Error a, Dict Int Value )
 
 
-calculate : Dict Int String -> Set Int -> Expression -> Calculation Float
-calculate cells visiting expression done =
+calculate : Dict Int String -> Int -> Set Int -> Expression -> Calculation Float
+calculate cells stepsLeft visiting expression done =
     case expression of
         Literal number ->
             ( Ok number, done )
 
         Reference index ->
-            case valueOf cells visiting index done of
+            case valueOf cells stepsLeft visiting index done of
                 ( Blank, after ) ->
                     ( Ok 0, after )
 
@@ -332,16 +336,16 @@ calculate cells visiting expression done =
             ( Err RangeAlone, done )
 
         Negate inner ->
-            andThen (\number -> succeed (negate number)) (calculate cells visiting inner) done
+            andThen (\number -> succeed (negate number)) (calculate cells stepsLeft visiting inner) done
 
         Binary operator left right ->
             andThen
-                (\a -> andThen (\b -> succeedResult (apply operator a b)) (calculate cells visiting right))
-                (calculate cells visiting left)
+                (\a -> andThen (\b -> succeedResult (apply operator a b)) (calculate cells stepsLeft visiting right))
+                (calculate cells stepsLeft visiting left)
                 done
 
         Call function arguments ->
-            call cells visiting function arguments done
+            call cells stepsLeft visiting function arguments done
 
 
 {-| A loop stays a loop in every cell that uses it; any other error says where it came from.
@@ -432,18 +436,18 @@ apply operator a b =
             truth (a >= b)
 
 
-call : Dict Int String -> Set Int -> String -> List Expression -> Calculation Float
-call cells visiting function arguments done =
+call : Dict Int String -> Int -> Set Int -> String -> List Expression -> Calculation Float
+call cells stepsLeft visiting function arguments done =
     let
         overNumbers : (List Float -> Result Error Float) -> ( Result Error Float, Dict Int Value )
         overNumbers combine =
-            andThen (\numbers -> succeedResult (combine numbers)) (gather cells visiting arguments) done
+            andThen (\numbers -> succeedResult (combine numbers)) (gather cells stepsLeft visiting arguments) done
 
         ofOne : String -> (Float -> Float) -> ( Result Error Float, Dict Int Value )
         ofOne usage change =
             case arguments of
                 [ one ] ->
-                    andThen (\number -> succeed (change number)) (calculate cells visiting one) done
+                    andThen (\number -> succeed (change number)) (calculate cells stepsLeft visiting one) done
 
                 _ ->
                     ( Err (WrongArguments usage), done )
@@ -480,12 +484,12 @@ call cells visiting function arguments done =
         "ROUND" ->
             case arguments of
                 [ one ] ->
-                    andThen (\number -> succeed (roundTo 0 number)) (calculate cells visiting one) done
+                    andThen (\number -> succeed (roundTo 0 number)) (calculate cells stepsLeft visiting one) done
 
                 [ one, places ] ->
                     andThen
-                        (\number -> andThen (\digits -> succeed (roundTo (round digits) number)) (calculate cells visiting places))
-                        (calculate cells visiting one)
+                        (\number -> andThen (\digits -> succeed (roundTo (round digits) number)) (calculate cells stepsLeft visiting places))
+                        (calculate cells stepsLeft visiting one)
                         done
 
                 _ ->
@@ -497,6 +501,7 @@ call cells visiting function arguments done =
                     andThen
                         (\number ->
                             calculate cells
+                                stepsLeft
                                 visiting
                                 (if number == 0 then
                                     no
@@ -505,7 +510,7 @@ call cells visiting function arguments done =
                                     yes
                                 )
                         )
-                        (calculate cells visiting condition)
+                        (calculate cells stepsLeft visiting condition)
                         done
 
                 _ ->
@@ -537,8 +542,8 @@ roundTo places number =
 {-| The numbers a function's arguments stand for. In ranges and single references, blank
 cells and words are left out.
 -}
-gather : Dict Int String -> Set Int -> List Expression -> Calculation (List Float)
-gather cells visiting arguments done =
+gather : Dict Int String -> Int -> Set Int -> List Expression -> Calculation (List Float)
+gather cells stepsLeft visiting arguments done =
     case arguments of
         [] ->
             ( Ok [], done )
@@ -549,10 +554,10 @@ gather cells visiting arguments done =
                 numbersOfFirst =
                     case first of
                         Range from to ->
-                            gatherCells cells visiting (cellsBetween from to)
+                            gatherCells cells stepsLeft visiting (cellsBetween from to)
 
                         Reference index ->
-                            gatherCells cells visiting [ index ]
+                            gatherCells cells stepsLeft visiting [ index ]
 
                         Literal _ ->
                             single
@@ -568,16 +573,16 @@ gather cells visiting arguments done =
 
                 single : Calculation (List Float)
                 single before =
-                    andThen (\number -> succeed [ number ]) (calculate cells visiting first) before
+                    andThen (\number -> succeed [ number ]) (calculate cells stepsLeft visiting first) before
             in
             andThen
-                (\numbers -> andThen (\others -> succeed (numbers ++ others)) (gather cells visiting rest))
+                (\numbers -> andThen (\others -> succeed (numbers ++ others)) (gather cells stepsLeft visiting rest))
                 numbersOfFirst
                 done
 
 
-gatherCells : Dict Int String -> Set Int -> List Int -> Calculation (List Float)
-gatherCells cells visiting indexes done =
+gatherCells : Dict Int String -> Int -> Set Int -> List Int -> Calculation (List Float)
+gatherCells cells stepsLeft visiting indexes done =
     let
         step : Int -> ( Result Error (List Float), Dict Int Value ) -> ( Result Error (List Float), Dict Int Value )
         step index ( result, before ) =
@@ -586,7 +591,7 @@ gatherCells cells visiting indexes done =
                     ( result, before )
 
                 Ok numbers ->
-                    case valueOf cells visiting index before of
+                    case valueOf cells stepsLeft visiting index before of
                         ( Blank, after ) ->
                             ( result, after )
 
@@ -648,10 +653,15 @@ type Token
 
 parse : String -> Result Error Expression
 parse source =
-    tokens (String.toList (String.toUpper source)) []
+    let
+        chars : List Char
+        chars =
+            String.toList (String.toUpper source)
+    in
+    tokens (List.length chars) chars []
         |> Result.andThen
             (\list ->
-                comparison 0 list
+                comparison maxDepth list
                     |> Result.andThen
                         (\( expression, rest ) ->
                             case rest of
@@ -682,49 +692,53 @@ isNumberChar char =
     Char.isDigit char || char == '.'
 
 
-tokens : List Char -> List Token -> Result Error (List Token)
-tokens chars soFar =
-    case chars of
-        [] ->
-            Ok (List.reverse soFar)
+tokens : Int -> List Char -> List Token -> Result Error (List Token)
+tokens stepsLeft chars soFar =
+    if stepsLeft <= 0 then
+        Ok (List.reverse soFar)
 
-        ' ' :: rest ->
-            tokens rest soFar
+    else
+        case chars of
+            [] ->
+                Ok (List.reverse soFar)
 
-        '<' :: '=' :: rest ->
-            tokens rest (Symbol "<=" :: soFar)
+            ' ' :: rest ->
+                tokens (stepsLeft - 1) rest soFar
 
-        '>' :: '=' :: rest ->
-            tokens rest (Symbol ">=" :: soFar)
+            '<' :: '=' :: rest ->
+                tokens (stepsLeft - 1) rest (Symbol "<=" :: soFar)
 
-        '<' :: '>' :: rest ->
-            tokens rest (Symbol "<>" :: soFar)
+            '>' :: '=' :: rest ->
+                tokens (stepsLeft - 1) rest (Symbol ">=" :: soFar)
 
-        char :: rest ->
-            if isNumberChar char then
-                let
-                    ( word, after ) =
-                        takeWhile isNumberChar chars []
-                in
-                case String.toFloat word of
-                    Just number ->
-                        tokens after (NumberToken number :: soFar)
+            '<' :: '>' :: rest ->
+                tokens (stepsLeft - 1) rest (Symbol "<>" :: soFar)
 
-                    Nothing ->
-                        Err (NotUnderstood (word ++ " isn't a number"))
+            char :: rest ->
+                if isNumberChar char then
+                    let
+                        ( word, after ) =
+                            takeWhile isNumberChar chars []
+                    in
+                    case String.toFloat word of
+                        Just number ->
+                            tokens (stepsLeft - 1) after (NumberToken number :: soFar)
 
-            else if Char.isAlpha char then
-                let
-                    ( word, after ) =
-                        takeWhile Char.isAlphaNum chars []
-                in
-                tokens after (WordToken word :: soFar)
+                        Nothing ->
+                            Err (NotUnderstood (word ++ " isn't a number"))
 
-            else if String.contains (String.fromChar char) "+-*/^():,=<>" then
-                tokens rest (Symbol (String.fromChar char) :: soFar)
+                else if Char.isAlpha char then
+                    let
+                        ( word, after ) =
+                            takeWhile Char.isAlphaNum chars []
+                    in
+                    tokens (stepsLeft - 1) after (WordToken word :: soFar)
 
-            else
-                Err (NotUnderstood ("didn't expect \"" ++ String.fromChar char ++ "\""))
+                else if String.contains (String.fromChar char) "+-*/^():,=<>" then
+                    tokens (stepsLeft - 1) rest (Symbol (String.fromChar char) :: soFar)
+
+                else
+                    Err (NotUnderstood ("didn't expect \"" ++ String.fromChar char ++ "\""))
 
 
 takeWhile : (Char -> Bool) -> List Char -> List Char -> ( String, List Char )
@@ -753,14 +767,14 @@ maxDepth =
 
 
 comparison : Int -> List Token -> Parsed
-comparison depth list =
-    if depth > maxDepth then
+comparison depthLeft list =
+    if depthLeft <= 0 then
         Err (NotUnderstood "too many brackets")
 
     else
         level
             [ ( "=", Equal ), ( "<>", NotEqual ), ( "<", Less ), ( "<=", LessOrEqual ), ( ">", Greater ), ( ">=", GreaterOrEqual ) ]
-            (level [ ( "+", Add ), ( "-", Subtract ) ] (level [ ( "*", Multiply ), ( "/", Divide ) ] (level [ ( "^", Power ) ] (unary depth))))
+            (level [ ( "+", Add ), ( "-", Subtract ) ] (level [ ( "*", Multiply ), ( "/", Divide ) ] (level [ ( "^", Power ) ] (unary (depthLeft - 1)))))
             list
 
 
@@ -768,55 +782,59 @@ comparison depth list =
 -}
 level : List ( String, Operator ) -> (List Token -> Parsed) -> List Token -> Parsed
 level operators operand list =
-    operand list |> Result.andThen (\( first, rest ) -> levelHelp operators operand first rest)
+    operand list |> Result.andThen (\( first, rest ) -> levelHelp (List.length rest) operators operand first rest)
 
 
-levelHelp : List ( String, Operator ) -> (List Token -> Parsed) -> Expression -> List Token -> Parsed
-levelHelp operators operand left list =
-    case list of
-        (Symbol symbol) :: rest ->
-            case List.filter (\( text, _ ) -> text == symbol) operators of
-                ( _, operator ) :: _ ->
-                    operand rest
-                        |> Result.andThen
-                            (\( right, after ) -> levelHelp operators operand (Binary operator left right) after)
+levelHelp : Int -> List ( String, Operator ) -> (List Token -> Parsed) -> Expression -> List Token -> Parsed
+levelHelp stepsLeft operators operand left list =
+    if stepsLeft <= 0 then
+        Ok ( left, list )
 
-                [] ->
-                    Ok ( left, list )
+    else
+        case list of
+            (Symbol symbol) :: rest ->
+                case List.filter (\( text, _ ) -> text == symbol) operators of
+                    ( _, operator ) :: _ ->
+                        operand rest
+                            |> Result.andThen
+                                (\( right, after ) -> levelHelp (stepsLeft - 1) operators operand (Binary operator left right) after)
 
-        _ ->
-            Ok ( left, list )
+                    [] ->
+                        Ok ( left, list )
+
+            _ ->
+                Ok ( left, list )
 
 
 unary : Int -> List Token -> Parsed
-unary depth list =
+unary depthLeft list =
     case list of
         (Symbol "-") :: rest ->
-            if depth > maxDepth then
+            if depthLeft <= 0 then
                 Err (NotUnderstood "too many signs")
 
             else
-                Result.map (\( inner, after ) -> ( Negate inner, after )) (unary (depth + 1) rest)
+                Result.map (\( inner, after ) -> ( Negate inner, after )) (unary (depthLeft - 1) rest)
 
         (Symbol "+") :: rest ->
-            if depth > maxDepth then
+            if depthLeft <= 0 then
                 Err (NotUnderstood "too many signs")
 
             else
-                unary (depth + 1) rest
+                unary (depthLeft - 1) rest
 
         _ ->
-            primary depth list
+            primary depthLeft list
 
 
 primary : Int -> List Token -> Parsed
-primary depth list =
+primary depthLeft list =
     case list of
         (NumberToken number) :: rest ->
             Ok ( Literal number, rest )
 
         (WordToken function) :: (Symbol "(") :: rest ->
-            callArguments (depth + 1) function [] rest
+            callArguments (List.length rest + 1) depthLeft function [] rest
 
         (WordToken from) :: (Symbol ":") :: (WordToken to) :: rest ->
             Result.map2 (\a b -> ( Range a b, rest )) (cellCalled from) (cellCalled to)
@@ -825,7 +843,7 @@ primary depth list =
             Result.map (\index -> ( Reference index, rest )) (cellCalled word)
 
         (Symbol "(") :: rest ->
-            comparison (depth + 1) rest
+            comparison depthLeft rest
                 |> Result.andThen
                     (\( inner, after ) ->
                         case after of
@@ -843,26 +861,30 @@ primary depth list =
             Err (NotUnderstood "it ends too soon")
 
 
-callArguments : Int -> String -> List Expression -> List Token -> Parsed
-callArguments depth function arguments list =
-    case list of
-        (Symbol ")") :: rest ->
-            Ok ( Call function (List.reverse arguments), rest )
+callArguments : Int -> Int -> String -> List Expression -> List Token -> Parsed
+callArguments stepsLeft depthLeft function arguments list =
+    if stepsLeft <= 0 then
+        Err (NotUnderstood "it has too many arguments")
 
-        _ ->
-            comparison depth list
-                |> Result.andThen
-                    (\( argument, after ) ->
-                        case after of
-                            (Symbol ",") :: rest ->
-                                callArguments depth function (argument :: arguments) rest
+    else
+        case list of
+            (Symbol ")") :: rest ->
+                Ok ( Call function (List.reverse arguments), rest )
 
-                            (Symbol ")") :: rest ->
-                                Ok ( Call function (List.reverse (argument :: arguments)), rest )
+            _ ->
+                comparison depthLeft list
+                    |> Result.andThen
+                        (\( argument, after ) ->
+                            case after of
+                                (Symbol ",") :: rest ->
+                                    callArguments (stepsLeft - 1) depthLeft function (argument :: arguments) rest
 
-                            _ ->
-                                Err (NotUnderstood "a \")\" is missing")
-                    )
+                                (Symbol ")") :: rest ->
+                                    Ok ( Call function (List.reverse (argument :: arguments)), rest )
+
+                                _ ->
+                                    Err (NotUnderstood "a \")\" is missing")
+                        )
 
 
 {-| The index of the cell a word like "B3" names.

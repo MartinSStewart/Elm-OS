@@ -12,6 +12,8 @@ look at what a module exposes: everything it defines is offered.
 
 -}
 
+import Compiler.Lexer.Identifier
+
 
 {-| A suggestion: the text that replaces the `replace` characters before the cursor.
 -}
@@ -46,7 +48,8 @@ maxItems =
 {-| What to offer for the name being typed before the cursor, best first (Tab picks the
 first). After a record's dot (`model.`, `.`), and after the `{`, `|` or `,` of a record or
 an update (`{ model | `), that is a record field. Nothing is offered in a comment or a
-string, or for one letter of an unqualified name that isn't a field.
+string, on a keyword (`in` is not the start of `init`), or for one letter of an
+unqualified name that isn't a field.
 -}
 suggest : Input -> List Item
 suggest input =
@@ -79,6 +82,9 @@ suggest input =
         if not (List.all startsUpper qualifier) then
             -- A record's field: `model.count`, `.count`, `(f x).count`.
             finish typed (fieldItems input prefix)
+
+        else if List.isEmpty qualifier && Compiler.Lexer.Identifier.isReservedWord prefix then
+            []
 
         else if List.isEmpty qualifier then
             let

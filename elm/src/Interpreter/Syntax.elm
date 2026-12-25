@@ -458,6 +458,10 @@ expressionNode module_ locals place node =
         inner : Compiler.IR.Source.Expr -> Interpreter.Types.Expression
         inner =
             expression module_ locals
+
+        field_ : Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 Compiler.IR.Source.Expr ) -> ( String, Interpreter.Types.Expression )
+        field_ ( _, ( ( _, name ), ( _, value ) ) ) =
+            ( at name, inner value )
     in
     case node of
         Compiler.IR.Source.Chr text ->
@@ -546,10 +550,10 @@ expressionNode module_ locals place node =
             Interpreter.Types.Access (inner record) (at field)
 
         Compiler.IR.Source.Update ( _, record ) ( _, ( first, rest ) ) ->
-            Interpreter.Types.Update (inner record) (List.map (field_ inner) (first :: rest))
+            Interpreter.Types.Update (inner record) (List.map field_ (first :: rest))
 
         Compiler.IR.Source.Record ( _, fields ) ->
-            Interpreter.Types.RecordOf (List.map (field_ inner) fields)
+            Interpreter.Types.RecordOf (List.map field_ fields)
 
         Compiler.IR.Source.Unit ->
             Interpreter.Types.Literal Interpreter.Types.Unit
@@ -565,11 +569,6 @@ expressionNode module_ locals place node =
 
         Compiler.IR.Source.BadSyntax _ ->
             Interpreter.Types.Broken "code that doesn't parse"
-
-
-field_ : (Compiler.IR.Source.Expr -> Interpreter.Types.Expression) -> Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 Compiler.IR.Source.Expr ) -> ( String, Interpreter.Types.Expression )
-field_ inner ( _, ( ( _, name ), ( _, value ) ) ) =
-    ( at name, inner value )
 
 
 {-| The module of a name that every module knows without an import, but elm/core's own do without.
@@ -653,7 +652,7 @@ let_ module_ outer definitions body =
                 )
                 definitions
     in
-    Interpreter.Types.Let (inOrder parts) (expression module_ locals body)
+    Interpreter.Types.Let (inOrder (List.length parts) parts) (expression module_ locals body)
 
 
 type alias Part =
@@ -670,59 +669,67 @@ valuePart named value =
     { names = addNames named Set.empty, uses = mentions value Set.empty, definition = LetOther named value }
 
 
-inOrder : List Part -> List Interpreter.Types.LetPart
-inOrder parts =
-    case parts of
-        [] ->
-            []
+inOrder : Int -> List Part -> List Interpreter.Types.LetPart
+inOrder stepsLeft parts =
+    if stepsLeft <= 0 then
+        letParts parts
 
-        _ ->
-            let
-                isUsedBy : Part -> Part -> Bool
-                isUsedBy user part =
-                    Set.foldl (\name found -> found || Set.member name user.uses) False part.names
+    else
+        case parts of
+            [] ->
+                []
 
-                -- All the parts a part needs, itself only if it is recursive.
-                needs : List Part -> List Part -> List Part
-                needs waiting found =
-                    case waiting of
-                        [] ->
+            _ ->
+                let
+                    isUsedBy : Part -> Part -> Bool
+                    isUsedBy user part =
+                        Set.foldl (\name found -> found || Set.member name user.uses) False part.names
+
+                    -- All the parts a part needs, itself only if it is recursive.
+                    needs : Int -> List Part -> List Part -> List Part
+                    needs needsLeft waiting found =
+                        if needsLeft <= 0 then
                             found
 
-                        part :: rest ->
-                            let
-                                new : List Part
-                                new =
-                                    List.filter (\other -> isUsedBy part other && not (List.any (\known -> known.names == other.names) found)) parts
-                            in
-                            needs (new ++ rest) (new ++ found)
+                        else
+                            case waiting of
+                                [] ->
+                                    found
 
-                -- One that needs no part but those that need it as well: it goes first, with them.
-                first : List Part -> Maybe (List Part)
-                first candidates =
-                    case candidates of
-                        [] ->
-                            Nothing
+                                part :: rest ->
+                                    let
+                                        new : List Part
+                                        new =
+                                            List.filter (\other -> isUsedBy part other && not (List.any (\known -> known.names == other.names) found)) parts
+                                    in
+                                    needs (needsLeft - 1) (new ++ rest) (new ++ found)
 
-                        part :: rest ->
-                            let
-                                needed : List Part
-                                needed =
-                                    needs [ part ] [] |> List.filter (\other -> other.names /= part.names)
-                            in
-                            if List.all (\other -> List.any (\back -> back.names == part.names) (needs [ other ] [])) needed then
-                                Just (part :: needed)
+                    -- One that needs no part but those that need it as well: it goes first, with them.
+                    first : List Part -> Maybe (List Part)
+                    first candidates =
+                        case candidates of
+                            [] ->
+                                Nothing
 
-                            else
-                                first rest
-            in
-            case first parts of
-                Just group ->
-                    letParts group ++ inOrder (List.filter (\part -> not (List.any (\done -> done.names == part.names) group)) parts)
+                            part :: rest ->
+                                let
+                                    needed : List Part
+                                    needed =
+                                        needs (List.length parts + 1) [ part ] [] |> List.filter (\other -> other.names /= part.names)
+                                in
+                                if List.all (\other -> List.any (\back -> back.names == part.names) (needs (List.length parts + 1) [ other ] [])) needed then
+                                    Just (part :: needed)
 
-                Nothing ->
-                    -- Only in code that doesn't compile.
-                    letParts parts
+                                else
+                                    first rest
+                in
+                case first parts of
+                    Just group ->
+                        letParts group ++ inOrder (stepsLeft - 1) (List.filter (\part -> not (List.any (\done -> done.names == part.names) group)) parts)
+
+                    Nothing ->
+                        -- Only in code that doesn't compile.
+                        letParts parts
 
 
 letParts : List Part -> List Interpreter.Types.LetPart

@@ -1,6 +1,6 @@
 module MsgHistoryTest exposing (suite)
 
-{-| The msgs kept for the Replay app (MsgHistory.elm), and what each changed (Inspect.elm).
+{-| The msgs kept for the Code app's Msgs tab (MsgHistory.elm), and what each changed (Inspect.elm).
 -}
 
 import Expect
@@ -42,7 +42,7 @@ suite =
             (\_ ->
                 run [ HostMessage.Mouse 12 34, HostMessage.Key 30 True False ]
                     |> List.map (\entry -> ( Inspect.preview entry.msg, entry.note, entry.isRoutine ))
-                    |> Expect.equal [ ( "Key 30 True False", "Character \"a\"", False ), ( "Mouse 12 34", "", True ) ]
+                    |> Expect.equal [ ( "Key 30 True False", "a", False ), ( "Mouse 12 34", "", True ) ]
             )
         , Test.test "what a msg changed is followed down to the smallest part"
             (\_ ->
@@ -124,6 +124,27 @@ suite =
                 , [ List.length (numbers (recordMany once)) <= 1000, List.length (numbers (recordMany often)) <= 100, List.length (numbers often) == 50 ]
                 )
                     |> Expect.equal ( List.reverse (List.range 4511 5010), [ True, True, True ] )
+            )
+        , Test.test "LargeData isn't read once two snapshots were saved after the msg"
+            (\_ ->
+                let
+                    recordMany : MsgHistory -> MsgHistory
+                    recordMany history =
+                        List.foldl
+                            (\_ -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.LargeDataValue (\() -> Inspect.IntValue 1), note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                            history
+                            (List.range 1 100)
+
+                    once : MsgHistory
+                    once =
+                        recordMany MsgHistory.empty |> MsgHistory.snapshotSaved |> recordMany
+
+                    firstIsKept : MsgHistory -> Bool
+                    firstIsKept history =
+                        MsgHistory.find 1 history |> Maybe.map (\entry -> not (Inspect.isUnavailable entry.msg)) |> Maybe.withDefault False
+                in
+                [ firstIsKept once, MsgHistory.keepsLargeData 1 once, firstIsKept (MsgHistory.snapshotSaved once), MsgHistory.keepsLargeData 1 (MsgHistory.snapshotSaved once), MsgHistory.keepsLargeData 200 (MsgHistory.snapshotSaved once) ]
+                    |> Expect.equal [ True, True, False, False, True ]
             )
         , Test.test "nothing is kept while it doesn't record"
             (\_ ->

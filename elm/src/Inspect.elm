@@ -17,6 +17,7 @@ module Inspect exposing
     , inField
     , int
     , interner
+    , isUnavailable
     , json
     , kv
     , largeData
@@ -34,11 +35,12 @@ module Inspect exposing
     , seqSet
     , set
     , string
+    , unavailable
     , withoutLargeData
     )
 
 {-| Any value of the program as a `Value`: what it is made of, without its Elm type, for the
-Replay app to show (Replay.elm).
+Msgs tab of the Code app to show (Replay.elm).
 
 tools/wire writes a function `w3_value_T : T -> Inspect.Value` for each type `T` that something
 asks for with `byWire`:
@@ -126,7 +128,9 @@ changesByWire _ _ =
     []
 
 
-{-| The value itself, not `Lazy`.
+{-| SkipHaltCheck: what is behind a `Lazy` is made from a value that is there, so it ends.
+
+The value itself, not `Lazy`.
 -}
 force : Value -> Value
 force value =
@@ -296,7 +300,31 @@ inField name changes =
     List.map (\change -> { change | path = name :: change.path }) changes
 
 
-{-| The value without what its LargeData keep: after a snapshot of the Model is saved, the files of those
+{-| In place of what a LargeData kept, once that is gone.
+-}
+unavailable : Value
+unavailable =
+    OpaqueValue unavailableText
+
+
+unavailableText : String
+unavailableText =
+    "not kept: LargeData from before the Model was last saved"
+
+
+isUnavailable : Value -> Bool
+isUnavailable value =
+    case value of
+        OpaqueValue text ->
+            text == unavailableText
+
+        _ ->
+            False
+
+
+{-| SkipHaltCheck: a value has only so many inside each other.
+
+The value without what its LargeData keep: after a snapshot of the Model is saved, the files of those
 that aren't in it any more are gone.
 -}
 withoutLargeData : Value -> Value
@@ -308,7 +336,7 @@ withoutLargeData value =
     in
     case value of
         LargeDataValue _ ->
-            OpaqueValue "LargeData, which can't be read any more as the Model was saved after this msg"
+            unavailable
 
         Lazy make ->
             Lazy (\() -> withoutLargeData (make ()))
@@ -426,6 +454,8 @@ preview value =
     previewTo 3 value
 
 
+{-| SkipHaltCheck: a value has only so many tuples inside each other. For the others `depth` ends it.
+-}
 previewTo : Int -> Value -> String
 previewTo depth value =
     case force value of
@@ -724,7 +754,9 @@ entryChanges most path old new =
         Nothing
 
 
-{-| A key as text, the same for the same key: the interpreter has a record's fields in another order.
+{-| SkipHaltCheck: a value has only so many inside each other.
+
+A key as text, the same for the same key: the interpreter has a record's fields in another order.
 -}
 keyText : Value -> String
 keyText key =
@@ -799,7 +831,10 @@ sameLeaf before after =
             True
 
         ( OpaqueValue name, _ ) ->
-            name == codeDeclarations
+            name == codeDeclarations || name == unavailableText
+
+        ( _, OpaqueValue name ) ->
+            name == unavailableText
 
         _ ->
             False

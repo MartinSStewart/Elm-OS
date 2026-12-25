@@ -232,7 +232,7 @@ whatEachMakes systemIds apps all =
                 )
                 []
     in
-    spread usedBy direct Dict.empty
+    spread 1000000 usedBy direct Dict.empty
 
 
 {-| The apps whose ids a variant of `UiId` is. One that isn't an app's, but that an app's module
@@ -251,25 +251,30 @@ appsMadeBy systemIds apps variant =
 
 {-| Adds each app in `left` to the value it is with, and to everything that uses that value.
 -}
-spread : Dict Value (List Value) -> List ( Value, String ) -> Dict Value (Set String) -> Dict Value (Set String)
-spread usedBy left makes =
-    case left of
-        [] ->
-            makes
+spread : Int -> Dict Value (List Value) -> List ( Value, String ) -> Dict Value (Set String) -> Dict Value (Set String)
+spread stepsLeft usedBy left makes =
+    if stepsLeft <= 0 then
+        makes
 
-        ( value, app ) :: rest ->
-            let
-                soFar : Set String
-                soFar =
-                    Dict.get value makes |> Maybe.withDefault Set.empty
-            in
-            if Set.member app soFar then
-                spread usedBy rest makes
+    else
+        case left of
+            [] ->
+                makes
 
-            else
-                spread usedBy
-                    (List.foldl (\user more -> ( user, app ) :: more) rest (Dict.get value usedBy |> Maybe.withDefault []))
-                    (Dict.insert value (Set.insert app soFar) makes)
+            ( value, app ) :: rest ->
+                let
+                    soFar : Set String
+                    soFar =
+                        Dict.get value makes |> Maybe.withDefault Set.empty
+                in
+                if Set.member app soFar then
+                    spread (stepsLeft - 1) usedBy rest makes
+
+                else
+                    spread (stepsLeft - 1)
+                        usedBy
+                        (List.foldl (\user more -> ( user, app ) :: more) rest (Dict.get value usedBy |> Maybe.withDefault []))
+                        (Dict.insert value (Set.insert app soFar) makes)
 
 
 {-| Whether a module is an app's: `Paint` and `Paint.Canvas` are Paint's.

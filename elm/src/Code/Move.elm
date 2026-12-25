@@ -748,36 +748,41 @@ moving name parsed =
         byName =
             Dict.fromList (List.map (\item -> ( item.name, item )) parsed.items)
 
-        grow : List String -> Set String -> Result String (Set String)
-        grow todo done =
-            case todo of
-                [] ->
-                    Ok done
+        grow : Int -> List String -> Set String -> Result String (Set String)
+        grow stepsLeft todo done =
+            if stepsLeft <= 0 then
+                Ok done
 
-                next :: rest ->
-                    case Dict.get next byName of
-                        Just item ->
-                            case item.kind of
-                                PortItem ->
-                                    Err ("It uses the port " ++ item.name ++ ", and ports can't move.")
+            else
+                case todo of
+                    [] ->
+                        Ok done
 
-                                _ ->
-                                    let
-                                        uses : List String
-                                        uses =
-                                            item.refs
-                                                |> List.filterMap (ownerIn parsed item.bound)
-                                                |> List.filter (\owner -> not (Set.member owner done))
-                                                |> dedupe
-                                    in
-                                    grow (rest ++ uses) (Set.union done (Set.fromList uses))
+                    next :: rest ->
+                        case Dict.get next byName of
+                            Just item ->
+                                case item.kind of
+                                    PortItem ->
+                                        Err ("It uses the port " ++ item.name ++ ", and ports can't move.")
 
-                        Nothing ->
-                            grow rest done
+                                    _ ->
+                                        let
+                                            uses : List String
+                                            uses =
+                                                item.refs
+                                                    |> List.filterMap (ownerIn parsed item.bound)
+                                                    |> List.filter (\owner -> not (Set.member owner done))
+                                                    |> dedupe
+                                        in
+                                        grow (stepsLeft - 1) (rest ++ uses) (Set.union done (Set.fromList uses))
+
+                            Nothing ->
+                                grow (stepsLeft - 1) rest done
     in
     case Dict.get name byName of
         Just _ ->
-            grow [ name ] (Set.singleton name)
+            -- Each takes one step, and one ends it.
+            grow (List.length parsed.items + 1) [ name ] (Set.singleton name)
                 |> Result.map (\names -> List.filter (\item -> Set.member item.name names) parsed.items)
 
         Nothing ->
@@ -2000,10 +2005,10 @@ render isNew targetName w =
                                     go (n + 1) (Maybe.withDefault "" (Array.get n lines) :: withAdded)
 
                                 Changed ->
-                                    go (i.line.last + 1) (renderImport i.line :: withAdded)
+                                    go (max (n + 1) (i.line.last + 1)) (renderImport i.line :: withAdded)
 
                                 Removed ->
-                                    go (i.line.last + 1) withAdded
+                                    go (max (n + 1) (i.line.last + 1)) withAdded
 
                         Nothing ->
                             if isRemoved n then
@@ -2162,31 +2167,35 @@ checkCycles texts changed =
                 |> Maybe.withDefault []
 
         -- A path from `from` back to `start`, if there is one.
-        pathBack : String -> List String -> Set String -> String -> ( Maybe (List String), Set String )
-        pathBack start path seen from =
-            List.foldl
-                (\next ( found, seen2 ) ->
-                    case found of
-                        Just _ ->
-                            ( found, seen2 )
-
-                        Nothing ->
-                            if next == start then
-                                ( Just (List.reverse (next :: path)), seen2 )
-
-                            else if Set.member next seen2 then
-                                ( Nothing, seen2 )
-
-                            else
-                                pathBack start (next :: path) (Set.insert next seen2) next
-                )
+        pathBack : Int -> String -> List String -> Set String -> String -> ( Maybe (List String), Set String )
+        pathBack stepsLeft start path seen from =
+            if stepsLeft <= 0 then
                 ( Nothing, seen )
-                (importsOf from)
+
+            else
+                List.foldl
+                    (\next ( found, seen2 ) ->
+                        case found of
+                            Just _ ->
+                                ( found, seen2 )
+
+                            Nothing ->
+                                if next == start then
+                                    ( Just (List.reverse (next :: path)), seen2 )
+
+                                else if Set.member next seen2 then
+                                    ( Nothing, seen2 )
+
+                                else
+                                    pathBack (stepsLeft - 1) start (next :: path) (Set.insert next seen2) next
+                    )
+                    ( Nothing, seen )
+                    (importsOf from)
 
         cycle : Maybe (List String)
         cycle =
             changed
-                |> List.filterMap (\( name, _ ) -> pathBack name [ name ] Set.empty name |> Tuple.first)
+                |> List.filterMap (\( name, _ ) -> pathBack (Dict.size after + 1) name [ name ] Set.empty name |> Tuple.first)
                 |> List.head
     in
     case cycle of

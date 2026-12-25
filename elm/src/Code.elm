@@ -1,6 +1,7 @@
 module Code exposing
     ( Model
     , OutMsg(..)
+    , VersionHere(..)
     , actionsKey
     , afterEvent
     , applyStash
@@ -19,6 +20,7 @@ module Code exposing
     , drawingUsages
     , drawingUsed
     , dropStash
+    , editRunning
     , filesOf
     , firstDifferentLine
     , githubToken
@@ -37,6 +39,7 @@ module Code exposing
     , modulesListAsked
     , modulesToCommit
     , moveTargetText
+    , narrow
     , onAppClose
     , onAppOpen
     , onClick
@@ -47,6 +50,7 @@ module Code exposing
     , programStarted
     , readModules
     , reloadShown
+    , restored
     , rulesAnswer
     , runningCommit
     , save
@@ -62,6 +66,7 @@ module Code exposing
     , typeCheckFrame
     , uncommittedChanges
     , uncommittedModules
+    , versionHere
     , view
     , windowSizes
     , withPictures
@@ -672,6 +677,8 @@ type OutMsg
     | -- The elements' state (the text boxes' text, the focus...) is now this, and the
       -- host effects to do.
       Changed (Ui.Model UiId) (List Effect)
+    | -- The recent calls of the running program's function with this name, such as "Paint.onClick".
+      FindCalls String
 
 
 {-| The elements' state as the Ui module has it, for the functions that change it. Main keeps its own
@@ -711,10 +718,24 @@ onClick :
     -> ( Model, OutMsg )
 onClick pictures typeCheck event id model =
     let
+        askedFor : Maybe String
+        askedFor =
+            case id of
+                Code.Types.ActionButton index ->
+                    callsAskedFor (Just index) event model
+
+                _ ->
+                    Nothing
+
         ( code, uiState, effects ) =
             click pictures id (style event.size model) typeCheck (uiModel event) model
     in
-    ( code, Changed uiState effects )
+    case askedFor of
+        Just function ->
+            ( closeActions model, FindCalls function )
+
+        Nothing ->
+            ( code, Changed uiState effects )
 
 
 {-| A key for one of the app's boxes, before the box itself gets it (with `NoOutMsg`).
@@ -742,12 +763,17 @@ onKey typeCheck event press model =
                     ( model, NoOutMsg )
     in
     if focused Code.Types.Input then
-        case oneOf (undoKey boxStyle event press.key model) (\() -> actionsKey boxStyle typeCheck press.key (uiModel event) model) of
-            Just ( code, uiState ) ->
-                ( code, Changed uiState [] )
+        case ( press.key == Keyboard.Enter, callsAskedFor Nothing event model ) of
+            ( True, Just function ) ->
+                ( closeActions model, FindCalls function )
 
-            Nothing ->
-                textBoxKey typeCheck boxStyle event press.key (closeActions model)
+            _ ->
+                case oneOf (undoKey boxStyle event press.key model) (\() -> actionsKey boxStyle typeCheck press.key (uiModel event) model) of
+                    Just ( code, uiState ) ->
+                        ( code, Changed uiState [] )
+
+                    Nothing ->
+                        textBoxKey typeCheck boxStyle event press.key (closeActions model)
 
     else if focused Code.Types.MoveTargetInput then
         handled (moveTargetKey boxStyle press.key (uiModel event) model)
@@ -769,6 +795,29 @@ onKey typeCheck event press model =
 
     else
         ( model, NoOutMsg )
+
+
+{-| The function whose recent calls were asked for, if that is what the Alt+Enter menu's button `index`
+does, or the one picked with the arrow keys for `Nothing`.
+-}
+callsAskedFor : Maybe Int -> App.Event Code.Types.UiId -> Model -> Maybe String
+callsAskedFor index event model =
+    case shownActions model of
+        Just actions ->
+            case actions.step of
+                Code.Types.ChoosingAction selected ->
+                    case actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) (uiModel event)) actions |> List.drop (Maybe.withDefault selected index) |> List.head of
+                        Just FindRecentCalls ->
+                            Just (actions.module_ ++ "." ++ actions.declaration)
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            Nothing
 
 
 oneOf : Maybe a -> (() -> Maybe a) -> Maybe a
@@ -2631,6 +2680,61 @@ goingBack =
     "Going back to the deployed build"
 
 
+{-| `checkoutCommit` and `applyStashOn` say what they did where a build's errors show, as a
+`BuildFailed` with one of these steps. No build failed, so only that text is shown (`isNote`).
+-}
+goingToCommit : String
+goingToCommit =
+    "Going to a commit"
+
+
+applyingStash : String
+applyingStash =
+    "Applying a stash"
+
+
+isNote : String -> Bool
+isNote step =
+    step == goingToCommit || step == applyingStash
+
+
+{-| Makes the texts of the modules again, which aren't saved with the Model (Code.Module.restored).
+-}
+restored : Model -> Model
+restored model =
+    { model
+        | head = { commit = model.head.commit, branch = model.head.branch, files = Code.Module.restored shippedTexts model.head.files }
+        , saved = Code.Module.restored shippedTexts model.saved
+        , stashes =
+            List.map
+                (\stash ->
+                    { stash
+                        | saved = Code.Module.restored shippedTexts stash.saved
+                        , base = Code.Module.restored shippedTexts stash.base
+                    }
+                )
+                model.stashes
+    }
+
+
+{-| What tells one program from another (Model.program): the host's name for a build on the
+disk. The one installed (and the desktop runner's) has no name, so it goes by the commit it
+was made from, and by how long its source is, for one made from changes no commit has.
+(Going by the empty name alone, a new USB install looked like a restart, and commits went on
+top of whatever the Code app was at before it.)
+-}
+programId : String -> String
+programId build =
+    if build == "" then
+        "installed "
+            ++ BuildInfo.commit
+            ++ " "
+            ++ String.fromInt (SeqDict.foldl (\_ text total -> total + String.length text) 0 SourceCode.sourceCode)
+
+    else
+        build
+
+
 {-| A program has started, running `build` (About.Types.SystemInfo): what was said about
 another build, or about going back to the deployed one, is over. (The Model outlives
 builds, so without this the line under the code kept naming a build long gone.)
@@ -2638,46 +2742,56 @@ builds, so without this the line under the code kept naming a build long gone.)
 The modules don't change when it is the program that ran before (a restart) or a Build and
 run asked for here. Any other program is other code (a USB install, an update, the deployed
 build, an older build after a crash): the changes go in a stash on their commit, and the
-modules are that program's exactly, like a checkout.
+modules are that program's exactly, like a checkout. What was said about the last commit is
+over too.
 
 -}
 programStarted : String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
-programStarted build uiState before =
+programStarted build uiState model =
     let
-        model : Model
-        model =
-            { before
-                | head = { commit = before.head.commit, branch = before.head.branch, files = Code.Module.restored shippedTexts before.head.files }
-                , saved = Code.Module.restored shippedTexts before.saved
-                , stashes =
-                    List.map
-                        (\stash ->
-                            { stash
-                                | saved = Code.Module.restored shippedTexts stash.saved
-                                , base = Code.Module.restored shippedTexts stash.base
-                            }
-                        )
-                        before.stashes
-            }
+        program : String
+        program =
+            programId build
     in
-    if build == model.program then
+    if program == model.program then
         ( programStartedHelp build model, uiState )
 
     else if BuildInfo.tree /= "" && List.member BuildInfo.tree model.asked then
-        ( programStartedHelp build (askedBuildStarted build model), uiState )
+        ( programStartedHelp build (askedBuildStarted program build model), uiState )
 
     else
         let
             ( stashed, stashedUiState ) =
-                stashChanges ("Elm OS started other code (" ++ build ++ ")") uiState model
+                stashChanges
+                    ("Elm OS started other code ("
+                        ++ (if build == "" then
+                                "the one installed, " ++ shortCommit BuildInfo.commit
+
+                            else
+                                build
+                           )
+                        ++ ")"
+                    )
+                    uiState
+                    model
+
+            git : Code.Types.Git
+            git =
+                stashed.git
         in
         ( programStartedHelp build
             { stashed
                 | head = runningHead (SeqDict.union model.saved model.head.files)
                 , saved = Code.Module.fromTexts model.saved runningChanges
                 , removed = List.filterMap (\( name, _ ) -> unlessRunning name) BuildInfo.base
-                , program = build
+                , program = program
                 , asked = []
+                , git =
+                    if gitWorking git then
+                        git
+
+                    else
+                        { git | status = Code.Types.GitIdle }
             }
         , stashedUiState
         )
@@ -2761,8 +2875,8 @@ changed since it was asked for), but the generated ones are as it wrote them. As
 before it won't start any more. The migration it was made with, if any, has carried the
 Model over and is done with.
 -}
-askedBuildStarted : String -> Model -> Model
-askedBuildStarted build model =
+askedBuildStarted : String -> String -> Model -> Model
+askedBuildStarted program build model =
     let
         withGenerated : Model
         withGenerated =
@@ -2779,7 +2893,7 @@ askedBuildStarted build model =
                 generatedModules
     in
     { withGenerated
-        | program = build
+        | program = program
         , asked = takeUntil BuildInfo.tree model.asked
         , saved =
             if model.build == Just (Code.Types.Built build) then
@@ -2919,7 +3033,7 @@ checkoutCommit sha files uiState model =
             , showErrors = True
             , build =
                 Just
-                    (Code.Types.BuildFailed "Going to a commit"
+                    (Code.Types.BuildFailed goingToCommit
                         ("The Code app is at commit "
                             ++ String.left 7 sha
                             ++ " now, exactly as it was committed."
@@ -3007,7 +3121,7 @@ applyStash id uiState model =
 
                         else
                             Just
-                                (Code.Types.BuildFailed "Applying a stash"
+                                (Code.Types.BuildFailed applyingStash
                                     ("The stash clashed with changes made since in "
                                         ++ String.fromInt conflicts
                                         ++ (if conflicts == 1 then
@@ -4607,6 +4721,76 @@ goToLine windowSize name line uiState model =
             ( model, uiState )
 
 
+{-| A module's text as the Code app would show it: the open module's as its text box has it.
+-}
+textShown : String -> Ui.Model UiId -> Model -> Maybe String
+textShown name uiState model =
+    if model.module_ == Just name then
+        Just (CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState))
+
+    else
+        moduleText name model
+
+
+{-| What there is here of a module of the running program.
+-}
+type VersionHere
+    = SameVersion
+    | ChangedVersion
+      -- It was removed since, or is a package's.
+    | NoVersion
+
+
+versionHere : Ui.Model UiId -> Model -> String -> VersionHere
+versionHere uiState model name =
+    case ( SeqDict.get name runningSource, textShown name uiState model ) of
+        ( Just running, Just here ) ->
+            if running == here then
+                SameVersion
+
+            else
+                ChangedVersion
+
+        ( Just _, Nothing ) ->
+            NoVersion
+
+        ( Nothing, _ ) ->
+            NoVersion
+
+
+{-| Opens what the running program has at this line, in the version there is here: the declaration of the
+same name, which may be on another line now.
+-}
+editRunning : Coord Units.UiPixels -> { module_ : String, line : Int } -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+editRunning windowSize place uiState model =
+    let
+        -- The declarations of a text, each with the line it starts on.
+        declarationLines : String -> List ( String, Int )
+        declarationLines text =
+            Code.Index.declarations text
+                |> List.map (\{ name, start } -> ( name, List.length (String.lines (String.left start text)) ))
+
+        running : Maybe ( String, Int )
+        running =
+            SeqDict.get place.module_ runningSource
+                |> Maybe.andThen (\text -> declarationLines text |> List.filter (\( _, line ) -> line <= place.line) |> List.reverse |> List.head)
+
+        lineHere : Maybe Int
+        lineHere =
+            Maybe.map2
+                (\( name, start ) text ->
+                    declarationLines text
+                        |> List.filter (\( other, _ ) -> other == name)
+                        |> List.head
+                        |> Maybe.map (\( _, line ) -> line + place.line - start)
+                )
+                running
+                (textShown place.module_ uiState model)
+                |> Maybe.andThen identity
+    in
+    goToLine windowSize place.module_ (Maybe.withDefault place.line lineHere) uiState model
+
+
 {-| For each of the UI Source Map's links (Ctrl+Shift+Q), whether it would open the wrong
 place: its line numbers are the running program's, and here the module isn't the same up to
 that line (another commit, or changes not built yet), or isn't there at all.
@@ -4614,15 +4798,6 @@ that line (another commit, or changes not built yet), or isn't there at all.
 wrongSourceLinks : Ui.Model UiId -> Model -> List { a | module_ : String, line : Int } -> List Bool
 wrongSourceLinks uiState model links =
     let
-        -- The text the Code app would show: the open module's as its text box has it.
-        textHere : String -> Maybe String
-        textHere name =
-            if model.module_ == Just name then
-                Just (CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState))
-
-            else
-                moduleText name model
-
         -- From which line on each linked module's links are wrong, if from any: found once
         -- for each module, as this is done again for every frame.
         wrongFrom : SeqDict String (Maybe Int)
@@ -4634,7 +4809,7 @@ wrongSourceLinks uiState model links =
 
                     else
                         SeqDict.insert link.module_
-                            (case ( SeqDict.get link.module_ runningSource, textHere link.module_ ) of
+                            (case ( SeqDict.get link.module_ runningSource, textShown link.module_ uiState model ) of
                                 ( Just running, Just here ) ->
                                     firstDifferentLine running here
 
@@ -4843,10 +5018,12 @@ linesIn windowSize barHeight =
 {-| The window: the module's name and buttons, the code (or the list of modules, or the
 last build's errors), where the cursor is, whether the text is saved, and how the last
 build went. `input` is the text box's model, and `moveTarget` what is typed in the Alt+Enter
-menu's box for the module to move to.
+menu's box for the module to move to. `tabs` are the buttons that switch between the list of modules
+and the msgs (Replay.tabs), which Main shows instead of this.
 -}
 view :
     Ui.LazyCache UiId
+    -> { modules : Ui.Element UiId, msgs : Ui.Element UiId }
     -> Coord Units.UiPixels
     -> CodeEditor.Model
     -> String
@@ -4857,7 +5034,7 @@ view :
     -> TypeCheck.TypeCheckCache
     -> Model
     -> Ui.Element UiId
-view lazyCache windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
+view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -4961,7 +5138,10 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                         [ segment Color.textColor ("   Building: " ++ step ++ "...") ]
 
                 Just (Code.Types.BuildFailed step _) ->
-                    if step == goingBack then
+                    if isNote step then
+                        []
+
+                    else if step == goingBack then
                         [ segment Color.errorColor "   Couldn't go back to the deployed build" ]
 
                     else
@@ -5117,7 +5297,11 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
         errors =
             case model.build of
                 Just (Code.Types.BuildFailed step output) ->
-                    "The build stopped at: " ++ step ++ "\n\n" ++ output
+                    if isNote step then
+                        output
+
+                    else
+                        "The build stopped at: " ++ step ++ "\n\n" ++ output
 
                 _ ->
                     ""
@@ -5128,10 +5312,11 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     { id = UiId.Code Code.Types.CommitViewport, viewportHeight = boxHeight }
                     (Ui.column 8
                         [ commitView boxStyle.width model
-                        , Ui.lazy4
+                        , Ui.lazy5
                             lazyCache
                             commitChanges
                             (Quantity.unwrap boxStyle.width)
+                            (SeqDict.get drawingsModuleName (modulesToCommit model))
                             model.saved
                             model.removed
                             model.head.files
@@ -5268,11 +5453,12 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                                 , isChecked = modulesShown model
                                 }
                                 (Ui.text "Modules")
+                            , tabs.msgs
                             , heading
                             ]
 
                      else
-                        heading
+                        Ui.row 6 [ Ui.row 2 [ tabs.modules, tabs.msgs ], heading ]
                     )
                     (Ui.row 6 buttons)
                 , body
@@ -5346,15 +5532,15 @@ typeCheckFrame isOpen elapsed saved uiState model typeCheck =
 
         ( shownChecked, shownJobs ) =
             if toBuild == Nothing then
-                shownFrame isOpen elapsed uiState model (restored ())
+                shownFrame isOpen elapsed uiState model (checked ())
 
             else
                 -- No look for a field's uses meanwhile: it checks the module shown as it is in
                 -- the text box, the build as saved.
-                shownFrame isOpen elapsed uiState { model | usages = Nothing } (restored ())
+                shownFrame isOpen elapsed uiState { model | usages = Nothing } (checked ())
 
-        restored : () -> TypeCheck.TypeCheckCache
-        restored () =
+        checked : () -> TypeCheck.TypeCheckCache
+        checked () =
             if toBuild /= Nothing || (isOpen && problemsShown model) then
                 TypeCheck.restore { moduleText = \module_ -> moduleText module_ model, saved = saved, shipped = CheckedCode.modules } typeCheck
 
@@ -6144,9 +6330,10 @@ commitView width model =
 
 
 {-| What a commit would change, module by module: the saved modules against the head commit's.
+`drawings` is the module of pictures as it would be committed, without the ones left out.
 -}
-commitChanges : Int -> SeqDict String Code.Module.Module -> List String -> SeqDict String Code.Module.Module -> Ui.Element UiId
-commitChanges width saved removed headFiles =
+commitChanges : Int -> Maybe String -> SeqDict String Code.Module.Module -> List String -> SeqDict String Code.Module.Module -> Ui.Element UiId
+commitChanges width drawings saved removed headFiles =
     Ui.column2 2
         ((SeqDict.toList saved
             |> List.filter (\( name, _ ) -> not (isLocalMigrationModule name))
@@ -6160,7 +6347,11 @@ commitChanges width saved removed headFiles =
 
                         text : String
                         text =
-                            Code.Module.text module_
+                            if name == drawingsModuleName then
+                                drawings |> Maybe.withDefault (Maybe.withDefault "" before)
+
+                            else
+                                Code.Module.text module_
                     in
                     if before == Just text then
                         []
@@ -6199,6 +6390,8 @@ commitChanges width saved removed headFiles =
 -}
 type Action
     = Annotate
+      -- Not one that changes the code: the running program's calls of the function (Replay.elm).
+    | FindRecentCalls
     | Move
     | Rename
       -- Exposing it from its module, with its variants (a custom type's) or without.
@@ -6219,6 +6412,12 @@ actionsFor editor actions =
      else
         [ Move, Rename ]
     )
+        ++ (if SeqDict.member actions.module_ runningSource && String.toLower (String.left 1 actions.declaration) == String.left 1 actions.declaration then
+                [ FindRecentCalls ]
+
+            else
+                []
+           )
         ++ exposeActions editor actions.declaration
         ++ (if actions.module_ == localMigration then
                 [ WriteMigration ]
@@ -6278,6 +6477,9 @@ actionLabel editor declaration action =
 
         Annotate ->
             "Add type annotation"
+
+        FindRecentCalls ->
+            "Find its recent calls"
 
         Move ->
             "Move " ++ declaration ++ " to another module…"
@@ -6481,6 +6683,10 @@ doDeclarationAction boxStyle typeCheck index uiState model =
 
                 Just Unexpose ->
                     expose boxStyle Nothing actions uiState model
+
+                Just FindRecentCalls ->
+                    -- `callsAskedFor` comes before this.
+                    ( model, uiState )
 
                 Just Move ->
                     startMove actions uiState model

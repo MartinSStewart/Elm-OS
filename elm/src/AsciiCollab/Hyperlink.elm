@@ -70,7 +70,7 @@ search target index rest =
                     Just { index = index, length = length, route = route }
 
                 else
-                    search target (index + length) (String.dropLeft length rest)
+                    search target (index + length) (String.dropLeft (max 1 length) rest)
 
             Nothing ->
                 search target (index + 1) (String.dropLeft 1 rest)

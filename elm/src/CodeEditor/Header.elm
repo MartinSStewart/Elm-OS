@@ -20,13 +20,20 @@ length line =
     case line 0 of
         Just first ->
             if isModuleLine first then
-                lengthHelper line { noComment = True, imports = False } 1 1
+                lengthHelper maxLines line { noComment = True, imports = False } 1 1
 
             else
                 0
 
         Nothing ->
             0
+
+
+{-| No header has more.
+-}
+maxLines : Int
+maxLines =
+    100000
 
 
 isModuleLine : String -> Bool
@@ -37,53 +44,60 @@ isModuleLine text =
 {-| `end` is the line after the last one that isn't blank, and `n` the line to look at.
 `noComment` is whether no block comment came yet, and `imports` whether an import did.
 -}
-lengthHelper : (Int -> Maybe String) -> { noComment : Bool, imports : Bool } -> Int -> Int -> Int
-lengthHelper line before end n =
-    case line n of
-        Just text ->
-            if String.trim text == "" then
-                lengthHelper line before end (n + 1)
+lengthHelper : Int -> (Int -> Maybe String) -> { noComment : Bool, imports : Bool } -> Int -> Int -> Int
+lengthHelper stepsLeft line before end n =
+    if stepsLeft <= 0 then
+        min n (end + 2)
 
-            else if String.startsWith " " text && n == end then
-                lengthHelper line before (n + 1) (n + 1)
+    else
+        case line n of
+            Just text ->
+                if String.trim text == "" then
+                    lengthHelper (stepsLeft - 1) line before end (n + 1)
 
-            else if String.startsWith "import " text then
-                lengthHelper line { before | imports = True } (n + 1) (n + 1)
+                else if String.startsWith " " text && n == end then
+                    lengthHelper (stepsLeft - 1) line before (n + 1) (n + 1)
 
-            else if String.startsWith "{-" text && not before.imports then
-                let
-                    after : Int
-                    after =
-                        commentEnd line n (String.dropLeft 2 text)
-                in
-                if (before.noComment && isBlank (line after)) || importFollows line after then
-                    lengthHelper line { before | noComment = False } after after
+                else if String.startsWith "import " text then
+                    lengthHelper (stepsLeft - 1) line { before | imports = True } (n + 1) (n + 1)
+
+                else if String.startsWith "{-" text && not before.imports then
+                    let
+                        after : Int
+                        after =
+                            commentEnd stepsLeft line n (String.dropLeft 2 text)
+                    in
+                    if (before.noComment && isBlank (line after)) || importFollows stepsLeft line after then
+                        lengthHelper (stepsLeft - 1) line { before | noComment = False } after after
+
+                    else
+                        min n (end + 2)
+
+                else if String.startsWith "--" text then
+                    -- The formatter puts three blank lines before a comment.
+                    min n (end + 3)
 
                 else
                     min n (end + 2)
 
-            else if String.startsWith "--" text then
-                -- The formatter puts three blank lines before a comment.
-                min n (end + 3)
-
-            else
+            Nothing ->
                 min n (end + 2)
-
-        Nothing ->
-            min n (end + 2)
 
 
 {-| The line after the block comment that `text`, in line `n`, is in.
 -}
-commentEnd : (Int -> Maybe String) -> Int -> String -> Int
-commentEnd line n text =
-    if String.contains "-}" text then
+commentEnd : Int -> (Int -> Maybe String) -> Int -> String -> Int
+commentEnd stepsLeft line n text =
+    if stepsLeft <= 0 then
+        n + 1
+
+    else if String.contains "-}" text then
         n + 1
 
     else
         case line (n + 1) of
             Just next ->
-                commentEnd line (n + 1) next
+                commentEnd (stepsLeft - 1) line (n + 1) next
 
             Nothing ->
                 n + 1
@@ -98,21 +112,25 @@ isBlank line =
 
 {-| Whether an import is next from line `n` on, after blank lines and other block comments.
 -}
-importFollows : (Int -> Maybe String) -> Int -> Bool
-importFollows line n =
-    case line n of
-        Just text ->
-            if String.trim text == "" then
-                importFollows line (n + 1)
+importFollows : Int -> (Int -> Maybe String) -> Int -> Bool
+importFollows stepsLeft line n =
+    if stepsLeft <= 0 then
+        False
 
-            else if String.startsWith "{-" text then
-                importFollows line (commentEnd line n (String.dropLeft 2 text))
+    else
+        case line n of
+            Just text ->
+                if String.trim text == "" then
+                    importFollows (stepsLeft - 1) line (n + 1)
 
-            else
-                String.startsWith "import " text
+                else if String.startsWith "{-" text then
+                    importFollows (stepsLeft - 1) line (commentEnd stepsLeft line n (String.dropLeft 2 text))
 
-        Nothing ->
-            False
+                else
+                    String.startsWith "import " text
+
+            Nothing ->
+                False
 
 
 {-| How many lines the `module` line takes (it goes on over the indented lines after it),
@@ -123,7 +141,7 @@ moduleLines line =
     case line 0 of
         Just first ->
             if isModuleLine first then
-                moduleLinesHelper line 1
+                moduleLinesHelper maxLines line 1
 
             else
                 0
@@ -132,18 +150,22 @@ moduleLines line =
             0
 
 
-moduleLinesHelper : (Int -> Maybe String) -> Int -> Int
-moduleLinesHelper line n =
-    case line n of
-        Just text ->
-            if String.startsWith " " text then
-                moduleLinesHelper line (n + 1)
+moduleLinesHelper : Int -> (Int -> Maybe String) -> Int -> Int
+moduleLinesHelper stepsLeft line n =
+    if stepsLeft <= 0 then
+        n
 
-            else
+    else
+        case line n of
+            Just text ->
+                if String.startsWith " " text then
+                    moduleLinesHelper (stepsLeft - 1) line (n + 1)
+
+                else
+                    n
+
+            Nothing ->
                 n
-
-        Nothing ->
-            n
 
 
 {-| What the module exposes: everything, or these names, each with whether it is a custom

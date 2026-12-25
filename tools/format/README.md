@@ -2,8 +2,11 @@
 
 Elm OS formats Elm code with this instead of the elm-format binary: `make format` and
 `make format-check` (so CI) run it, and the Code app formats a module when it saves it.
-Its syntax tree keeps every comment in place (not in a side list), so it is also the base
-for later editor actions that need the whole tree.
+Its syntax tree keeps every comment in place (not in a side list).
+
+The text is read into the tree the Code app keeps modules as (Rules.Ast) and printed from it
+(Rules.ToSource), so what that tree doesn't have goes: parentheses that change nothing. Apart
+from those the output is elm-format's.
 
 The Code app also breaks lines longer than 120 characters where it can (`Formatter.format`:
 before a call's first argument, a list's second item, an operator chain's first operator and
@@ -88,6 +91,6 @@ unchanged, and their original sources format the same as elm-format does apart f
 doc comments; and every repo file with its indentation and spacing scrambled (4
 seeds) formats exactly as elm-format formats it.
 
-Every Elm file in the repo comes out exactly as elm-format 0.8.8 writes it. Natively
+Every Elm file in the repo is as elm-format 0.8.8 writes it. Natively
 (eco) Main.elm, 4,255 lines, formats in about 80 ms. Having the formatter in the main
 program made a build about 12% longer (155 to 173 s here) and its object 12 MB bigger.

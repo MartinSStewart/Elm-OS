@@ -1,4 +1,4 @@
-module Rules.FromSource exposing (ExprKind(..), Infos, PatternKind(..), convert)
+module Rules.FromSource exposing (ExprKind(..), Infos, PatternKind(..), convert, parse, projectType)
 
 {-| Makes the code rules' tree (Rules.Ast) from eco's source tree.
 -}
@@ -8,7 +8,9 @@ import Compiler.Core.Annotation
 import Compiler.Core.Snippet
 import Compiler.IR.Canonical
 import Compiler.IR.Source
+import Compiler.Lexer.Primitives
 import Compiler.Parse.Declaration
+import Compiler.Parse.Error
 import Compiler.Parse.Module
 import Dict
 import Rules.Ast
@@ -71,6 +73,19 @@ type PatternKind
 
 type alias Context info =
     { infos : Infos info, inside : Array Int }
+
+
+projectType : Compiler.Parse.Module.ProjectType
+projectType =
+    Compiler.Parse.Module.Application
+
+
+{-| `text` (in one piece: Formatter.flat) as a tree without types.
+-}
+parse : String -> Result Compiler.Parse.Error.Module Rules.Ast.ParsedModule
+parse text =
+    Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule projectType) Compiler.Parse.Error.ModuleBadEnd text
+        |> Result.map (convert { expr = \_ _ -> (), pattern = \_ _ -> (), annotation = \_ -> (), resolve = \_ -> Nothing } text)
 
 
 {-| The module parsed from `text`, with its regions on the text's own rows

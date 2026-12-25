@@ -41,7 +41,7 @@ sends. Pictures are PNG, JPEG and WebP (Png.elm, Jpeg.elm, WebP.elm), fetched on
 address once, however often the page shows it), decoded in a worker process
 (Workers.elm), as that takes a while, and kept as LargeData.
 
-A link to an MP3 or M4A file gets a player (one to a video opens in the Media viewer): the file stays on the disk, and the audio process
+A link to an MP3, M4A or Ogg file gets a player (one to a video opens in the Media viewer): the file stays on the disk, and the audio process
 decodes it as it plays (AudioFile.elm).
 
 -}
@@ -641,7 +641,7 @@ gotPage count url result =
                         )
 
                     Nothing ->
-                        ( Failed { url = url, error = "The page isn't text, a picture or an MP3 file (" ++ String.fromInt data.status ++ ")." }
+                        ( Failed { url = url, error = "The page isn't text, a picture or a sound file (" ++ String.fromInt data.status ++ ")." }
                         , []
                         )
 
@@ -658,20 +658,46 @@ gotPicture requestId result model =
         ImageRequest count index ->
             updatePage
                 count
-                (setImage
-                    index
-                    (case result of
-                        Ok picture ->
-                            ImageLoaded (LargeData.set picture)
+                (case result of
+                    Ok picture ->
+                        setImage index (ImageLoaded (LargeData.set picture))
 
-                        Err error ->
-                            ImageFailed error
-                    )
+                    Err error ->
+                        \page ->
+                            if isPictureItself page then
+                                Failed { url = pageUrl page |> Maybe.withDefault "", error = "This picture can't be shown: " ++ error ++ "." }
+
+                            else
+                                setImage index (ImageFailed error) page
                 )
                 model
 
         PageRequest _ ->
             model
+
+
+{-| Whether the page is a link to a picture itself (`gotPage`), not HTML that shows some.
+-}
+isPictureItself : Page -> Bool
+isPictureItself page =
+    case page of
+        Loaded { html } ->
+            html == ""
+
+        Loading _ ->
+            False
+
+        SoundPage _ ->
+            False
+
+        Failed _ ->
+            False
+
+        NoPage ->
+            False
+
+        Forgotten _ ->
+            False
 
 
 {-| Sets the state of the picture at `index`, and of every other one on the page from the
@@ -894,9 +920,11 @@ updateSound change page =
 -- VIEW
 
 
+{-| Only room for the window's border: what is in it goes to the screen's edge.
+-}
 windowPadding : Int
 windowPadding =
-    4
+    1
 
 
 gap : Int

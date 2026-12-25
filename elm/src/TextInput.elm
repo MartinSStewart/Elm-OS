@@ -666,7 +666,7 @@ wordAt text index =
 
         wordStartFrom : Int -> Int
         wordStartFrom i =
-            if isWordAt (i - 1) then
+            if i > 0 && isWordAt (i - 1) then
                 wordStartFrom (i - 1)
 
             else
@@ -674,7 +674,7 @@ wordAt text index =
 
         wordEndFrom : Int -> Int
         wordEndFrom i =
-            if isWordAt i then
+            if i < String.length text && isWordAt i then
                 wordEndFrom (i + 1)
 
             else
@@ -683,36 +683,44 @@ wordAt text index =
         -- The end of the nearest word before `i` on its line.
         wordBefore : Int -> Maybe Int
         wordBefore i =
-            case charAt (i - 1) of
-                Nothing ->
-                    Nothing
+            if i <= 0 then
+                Nothing
 
-                Just '\n' ->
-                    Nothing
+            else
+                case charAt (i - 1) of
+                    Nothing ->
+                        Nothing
 
-                Just char ->
-                    if isWordChar char then
-                        Just i
+                    Just '\n' ->
+                        Nothing
 
-                    else
-                        wordBefore (i - 1)
+                    Just char ->
+                        if isWordChar char then
+                            Just i
+
+                        else
+                            wordBefore (i - 1)
 
         -- The start of the nearest word after `i` on its line.
         wordAfter : Int -> Maybe Int
         wordAfter i =
-            case charAt i of
-                Nothing ->
-                    Nothing
+            if i >= String.length text then
+                Nothing
 
-                Just '\n' ->
-                    Nothing
+            else
+                case charAt i of
+                    Nothing ->
+                        Nothing
 
-                Just char ->
-                    if isWordChar char then
-                        Just i
+                    Just '\n' ->
+                        Nothing
 
-                    else
-                        wordAfter (i + 1)
+                    Just char ->
+                        if isWordChar char then
+                            Just i
+
+                        else
+                            wordAfter (i + 1)
 
         -- The word (or number) under or nearest index.
         ( start, end ) =

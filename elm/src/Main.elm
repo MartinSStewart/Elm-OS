@@ -35,6 +35,8 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Calculator
 import Calculator.Types
+import Calendar
+import Calendar.Types
 import Chess
 import Chess.Board
 import Chess.Computer
@@ -58,6 +60,8 @@ import Editor.Types
 import Effect exposing (Effect)
 import Email
 import Email.Types
+import FilePicker
+import FilePicker.Types
 import GameBoy
 import GameBoy.Types
 import Generated.ModelTree
@@ -73,7 +77,7 @@ import Install.Types
 import Json.Decode
 import Json.Encode
 import Keyboard
-import LargeData
+import LargeData exposing (LargeData)
 import Layout
 import MediaViewer
 import MediaViewer.Types
@@ -93,6 +97,7 @@ import Network.Types
 import News
 import News.Types
 import NonemptyArray
+import NotificationSound
 import Notifications
 import Paint
 import Paint.Types
@@ -136,10 +141,13 @@ import WebViewer.Picture
 import WebViewer.Types
 import Wikipedia
 import Wikipedia.Types
+import Wire
 import Workers
 import WorldMap
 import WorldMap.Api
 import WorldMap.Types
+import YouTube
+import YouTube.Types
 
 
 
@@ -542,6 +550,7 @@ type alias Model =
     , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix } -- the newest snapshot: its size, and when it was written
     , time : Maybe Time.Posix -- the wall clock, from each Frame and the host's Tick each second
     , utcOffsetMinutes : Maybe Int -- where this computer is, from the forecast; kept when the weather goes
+    , timeZone : Maybe String -- its name, such as "Europe/Stockholm", from the forecast too
     , geoUrl : String
     , weatherUrl : String
     , system : Maybe About.Types.SystemInfo
@@ -588,6 +597,8 @@ type alias Model =
     , savedPictures : SavedPictures.Model
     , -- The picture that fills an app's window, if any.
       pictureZoom : PictureZoom.Model
+    , -- The file picker, over the window of an app that asked for a file (FilePicker.elm).
+      filePicker : FilePicker.Model
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
@@ -596,6 +607,12 @@ type alias Model =
     -- When the test sound (the Debug app's button, and the QEMU tests) started playing.
     , testSoundAt : Maybe Time.Posix
     , startupSound : StartupSound.Model
+
+    -- A laptop's lid is closed. A calendar reminder then plays a sound, as nobody sees it.
+    , lidClosed : Bool
+
+    -- When the last such sound started.
+    , notificationSoundAt : Maybe Time.Posix
 
     -- The jobs for workers (Effect.Async) waiting for their answer, by id. Kept here, so
     -- they are saved with the Model and migrated with it, and started again after a
@@ -628,8 +645,10 @@ type alias Model =
     , syncthing : Syncthing.Model
     , atChat : AtChat.Model
     , replay : Replay.Model
-    , -- The last msgs, for the Replay app: never saved (tools/wire saves it as empty).
+    , -- The last msgs, for the Code app's Msgs tab: never saved (tools/wire saves it as empty).
       msgHistory : MsgHistory
+    , calendar : Calendar.Model
+    , youTube : YouTube.Model
     }
 
 
@@ -683,7 +702,8 @@ allApps =
     , UiId.SpreadsheetApp
     , UiId.SyncthingApp
     , UiId.AtChatApp
-    , UiId.ReplayApp
+    , UiId.CalendarApp
+    , UiId.YouTubeApp
     ]
 
 
@@ -728,6 +748,7 @@ init =
     , lastSnapshot = Nothing
     , time = Nothing
     , utcOffsetMinutes = Nothing
+    , timeZone = Nothing
     , geoUrl = Weather.defaultGeoUrl
     , weatherUrl = Weather.defaultWeatherUrl
     , system = Nothing
@@ -768,9 +789,12 @@ init =
     , media = []
     , savedPictures = SavedPictures.init
     , pictureZoom = PictureZoom.init
+    , filePicker = FilePicker.init
     , testFacts = Nothing
     , testSoundAt = Nothing
     , startupSound = StartupSound.init
+    , lidClosed = False
+    , notificationSoundAt = Nothing
     , asyncJobs = SeqDict.empty
     , outOfMemory = []
     , memoryLow = False
@@ -790,6 +814,8 @@ init =
     , atChat = AtChat.init
     , replay = Replay.init
     , msgHistory = MsgHistory.empty
+    , calendar = Calendar.init
+    , youTube = YouTube.init
     }
 
 
@@ -816,7 +842,7 @@ update msg model =
     ( { updated | msgHistory = remember msg model updated }, effects )
 
 
-{-| The msgs so far, for the Replay app, with `msg`, which made `after` of `before`. What the Models
+{-| The msgs so far, for the Code app's Msgs tab (Replay.elm), with `msg`, which made `after` of `before`. What the Models
 keep only for drawing is left out, as are the msgs before them: each would keep all those before it
 in memory. A frame that is slow to replay changes too much to keep one of each.
 -}
@@ -843,7 +869,12 @@ remember msg before after =
             , note =
                 case msg of
                     GotInput (Ok (Key code _ _)) ->
-                        Inspect.preview (inspectKey (Keyboard.fromCode { shift = before.shift, capsLock = before.capsLock } code))
+                        case Keyboard.fromCode { shift = before.shift, capsLock = before.capsLock } code of
+                            Keyboard.Character character ->
+                                character
+
+                            key ->
+                                Inspect.preview (inspectKey key)
 
                     _ ->
                         ""
@@ -903,7 +934,7 @@ withoutWrapper msg =
             msg
 
 
-{-| A msg that comes many times while nothing much happens, which the Replay app hides at first.
+{-| A msg that comes many times while nothing much happens, which the Msgs tab of the Code app hides at first.
 -}
 isRoutine : Msg -> Bool
 isRoutine msg =
@@ -1029,8 +1060,24 @@ updateHelp msg model =
 
                 ( weatherModel, weatherEffects ) =
                     refreshWeather time synced
+
+                ( calendar, reminders, calendarOutMsg ) =
+                    Calendar.tick
+                        { time = time
+                        , utcOffsetMinutes = model.utcOffsetMinutes
+                        , timeZone = model.timeZone
+                        , online = Network.isOnline model.network
+                        }
+                        model.calendar
+
+                ( calendarModel, calendarEffects ) =
+                    (calendarApp weatherModel).perform calendarOutMsg
+                        { weatherModel
+                            | calendar = calendar
+                            , notifications = List.foldl Notifications.notify weatherModel.notifications reminders
+                        }
             in
-            ( { weatherModel
+            ( { calendarModel
                 | bootInfo = bootInfo
                 , time = Just time
                 , midiViewer = MidiViewer.expire time model.midiViewer
@@ -1039,6 +1086,12 @@ updateHelp msg model =
                 , email = email
                 , chess = chess
                 , startupSound = StartupSound.at time model.startupSound
+                , notificationSoundAt =
+                    if model.lidClosed && noOtherScreen model && not (List.isEmpty reminders) then
+                        Just (Duration.addTo time NotificationSound.headStart)
+
+                    else
+                        model.notificationSoundAt
                 , testSoundAt =
                     case model.testSoundAt of
                         Just _ ->
@@ -1060,6 +1113,7 @@ updateHelp msg model =
                 ++ chessEffects
                 ++ syncthingEffects
                 ++ weatherEffects
+                ++ calendarEffects
                 ++ (case Code.awaitedCommit model.code of
                         Just commit ->
                             -- Every five minutes: is what runs here in the deployed builds yet?
@@ -1075,10 +1129,15 @@ updateHelp msg model =
             )
 
         SnapshotWritten bytes ->
+            let
+                msgHistory : MsgHistory
+                msgHistory =
+                    MsgHistory.snapshotSaved model.msgHistory
+            in
             ( { model
                 | lastSnapshot = Just { bytes = bytes, time = model.time }
-                , msgHistory = MsgHistory.snapshotSaved model.msgHistory
-                , replay = Replay.snapshotSaved model.replay
+                , msgHistory = msgHistory
+                , replay = Replay.snapshotSaved { before = model.msgHistory, after = msgHistory } model.replay
               }
             , []
             )
@@ -1309,7 +1368,7 @@ step event unnoted =
             ( { model | displays = displays }, [] )
 
         Lid closed ->
-            ( model, lidEffects closed model.displays )
+            ( { model | lidClosed = closed }, lidEffects closed model )
 
         Sleeps sleeps ->
             ( { model | sleeps = sleeps }, [] )
@@ -1343,398 +1402,7 @@ step event unnoted =
             ( { model | midiViewer = MidiViewer.fileRead path data model.midiViewer }, [] )
 
         AsyncResponse id result ->
-            case stringToAsyncRequestId id of
-                Just SelfTestJob ->
-                    -- A test fact, written here rather than kept in the Model: only the
-                    -- QEMU tests ask for it.
-                    ( model
-                    , [ Effect.Log
-                            ("test worker "
-                                ++ Json.Encode.encode 0
-                                    (case result of
-                                        Ok (Workers.SelfTestDone answer) ->
-                                            Json.Encode.object [ ( "count", Json.Encode.int answer.count ), ( "sum", Json.Encode.int answer.sum ) ]
-
-                                        Ok (Workers.TypeChecked _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
-
-                                        Ok (Workers.TypeCheckedRules _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
-
-                                        Ok (Workers.PictureDecoded _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a picture's answer" ) ]
-
-                                        Ok (Workers.ChessMoved _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
-
-                                        Ok (Workers.StudiedPicture _) ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
-
-                                        Err error ->
-                                            Json.Encode.object [ ( "error", Json.Encode.string error ) ]
-                                    )
-                            )
-                      ]
-                    )
-
-                Just (TypeCheckJob job) ->
-                    let
-                        typeChecked : Result String TypeCheck.Run.Checked -> TypeCheck.TypeCheckCache
-                        typeChecked checked =
-                            Code.typeCheckAnswer job checked model.uiState model.code model.typeCheck
-                    in
-                    ( { model
-                        | typeCheck =
-                            case result of
-                                Ok (Workers.TypeChecked checked) ->
-                                    typeChecked (Ok checked)
-
-                                Ok (Workers.TypeCheckedRules checked) ->
-                                    Code.rulesAnswer job (Ok checked) model.typeCheck
-
-                                Ok (Workers.SelfTestDone _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Ok (Workers.PictureDecoded _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Ok (Workers.ChessMoved _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Ok (Workers.StudiedPicture _) ->
-                                    typeChecked (Err "the answer wasn't a type check's")
-
-                                Err error ->
-                                    typeChecked (Err error)
-                      }
-                    , []
-                    )
-
-                Just (RedditJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | reddit = Reddit.gotPicture picture decoded model.reddit }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            -- The picture is shown as its description, and fetched again by Refresh.
-                            ( { model | reddit = Reddit.gotPicture picture (Err error) model.reddit }
-                            , [ asyncBug id error ]
-                            )
-
-                Just (GameBoyJob picture) ->
-                    let
-                        got : Result String WebViewer.Picture.Picture -> List Effect -> ( Model, List Effect )
-                        got decoded bugs =
-                            let
-                                ( gameBoy, effects ) =
-                                    GameBoy.gotPicture picture decoded model.gameBoy
-                            in
-                            ( { model | gameBoy = gameBoy }, bugs ++ List.map gameBoyEffect effects )
-
-                        wrongAnswer : ( Model, List Effect )
-                        wrongAnswer =
-                            got (Err "not a picture") [ asyncBug id "the answer wasn't a picture's" ]
-                    in
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            got decoded []
-
-                        Ok (Workers.SelfTestDone _) ->
-                            wrongAnswer
-
-                        Ok (Workers.TypeChecked _) ->
-                            wrongAnswer
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            wrongAnswer
-
-                        Ok (Workers.ChessMoved _) ->
-                            wrongAnswer
-
-                        Ok (Workers.StudiedPicture _) ->
-                            wrongAnswer
-
-                        Err error ->
-                            got (Err error) [ asyncBug id error ]
-
-                Just (WorldMapJob tile) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | worldMap = WorldMap.gotTile tile decoded model.worldMap }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            ( { model | worldMap = WorldMap.gotTile tile (Err error) model.worldMap }, [ asyncBug id error ] )
-
-                Just (AtChatJob number) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            let
-                                ( atChat, outMsg ) =
-                                    AtChat.gotPicture number decoded model.atChat
-                            in
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            let
-                                ( atChat, outMsg ) =
-                                    AtChat.gotPicture number (Err error) model.atChat
-                            in
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-                                |> Tuple.mapSecond ((::) (asyncBug id error))
-
-                Just (BlueskyJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | bluesky = Bluesky.gotPicture picture decoded model.bluesky }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            -- The picture is shown as its description, and fetched again by Refresh.
-                            ( { model | bluesky = Bluesky.gotPicture picture (Err error) model.bluesky }
-                            , [ asyncBug id error ]
-                            )
-
-                Just (WebViewerJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | webViewer = WebViewer.gotPicture picture decoded model.webViewer }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            ( model, [ asyncBug id error ] )
-
-                Just (ChessJob job) ->
-                    case result of
-                        Ok (Workers.ChessMoved move) ->
-                            ( { model | chess = Chess.computerMoved job move model.chess }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.PictureDecoded _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
-
-                        Err error ->
-                            ( model, [ asyncBug id error ] )
-
-                Just (ZoomPictureJob number) ->
-                    let
-                        ( pictureZoom, effects ) =
-                            case result of
-                                Ok (Workers.PictureDecoded decoded) ->
-                                    PictureZoom.gotDecoded number decoded model.pictureZoom
-                                        |> Tuple.mapSecond (List.map pictureZoomEffect)
-
-                                Ok (Workers.SelfTestDone _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.TypeChecked _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.TypeCheckedRules _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.StudiedPicture _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Ok (Workers.ChessMoved _) ->
-                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                                Err error ->
-                                    PictureZoom.gotDecoded number (Err error) model.pictureZoom
-                                        |> Tuple.mapSecond (\more -> asyncBug id error :: List.map pictureZoomEffect more)
-                    in
-                    ( { model | pictureZoom = pictureZoom }, effects )
-
-                Just (SavePictureJob number) ->
-                    let
-                        studied : Result String WebViewer.Picture.Studied -> ( Model, List Effect )
-                        studied answer =
-                            let
-                                ( savedPictures, effects, maybeSaved ) =
-                                    SavedPictures.gotStudied
-                                        (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                                        number
-                                        answer
-                                        model.savedPictures
-
-                                model2 : Model
-                                model2 =
-                                    { model
-                                        | savedPictures = savedPictures
-                                        , syncthing =
-                                            case ( answer, SavedPictures.addressOf number model.savedPictures ) of
-                                                ( Err reason, Just address ) ->
-                                                    Syncthing.pictureRejected address reason model.syncthing
-
-                                                _ ->
-                                                    model.syncthing
-                                    }
-                            in
-                            ( case maybeSaved of
-                                Just saved ->
-                                    addMedia (MediaViewer.SavedPicture saved) model2
-
-                                Nothing ->
-                                    model2
-                            , List.map savedPicturesEffect effects
-                            )
-                    in
-                    case result of
-                        Ok (Workers.StudiedPicture answer) ->
-                            studied answer
-
-                        Ok (Workers.PictureDecoded _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
-
-                        Err error ->
-                            -- The full-size file may be too much for the worker's memory: the
-                            -- small one is tried next.
-                            studied (Err error)
-                                |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
-
-                Just (WikipediaJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | wikipedia = Wikipedia.gotPicture picture decoded model.wikipedia }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            ( model, [ asyncBug id error ] )
-
-                Just (BlogsJob picture) ->
-                    case result of
-                        Ok (Workers.PictureDecoded decoded) ->
-                            ( { model | blogs = Blogs.gotPicture picture decoded model.blogs }, [] )
-
-                        Ok (Workers.SelfTestDone _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeChecked _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.TypeCheckedRules _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.ChessMoved _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Ok (Workers.StudiedPicture _) ->
-                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
-
-                        Err error ->
-                            ( model, [ asyncBug id error ] )
-
-                Nothing ->
-                    ( model, [] )
+            asyncAnswered id result model
 
         AsyncOutOfMemory id ->
             if SeqDict.member id model.asyncJobs then
@@ -1743,14 +1411,14 @@ step event unnoted =
             else
                 -- Not one the Model keeps (a Code app type check, which `draw` starts):
                 -- the type check takes it as failed, and starts it again when it can.
-                step (AsyncResponse id (Err "the computer ran out of memory")) model
+                asyncAnswered id (Err "the computer ran out of memory") model
 
         MemoryLow low ->
             if low && not model.memoryLow then
                 let
                     -- Saved LargeData values wait in their files until `get` reads them again.
                     droppedMiB =
-                        LargeData.evict 0 // 1048576
+                        Wire.evict 0 // 1048576
                 in
                 ( { model
                     | memoryLow = low
@@ -1812,6 +1480,13 @@ step event unnoted =
                     else
                         ( model.chess, [] )
 
+                ( youTube, youTubeEffects ) =
+                    if appIsOpen UiId.YouTubeApp model then
+                        YouTube.onFrame posix model.youTube |> Tuple.mapSecond (List.map youTubeEffect)
+
+                    else
+                        ( model.youTube, [] )
+
                 next =
                     { model
                         | lastFrame = Just time
@@ -1852,6 +1527,7 @@ step event unnoted =
 
                             else
                                 model.gameBoy
+                        , youTube = youTube
                         , chess = chess
                         , code =
                             if appIsOpen UiId.CodeApp model then
@@ -1868,15 +1544,15 @@ step event unnoted =
                         ( shown, openEffects ) =
                             if List.isEmpty buildEffects then
                                 -- It has problems: they show at once.
-                                ensureOpen UiId.CodeApp { next | code = code }
+                                openCodeEditor { next | code = code }
 
                             else
                                 ( { next | code = code }, [] )
                     in
-                    ( captureFrame shown, chessEffects ++ buildEffects ++ openEffects )
+                    ( captureFrame shown, chessEffects ++ youTubeEffects ++ buildEffects ++ openEffects )
 
                 Nothing ->
-                    ( captureFrame next, chessEffects )
+                    ( captureFrame next, chessEffects ++ youTubeEffects )
 
         HttpResponse id result ->
             case stringToHttpRequestId id of
@@ -1970,6 +1646,9 @@ step event unnoted =
                             , []
                             )
 
+                        CalendarRequest linkId ->
+                            ( { model | calendar = Calendar.httpResponse linkId result model.calendar }, [] )
+
                         MusicRequest request ->
                             ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
 
@@ -2033,10 +1712,26 @@ step event unnoted =
                             , List.map blueskyEffect effects
                             )
 
+                        YouTubeRequest request ->
+                            let
+                                ( youTube, effects ) =
+                                    YouTube.gotHttpRequest model.time request result model.youTube
+                            in
+                            ( { model | youTube = youTube }
+                            , List.map youTubeEffect effects
+                            )
+
                         AtChatPictureRequest number ->
                             let
                                 ( atChat, outMsg ) =
                                     AtChat.gotPictureResponse number result model.atChat
+                            in
+                            (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                        AtChatUploadRequest upload ->
+                            let
+                                ( atChat, outMsg ) =
+                                    AtChat.gotUploadResponse upload result model.atChat
                             in
                             (atChatApp model).perform outMsg { model | atChat = atChat }
 
@@ -2387,6 +2082,14 @@ step event unnoted =
 
                                     Nothing ->
                                         openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
+                    ( UiId.YouTube YouTube.Types.TextLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                openInWebViewer url model
 
                             Nothing ->
                                 ( model, [] )
@@ -2783,6 +2486,9 @@ step event unnoted =
                     { model
                         | bootInfo = bootInfo
                         , startupSound = StartupSound.booted model.bootInfo.boot bootInfo.boot model.startupSound
+
+                        -- The host only says when it closes or opens.
+                        , lidClosed = model.lidClosed && bootInfo.boot == model.bootInfo.boot
                     }
             in
             if BootInfo.batteryLow bootInfo && not (BootInfo.batteryLow model.bootInfo) then
@@ -2876,7 +2582,7 @@ step event unnoted =
             case status of
                 Code.Types.BuildFailed _ _ ->
                     -- The errors show at once.
-                    ensureOpen UiId.CodeApp model2
+                    openCodeEditor model2
 
                 Code.Types.BuildRunning _ ->
                     ( model2, [] )
@@ -2885,7 +2591,7 @@ step event unnoted =
                     ( model2, [] )
 
         BuildMigrationNeeded need ->
-            ensureOpen UiId.CodeApp { model | code = Code.migrationNeeded need model.code }
+            openCodeEditor { model | code = Code.migrationNeeded need model.code }
 
         BuildLocalTypes modules ->
             ( { model | code = Code.localTypes modules model.code }, [] )
@@ -2983,6 +2689,13 @@ gotForecast place forecast model =
 
                 Nothing ->
                     model.utcOffsetMinutes
+        , timeZone =
+            case forecast.timeZone of
+                Just name ->
+                    Just name
+
+                Nothing ->
+                    model.timeZone
     }
 
 
@@ -3111,6 +2824,9 @@ click model id =
         UiId.Replay appId ->
             elementApp (replayApp model) Clicked appId model
 
+        UiId.Calendar appId ->
+            elementApp (calendarApp model) Clicked appId model
+
         UiId.SaveablePicture source ->
             clickZoom source model
 
@@ -3119,6 +2835,12 @@ click model id =
 
         UiId.PictureZoomOverlay ->
             ( model, [] )
+
+        UiId.FilePicker filePickerId ->
+            clickFilePicker filePickerId model
+
+        UiId.YouTube appId ->
+            elementApp (youTubeApp model) Clicked appId model
 
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
@@ -3325,6 +3047,9 @@ elementChanged elementEvent id model =
         UiId.Replay appId ->
             elementApp (replayApp model) elementEvent appId model
 
+        UiId.Calendar appId ->
+            elementApp (calendarApp model) elementEvent appId model
+
         UiId.SaveablePicture _ ->
             ( model, [] )
 
@@ -3333,6 +3058,12 @@ elementChanged elementEvent id model =
 
         UiId.PictureZoomOverlay ->
             ( model, [] )
+
+        UiId.FilePicker _ ->
+            ( model, [] )
+
+        UiId.YouTube appId ->
+            elementApp (youTubeApp model) elementEvent appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -3436,6 +3167,7 @@ closeApp app model =
             ({ model
                 | appDisplays = SeqDict.remove app model.appDisplays
                 , pictureZoom = PictureZoom.closeIn app model.pictureZoom
+                , filePicker = FilePicker.closeIn app model.filePicker
                 , uiState =
                     if Maybe.andThen appOf model.uiState.focus == Just app then
                         Ui.setFocus Nothing model.uiState
@@ -3627,7 +3359,10 @@ appOf id =
             Just UiId.AtChatApp
 
         UiId.Replay _ ->
-            Just UiId.ReplayApp
+            Just UiId.CodeApp
+
+        UiId.Calendar _ ->
+            Just UiId.CalendarApp
 
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
@@ -3638,6 +3373,12 @@ appOf id =
 
         UiId.PictureZoomOverlay ->
             Nothing
+
+        UiId.FilePicker _ ->
+            Nothing
+
+        UiId.YouTube _ ->
+            Just UiId.YouTubeApp
 
         UiId.UiSourceMapLine _ ->
             Nothing
@@ -3680,26 +3421,48 @@ app, or nowhere (as after a button is pressed) with the mouse or the list of mod
 -}
 shiftIsForCode : Model -> Bool
 shiftIsForCode model =
-    case model.uiState.focus of
-        Just focus ->
-            appOf focus == Just UiId.CodeApp
+    if Replay.isShown model.replay then
+        False
 
-        Nothing ->
-            Code.modulesListAsked model.code
-                || (case hover model of
-                        ( id, _ ) :: _ ->
-                            appOf id == Just UiId.CodeApp
+    else
+        case model.uiState.focus of
+            Just focus ->
+                appOf focus == Just UiId.CodeApp
 
-                        [] ->
-                            False
-                   )
+            Nothing ->
+                Code.modulesListAsked model.code
+                    || (case hover model of
+                            ( id, _ ) :: _ ->
+                                appOf id == Just UiId.CodeApp
+
+                            [] ->
+                                False
+                       )
 
 
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it
-isn't already. One to a video opens in the Media viewer (WebViewer.OpenVideo).
+isn't already. One to a video opens in the Media viewer (WebViewer.OpenVideo), and one to a video
+or a channel on YouTube in the YouTube app.
 -}
 openInWebViewer : String -> Model -> ( Model, List Effect )
 openInWebViewer url model =
+    case YouTube.openLink model.time url model.youTube of
+        Just ( youTube, outMsg ) ->
+            let
+                ( opened, openEffects ) =
+                    ensureOpen UiId.YouTubeApp { model | youTube = youTube }
+
+                ( model2, effects ) =
+                    (youTubeApp opened).perform outMsg opened
+            in
+            ( model2, openEffects ++ effects )
+
+        Nothing ->
+            openPage url model
+
+
+openPage : String -> Model -> ( Model, List Effect )
+openPage url model =
     let
         ( opened, openEffects ) =
             if VideoFile.isVideoAddress url then
@@ -3940,6 +3703,30 @@ blueskyEffect effect =
             Async.run (asyncRequestIdToString (BlueskyJob request)) (Workers.DecodePicture maxSize body)
 
 
+youTubeEffect : YouTube.Effect -> Effect
+youTubeEffect effect =
+    case effect of
+        YouTube.Fetch request { url, headers, body } ->
+            Effect.Http
+                { id = httpRequestIdToString (YouTubeRequest request)
+                , method =
+                    case body of
+                        Just _ ->
+                            "POST"
+
+                        Nothing ->
+                            "GET"
+                , url = url
+                , headers = headers
+                , body = Maybe.withDefault Effect.noBody body
+                , timeoutMs = Just (Duration.seconds 30)
+                , maxBytes = Nothing
+                }
+
+        YouTube.Decode request body ->
+            Async.run (asyncRequestIdToString (YouTubeJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
+
+
 performBlogs : Blogs.OutMsg -> Model -> ( Model, List Effect )
 performBlogs outMsg model =
     case outMsg of
@@ -4141,7 +3928,11 @@ type AsyncRequestId
     | WorldMapJob WorldMap.RequestId
       -- A picture the Bluesky app fetched, to decode.
     | BlueskyJob Bluesky.RequestId
+      -- A picture the YouTube app fetched, to decode.
+    | YouTubeJob YouTube.RequestId
     | AtChatJob Int
+      -- A file for an encrypted at-chat message, to encrypt (by its upload's number).
+    | AtChatShieldJob Int
       -- A picture the Reddit app fetched, to decode.
     | RedditJob Reddit.RequestId
       -- A game's picture in the Game Boy app, to decode.
@@ -4177,8 +3968,14 @@ asyncRequestIdToString request =
         BlueskyJob picture ->
             "async_bluesky_" ++ Bluesky.requestIdToString picture
 
+        YouTubeJob picture ->
+            "async_youTube_" ++ YouTube.requestIdToString picture
+
         AtChatJob number ->
             "async_atchat_" ++ String.fromInt number
+
+        AtChatShieldJob upload ->
+            "async_atchatshield_" ++ String.fromInt upload
 
         RedditJob picture ->
             "async_reddit_" ++ Reddit.requestIdToString picture
@@ -4200,6 +3997,520 @@ asyncRequestIdToString request =
 
         ZoomPictureJob number ->
             "async_zoompicture_" ++ String.fromInt number
+
+
+{-| A worker's answer, or why there is none.
+-}
+asyncAnswered : String -> Result String Workers.Answer -> Model -> ( Model, List Effect )
+asyncAnswered id result model =
+    case stringToAsyncRequestId id of
+        Just SelfTestJob ->
+            -- A test fact, written here rather than kept in the Model: only the
+            -- QEMU tests ask for it.
+            ( model
+            , [ Effect.Log
+                    ("test worker "
+                        ++ Json.Encode.encode 0
+                            (case result of
+                                Ok (Workers.SelfTestDone answer) ->
+                                    Json.Encode.object [ ( "count", Json.Encode.int answer.count ), ( "sum", Json.Encode.int answer.sum ) ]
+
+                                Ok (Workers.TypeChecked _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
+
+                                Ok (Workers.TypeCheckedRules _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
+
+                                Ok (Workers.PictureDecoded _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a picture's answer" ) ]
+
+                                Ok (Workers.ChessMoved _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Ok (Workers.ShieldedFile _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "an encrypted file" ) ]
+
+                                Ok (Workers.StudiedPicture _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Err error ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string error ) ]
+                            )
+                    )
+              ]
+            )
+
+        Just (TypeCheckJob job) ->
+            let
+                typeChecked : Result String TypeCheck.Run.Checked -> TypeCheck.TypeCheckCache
+                typeChecked checked =
+                    Code.typeCheckAnswer job checked model.uiState model.code model.typeCheck
+            in
+            ( { model
+                | typeCheck =
+                    case result of
+                        Ok (Workers.TypeChecked checked) ->
+                            typeChecked (Ok checked)
+
+                        Ok (Workers.TypeCheckedRules checked) ->
+                            Code.rulesAnswer job (Ok checked) model.typeCheck
+
+                        Ok (Workers.SelfTestDone _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.PictureDecoded _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.ChessMoved _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.ShieldedFile _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.StudiedPicture _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Err error ->
+                            typeChecked (Err error)
+              }
+            , []
+            )
+
+        Just (RedditJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | reddit = Reddit.gotPicture picture decoded model.reddit }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    -- The picture is shown as its description, and fetched again by Refresh.
+                    ( { model | reddit = Reddit.gotPicture picture (Err error) model.reddit }
+                    , [ asyncBug id error ]
+                    )
+
+        Just (GameBoyJob picture) ->
+            let
+                got : Result String WebViewer.Picture.Picture -> List Effect -> ( Model, List Effect )
+                got decoded bugs =
+                    let
+                        ( gameBoy, effects ) =
+                            GameBoy.gotPicture picture decoded model.gameBoy
+                    in
+                    ( { model | gameBoy = gameBoy }, bugs ++ List.map gameBoyEffect effects )
+
+                wrongAnswer : ( Model, List Effect )
+                wrongAnswer =
+                    got (Err "not a picture") [ asyncBug id "the answer wasn't a picture's" ]
+            in
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    got decoded []
+
+                Ok (Workers.SelfTestDone _) ->
+                    wrongAnswer
+
+                Ok (Workers.TypeChecked _) ->
+                    wrongAnswer
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    wrongAnswer
+
+                Ok (Workers.ChessMoved _) ->
+                    wrongAnswer
+
+                Ok (Workers.ShieldedFile _) ->
+                    wrongAnswer
+
+                Ok (Workers.StudiedPicture _) ->
+                    wrongAnswer
+
+                Err error ->
+                    got (Err error) [ asyncBug id error ]
+
+        Just (WorldMapJob tile) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | worldMap = WorldMap.gotTile tile decoded model.worldMap }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    ( { model | worldMap = WorldMap.gotTile tile (Err error) model.worldMap }, [ asyncBug id error ] )
+
+        Just (AtChatShieldJob upload) ->
+            let
+                wrong : Result String (Maybe (LargeData Bytes))
+                wrong =
+                    Err "the answer wasn't an encrypted file"
+
+                shielded : Result String (Maybe (LargeData Bytes))
+                shielded =
+                    case result of
+                        Ok (Workers.ShieldedFile file) ->
+                            Ok (Maybe.map LargeData.set file)
+
+                        Ok (Workers.SelfTestDone _) ->
+                            wrong
+
+                        Ok (Workers.TypeChecked _) ->
+                            wrong
+
+                        Ok (Workers.TypeCheckedRules _) ->
+                            wrong
+
+                        Ok (Workers.PictureDecoded _) ->
+                            wrong
+
+                        Ok (Workers.StudiedPicture _) ->
+                            wrong
+
+                        Ok (Workers.ChessMoved _) ->
+                            wrong
+
+                        Err error ->
+                            Err error
+
+                ( atChat, outMsg ) =
+                    AtChat.gotShieldedFile upload (Result.withDefault Nothing shielded) model.atChat
+
+                ( model2, effects ) =
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+            in
+            ( model2
+            , case shielded of
+                Ok _ ->
+                    effects
+
+                Err error ->
+                    asyncBug id error :: effects
+            )
+
+        Just (AtChatJob number) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.gotPicture number decoded model.atChat
+                    in
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.gotPicture number (Err error) model.atChat
+                    in
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+                        |> Tuple.mapSecond ((::) (asyncBug id error))
+
+        Just (BlueskyJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | bluesky = Bluesky.gotPicture picture decoded model.bluesky }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    -- The picture is shown as its description, and fetched again by Refresh.
+                    ( { model | bluesky = Bluesky.gotPicture picture (Err error) model.bluesky }
+                    , [ asyncBug id error ]
+                    )
+
+        Just (YouTubeJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | youTube = YouTube.gotPicture picture decoded model.youTube }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    -- Its place stays empty, and Refresh fetches it again.
+                    ( { model | youTube = YouTube.gotPicture picture (Err error) model.youTube }
+                    , [ asyncBug id error ]
+                    )
+
+        Just (WebViewerJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | webViewer = WebViewer.gotPicture picture decoded model.webViewer }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    ( model, [ asyncBug id error ] )
+
+        Just (ChessJob job) ->
+            case result of
+                Ok (Workers.ChessMoved move) ->
+                    ( { model | chess = Chess.computerMoved job move model.chess }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Err error ->
+                    ( model, [ asyncBug id error ] )
+
+        Just (ZoomPictureJob number) ->
+            let
+                ( pictureZoom, effects ) =
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            PictureZoom.gotDecoded number decoded model.pictureZoom
+                                |> Tuple.mapSecond (List.map pictureZoomEffect)
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeCheckedRules _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.StudiedPicture _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ShieldedFile _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            PictureZoom.gotDecoded number (Err error) model.pictureZoom
+                                |> Tuple.mapSecond (\more -> asyncBug id error :: List.map pictureZoomEffect more)
+            in
+            ( { model | pictureZoom = pictureZoom }, effects )
+
+        Just (SavePictureJob number) ->
+            let
+                studied : Result String WebViewer.Picture.Studied -> ( Model, List Effect )
+                studied answer =
+                    let
+                        ( savedPictures, effects, maybeSaved ) =
+                            SavedPictures.gotStudied
+                                (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                                number
+                                answer
+                                model.savedPictures
+
+                        model2 : Model
+                        model2 =
+                            { model
+                                | savedPictures = savedPictures
+                                , syncthing =
+                                    case ( answer, SavedPictures.addressOf number model.savedPictures ) of
+                                        ( Err reason, Just address ) ->
+                                            Syncthing.pictureRejected address reason model.syncthing
+
+                                        _ ->
+                                            model.syncthing
+                            }
+                    in
+                    ( case maybeSaved of
+                        Just saved ->
+                            addMedia (MediaViewer.SavedPicture saved) model2
+
+                        Nothing ->
+                            model2
+                    , List.map savedPicturesEffect effects
+                    )
+            in
+            case result of
+                Ok (Workers.StudiedPicture answer) ->
+                    studied answer
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Err error ->
+                    -- The full-size file may be too much for the worker's memory: the
+                    -- small one is tried next.
+                    studied (Err error)
+                        |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
+
+        Just (WikipediaJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | wikipedia = Wikipedia.gotPicture picture decoded model.wikipedia }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    ( model, [ asyncBug id error ] )
+
+        Just (BlogsJob picture) ->
+            case result of
+                Ok (Workers.PictureDecoded decoded) ->
+                    ( { model | blogs = Blogs.gotPicture picture decoded model.blogs }, [] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Err error ->
+                    ( model, [ asyncBug id error ] )
+
+        Nothing ->
+            ( model, [] )
 
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
@@ -4227,8 +4538,14 @@ stringToAsyncRequestId string =
         "async" :: "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyJob
 
+        "async" :: "youTube" :: rest ->
+            YouTube.stringToRequestId rest |> Maybe.map YouTubeJob
+
         [ "async", "atchat", number ] ->
             String.toInt number |> Maybe.map AtChatJob
+
+        [ "async", "atchatshield", upload ] ->
+            String.toInt upload |> Maybe.map AtChatShieldJob
 
         "async" :: "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditJob
@@ -4294,7 +4611,10 @@ type HttpRequestId
     | HackerNewsRequest HackerNews.HttpRequestId
     | WebViewerRequest WebViewer.RequestId
     | BlueskyRequest Bluesky.RequestId
+    | YouTubeRequest YouTube.RequestId
     | AtChatPictureRequest Int
+      -- A file sent to at-chat's server, by its upload's number.
+    | AtChatUploadRequest Int
     | WorldMapRequest WorldMap.RequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
@@ -4320,6 +4640,8 @@ type HttpRequestId
     | GitRequest Int Int
       -- The Chess app's (Chess.httpResponse), by its tag.
     | ChessRequest String
+      -- One of the Calendar app's online calendars, by its link's id.
+    | CalendarRequest Int
 
 
 httpRequestIdToString : HttpRequestId -> String
@@ -4346,8 +4668,14 @@ httpRequestIdToString request =
         BlueskyRequest request2 ->
             "bluesky_" ++ Bluesky.requestIdToString request2
 
+        YouTubeRequest request2 ->
+            "youTube_" ++ YouTube.requestIdToString request2
+
         AtChatPictureRequest number ->
             "atchat_picture_" ++ String.fromInt number
+
+        AtChatUploadRequest upload ->
+            "atchat_upload_" ++ String.fromInt upload
 
         RedditRequest request2 ->
             "reddit_" ++ Reddit.requestIdToString request2
@@ -4397,6 +4725,9 @@ httpRequestIdToString request =
         ChessRequest tag ->
             "chess_" ++ tag
 
+        CalendarRequest linkId ->
+            "calendar_" ++ String.fromInt linkId
+
 
 stringToHttpRequestId : String -> Maybe HttpRequestId
 stringToHttpRequestId string =
@@ -4419,8 +4750,14 @@ stringToHttpRequestId string =
         "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyRequest
 
+        "youTube" :: rest ->
+            YouTube.stringToRequestId rest |> Maybe.map YouTubeRequest
+
         [ "atchat", "picture", number ] ->
             String.toInt number |> Maybe.map AtChatPictureRequest
+
+        [ "atchat", "upload", upload ] ->
+            String.toInt upload |> Maybe.map AtChatUploadRequest
 
         "worldMap" :: rest ->
             WorldMap.stringToRequestId rest |> Maybe.map WorldMapRequest
@@ -4442,6 +4779,9 @@ stringToHttpRequestId string =
 
         [ "video", number ] ->
             String.toInt number |> Maybe.map VideoRequest
+
+        [ "calendar", number ] ->
+            String.toInt number |> Maybe.map CalendarRequest
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest
@@ -4496,7 +4836,7 @@ takeCheckout model =
                 code =
                     Code.withPictures (drawingEntries model) checkedOut
             in
-            ensureOpen UiId.CodeApp
+            openCodeEditor
                 { model
                     | git = Git.clearCheckout model.git
                     , code = code
@@ -4580,7 +4920,7 @@ openUsage kind index model =
         Just usage ->
             let
                 ( opened, effects ) =
-                    openApp UiId.CodeApp (mouseDisplay model) model
+                    openApp UiId.CodeApp (mouseDisplay model) (showCodeEditor model)
 
                 ( code, uiState ) =
                     Code.goToUsage (appUiSize UiId.CodeApp opened) usage opened.uiState opened.code
@@ -5126,10 +5466,16 @@ dragSelect focus mouse position model =
         UiId.AtChat _ ->
             model
 
-        UiId.Replay Replay.Types.SearchInput ->
-            dragSelectSingleLine Replay.searchInputStyle focus mouse position model
-
         UiId.Replay _ ->
+            model
+
+        UiId.Calendar Calendar.Types.EventInput ->
+            dragSelectSingleLine Calendar.eventInputStyle focus mouse position model
+
+        UiId.Calendar Calendar.Types.LinkInput ->
+            dragSelectSingleLine Calendar.linkInputStyle focus mouse position model
+
+        UiId.Calendar _ ->
             model
 
         UiId.SaveablePicture _ ->
@@ -5139,6 +5485,15 @@ dragSelect focus mouse position model =
             model
 
         UiId.PictureZoomOverlay ->
+            model
+
+        UiId.FilePicker _ ->
+            model
+
+        UiId.YouTube YouTube.Types.SearchInput ->
+            dragSelectSingleLine YouTube.textInputStyle focus mouse position model
+
+        UiId.YouTube _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -5187,6 +5542,26 @@ cursorColor model =
         Color.white
 
 
+{-| How long the cursor stays over a video that plays after it moved: as long as YouTube's controls.
+-}
+cursorShownFor : Duration
+cursorShownFor =
+    Duration.seconds 2
+
+
+isVideoPlayingAt : UiId -> Model -> Bool
+isVideoPlayingAt uiId model =
+    case uiId of
+        UiId.YouTube id ->
+            YouTube.isPlayingAt id model.youTube
+
+        UiId.MediaViewer id ->
+            MediaViewer.isPlayingAt id model.mediaViewer
+
+        _ ->
+            False
+
+
 {-| The mouse cursor's shape: a crosshair while picking what to screenshot, otherwise
 whatever the UI under the mouse asks for (`Ui.cursorAt`). `uis` is each display's UI, as
 `draw` built them.
@@ -5221,8 +5596,18 @@ cursorShape model uis =
                         ( UiId.AsciiCollab AsciiCollab.Types.GridArea, _ ) :: _ ->
                             AsciiCollab.mouseCursor (appUiSize UiId.AsciiCollabApp model) model.asciiCollab
 
-                        _ ->
-                            Ui.cursorAt model.uiState mouse ui
+                        ( id, _ ) :: _ ->
+                            if
+                                isVideoPlayingAt id model
+                                    && (model.uiState.mouseStill.seconds |> Quantity.greaterThanOrEqualTo cursorShownFor)
+                            then
+                                Cursor.Hidden
+
+                            else
+                                Ui.cursorAt model.uiState mouse ui
+
+                        [] ->
+                            Cursor.Arrow
 
                 [] ->
                     Cursor.Arrow
@@ -5476,7 +5861,7 @@ openSource : Ui.Source -> Model -> ( Model, List Effect )
 openSource source model =
     let
         ( opened, effects ) =
-            ensureOpen UiId.CodeApp model
+            openCodeEditor model
 
         ( code, uiState ) =
             Code.goToLine (appUiSize UiId.CodeApp opened) source.module_ source.line opened.uiState opened.code
@@ -5486,15 +5871,38 @@ openSource source model =
 
 {-| Closing a laptop's lid puts it to sleep, unless a screen other than its own is
 connected: then the laptop is likely used closed, on a desk with that screen. Opening
-the lid wakes it (the firmware does that), so nothing needs doing then.
+the lid wakes it (the firmware does that), so nothing needs doing then. The calendar's next
+reminder wakes it too, for a few seconds.
 -}
-lidEffects : Bool -> List Display -> List Effect
-lidEffects closed displays =
-    if closed && List.all Display.builtIn displays then
-        [ Effect.Power Effect.Sleep ]
+lidEffects : Bool -> Model -> List Effect
+lidEffects closed model =
+    if closed && noOtherScreen model then
+        [ Effect.Power (Effect.Sleep { wakeAt = nextReminderAt model }) ]
 
     else
         []
+
+
+{-| Whether nothing can be seen with the lid closed.
+-}
+noOtherScreen : Model -> Bool
+noOtherScreen model =
+    List.all Display.builtIn model.displays
+
+
+{-| When the calendar's next reminder is due. From a minute ago, as one due just now may not
+have been given yet (they are looked for once a second); those given don't count.
+-}
+nextReminderAt : Model -> Maybe Time.Posix
+nextReminderAt model =
+    Maybe.andThen
+        (\time ->
+            Calendar.nextReminder
+                (Duration.subtractFrom time Duration.minute)
+                { utcOffsetMinutes = model.utcOffsetMinutes, timeZone = model.timeZone }
+                model.calendar
+        )
+        model.time
 
 
 {-| The main display: the first, with the notices on it, and the apps that haven't been
@@ -6592,7 +7000,9 @@ appsFound model =
         |> AppList.matching (appListText model)
 
 
-{-| Lets an app know about an event.
+{-| SkipHaltCheck: an app that opens can open another, but only one that isn't open yet, and closing one opens none.
+
+Lets an app know about an event.
 -}
 signalApp : AppSignal -> UiId.App -> Model -> ( Model, List Effect )
 signalApp signal app model =
@@ -6631,7 +7041,22 @@ signalApp signal app model =
             runSignal (editorApp model) signal model
 
         UiId.CodeApp ->
-            runSignal (codeApp model) signal model
+            case signal of
+                AppOpened ->
+                    runSignal (codeApp model) signal model
+
+                AppClosed ->
+                    let
+                        ( closed, effects ) =
+                            runSignal (codeApp model) signal model
+
+                        ( next, moreEffects ) =
+                            runSignal (replayApp closed) signal closed
+                    in
+                    ( next, effects ++ moreEffects )
+
+                AppKey _ ->
+                    runSignal (codeApp model) signal model
 
         UiId.MediaViewerApp ->
             runSignal (mediaViewerApp model) signal model
@@ -6690,8 +7115,11 @@ signalApp signal app model =
         UiId.AtChatApp ->
             runSignal (atChatApp model) signal model
 
-        UiId.ReplayApp ->
-            runSignal (replayApp model) signal model
+        UiId.CalendarApp ->
+            runSignal (calendarApp model) signal model
+
+        UiId.YouTubeApp ->
+            runSignal (youTubeApp model) signal model
 
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
@@ -7406,6 +7834,13 @@ codeApp model =
 
                 Code.Changed uiState effects ->
                     ( changeUiState UiId.CodeApp uiState model2, effects )
+
+                Code.FindCalls function ->
+                    focusOn Nothing
+                        { model2
+                            | replay = Replay.findCalls function model2.replay
+                            , msgHistory = MsgHistory.setRecording False model2.msgHistory
+                        }
     , handlers =
         { onAppOpen = Code.onAppOpen
         , onAppClose = Code.onAppClose
@@ -7589,7 +8024,7 @@ gitApp model =
                                 ( code, codeUiState ) =
                                     Code.applyStash id uiState model2.code
                             in
-                            ensureOpen UiId.CodeApp (changeUiState UiId.GitApp codeUiState { model2 | code = code })
+                            openCodeEditor (changeUiState UiId.GitApp codeUiState { model2 | code = code })
 
                 Git.DropStash id uiState ->
                     ( changeUiState UiId.GitApp uiState { model2 | code = Code.dropStash id model2.code }, [] )
@@ -8073,7 +8508,56 @@ windowView app model size =
                 ]
 
         Nothing ->
-            (appConfig app model).view size
+            case FilePicker.openIn app model.filePicker of
+                Just picking ->
+                    Ui.inFront
+                        [ ( Coord.origin, (appConfig app model).view size )
+                        , ( Coord.origin, FilePicker.view size (filePickerSources model) picking )
+                        ]
+
+                Nothing ->
+                    (appConfig app model).view size
+
+
+{-| Where the file picker finds files: what the apps keep.
+-}
+filePickerSources : Model -> FilePicker.Sources
+filePickerSources model =
+    { media = model.media
+    , paintings = model.paint.saved
+    , vectorDrawings = model.vectorEditor.saved
+    , songs = model.music.songs
+    , syncthing = model.syncthing
+    }
+
+
+{-| A click in the file picker: a file picked goes to the app that asked for it.
+-}
+clickFilePicker : FilePicker.Types.UiId -> Model -> ( Model, List Effect )
+clickFilePicker id model =
+    let
+        ( filePicker, picked ) =
+            FilePicker.click id (filePickerSources model) model.filePicker
+
+        model2 : Model
+        model2 =
+            { model | filePicker = filePicker }
+    in
+    case picked of
+        Just ( app, file ) ->
+            case app of
+                UiId.AtChatApp ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.filePicked file model2.atChat
+                    in
+                    (atChatApp model2).perform outMsg { model2 | atChat = atChat }
+
+                _ ->
+                    ( model2, [] )
+
+        Nothing ->
+            ( model2, [] )
 
 
 {-| What the Syncthing app asks for, with its new Model: the files that came go to their apps.
@@ -8304,8 +8788,16 @@ atChatApp main_ =
                                 Nothing ->
                                     ( withDraft, [] )
                     in
-                    ( { opened | uiState = atChatScroll actions.scroll opened }
-                    , actions.effects ++ List.map atChatRequest actions.requests ++ draftEffects ++ linkEffects
+                    ( { opened
+                        | uiState = atChatScroll actions.scroll opened
+                        , filePicker =
+                            if List.member AtChat.PickFile actions.requests then
+                                FilePicker.open UiId.AtChatApp opened.filePicker
+
+                            else
+                                opened.filePicker
+                      }
+                    , actions.effects ++ List.concatMap atChatRequest actions.requests ++ draftEffects ++ linkEffects
                     )
     , handlers =
         { onAppOpen = AtChat.onAppOpen
@@ -8318,9 +8810,11 @@ atChatApp main_ =
     }
 
 
+{-| The Code app's msgs (Replay.elm): a part of it with its own Model and ids, as it needs what only Main has.
+-}
 replayApp : Model -> AppWiring Replay.Model Replay.Types.UiId Replay.OutMsg
-replayApp _ =
-    { app = UiId.ReplayApp
+replayApp main_ =
+    { app = UiId.CodeApp
     , ownId =
         \uiId ->
             case uiId of
@@ -8339,14 +8833,124 @@ replayApp _ =
                     ( model, [] )
 
                 Replay.SetRecording recording ->
-                    ( { model | msgHistory = MsgHistory.setRecording recording model.msgHistory }, [] )
+                    -- What is typed goes nowhere, rather than into the code that isn't shown now.
+                    focusOn Nothing { model | msgHistory = MsgHistory.setRecording recording model.msgHistory }
+
+                Replay.BackToEditing ->
+                    focusOn (Just (UiId.Code Code.Types.Input)) (showCodeEditor model)
+
+                Replay.EditFunction place ->
+                    let
+                        ( code, uiState ) =
+                            Code.editRunning (appUiSize UiId.CodeApp model) place model.uiState model.code
+                    in
+                    ( showCodeEditor { model | code = code, uiState = uiState }, [] )
     , handlers =
         { onAppOpen = Replay.onAppOpen
         , onAppClose = Replay.onAppClose
-        , onClick = Replay.onClick
+        , onClick = Replay.onClick main_.msgHistory
         , onKey = Replay.onKey
         , onSlide = Replay.onSlide
         , onTextInput = Replay.onTextInput
+        }
+    }
+
+
+{-| The Code app shows its own code rather than the msgs, which are recorded again.
+-}
+showCodeEditor : Model -> Model
+showCodeEditor model =
+    { model | replay = Replay.leave model.replay, msgHistory = MsgHistory.setRecording True model.msgHistory }
+
+
+{-| Opens the Code app, if it isn't open yet, on its own code.
+-}
+openCodeEditor : Model -> ( Model, List Effect )
+openCodeEditor model =
+    ensureOpen UiId.CodeApp (showCodeEditor model)
+
+
+calendarApp : Model -> AppWiring Calendar.Model Calendar.Types.UiId Calendar.OutMsg
+calendarApp main_ =
+    { app = UiId.CalendarApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Calendar appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .calendar
+    , set = \calendar model -> { model | calendar = calendar }
+    , noOutMsg = Calendar.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Calendar.NoOutMsg ->
+                    ( model, [] )
+
+                Calendar.ClearTextBox id ->
+                    ( { model
+                        | uiState =
+                            Ui.insertElement (UiId.Calendar id) (Ui.TextInputState (TextInput.withText "")) model.uiState
+                      }
+                    , []
+                    )
+
+                Calendar.LinkAdded linkId url ->
+                    ( { model
+                        | uiState =
+                            Ui.insertElement
+                                (UiId.Calendar Calendar.Types.LinkInput)
+                                (Ui.TextInputState (TextInput.withText ""))
+                                model.uiState
+                      }
+                    , [ httpGet (CalendarRequest linkId) url ]
+                    )
+
+                Calendar.Fetch links ->
+                    ( model, List.map (\( linkId, url ) -> httpGet (CalendarRequest linkId) url) links )
+    , handlers =
+        { onAppOpen = Calendar.onAppOpen
+        , onAppClose = Calendar.onAppClose
+        , onClick = Calendar.onClick main_.utcOffsetMinutes
+        , onKey = Calendar.onKey main_.utcOffsetMinutes
+        , onSlide = Calendar.onSlide
+        , onTextInput = Calendar.onTextInput
+        }
+    }
+
+
+youTubeApp : Model -> AppWiring YouTube.Model YouTube.Types.UiId YouTube.OutMsg
+youTubeApp _ =
+    { app = UiId.YouTubeApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.YouTube appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .youTube
+    , set = \youTube model -> { model | youTube = youTube }
+    , noOutMsg = YouTube.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                YouTube.NoOutMsg ->
+                    ( model, [] )
+
+                YouTube.Requests effects ->
+                    ( model, List.map youTubeEffect effects )
+    , handlers =
+        { onAppOpen = YouTube.onAppOpen
+        , onAppClose = YouTube.onAppClose
+        , onClick = YouTube.onClick
+        , onKey = YouTube.onKey
+        , onSlide = YouTube.onSlide
+        , onTextInput = YouTube.onTextInput
         }
     }
 
@@ -8402,14 +9006,14 @@ atChatScroll scroll model =
                     model.uiState
 
 
-atChatRequest : AtChat.Request -> Effect
+atChatRequest : AtChat.Request -> List Effect
 atChatRequest request =
     case request of
         AtChat.FetchPicture number url ->
-            httpGet (AtChatPictureRequest number) url
+            [ httpGet (AtChatPictureRequest number) url ]
 
         AtChat.DecodePicture number maybeKey body ->
-            Async.run
+            [ Async.run
                 (asyncRequestIdToString (AtChatJob number))
                 (case maybeKey of
                     Just key ->
@@ -8418,9 +9022,31 @@ atChatRequest request =
                     Nothing ->
                         Workers.DecodePicture AtChat.picturePixels body
                 )
+            ]
+
+        AtChat.PickFile ->
+            -- `atChatApp` opens the file picker.
+            []
+
+        AtChat.ShieldFile upload keys file ->
+            [ Async.run (asyncRequestIdToString (AtChatShieldJob upload)) (Workers.ShieldFile keys file) ]
+
+        AtChat.Upload upload { url, headers, body } ->
+            [ Effect.Http
+                { id = httpRequestIdToString (AtChatUploadRequest upload)
+                , method = "POST"
+                , url = url
+                , headers = headers
+                , body = LargeData.get body
+                , timeoutMs = Just (Duration.minutes 5)
+                , maxBytes = Nothing
+                }
+            ]
 
 
-{-| What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
+{-| SkipHaltCheck: only an app's `view` needs `windows`, which doesn't call it.
+
+What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
 size of its App.
 -}
 appConfig : UiId.App -> Model -> App
@@ -8539,17 +9165,22 @@ appConfig app model =
             { name = "Code"
             , view =
                 \size ->
-                    Code.view
-                        model.lazyCache
-                        size
-                        (Ui.getCodeEditor (UiId.Code Code.Types.Input) model.uiState)
-                        (Code.moveTargetText model.uiState)
-                        (Code.moduleSearchText model.uiState)
-                        (Maybe.map .build model.system |> Maybe.withDefault "")
-                        model.upgradingTo
-                        (model.uiState.focus == Just (UiId.Code Code.Types.Input))
-                        model.typeCheck
-                        model.code
+                    if Replay.isShown model.replay then
+                        Replay.view { size = size, versionHere = Code.versionHere model.uiState model.code } model.msgHistory model.replay
+
+                    else
+                        Code.view
+                            model.lazyCache
+                            (Replay.tabs model.replay)
+                            size
+                            (Ui.getCodeEditor (UiId.Code Code.Types.Input) model.uiState)
+                            (Code.moveTargetText model.uiState)
+                            (Code.moduleSearchText model.uiState)
+                            (Maybe.map .build model.system |> Maybe.withDefault "")
+                            model.upgradingTo
+                            (model.uiState.focus == Just (UiId.Code Code.Types.Input))
+                            model.typeCheck
+                            model.code
             , sizes = Code.windowSizes
             }
 
@@ -8679,10 +9310,16 @@ appConfig app model =
             , sizes = AtChat.windowSizes
             }
 
-        UiId.ReplayApp ->
-            { name = "Replay"
-            , view = \size -> Replay.view model.msgHistory size model.replay
-            , sizes = Replay.windowSizes
+        UiId.CalendarApp ->
+            { name = "Calendar"
+            , view = \size -> Calendar.view model.time model.utcOffsetMinutes model.timeZone size model.calendar
+            , sizes = Calendar.windowSizes
+            }
+
+        UiId.YouTubeApp ->
+            { name = "YouTube"
+            , view = \size -> YouTube.view size model.time model.uiState.mouseStill.seconds model.youTube
+            , sizes = YouTube.windowSizes
             }
 
 
@@ -8697,6 +9334,7 @@ persistConfig =
     , fromHost = fromHost
     , httpAnswered = httpAnswered
     , httpInterrupted = \id -> GotInput (Ok (HttpResponse id (Err Effect.Interrupted)))
+    , restored = \model -> { model | code = Code.restored model.code }
     , restartJobs = restartJobs
     , runJob = Async.runJob
     , audio = audio
@@ -8752,7 +9390,7 @@ draw msg beforeDraw =
                                 beforeDraw.code
                                 beforeDraw.typeCheck
 
-                        -- The Replay app's interpreter goes further here for the same reason.
+                        -- The Msgs tab's interpreter goes further here for the same reason.
                         stepped : Model
                         stepped =
                             { beforeDraw | replay = Replay.frame beforeDraw.msgHistory beforeDraw.replay }
@@ -8865,7 +9503,7 @@ draw msg beforeDraw =
 -}
 videoFiles : Model -> List VideoFile
 videoFiles model =
-    MediaViewer.videoFiles model.media
+    MediaViewer.videoFiles model.media ++ YouTube.videoFiles model.youTube
 
 
 {-| What should be playing (Persist.elm sends it to the audio process).
@@ -8880,6 +9518,12 @@ audio model =
             Nothing ->
                 Audio.silence
         , StartupSound.audio model.startupSound
+        , case model.notificationSoundAt of
+            Just at ->
+                Audio.audio NotificationSound.source at
+
+            Nothing ->
+                Audio.silence
         , MidiViewer.audio model.time model.midiViewer
         , if appIsOpen UiId.ChessApp model then
             Chess.audio model.chess
@@ -8889,7 +9533,9 @@ audio model =
         , WebViewer.audio model.webViewer
         , Music.audio model.music
         , MediaViewer.audio model.media model.mediaViewer
+        , YouTube.audio model.youTube
         , GameBoy.audio model.gameBoy
+        , AtChat.audio model.atChat
         ]
         |> SoundVolume.apply model.volume
 
@@ -9157,6 +9803,9 @@ webSocketInput input model =
             else if id == AtChat.socketId then
                 AtChat.webSocketMessage data model.atChat |> performAtChat
 
+            else if id == AtChat.callSocketId then
+                AtChat.callPacket data model.atChat |> performAtChat
+
             else
                 ( model, [] )
 
@@ -9166,6 +9815,9 @@ webSocketInput input model =
 
             else if id == AtChat.socketId then
                 AtChat.webSocketClosed reason model.atChat |> withAtChat
+
+            else if id == AtChat.callSocketId then
+                ( { model | atChat = AtChat.callClosed model.atChat }, [] )
 
             else
                 ( model, [] )

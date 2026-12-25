@@ -76,8 +76,8 @@ decode limit bytes =
                                 start =
                                     firstPass header
                                         { header = header
-                                        , palette = FlatArray.fromList found.palette
-                                        , transparency = FlatArray.fromList found.transparency
+                                        , palette = paletteColors found.palette found.transparency []
+                                        , transparentGrey = transparentGrey header found.transparency
                                         , pass = 0
                                         , passWidth = 0
                                         , passHeight = 0
@@ -233,13 +233,13 @@ rowBytes header width =
 
 {-| What is done with the rows as they come out of Inflate. `pass` is the Adam7 pass (0
 for a picture that isn't interlaced, then 7 once every row is in), `previous` the row
-above, unfiltered. An interlaced picture's passes are kept (`passRows` the rows of this
+above, unfiltered (its pixels, if `isWhole`, or else its bytes). An interlaced picture's passes are kept (`passRows` the rows of this
 one, last first, `passes` the finished ones, last first) and put together at the end.
 -}
 type alias Unfiltering =
     { header : Header
     , palette : FlatArray Int
-    , transparency : FlatArray Int
+    , transparentGrey : Int
     , pass : Int
     , passWidth : Int
     , passHeight : Int
@@ -309,7 +309,7 @@ firstPass header state =
         startPass 0 state
 
     else
-        { state | pass = 0, passWidth = header.width, passHeight = header.height, y = 0, previous = List.repeat (rowBytes header header.width) 0 }
+        { state | pass = 0, passWidth = header.width, passHeight = header.height, y = 0, previous = noRow header header.width }
 
 
 {-| Starts pass `i`, or the first after it that has pixels (passes without any have no
@@ -334,8 +334,26 @@ startPass i state =
                 , passWidth = width
                 , passHeight = height
                 , y = 0
-                , previous = List.repeat (rowBytes state.header width) 0
+                , previous = noRow state.header width
             }
+
+
+{-| Whether every pixel is 3 or 4 whole bytes: red, green, blue and maybe alpha.
+-}
+isWhole : Header -> Bool
+isWhole header =
+    header.depth == 8 && (header.colorType == 2 || header.colorType == 6)
+
+
+{-| What the first row of a pass has above it.
+-}
+noRow : Header -> Int -> List Int
+noRow header width =
+    if isWhole header then
+        List.repeat width 0
+
+    else
+        List.repeat (rowBytes header width) 0
 
 
 addRow : List Int -> Unfiltering -> Unfiltering
@@ -344,27 +362,44 @@ addRow raw state =
         header =
             state.header
 
-        bytesPerPixel =
-            max 1 (channels header.colorType * header.depth // 8)
+        current =
+            case raw of
+                filter :: bytes ->
+                    if isWhole header then
+                        List.reverse (unfilterPixels (header.colorType == 6) filter bytes state.previous 0 0 [])
 
-        unfiltered =
-            unfilter raw bytesPerPixel state.previous
+                    else
+                        unfilter filter bytes (max 1 (channels header.colorType * header.depth // 8)) state.previous
 
-        rgba =
-            toRgba state (FlatArray.fromList unfiltered) state.passWidth
+                [] ->
+                    []
+
+        pixels =
+            if isWhole header then
+                current
+
+            else if header.colorType == 3 && header.depth == 8 then
+                List.map (\index -> FlatArray.get index state.palette |> Maybe.withDefault 0xFF) current
+
+            else
+                toPixels state (FlatArray.fromList current) state.passWidth
     in
     if header.interlaced then
+        let
+            passRows =
+                FlatArray.fromList pixels :: state.passRows
+        in
         if state.y + 1 >= state.passHeight then
-            startPass (state.pass + 1) { state | passes = List.reverse (rgba :: state.passRows) :: state.passes, passRows = [] }
+            startPass (state.pass + 1) { state | passes = List.reverse passRows :: state.passes, passRows = [] }
 
         else
-            { state | y = state.y + 1, previous = unfiltered, passRows = rgba :: state.passRows }
+            { state | y = state.y + 1, previous = current, passRows = passRows }
 
     else
         { state
             | y = state.y + 1
-            , previous = unfiltered
-            , shrinking = Image.addRow rgba state.shrinking
+            , previous = current
+            , shrinking = Image.addRow pixels state.shrinking
             , pass =
                 if state.y + 1 >= state.passHeight then
                     7
@@ -406,12 +441,9 @@ deinterlace state =
                 )
 
         row y =
-            FlatArray.initialize (header.width * 4)
-                (\i ->
+            List.map
+                (\x ->
                     let
-                        x =
-                            i // 4
-
                         p =
                             FlatArray.get (modBy 8 y * 8 + modBy 8 x) passOf |> Maybe.withDefault 0
 
@@ -420,32 +452,94 @@ deinterlace state =
                     in
                     FlatArray.get p passes
                         |> Maybe.andThen (FlatArray.get ((y - pass.y) // pass.dy))
-                        |> Maybe.andThen (FlatArray.get (((x - pass.x) // pass.dx) * 4 + modBy 4 i))
+                        |> Maybe.andThen (FlatArray.get ((x - pass.x) // pass.dx))
                         |> Maybe.withDefault 0
                 )
+                (List.range 0 (header.width - 1))
     in
     List.foldl (\y shrinking -> Image.addRow (row y) shrinking) state.shrinking (List.range 0 (header.height - 1))
 
 
-{-| A row's bytes before its filter: `raw` is its filter byte and its bytes, `previous`
-the row above, already unfiltered.
+{-| A row's pixels before its filter (each 0xRRGGBBAA), the last first. `ups` are the pixels of the
+row above from here on, and `left` and `upLeft` the ones before this one in both.
 -}
-unfilter : List Int -> Int -> List Int -> List Int
-unfilter raw step previous =
-    case raw of
-        filter :: bytes ->
-            case filter of
-                0 ->
-                    bytes
+unfilterPixels : Bool -> Int -> List Int -> List Int -> Int -> Int -> List Int -> List Int
+unfilterPixels hasAlpha filter bytes ups left upLeft done =
+    case ups of
+        up :: upRest ->
+            case bytes of
+                red :: green :: blue :: rest ->
+                    let
+                        color =
+                            (unfiltered filter red (byteOf 24 left) (byteOf 24 up) (byteOf 24 upLeft) * 16777216)
+                                + (unfiltered filter green (byteOf 16 left) (byteOf 16 up) (byteOf 16 upLeft) * 65536)
+                                + (unfiltered filter blue (byteOf 8 left) (byteOf 8 up) (byteOf 8 upLeft) * 256)
+                    in
+                    if hasAlpha then
+                        case rest of
+                            alpha :: alphaRest ->
+                                let
+                                    pixel =
+                                        color + unfiltered filter alpha (byteOf 0 left) (byteOf 0 up) (byteOf 0 upLeft)
+                                in
+                                unfilterPixels hasAlpha filter alphaRest upRest pixel up (pixel :: done)
 
-                2 ->
-                    List.map2 (\byte up -> Bitwise.and 0xFF (byte + up)) bytes previous
+                            [] ->
+                                done
+
+                    else
+                        unfilterPixels hasAlpha filter rest upRest (color + 255) up (color + 255 :: done)
 
                 _ ->
-                    List.reverse (unfilterBytes filter step bytes previous previous 0 [])
+                    done
 
         [] ->
-            []
+            done
+
+
+byteOf : Int -> Int -> Int
+byteOf shift pixel =
+    Bitwise.and 255 (Bitwise.shiftRightZfBy shift pixel)
+
+
+{-| A byte before its filter, from the ones to its left, above it, and above that to the left.
+-}
+unfiltered : Int -> Int -> Int -> Int -> Int -> Int
+unfiltered filter byte left up upLeft =
+    Bitwise.and 255
+        (byte
+            + (case filter of
+                1 ->
+                    left
+
+                2 ->
+                    up
+
+                3 ->
+                    (left + up) // 2
+
+                4 ->
+                    paeth left up upLeft
+
+                _ ->
+                    0
+              )
+        )
+
+
+{-| A row's bytes before its filter, `previous` being those of the row above, already unfiltered.
+-}
+unfilter : Int -> List Int -> Int -> List Int -> List Int
+unfilter filter bytes step previous =
+    case filter of
+        0 ->
+            bytes
+
+        2 ->
+            List.map2 (\byte up -> Bitwise.and 0xFF (byte + up)) bytes previous
+
+        _ ->
+            List.reverse (unfilterBytes filter step bytes previous previous 0 [])
 
 
 {-| The bytes of a row filtered with Sub, Average or Paeth, which each depend on the one
@@ -472,26 +566,12 @@ unfilterBytes filter step bytes ups upLefts i done =
                                     else
                                         0
 
-                                predicted =
-                                    case filter of
-                                        1 ->
-                                            left
+                                upLeft =
+                                    if started then
+                                        upLeft0
 
-                                        3 ->
-                                            (left + up) // 2
-
-                                        4 ->
-                                            paeth left
-                                                up
-                                                (if started then
-                                                    upLeft0
-
-                                                 else
-                                                    0
-                                                )
-
-                                        _ ->
-                                            0
+                                    else
+                                        0
                             in
                             unfilterBytes filter
                                 step
@@ -504,7 +584,7 @@ unfilterBytes filter step bytes ups upLefts i done =
                                     upLefts
                                 )
                                 (i + 1)
-                                (Bitwise.and 0xFF (byte + predicted) :: done)
+                                (unfiltered filter byte left up upLeft :: done)
 
                         [] ->
                             done
@@ -560,11 +640,40 @@ paeth a b c =
         c
 
 
-{-| A row's pixels from its unfiltered bytes: red, green, blue and alpha, 4 numbers a
-pixel.
+{-| The palette's colours, each 0xRRGGBBAA, from its bytes and tRNS's.
 -}
-toRgba : Unfiltering -> FlatArray Int -> Int -> FlatArray Int
-toRgba state row width =
+paletteColors : List Int -> List Int -> List Int -> FlatArray Int
+paletteColors palette transparency done =
+    case palette of
+        red :: green :: blue :: rest ->
+            paletteColors rest
+                (List.drop 1 transparency)
+                (red * 16777216 + green * 65536 + blue * 256 + (List.head transparency |> Maybe.withDefault 255) :: done)
+
+        _ ->
+            FlatArray.fromList (List.reverse done)
+
+
+{-| The grey that tRNS makes transparent, 16 bits wide, or -1.
+-}
+transparentGrey : Header -> List Int -> Int
+transparentGrey header transparency =
+    case transparency of
+        high :: low :: _ ->
+            if header.colorType == 0 then
+                high * 256 + low
+
+            else
+                -1
+
+        _ ->
+            -1
+
+
+{-| A row's pixels, each 0xRRGGBBAA, from its unfiltered bytes.
+-}
+toPixels : Unfiltering -> FlatArray Int -> Int -> List Int
+toPixels state row width =
     let
         header =
             state.header
@@ -602,71 +711,43 @@ toRgba state row width =
                 _ ->
                     value
 
-        -- tRNS for greyscale holds the transparent sample, 16 bits wide.
-        transparentGrey =
-            if header.colorType == 0 && FlatArray.length state.transparency >= 2 then
-                at 0 state.transparency * 256 + at 1 state.transparency
-
-            else
-                -1
-
-        greyAlpha k =
-            if transparentGrey < 0 then
+        greyAlpha value =
+            if state.transparentGrey < 0 then
                 255
 
             else if depth == 16 then
-                if transparentGrey // 256 == sample k then
+                if state.transparentGrey // 256 == value then
                     0
 
                 else
                     255
 
-            else if transparentGrey == sample k then
+            else if state.transparentGrey == value then
                 0
 
             else
                 255
 
-        channel : Int -> Int -> Int
-        channel p c =
+        pixel : Int -> Int
+        pixel p =
             case header.colorType of
                 0 ->
-                    if c == 3 then
-                        greyAlpha p
-
-                    else
-                        scale (sample p)
-
-                2 ->
-                    if c == 3 then
-                        255
-
-                    else
-                        sample (p * 3 + c)
-
-                3 ->
                     let
-                        index =
+                        value =
                             sample p
                     in
-                    if c == 3 then
-                        FlatArray.get index state.transparency |> Maybe.withDefault 255
+                    scale value * 0x01010100 + greyAlpha value
 
-                    else
-                        at (index * 3 + c) state.palette
+                2 ->
+                    sample (p * 3) * 16777216 + sample (p * 3 + 1) * 65536 + sample (p * 3 + 2) * 256 + 255
+
+                3 ->
+                    FlatArray.get (sample p) state.palette |> Maybe.withDefault 0xFF
 
                 4 ->
-                    if c == 3 then
-                        sample (p * 2 + 1)
-
-                    else
-                        sample (p * 2)
+                    sample (p * 2) * 0x01010100 + sample (p * 2 + 1)
 
                 _ ->
-                    sample (p * 4 + c)
+                    sample (p * 4) * 16777216 + sample (p * 4 + 1) * 65536 + sample (p * 4 + 2) * 256 + sample (p * 4 + 3)
     in
-    if header.colorType == 6 && depth == 8 then
-        row
-
-    else
-        FlatArray.initialize (width * 4) (\i -> channel (Bitwise.shiftRightBy 2 i) (Bitwise.and i 3))
+    List.map pixel (List.range 0 (width - 1))

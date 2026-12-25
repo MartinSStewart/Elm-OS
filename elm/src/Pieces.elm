@@ -53,6 +53,7 @@ import Kv exposing (Kv)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Set exposing (Set)
+import Wire
 
 
 {-| How big pieces are, in bytes.
@@ -335,7 +336,7 @@ seqDict encodeLength key value =
 -}
 kv : (Int -> Bytes.Encode.Encoder) -> Splitter k -> Splitter v -> Splitter (Kv k v)
 kv encodeLength key value =
-    items encodeLength (\entries -> Array.fromList (Kv.foldUnordered (\k v rest -> ( k, v ) :: rest) [] entries)) (tuple2 key value)
+    items encodeLength (\entries -> Array.fromList (Wire.kvEntries entries)) (tuple2 key value)
 
 
 
@@ -509,10 +510,10 @@ match : Source -> List OldChunk -> List Segment
 match source chunks =
     case source.unchanged of
         Keep ->
-            matchFrom source (searchBudget source chunks) 0 chunks []
+            matchFrom (2 * List.length chunks + 1) source (searchBudget source chunks) 0 chunks []
 
         EncodeAgain ->
-            matchFrom source (searchBudget source chunks) 0 chunks []
+            matchFrom (2 * List.length chunks + 1) source (searchBudget source chunks) 0 chunks []
 
         DontCompare ->
             [ Changed 0 source.count chunks ]
@@ -526,31 +527,36 @@ searchBudget source chunks =
     10000 + 4 * (source.count + List.foldl (\( _, chunk ) total -> total + chunk.count) 0 chunks)
 
 
-matchFrom : Source -> Int -> Int -> List OldChunk -> List Segment -> List Segment
-matchFrom source budget at chunks done =
-    case chunks of
-        [] ->
-            if at < source.count then
-                List.reverse (Changed at (source.count - at) [] :: done)
+matchFrom : Int -> Source -> Int -> Int -> List OldChunk -> List Segment -> List Segment
+matchFrom stepsLeft source budget at chunks done =
+    if stepsLeft <= 0 then
+        List.reverse (Changed at (source.count - at) chunks :: done)
 
-            else
-                List.reverse done
+    else
+        case chunks of
+            [] ->
+                if at < source.count then
+                    List.reverse (Changed at (source.count - at) [] :: done)
 
-        ( start, chunk ) :: rest ->
-            if source.sameRun start at chunk.count == chunk.count then
-                matchFrom source budget (at + chunk.count) rest (Same at ( start, chunk ) :: done)
+                else
+                    List.reverse done
 
-            else
-                case resync source budget at chunks of
-                    Just found ->
-                        matchFrom source
-                            found.budget
-                            found.at
-                            (List.drop found.skipped chunks)
-                            (Changed at (found.at - at) (List.take found.skipped chunks) :: done)
+            ( start, chunk ) :: rest ->
+                if source.sameRun start at chunk.count == chunk.count then
+                    matchFrom (stepsLeft - 1) source budget (at + chunk.count) rest (Same at ( start, chunk ) :: done)
 
-                    Nothing ->
-                        List.reverse (Changed at (source.count - at) chunks :: done)
+                else
+                    case resync source budget at chunks of
+                        Just found ->
+                            matchFrom (stepsLeft - 1)
+                                source
+                                found.budget
+                                found.at
+                                (List.drop found.skipped chunks)
+                                (Changed at (found.at - at) (List.take found.skipped chunks) :: done)
+
+                        Nothing ->
+                            List.reverse (Changed at (source.count - at) chunks :: done)
 
 
 type alias Resynced =
@@ -750,9 +756,9 @@ freshDrafts source at end count done =
                 8
                 (List.foldl (\i rest -> ( 1, source.split Nothing i ) :: rest) done (List.range at (at + size - 1)))
 
-        else if size > 1 && Bytes.width bytes > 4 * source.limits.piece then
+        else if size > 1 && count > 1 && Bytes.width bytes > 4 * source.limits.piece then
             -- The items are far bigger than the ones before.
-            freshDrafts source at end (size // 4) done
+            freshDrafts source at end (min (count - 1) (size // 4)) done
 
         else
             freshDrafts source
@@ -901,7 +907,7 @@ number draft state =
             ( part, { state | pieces = again part state.pieces } )
 
         Fresh bytes ->
-            ( Leaf state.next (Bytes.width bytes), { next = state.next + 1, pieces = New state.next bytes :: state.pieces } )
+            numberBytes bytes state
 
         FreshGroup drafts ->
             let
@@ -913,7 +919,7 @@ number draft state =
         FreshItems length chunks ->
             let
                 ( lengthPart, afterLength ) =
-                    number (Fresh length) state
+                    numberBytes length state
 
                 ( parts, after ) =
                     numberAll (List.map Tuple.second chunks) afterLength
@@ -924,6 +930,11 @@ number draft state =
                 (List.map2 (\( count, _ ) part -> { count = count, part = part }) chunks parts)
             , after
             )
+
+
+numberBytes : Bytes -> Numbered -> ( Part, Numbered )
+numberBytes bytes state =
+    ( Leaf state.next (Bytes.width bytes), { next = state.next + 1, pieces = New state.next bytes :: state.pieces } )
 
 
 numberAll : List Draft -> Numbered -> ( List Part, Numbered )

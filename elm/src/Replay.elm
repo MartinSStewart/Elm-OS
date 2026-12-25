@@ -1,88 +1,129 @@
 module Replay exposing
     ( Model
     , OutMsg(..)
+    , findCalls
     , frame
     , init
+    , isShown
+    , leave
     , onAppClose
     , onAppOpen
     , onClick
     , onKey
     , onSlide
     , onTextInput
-    , searchInputStyle
     , snapshotSaved
+    , tabs
     , view
-    , windowSizes
     )
 
-{-| The Replay app: the msgs the program got in the last minute or so (MsgHistory.elm), and what
-each one changed in the Model.
+{-| The Msgs tab of the Code app: the msgs the program got in the last minute or so (MsgHistory.elm),
+and the code that ran for each, with the values it worked with.
 
 Picking a msg stops the recording, so that the list holds still and the msg isn't forgotten while
-it is looked at. The rest of the OS goes on as usual.
+it is looked at. The rest of the OS goes on as usual. Then `update` runs again for the msg, in an
+interpreter (Replay.Stepper), and a function it called can be stepped into in the same way.
 
-"Step into it" runs `update` again for the msg, in an interpreter (Replay.Stepper), and shows the
-code with the values it worked with. A function it called can be stepped into in the same way.
+The code is always the running program's, and can't be changed here: that is what ran for the msg.
+
+It has its own Model, next to the Code app's, and Main shows this instead of the Code app's own view
+while `isShown`.
 
 -}
 
 import App
+import Code
+import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
+import ElmSyntax
 import Inspect
 import Interpreter.Machine
 import Interpreter.Native
 import Interpreter.Types
-import Layout
 import MsgHistory exposing (MsgHistory)
-import Nonempty exposing (Nonempty(..))
 import Replay.Stepper
 import Replay.Types
 import Set exposing (Set)
 import Sprite
-import TextInput
 import Time
 import Ui
 import UiId exposing (UiId)
 import Units
 
 
-{-| What the app remembers, also after a restart (when the msgs are gone).
+{-| What it remembers, also after a restart (when the msgs are gone).
 -}
 type alias Model =
-    { -- The msg shown, by its number, while nothing is recorded.
-      selected : Maybe Int
+    { isShown : Bool
+
+    -- The msg looked at, by its number, while nothing is recorded, and the call of it that is shown
+    -- first, with the calls opened in that.
+    , selected : Maybe Int
+    , start : Replay.Types.Start
+    , places : List Replay.Types.Place
+
+    -- The function whose calls are looked for in the msgs, such as "Paint.onClick".
+    , wanted : Maybe String
 
     -- Whether the list has the frames, mouse moves and the like.
     , showRoutine : Bool
 
-    -- The values shown open, by their paths.
+    -- Whether the list is there in a window that has no room for it beside the code.
+    , showList : Bool
+
+    -- The values shown open, by their paths, and the lines whose values are shown.
     , expanded : Set (List Int)
-
-    -- What is stepped into, if the code is shown, and the calls opened in it.
-    , stepping : Maybe Replay.Types.Root
-    , places : List Replay.Types.Place
-
-    -- The lines whose values are shown.
     , openLines : Set Int
-
-    -- The function whose calls are looked for, as typed.
-    , wanted : String
     , stepper : Replay.Stepper.Stepper
     }
 
 
-{-| What the app asks of the OS. Main does what each one says (`replayApp`).
+{-| What is asked of the OS. Main does what each one says (`replayApp`).
 -}
 type OutMsg
     = NoOutMsg
     | SetRecording Bool
+      -- The Code app shows its own code again.
+    | BackToEditing
+      -- It does so with its version of the function that is at this line in the running program.
+    | EditFunction { module_ : String, line : Int }
 
 
 init : Model
 init =
-    { selected = Nothing, showRoutine = False, expanded = Set.empty, stepping = Nothing, places = [], openLines = Set.empty, wanted = "", stepper = Replay.Stepper.empty }
+    { isShown = False
+    , selected = Nothing
+    , start = Replay.Types.AtRoot Replay.Types.UpdateRoot
+    , places = []
+    , wanted = Nothing
+    , showRoutine = False
+    , showList = True
+    , expanded = Set.empty
+    , openLines = Set.empty
+    , stepper = Replay.Stepper.empty
+    }
+
+
+isShown : Model -> Bool
+isShown model =
+    model.isShown
+
+
+{-| The Code app shows its own code again. What was looked at is still there on return, for as long as
+its msg is kept.
+-}
+leave : Model -> Model
+leave model =
+    { model | isShown = False }
+
+
+{-| Looks for the calls of a function, such as "Paint.onClick", in the msgs. The recording has to stop.
+-}
+findCalls : String -> Model -> Model
+findCalls function model =
+    { init | isShown = True, wanted = Just function, showRoutine = model.showRoutine, showList = False }
 
 
 
@@ -98,99 +139,116 @@ onAppOpen _ model =
 -}
 onAppClose : App.Event Replay.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
-    ( { init | showRoutine = model.showRoutine }, SetRecording True )
+    ( recordAgain False model, SetRecording True )
 
 
-onClick : App.Event Replay.Types.UiId -> Replay.Types.UiId -> Model -> ( Model, OutMsg )
-onClick _ id model =
+recordAgain : Bool -> Model -> Model
+recordAgain shown model =
+    { init | isShown = shown, showRoutine = model.showRoutine }
+
+
+onClick : MsgHistory -> App.Event Replay.Types.UiId -> Replay.Types.UiId -> Model -> ( Model, OutMsg )
+onClick history event id model =
     case id of
+        Replay.Types.ModulesTab ->
+            backToEditing model
+
+        Replay.Types.BackToEditingButton ->
+            backToEditing model
+
+        Replay.Types.MsgsTab ->
+            if model.isShown then
+                ( { model | showList = not model.showList }, NoOutMsg )
+
+            else
+                case Maybe.andThen (\number -> MsgHistory.find number history) model.selected of
+                    Just entry ->
+                        -- After a restart there are other msgs with the same numbers.
+                        if Replay.Stepper.shownMsg model.stepper == Just entry.number then
+                            ( { model | isShown = True }, SetRecording False )
+
+                        else
+                            ( recordAgain True model, SetRecording True )
+
+                    Nothing ->
+                        ( recordAgain True model, SetRecording True )
+
         Replay.Types.MsgsViewport ->
             ( model, NoOutMsg )
 
         Replay.Types.MsgButton number ->
-            ( { model | selected = Just number, expanded = Set.empty }, SetRecording False )
+            ( { model | selected = Just number, start = Replay.Types.AtRoot Replay.Types.UpdateRoot, showList = not (Code.narrow event.size) } |> goTo []
+            , SetRecording False
+            )
 
         Replay.Types.ShowRoutineCheckbox ->
             ( { model | showRoutine = not model.showRoutine }, NoOutMsg )
 
         Replay.Types.RecordButton ->
-            ( { init | showRoutine = model.showRoutine }, SetRecording True )
+            ( recordAgain True model, SetRecording True )
 
-        Replay.Types.DetailsViewport ->
+        Replay.Types.EditFunctionButton ->
+            case Replay.Stepper.current model.stepper |> Maybe.andThen (\level -> Replay.Stepper.place level.call) of
+                Just place ->
+                    ( model, EditFunction place )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        Replay.Types.StartButton start ->
+            ( { model | start = start } |> goTo [], NoOutMsg )
+
+        Replay.Types.FoundCallsButton ->
+            ( { model | selected = Nothing } |> goTo [], NoOutMsg )
+
+        Replay.Types.FoundCallsViewport ->
             ( model, NoOutMsg )
 
-        Replay.Types.ValueButton path ->
-            ( { model
-                | expanded =
-                    if Set.member path model.expanded then
-                        Set.remove path model.expanded
-
-                    else
-                        Set.insert path model.expanded
-              }
-            , NoOutMsg
-            )
-
-        Replay.Types.StepButton root ->
-            ( { model | stepping = Just root } |> goTo [], NoOutMsg )
-
-        Replay.Types.SearchInput ->
-            ( model, NoOutMsg )
-
-        Replay.Types.StopSteppingButton ->
-            ( { model | stepping = Nothing } |> goTo [], NoOutMsg )
+        Replay.Types.FoundCallButton number index ->
+            ( { model | selected = Just number, start = Replay.Types.AtFoundCall index } |> goTo [], NoOutMsg )
 
         Replay.Types.LevelButton around ->
             ( goTo (List.take around model.places) model, NoOutMsg )
+
+        Replay.Types.CodeViewport ->
+            ( model, NoOutMsg )
 
         Replay.Types.PlaceButton place ->
             ( goTo (model.places ++ [ place ]) model, NoOutMsg )
 
         Replay.Types.LineButton row ->
-            ( { model
-                | openLines =
-                    if Set.member row model.openLines then
-                        Set.remove row model.openLines
+            ( { model | openLines = toggled row model.openLines }, NoOutMsg )
 
-                    else
-                        Set.insert row model.openLines
-              }
-            , NoOutMsg
-            )
+        Replay.Types.ValuesViewport ->
+            ( model, NoOutMsg )
+
+        Replay.Types.ValueButton path ->
+            ( { model | expanded = toggled path model.expanded }, NoOutMsg )
 
 
-{-| Shows the call at the last of these places, or that of `update`.
+backToEditing : Model -> ( Model, OutMsg )
+backToEditing model =
+    if model.isShown then
+        ( model, BackToEditing )
+
+    else
+        ( model, NoOutMsg )
+
+
+toggled : comparable -> Set comparable -> Set comparable
+toggled item set =
+    if Set.member item set then
+        Set.remove item set
+
+    else
+        Set.insert item set
+
+
+{-| Shows the call at the last of these places, or the first call.
 -}
 goTo : List Replay.Types.Place -> Model -> Model
 goTo places model =
     { model | places = places, expanded = Set.empty, openLines = Set.empty }
-
-
-{-| Runs the interpreter a little further, for what is shown.
--}
-frame : MsgHistory -> Model -> Model
-frame history model =
-    case model.stepping of
-        Just root ->
-            case Maybe.andThen (\number -> MsgHistory.find number history) model.selected of
-                Just entry ->
-                    { model
-                        | stepper =
-                            Replay.Stepper.step { entry = entry, root = root, wanted = String.trim model.wanted, places = model.places } model.stepper
-                    }
-
-                Nothing ->
-                    model
-
-        Nothing ->
-            model
-
-
-{-| Starts stepping over: what was read of the msg may have LargeData that is gone (MsgHistory.snapshotSaved).
--}
-snapshotSaved : Model -> Model
-snapshotSaved model =
-    { model | stepper = Replay.Stepper.startOver model.stepper }
 
 
 onKey : App.Event Replay.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
@@ -205,23 +263,331 @@ onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
+{-| There is nothing to type in.
+-}
 onTextInput : App.Event Replay.Types.UiId -> Replay.Types.UiId -> String -> Model -> ( Model, OutMsg )
-onTextInput _ id text model =
-    case id of
-        Replay.Types.SearchInput ->
-            ( { model | wanted = text } |> goTo [], NoOutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
-        _ ->
-            ( model, NoOutMsg )
+
+
+-- RUNNING IT AGAIN
+
+
+{-| What there is to look at beside the list.
+-}
+type Shown
+    = NothingPicked
+    | PickedMsg MsgHistory.Entry
+      -- It was, to free memory (MsgHistory.shorten).
+    | ForgottenMsg
+    | FoundCalls String
+
+
+shownIn : MsgHistory -> Model -> Shown
+shownIn history model =
+    if MsgHistory.isRecording history then
+        NothingPicked
+
+    else
+        case ( model.selected, model.wanted ) of
+            ( Just number, _ ) ->
+                case MsgHistory.find number history of
+                    Just entry ->
+                        PickedMsg entry
+
+                    Nothing ->
+                        ForgottenMsg
+
+            ( Nothing, Just function ) ->
+                FoundCalls function
+
+            ( Nothing, Nothing ) ->
+                NothingPicked
+
+
+{-| Runs the interpreter a little further, for what is shown.
+-}
+frame : MsgHistory -> Model -> Model
+frame history model =
+    if model.isShown then
+        let
+            search : Maybe { for : Replay.Stepper.SearchFor, jobs : () -> List Replay.Stepper.Job }
+            search =
+                Maybe.map
+                    (\function ->
+                        { for = { function = function, withRoutine = model.showRoutine, newest = MsgHistory.newestNumber history }
+                        , jobs = \() -> jobs function (shownMsgs history model)
+                        }
+                    )
+                    model.wanted
+
+            stepped : Maybe { entry : MsgHistory.Entry, start : Replay.Types.Start, places : List Replay.Types.Place } -> Model
+            stepped call =
+                { model | stepper = Replay.Stepper.step { search = search, call = call } model.stepper }
+        in
+        case shownIn history model of
+            NothingPicked ->
+                model
+
+            ForgottenMsg ->
+                model
+
+            PickedMsg entry ->
+                stepped (Just { entry = entry, start = model.start, places = model.places })
+
+            FoundCalls _ ->
+                stepped Nothing
+
+    else
+        model
+
+
+{-| All to look for calls in. The msgs that changed the part of the Model that is of the function's app come
+first, as they likely called it: going through all can take a minute. The displays are only drawn again after
+the newest msg, as what they show changes little from one msg to the next.
+-}
+jobs : String -> List MsgHistory.Entry -> List Replay.Stepper.Job
+jobs function newestFirst =
+    let
+        app : String
+        app =
+            String.split "." function |> List.head |> Maybe.withDefault ""
+
+        -- As Main calls the field with the Model of the app.
+        field : String
+        field =
+            String.toLower (String.left 1 app) ++ String.dropLeft 1 app
+
+        ( likely, others ) =
+            List.partition (\entry -> List.any (\change -> List.head change.path == Just field) (entry.changes ())) newestFirst
+
+        update : MsgHistory.Entry -> Replay.Stepper.Job
+        update entry =
+            { entry = entry, root = Replay.Types.UpdateRoot }
+
+        drawing : List Replay.Stepper.Job
+        drawing =
+            case newestFirst of
+                newest :: _ ->
+                    List.map (\root -> { entry = newest, root = root }) (drawRoots newest)
+
+                [] ->
+                    []
+    in
+    List.map update likely ++ drawing ++ List.map update others
+
+
+drawRoots : MsgHistory.Entry -> List Replay.Types.Root
+drawRoots entry =
+    List.indexedMap (\index _ -> Replay.Types.DrawRoot index) (Replay.Stepper.displays entry)
+
+
+{-| Runs everything again if LargeData that could be read in a msg can't be any more
+(MsgHistory.snapshotSaved): what was read of it so far may have some.
+-}
+snapshotSaved : { before : MsgHistory, after : MsgHistory } -> Model -> Model
+snapshotSaved history model =
+    let
+        lostSome : Int -> Bool
+        lostSome number =
+            MsgHistory.keepsLargeData number history.before && not (MsgHistory.keepsLargeData number history.after)
+
+        -- The search goes through all of the msgs, so the newest one is the last to lose any.
+        inSearch : Bool
+        inSearch =
+            model.wanted /= Nothing && MsgHistory.keepsLargeData (MsgHistory.newestNumber history.before) history.before
+    in
+    if inSearch || (Maybe.map lostSome model.selected |> Maybe.withDefault False) then
+        { model | stepper = Replay.Stepper.startOver model.stepper }
+
+    else
+        model
 
 
 
 -- VIEW
 
 
-windowSizes : Nonempty Layout.Size
-windowSizes =
-    Nonempty Layout.HalfScreen [ Layout.QuarterScreen ]
+listWidth : Int
+listWidth =
+    300
+
+
+{-| The height of the panel under the code, as far as there is room.
+-}
+valuesHeight : Int
+valuesHeight =
+    270
+
+
+small : Ui.Padding
+small =
+    Ui.padXY 6 3
+
+
+{-| The space between the list and what is beside it.
+-}
+gap : Int
+gap =
+    6
+
+
+{-| The buttons that switch between the Code app's list of modules and the msgs.
+-}
+tabs : Model -> { modules : Ui.Element UiId, msgs : Ui.Element UiId }
+tabs model =
+    { modules = Ui.selectableButton { id = UiId.Replay Replay.Types.ModulesTab, pad = small } (not model.isShown) (Ui.text "Modules")
+    , msgs = Ui.selectableButton { id = UiId.Replay Replay.Types.MsgsTab, pad = small } model.isShown (Ui.text "Msgs")
+    }
+
+
+button : Replay.Types.UiId -> String -> Ui.Element UiId
+button id text =
+    Ui.button { id = UiId.Replay id, pad = small } (Ui.text text)
+
+
+dimText : String -> Ui.Element UiId
+dimText text =
+    Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor text)
+
+
+{-| The Code app's window. `versionHere` is what the Code app has of a module of the running program.
+-}
+view : { size : Coord Units.UiPixels, versionHere : String -> Code.VersionHere } -> MsgHistory -> Model -> Ui.Element UiId
+view { size, versionHere } history model =
+    let
+        shown : Shown
+        shown =
+            shownIn history model
+
+        level : Maybe Replay.Stepper.Level
+        level =
+            case shown of
+                PickedMsg _ ->
+                    Replay.Stepper.current model.stepper
+
+                NothingPicked ->
+                    Nothing
+
+                ForgottenMsg ->
+                    Nothing
+
+                FoundCalls _ ->
+                    Nothing
+
+        version : Code.VersionHere
+        version =
+            case Maybe.andThen (\found -> Replay.Stepper.place found.call) level of
+                Just place ->
+                    versionHere place.module_
+
+                Nothing ->
+                    Code.NoVersion
+
+        title : String
+        title =
+            case ( shown, level ) of
+                ( FoundCalls function, _ ) ->
+                    "Calls of " ++ function
+
+                ( _, Just found ) ->
+                    Replay.Stepper.functionName found.call
+
+                ( _, Nothing ) ->
+                    "Msgs"
+
+        tab : { modules : Ui.Element UiId, msgs : Ui.Element UiId }
+        tab =
+            tabs model
+
+        header : Ui.Element UiId
+        header =
+            Ui.leftAndRight (Units.ui (Coord.xRaw size - 16))
+                (Ui.row 6 [ Ui.row 2 [ tab.modules, tab.msgs ], App.heading title ])
+                (Ui.row 6
+                    ((if version == Code.NoVersion then
+                        []
+
+                      else
+                        [ button Replay.Types.EditFunctionButton "Edit this function" ]
+                     )
+                        ++ [ button Replay.Types.BackToEditingButton "Back to editing" ]
+                    )
+                )
+
+        list : Ui.TargetSize -> Ui.Element UiId
+        list target =
+            Ui.columnFromTop 6
+                [ Ui.fixed2 (controls (MsgHistory.isRecording history) model)
+                , Ui.viewport2 (UiId.Replay Replay.Types.MsgsViewport) (Ui.fixed2 (msgList history model))
+                ]
+                { target | width = Just listWidth }
+
+        pane : Ui.TargetSize -> Ui.Element UiId
+        pane =
+            case shown of
+                NothingPicked ->
+                    Ui.fixed2 (dimText "The code that ran for a msg shows here. Clicking one stops the recording, and nothing else.")
+
+                ForgottenMsg ->
+                    Ui.fixed2 (dimText "This msg was forgotten, as memory ran low.")
+
+                PickedMsg entry ->
+                    msgPane entry level (version == Code.ChangedVersion) model
+
+                FoundCalls _ ->
+                    scrolling Replay.Types.FoundCallsViewport (\width -> foundCalls (Replay.Stepper.foundCalls model.stepper) width (newestTime history) model)
+    in
+    Ui.el2 { pad = { top = 8, bottom = 8, left = 8, right = 8 }, style = Ui.windowBorderAndFill }
+        (Ui.columnFromTop 6
+            [ Ui.fixed2 header
+            , if not (Code.narrow size) then
+                Ui.rowFromLeft gap [ list, pane ]
+
+              else if model.showList then
+                list
+
+              else
+                pane
+            ]
+        )
+        { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
+
+
+{-| What `content` gives for a width, as tall as the target and scrolling.
+-}
+scrolling : Replay.Types.UiId -> (Int -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
+scrolling id content =
+    Ui.viewport2 (UiId.Replay id)
+        (Ui.el2 { pad = { left = 8, right = 16, top = 6, bottom = 6 }, style = Ui.NoBorderOrFill }
+            (\target -> Ui.fixed2 (content (Maybe.withDefault 0 target.width)) target)
+        )
+
+
+controls : Bool -> Model -> Ui.Element UiId
+controls isRecording model =
+    Ui.column 4
+        [ if isRecording then
+            dimText "Recording. Click a msg."
+
+          else
+            button Replay.Types.RecordButton "Record again"
+        , Ui.checkbox
+            { id = UiId.Replay Replay.Types.ShowRoutineCheckbox, pad = small, isChecked = model.showRoutine }
+            (Ui.text "Frames, mouse, polling")
+        ]
+
+
+{-| Those the list has, of which it shows the first ones, newest first.
+-}
+shownMsgs : MsgHistory -> Model -> List MsgHistory.Entry
+shownMsgs history model =
+    if model.showRoutine then
+        MsgHistory.entries history
+
+    else
+        List.filter (\entry -> not entry.isRoutine) (MsgHistory.entries history)
 
 
 {-| How many msgs the list has.
@@ -231,98 +597,38 @@ listLength =
     200
 
 
-listWidth : Int
-listWidth =
-    320
-
-
-small : Ui.Padding
-small =
-    Ui.padXY 6 3
-
-
-view : MsgHistory -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view history size model =
+msgList : MsgHistory -> Model -> Ui.Element UiId
+msgList history model =
     let
-        isRecording : Bool
-        isRecording =
-            MsgHistory.isRecording history
-    in
-    App.smallWindow2
-        { title = "Replay" }
-        (if model.stepping /= Nothing && not isRecording then
-            Ui.columnFromTop 6
-                [ Ui.fixed2 searchRow
-                , Ui.fixed2 (breadcrumbs (Coord.xRaw size) model)
-                , Ui.viewport2 (UiId.Replay Replay.Types.DetailsViewport) (Ui.fixed2 (stepping (Coord.xRaw size - 40) model))
-                ]
-
-         else
-            \target ->
-                Ui.rowFromLeft 12
-                    [ \listTarget ->
-                        Ui.columnFromTop 6
-                            [ Ui.fixed2 (controls isRecording model)
-                            , Ui.viewport2 (UiId.Replay Replay.Types.MsgsViewport) (Ui.fixed2 (msgList history isRecording model))
-                            ]
-                            { listTarget | width = Just listWidth }
-                    , Ui.viewport2 (UiId.Replay Replay.Types.DetailsViewport) (Ui.fixed2 (details history isRecording (Coord.xRaw size - listWidth - 60) model))
-                    ]
-                    target
-        )
-        { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
-
-
-controls : Bool -> Model -> Ui.Element UiId
-controls isRecording model =
-    Ui.column 4
-        [ if isRecording then
-            Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor "Recording. Click a msg to look at it.")
-
-          else
-            Ui.button { id = UiId.Replay Replay.Types.RecordButton, pad = small } (Ui.text "Record again")
-        , Ui.checkbox
-            { id = UiId.Replay Replay.Types.ShowRoutineCheckbox, pad = small, isChecked = model.showRoutine }
-            (Ui.text "Frames, mouse moves and polling")
-        ]
-
-
-msgList : MsgHistory -> Bool -> Model -> Ui.Element UiId
-msgList history isRecording model =
-    let
-        entries : List MsgHistory.Entry
-        entries =
-            MsgHistory.entries history
-
         newest : Maybe Time.Posix
         newest =
-            List.head entries |> Maybe.andThen .time
+            newestTime history
 
-        shown : List MsgHistory.Entry
-        shown =
-            (if model.showRoutine then
-                entries
-
-             else
-                List.filter (\entry -> not entry.isRoutine) entries
-            )
-                |> List.take listLength
+        isPicked : MsgHistory.Entry -> Bool
+        isPicked entry =
+            not (MsgHistory.isRecording history) && model.selected == Just entry.number
     in
-    if List.isEmpty shown then
-        Ui.colorText Color.dimTextColor "No msgs yet."
+    case List.take listLength (shownMsgs history model) of
+        [] ->
+            Ui.colorText Color.dimTextColor "No msgs yet."
 
-    else
-        Ui.column 1 (List.map (msgButton newest isRecording model) shown)
+        shown ->
+            Ui.column 1 (List.map (\entry -> msgButton newest (isPicked entry) entry) shown)
 
 
-msgButton : Maybe Time.Posix -> Bool -> Model -> MsgHistory.Entry -> Ui.Element UiId
-msgButton newest isRecording model entry =
+newestTime : MsgHistory -> Maybe Time.Posix
+newestTime history =
+    MsgHistory.entries history |> List.head |> Maybe.andThen .time
+
+
+msgButton : Maybe Time.Posix -> Bool -> MsgHistory.Entry -> Ui.Element UiId
+msgButton newest isPicked entry =
     Ui.selectableButton
         { id = UiId.Replay (Replay.Types.MsgButton entry.number), pad = small }
-        (not isRecording && model.selected == Just entry.number)
+        isPicked
         (Ui.customText App.bodySize
             [ segment Color.dimTextColor (ago newest entry.time ++ "  ")
-            , segment Color.textColor (shortened (listWidth - 90) (Inspect.preview entry.msg))
+            , segment Color.textColor (shortened (listWidth - 90 - 9 * String.length entry.note) (Inspect.preview entry.msg))
             , segment Color.dimTextColor ("  " ++ entry.note)
             ]
         )
@@ -345,73 +651,244 @@ ago newest time =
             "-"
 
 
-details : MsgHistory -> Bool -> Int -> Model -> Ui.Element UiId
-details history isRecording width model =
-    if isRecording then
-        Ui.colorText Color.dimTextColor "What the msg changed in the Model shows here."
+{-| The code that ran for a msg.
+-}
+msgPane : MsgHistory.Entry -> Maybe Replay.Stepper.Level -> Bool -> Model -> Ui.TargetSize -> Ui.Element UiId
+msgPane entry level hasChanged model target =
+    let
+        code_ : Ui.TargetSize -> Ui.Element UiId
+        code_ =
+            case level of
+                Just found ->
+                    Ui.columnFromBottom 6
+                        [ scrolling Replay.Types.CodeViewport (\width -> Ui.column 0 (code width model found))
+                        , \under -> scrolling Replay.Types.ValuesViewport (\width -> callValues width entry model found) { under | height = Just valuesHeight }
+                        ]
 
-    else
-        case Maybe.andThen (\number -> MsgHistory.find number history) model.selected of
-            Just entry ->
-                let
-                    changes : List Inspect.Change
-                    changes =
-                        Inspect.refine (entry.changes ())
-                in
-                Ui.column 0
-                    (App.heading "Msg"
-                        :: stepButtons entry
-                        :: rows width model 0 [ 0 ] "" entry.msg
-                        ++ [ App.heading
-                                (case List.length changes of
-                                    0 ->
-                                        "Changed nothing in the Model"
+                Nothing ->
+                    Ui.fixed2 (dimText "Reading the source code...")
+    in
+    Ui.columnFromTop 6
+        (Ui.fixed2 (breadcrumbs (Maybe.withDefault 0 target.width) entry model)
+            :: (if hasChanged then
+                    [ Ui.fixed2 (Ui.colorText Color.errorColor "You have changed this module since. This is the code that ran, without your changes.") ]
 
-                                    1 ->
-                                        "Changed in the Model"
+                else
+                    []
+               )
+            ++ [ code_ ]
+        )
+        target
 
-                                    count ->
-                                        "Changed in the Model (" ++ String.fromInt count ++ ")"
-                                )
-                           ]
-                        ++ (List.take shownChanges changes |> List.indexedMap (\i change -> changeRows width model [ 1, i ] change) |> List.concat)
-                        ++ (if List.length changes > shownChanges then
-                                [ Ui.colorText Color.dimTextColor ("and " ++ String.fromInt (List.length changes - shownChanges) ++ " more") ]
+
+{-| The calls from the first to the one shown, and what else of the msg can be looked at.
+-}
+breadcrumbs : Int -> MsgHistory.Entry -> Model -> Ui.Element UiId
+breadcrumbs width entry model =
+    let
+        levels : List Replay.Stepper.Level
+        levels =
+            Replay.Stepper.levels model.stepper
+
+        starts : List Replay.Types.Root
+        starts =
+            Replay.Types.UpdateRoot :: drawRoots entry
+
+        others : Ui.Element UiId
+        others =
+            List.filter (\root -> model.start /= Replay.Types.AtRoot root) starts
+                |> List.map (\root -> button (Replay.Types.StartButton (Replay.Types.AtRoot root)) (rootName (List.length starts) root))
+                |> Ui.row 4
+
+        found : List (Ui.Element UiId)
+        found =
+            if model.wanted == Nothing then
+                []
+
+            else
+                [ button Replay.Types.FoundCallsButton "Found calls" ]
+
+        -- The last ones, as many as fit.
+        first : Int
+        first =
+            max 0 (List.length levels - max 1 ((width - Coord.xRaw (Ui.size others) - 110 * List.length found) // 190))
+    in
+    Ui.leftAndRight (Units.ui width)
+        (Ui.row 4
+            (found
+                ++ (List.indexedMap
+                        (\i level ->
+                            Ui.selectableButton { id = UiId.Replay (Replay.Types.LevelButton i), pad = small }
+                                (i == List.length levels - 1)
+                                (Ui.text (shortened 170 (Replay.Stepper.functionName level.call)))
+                        )
+                        levels
+                        |> List.drop first
+                   )
+            )
+        )
+        others
+
+
+{-| `count` is how many there are to pick from.
+-}
+rootName : Int -> Replay.Types.Root -> String
+rootName count root =
+    case root of
+        Replay.Types.UpdateRoot ->
+            "The update"
+
+        Replay.Types.DrawRoot index ->
+            if count == 2 then
+                "The drawing after it"
+
+            else
+                "Drawing of display " ++ String.fromInt (index + 1)
+
+
+{-| The calls found of the function that is looked for.
+-}
+foundCalls : Maybe { calls : List Replay.Stepper.FoundCall, done : Int, total : Int, isDone : Bool, problem : Maybe String } -> Int -> Maybe Time.Posix -> Model -> Ui.Element UiId
+foundCalls search width newest model =
+    case search of
+        Just { calls, done, total, isDone, problem } ->
+            let
+                count : Int
+                count =
+                    List.length calls
+            in
+            Ui.column 4
+                (Ui.colorText Color.dimTextColor
+                    ((if not isDone then
+                        String.fromInt count ++ " so far. Looking in what each msg ran: " ++ String.fromInt done ++ " of " ++ String.fromInt total ++ " done."
+
+                      else if count == 0 then
+                        "The msgs that are kept didn't call it."
+
+                      else if count == 1 then
+                        "Called once, in all the msgs that are kept."
+
+                      else if count >= shownCalls then
+                        "Called " ++ String.fromInt shownCalls ++ " times, and maybe more."
+
+                      else
+                        "Called " ++ String.fromInt count ++ " times in the msgs that are kept."
+                     )
+                        ++ (if model.showRoutine then
+                                ""
 
                             else
-                                []
+                                " Frames, mouse moves and polling are left out."
                            )
                     )
+                    :: (case problem of
+                            Just text ->
+                                [ wrappedText Color.errorColor width text ]
 
-            Nothing ->
-                Ui.colorText Color.dimTextColor "Click a msg to look at it."
-
-
-stepButtons : MsgHistory.Entry -> Ui.Element UiId
-stepButtons entry =
-    let
-        displayCount : Int
-        displayCount =
-            List.length (Replay.Stepper.displays entry)
-
-        button : Replay.Types.Root -> String -> Ui.Element UiId
-        button root text =
-            Ui.button { id = UiId.Replay (Replay.Types.StepButton root), pad = small } (Ui.text text)
-    in
-    Ui.row 4
-        (button Replay.Types.UpdateRoot "Step into it"
-            :: List.map
-                (\index ->
-                    button (Replay.Types.DrawRoot index)
-                        (if displayCount == 1 then
-                            "Step into the drawing after it"
-
-                         else
-                            "Drawing of display " ++ String.fromInt (index + 1)
-                        )
+                            Nothing ->
+                                []
+                       )
+                    ++ (List.take shownCalls calls
+                            |> List.indexedMap Tuple.pair
+                            |> List.sortBy (\( _, { job } ) -> -job.entry.number)
+                            |> List.map (\( index, call ) -> foundCall width newest index call)
+                       )
                 )
-                (List.range 0 (displayCount - 1))
+
+        Nothing ->
+            Ui.colorText Color.dimTextColor "Reading the source code..."
+
+
+shownCalls : Int
+shownCalls =
+    100
+
+
+foundCall : Int -> Maybe Time.Posix -> Int -> Replay.Stepper.FoundCall -> Ui.Element UiId
+foundCall width newest index { job, call, result } =
+    let
+        line : String -> Inspect.Value -> Ui.Element UiId
+        line name value =
+            Ui.customText App.bodySize
+                [ segment Color.dimTextColor (name ++ ": ")
+                , segment Color.textColor (shortened (width - 60 - 8 * String.length name) (Inspect.preview value))
+                ]
+    in
+    Ui.button { id = UiId.Replay (Replay.Types.FoundCallButton job.entry.number index), pad = small }
+        (Ui.column 2
+            (Ui.customText App.bodySize
+                [ segment Color.linkColor (Replay.Stepper.functionName call)
+                , segment Color.dimTextColor
+                    (case job.root of
+                        Replay.Types.UpdateRoot ->
+                            "  " ++ ago newest job.entry.time ++ ", for " ++ shortened 300 (Inspect.preview job.entry.msg)
+
+                        Replay.Types.DrawRoot _ ->
+                            "  while drawing"
+                    )
+                ]
+                :: (arguments call
+                        |> List.filter (\( name, _ ) -> name /= "_")
+                        |> List.map (\( name, value ) -> line name (Interpreter.Native.toInspect value))
+                   )
+                ++ (case result of
+                        Just value ->
+                            [ line "result" (Interpreter.Native.toInspect value) ]
+
+                        Nothing ->
+                            []
+                   )
+            )
         )
+
+
+{-| The panel under the code: what the call was given and what it gave, and for `update` what that
+changed.
+-}
+callValues : Int -> MsgHistory.Entry -> Model -> Replay.Stepper.Level -> Ui.Element UiId
+callValues width entry model level =
+    Ui.column 0
+        ((List.indexedMap (\i ( name, value ) -> rows width model 0 [ 2, i ] name (Interpreter.Native.toInspect value)) (arguments level.call)
+            |> List.concat
+         )
+            ++ resultRows width model level
+            :: (if model.start == Replay.Types.AtRoot Replay.Types.UpdateRoot && List.isEmpty model.places then
+                    changedRows width model entry
+
+                else
+                    []
+               )
+        )
+
+
+changedRows : Int -> Model -> MsgHistory.Entry -> List (Ui.Element UiId)
+changedRows width model entry =
+    let
+        changes : List Inspect.Change
+        changes =
+            Inspect.refine (entry.changes ())
+
+        count : Int
+        count =
+            List.length changes
+    in
+    dimText
+        (if count == 0 then
+            "It changed nothing in the Model."
+
+         else if count == 1 then
+            "It changed this in the Model:"
+
+         else
+            "It changed " ++ String.fromInt count ++ " things in the Model:"
+        )
+        :: (List.take shownChanges changes |> List.indexedMap (\i change -> changeRows width model [ 1, i ] change) |> List.concat)
+        ++ (if count > shownChanges then
+                [ Ui.colorText Color.dimTextColor ("and " ++ String.fromInt (count - shownChanges) ++ " more") ]
+
+            else
+                []
+           )
 
 
 shownChanges : Int
@@ -427,7 +904,9 @@ changeRows width model path change =
         ++ rows width model 1 (path ++ [ 1 ]) "after" change.after
 
 
-{-| The row of a value, and those of what it holds if it is open.
+{-| SkipHaltCheck: it only goes into the values that are open, which are only so many.
+
+The row of a value, and those of what it holds if it is open.
 -}
 rows : Int -> Model -> Int -> List Int -> String -> Inspect.Value -> List (Ui.Element UiId)
 rows width model depth path label value =
@@ -451,7 +930,7 @@ rows width model depth path label value =
                      else
                         label ++ ": "
                     )
-                , segment Color.textColor (shortened (width - 16 * depth - 8 * String.length label - 30) (Inspect.preview value))
+                , segment Color.textColor (shortened (width - 16 * depth - 8 * String.length label - 36) (Inspect.preview value))
                 ]
 
         indented : Ui.Element UiId -> Ui.Element UiId
@@ -479,161 +958,6 @@ rows width model depth path label value =
                 else
                     []
                )
-
-
-
--- STEPPING
-
-
-{-| The calls from `update` to the one shown.
--}
-breadcrumbs : Int -> Model -> Ui.Element UiId
-breadcrumbs width model =
-    let
-        levels : List Replay.Stepper.Level
-        levels =
-            Replay.Stepper.levels model.stepper
-
-        -- The last ones, as many as fit.
-        first : Int
-        first =
-            max 0 (List.length levels - (width - 150) // 180)
-    in
-    Ui.row 4
-        (Ui.button { id = UiId.Replay Replay.Types.StopSteppingButton, pad = small } (Ui.text "Back to the msgs")
-            :: (List.indexedMap
-                    (\i level ->
-                        Ui.selectableButton { id = UiId.Replay (Replay.Types.LevelButton i), pad = small }
-                            (i == List.length levels - 1)
-                            (Ui.text (shortened 170 (callName level.call)))
-                    )
-                    levels
-                    |> List.drop first
-               )
-        )
-
-
-callName : Interpreter.Machine.Call -> String
-callName call =
-    case Replay.Stepper.functionName call of
-        "Main.updateModel" ->
-            "update"
-
-        name ->
-            name
-
-
-{-| The function that is looked at, with the values it worked with.
--}
-searchInputStyle : TextInput.Style
-searchInputStyle =
-    { font = App.sans, fontSize = App.bodySize, width = Units.ui 260, masked = False }
-
-
-searchRow : Ui.Element UiId
-searchRow =
-    Ui.row 6
-        [ Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor "Find the calls of")
-        , Ui.textInput { id = UiId.Replay Replay.Types.SearchInput, style = searchInputStyle, isValid = True }
-        , Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor "such as Paint.onClick")
-        ]
-
-
-{-| The calls found of the function that is looked for.
--}
-foundCalls : Int -> Model -> Ui.Element UiId
-foundCalls width model =
-    case Replay.Stepper.foundCalls model.stepper of
-        Just { calls, status } ->
-            let
-                count : Int
-                count =
-                    List.length calls
-            in
-            Ui.column 2
-                ((case status of
-                    Interpreter.Machine.Running _ ->
-                        Ui.colorText Color.dimTextColor (String.fromInt count ++ " calls so far")
-
-                    Interpreter.Machine.Finished _ ->
-                        Ui.colorText Color.dimTextColor
-                            (if count == 0 then
-                                "It wasn't called."
-
-                             else if count == 1 then
-                                "Called once:"
-
-                             else
-                                "Called " ++ String.fromInt count ++ " times:"
-                            )
-
-                    Interpreter.Machine.Stuck problem ->
-                        Ui.colorText Color.errorColor problem
-                 )
-                    :: List.indexedMap (foundCall width) (List.take shownCalls calls)
-                    ++ (if count > shownCalls then
-                            [ Ui.colorText Color.dimTextColor ("and " ++ String.fromInt (count - shownCalls) ++ " more") ]
-
-                        else
-                            []
-                       )
-                )
-
-        Nothing ->
-            Ui.colorText Color.dimTextColor "Reading the source code..."
-
-
-shownCalls : Int
-shownCalls =
-    100
-
-
-foundCall : Int -> Int -> Interpreter.Machine.Found -> Ui.Element UiId
-foundCall width number { call, result } =
-    let
-        line : String -> Inspect.Value -> Ui.Element UiId
-        line name value =
-            Ui.customText App.bodySize
-                [ segment Color.dimTextColor (name ++ ": ")
-                , segment Color.textColor (shortened (width - 60 - 8 * String.length name) (Inspect.preview value))
-                ]
-    in
-    Ui.button { id = UiId.Replay (Replay.Types.PlaceButton (Replay.Types.FoundCall number)), pad = small }
-        (Ui.column 2
-            (Ui.colorText Color.linkColor (Replay.Stepper.functionName call)
-                :: List.map (\( name, value ) -> line name (Interpreter.Native.toInspect value)) (arguments call)
-                ++ (case result of
-                        Just value ->
-                            [ line "result" (Interpreter.Native.toInspect value) ]
-
-                        Nothing ->
-                            []
-                   )
-            )
-        )
-
-
-stepping : Int -> Model -> Ui.Element UiId
-stepping width model =
-    if String.trim model.wanted /= "" && List.isEmpty model.places then
-        foundCalls width model
-
-    else
-        callShown width model
-
-
-callShown : Int -> Model -> Ui.Element UiId
-callShown width model =
-    case Replay.Stepper.current model.stepper of
-        Just level ->
-            Ui.column 0
-                (List.indexedMap (\i ( name, value ) -> rows width model 0 [ 2, i ] name (Interpreter.Native.toInspect value)) (arguments level.call)
-                    |> List.concat
-                    |> (\given -> given ++ (resultRows width model level :: code width model level))
-                )
-
-        Nothing ->
-            Ui.colorText Color.dimTextColor "Reading the source code..."
 
 
 arguments : Interpreter.Machine.Call -> List ( String, Interpreter.Types.Value )
@@ -676,19 +1000,28 @@ resultRows width model level =
                                 []
 
                             Just [] ->
-                                [ Ui.colorText Color.successColor "The interpreter got the same Model as the program did." ]
+                                if Interpreter.Native.hasUnavailable value then
+                                    [ wrappedText Color.dimTextColor width "Some of the result depends on LargeData that wasn't kept. The interpreter got the same as the program did for the rest." ]
+
+                                else
+                                    [ Ui.colorText Color.successColor "The interpreter got the same Model as the program did." ]
 
                             Just differences ->
-                                Ui.colorText Color.errorColor "The interpreter got something else than the program did, so don't trust the values below:"
+                                wrappedText Color.errorColor width "The interpreter got something else than the program did, so don't trust the values below:"
                                     :: (List.indexedMap (\i change -> changeRows width model [ 4, i ] change) (List.take 10 differences) |> List.concat)
                        )
 
             Interpreter.Machine.Stuck problem ->
-                [ Ui.colorText Color.errorColor problem ]
+                [ wrappedText Color.errorColor width problem ]
 
             Interpreter.Machine.Running _ ->
                 [ Ui.colorText Color.dimTextColor ("Running: " ++ String.fromInt (level.machine.steps // 1000) ++ " thousand steps so far") ]
         )
+
+
+wrappedText : Color -> Int -> String -> Ui.Element UiId
+wrappedText color width text =
+    Ui.customTextWrapped App.bodySize (Units.ui (max 100 width)) [ segment color text ]
 
 
 {-| What is seen of an expression, and its text.
@@ -707,6 +1040,13 @@ code width model level =
         texts : Dict Int String
         texts =
             Dict.fromList functionLines
+
+        colors : Dict Int (List ( ElmSyntax.Kind, String ))
+        colors =
+            List.map2 (\( row, text ) state -> ( row, ElmSyntax.highlightLine state text |> Tuple.first ))
+                functionLines
+                (ElmSyntax.startStates (List.map Tuple.second functionLines))
+                |> Dict.fromList
 
         opened : Interpreter.Machine.Opened
         opened =
@@ -744,6 +1084,15 @@ code width model level =
         numberWidth =
             List.length (String.toList (String.fromInt (List.foldl (\( row, _ ) _ -> row) 0 functionLines)))
 
+        lineNumber : Int -> Ui.Element UiId
+        lineNumber row =
+            plainButton (Replay.Types.LineButton row)
+                (Ui.monoColorText Color.lineNumberColor (String.padLeft numberWidth ' ' (String.fromInt row) ++ "  "))
+
+        wrapMarker : Ui.Element UiId
+        wrapMarker =
+            Ui.monoColorText Color.wrapMarkerColor (String.padLeft (numberWidth + 2) ' ' Sprite.wrapMarker)
+
         go : List ( Int, String ) -> { found : List (Ui.Element UiId), skipping : Int, named : Set String } -> List (Ui.Element UiId)
         go left state =
             case left of
@@ -769,14 +1118,53 @@ code width model level =
                             calls =
                                 Dict.get row inner |> Maybe.withDefault []
 
+                            callsAfter : String
+                            callsAfter =
+                                callsText (List.head calls)
+
+                            note : Note
+                            note =
+                                noteOf width (numberWidth + 2 + String.length text + String.length callsAfter + 4) text names
+
+                            after : List (Ui.Element UiId)
+                            after =
+                                [ callsLink row callsAfter
+                                , case note of
+                                    After texts_ ->
+                                        Ui.monoColorText Color.codeCommentColor ("    " ++ texts_)
+
+                                    Under _ ->
+                                        Ui.empty
+                                ]
+
                             line : Ui.Element UiId
                             line =
-                                Ui.row 0
-                                    (plainButton (Replay.Types.LineButton row)
-                                        (Ui.monoColorText Color.lineNumberColor (String.padLeft numberWidth ' ' (String.fromInt row) ++ "  "))
-                                        :: linePieces text (Dict.get row links |> Maybe.withDefault [])
-                                        ++ noteOf row (List.head calls) width text names
-                                    )
+                                case
+                                    linePieces (Dict.get row colors |> Maybe.withDefault []) (Dict.get row links |> Maybe.withDefault [])
+                                        |> wrappedPieces (max 20 (width // characterWidth - numberWidth - 2))
+                                        |> List.map (List.map pieceView)
+                                of
+                                    [ only ] ->
+                                        Ui.row 0 (lineNumber row :: only ++ after)
+
+                                    first :: others ->
+                                        Ui.column 0
+                                            (Ui.row 0 (lineNumber row :: first)
+                                                :: List.map (\pieces -> Ui.row 0 (wrapMarker :: pieces)) others
+                                                ++ [ Ui.row 0 after ]
+                                            )
+
+                                    [] ->
+                                        lineNumber row
+
+                            under : List (Ui.Element UiId)
+                            under =
+                                case note of
+                                    After _ ->
+                                        []
+
+                                    Under values ->
+                                        List.map (Ui.monoColorText Color.codeCommentColor) values
 
                             shownOpen : List (Ui.Element UiId)
                             shownOpen =
@@ -787,7 +1175,7 @@ code width model level =
                                     []
                         in
                         go rest
-                            { found = List.reverse shownOpen ++ (line :: skippedNote state.skipping state.found)
+                            { found = List.reverse (under ++ shownOpen) ++ (line :: skippedNote state.skipping state.found)
                             , skipping = 0
                             , named = List.foldl (\item set -> Set.insert item.text set) state.named names
                             }
@@ -856,47 +1244,63 @@ firstOfEach items =
         |> List.reverse
 
 
-{-| After the line: the calls of a function written there, and the values of the names in the line.
+{-| The values of the names in a line of code: after it if they all fit there, or else under it, one to a
+line.
 -}
-noteOf : Int -> Maybe ( Interpreter.Machine.Key, List Interpreter.Machine.Call ) -> Int -> String -> List Seen -> List (Ui.Element UiId)
-noteOf row calls width text names =
+type Note
+    = After String
+    | Under (List String)
+
+
+{-| `used` is how many characters the line takes, with its number and the calls after it.
+-}
+noteOf : Int -> Int -> String -> List Seen -> Note
+noteOf width used text names =
     let
-        callsText : String
-        callsText =
-            case calls of
-                Just ( _, _ :: more ) ->
-                    if List.isEmpty more then
-                        ""
-
-                    else
-                        "first of " ++ String.fromInt (List.length more + 1) ++ " calls"
-
-                _ ->
-                    ""
-
-        -- As many characters as there is room for.
         room : Int
         room =
-            max 20 (width // characterWidth - String.length text - String.length callsText - 11)
+            width // characterWidth
 
-        values : String
-        values =
-            List.filterMap (\item -> Maybe.map (\value -> item.text ++ " = " ++ value) (brief item.value)) names |> String.join ", " |> cut room
+        texts : List String
+        texts =
+            List.filterMap (\item -> Maybe.map (\value -> item.text ++ " = " ++ value) (brief item.value)) names
+
+        together : String
+        together =
+            String.join ", " texts
+
+        indent : Int
+        indent =
+            used - String.length (String.trimLeft text) + 4 |> min (room // 2)
     in
-    [ Ui.monoText "    "
-    , if callsText == "" then
+    if used + String.length together <= room then
+        After together
+
+    else
+        Under (List.map (\value -> String.repeat indent " " ++ cut (room - indent) value) texts)
+
+
+callsLink : Int -> String -> Ui.Element UiId
+callsLink row text =
+    if text == "" then
         Ui.empty
 
-      else
-        plainButton (Replay.Types.LineButton row) (linkText callsText)
-    , Ui.monoColorText Color.codeCommentColor
-        (if callsText == "" || values == "" then
-            values
+    else
+        plainButton (Replay.Types.LineButton row) (linkText text)
 
-         else
-            "  " ++ values
-        )
-    ]
+
+callsText : Maybe ( Interpreter.Machine.Key, List Interpreter.Machine.Call ) -> String
+callsText calls =
+    case calls of
+        Just ( _, _ :: more ) ->
+            if List.isEmpty more then
+                ""
+
+            else
+                "    first of " ++ String.fromInt (List.length more + 1) ++ " calls"
+
+        _ ->
+            ""
 
 
 {-| Of the small monospace font.
@@ -946,31 +1350,116 @@ type alias Link =
     { key : Interpreter.Machine.Key, id : Replay.Types.UiId }
 
 
-{-| The line's text, with the functions it calls as links.
+{-| Part of a line of code: the name of a function that can be stepped into, or anything else.
 -}
-linePieces : String -> List Link -> List (Ui.Element UiId)
-linePieces text links =
+type alias Piece =
+    { runs : List ( ElmSyntax.Kind, String ), link : Maybe Replay.Types.UiId }
+
+
+{-| The line's text in its colours, with the functions it calls as links.
+-}
+linePieces : List ( ElmSyntax.Kind, String ) -> List Link -> List Piece
+linePieces runs links =
     let
-        go : Int -> List Link -> List (Ui.Element UiId)
-        go from left =
-            case left of
+        go : Int -> List ( ElmSyntax.Kind, String ) -> List Link -> List Piece
+        go from left linksLeft =
+            case linksLeft of
                 { key, id } :: rest ->
                     let
                         ( ( row, column ), ( endRow, endColumn ) ) =
                             key
                     in
                     if row == endRow && column - 1 >= from then
-                        Ui.monoText (String.slice from (column - 1) text)
-                            :: plainButton id (linkText (String.slice (column - 1) (endColumn - 1) text))
-                            :: go (endColumn - 1) rest
+                        let
+                            ( before, after ) =
+                                splitRuns (column - 1 - from) left
+
+                            ( name, afterName ) =
+                                splitRuns (endColumn - column) after
+                        in
+                        { runs = before, link = Nothing } :: { runs = name, link = Just id } :: go (endColumn - 1) afterName rest
 
                     else
-                        go from rest
+                        go from left rest
 
                 [] ->
-                    [ Ui.monoText (String.dropLeft from text) ]
+                    [ { runs = left, link = Nothing } ]
     in
-    go 0 links
+    go 0 runs links
+
+
+{-| The rows a line takes when `room` characters fit in one.
+-}
+wrappedPieces : Int -> List Piece -> List (List Piece)
+wrappedPieces room pieces =
+    let
+        go : Int -> Int -> List Piece -> List (List Piece) -> List Piece -> List (List Piece)
+        go stepsLeft left row before rest =
+            if stepsLeft <= 0 then
+                List.reverse (List.reverse row :: before)
+
+            else
+                case rest of
+                    piece :: more ->
+                        let
+                            length : Int
+                            length =
+                                String.length (runsText piece.runs)
+                        in
+                        if length <= left then
+                            go (stepsLeft - 1) (left - length) (piece :: row) before more
+
+                        else
+                            let
+                                ( fits, over ) =
+                                    splitRuns left piece.runs
+                            in
+                            go (stepsLeft - 1) room [] (List.reverse ({ piece | runs = fits } :: row) :: before) ({ piece | runs = over } :: more)
+
+                    [] ->
+                        List.reverse (List.reverse row :: before)
+    in
+    go (List.length pieces + 2 * String.length (runsText (List.concatMap .runs pieces))) room [] [] pieces
+
+
+pieceView : Piece -> Ui.Element UiId
+pieceView { runs, link } =
+    case link of
+        Just id ->
+            plainButton id (linkText (runsText runs))
+
+        Nothing ->
+            coloredCode runs
+
+
+runsText : List ( ElmSyntax.Kind, String ) -> String
+runsText runs =
+    String.concat (List.map Tuple.second runs)
+
+
+coloredCode : List ( ElmSyntax.Kind, String ) -> Ui.Element UiId
+coloredCode runs =
+    Ui.customText Sprite.Small
+        (List.map (\( kind, text ) -> { text = text, color = CodeEditor.kindColor kind, font = Sprite.Mono, decorations = [], link = Nothing }) runs)
+
+
+{-| The first `length` characters, and the rest.
+-}
+splitRuns : Int -> List ( ElmSyntax.Kind, String ) -> ( List ( ElmSyntax.Kind, String ), List ( ElmSyntax.Kind, String ) )
+splitRuns length runs =
+    case runs of
+        ( kind, text ) :: rest ->
+            if length <= 0 then
+                ( [], runs )
+
+            else if String.length text <= length then
+                splitRuns (length - String.length text) rest |> Tuple.mapFirst ((::) ( kind, text ))
+
+            else
+                ( [ ( kind, String.left length text ) ], ( kind, String.dropLeft length text ) :: rest )
+
+        [] ->
+            ( [], [] )
 
 
 {-| The expression's text, its first line if it has more.

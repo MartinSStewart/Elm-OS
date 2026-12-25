@@ -1,4 +1,4 @@
-module Cursor exposing (Cursor(..), Image, all, encode, image, view)
+module Cursor exposing (Cursor(..), Image, encode, image, view, withPicture)
 
 {-| The mouse cursor's shapes, the usual set a desktop has: which one shows is up to
 `Ui.cursorAt` (a hand over buttons, an I-beam over text inputs) and Main.
@@ -32,12 +32,14 @@ type Cursor
     | ResizeEastWest
     | ResizeNorthwestSoutheast
     | ResizeNortheastSouthwest
+      -- No cursor, over a video.
+    | Hidden
 
 
-{-| Every shape, for a picture of them all (and the tests).
+{-| Every shape there is a picture of, for a picture of them all (and the tests).
 -}
-all : List Cursor
-all =
+withPicture : List Cursor
+withPicture =
     [ Arrow
     , Pointer
     , Text
@@ -94,55 +96,67 @@ view fill scale position cursor =
         layer color spot =
             Sprite.atlasRectangle color at (Coord.xy width height) spot
     in
-    (case outline of
-        Just spot ->
-            layer Color.black spot
+    if cursor == Hidden then
+        []
 
-        Nothing ->
-            []
-    )
-        ++ layer fill (image scale cursor).fill
+    else
+        (case outline of
+            Just spot ->
+                layer Color.black spot
+
+            Nothing ->
+                []
+        )
+            ++ layer fill (image scale cursor).fill
 
 
-{-| A shape's picture for the UI scale.
+{-| A shape's picture for the UI scale: an empty one for `Hidden`.
 -}
 image : Units.UiScale -> Cursor -> Image
 image scale cursor =
-    Sprites.get (Units.scaleInt scale) (sprite cursor)
+    case sprite cursor of
+        Just name ->
+            Sprites.get (Units.scaleInt scale) name
+
+        Nothing ->
+            { width = 0, height = 0, hotSpot = ( 0, 0 ), fill = ( 0, 0 ), outline = Nothing }
 
 
-sprite : Cursor -> Sprites.Name
+sprite : Cursor -> Maybe Sprites.Name
 sprite cursor =
     case cursor of
         Arrow ->
-            Sprites.CursorArrow
+            Just Sprites.CursorArrow
 
         Pointer ->
-            Sprites.CursorPointer
+            Just Sprites.CursorPointer
 
         Text ->
-            Sprites.CursorText
+            Just Sprites.CursorText
 
         Crosshair ->
-            Sprites.CursorCrosshair
+            Just Sprites.CursorCrosshair
 
         Move ->
-            Sprites.CursorMove
+            Just Sprites.CursorMove
 
         NotAllowed ->
-            Sprites.CursorNotAllowed
+            Just Sprites.CursorNotAllowed
 
         Wait ->
-            Sprites.CursorWait
+            Just Sprites.CursorWait
 
         ResizeNorthSouth ->
-            Sprites.CursorResizeNorthSouth
+            Just Sprites.CursorResizeNorthSouth
 
         ResizeEastWest ->
-            Sprites.CursorResizeEastWest
+            Just Sprites.CursorResizeEastWest
 
         ResizeNorthwestSoutheast ->
-            Sprites.CursorResizeNorthwestSoutheast
+            Just Sprites.CursorResizeNorthwestSoutheast
 
         ResizeNortheastSouthwest ->
-            Sprites.CursorResizeNortheastSouthwest
+            Just Sprites.CursorResizeNortheastSouthwest
+
+        Hidden ->
+            Nothing

@@ -1,4 +1,4 @@
-module WireCodecs exposing (decodeAnswer, decodeAtChatToFrontend, decodeCheckedModules, decodeJob, decodeToFrontend, encodeAnswer, encodeAtChatToBackend, encodeCheckedModules, encodeJob, encodeToBackend)
+module WireCodecs exposing (decodeAnswer, decodeAtChatToFrontend, decodeCheckedModules, decodeInt, decodeJob, decodeToFrontend, encodeAnswer, encodeAtChatToBackend, encodeCheckedModules, encodeInt, encodeJob, encodeToBackend)
 
 {-| Wire3 codecs for types that aren't in the Model: what Elm OS sends to Lamdera apps,
 and gets back, the jobs for worker processes and their answers (Async.elm), and what
@@ -31,6 +31,18 @@ encodeAtChatToBackend _ =
 
 decodeAtChatToFrontend : Wire.Decoder AtChat.Protocol.ToFrontend
 decodeAtChatToFrontend =
+    Wire.fail
+
+
+{-| An Int as Lamdera writes it, such as the version of an app.
+-}
+encodeInt : Int -> Wire.Value
+encodeInt _ =
+    Wire.encodeUnit ()
+
+
+decodeInt : Wire.Decoder Int
+decodeInt =
     Wire.fail
 
 

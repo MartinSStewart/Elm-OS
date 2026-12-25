@@ -42,7 +42,7 @@ varintBytes n =
 
     else
         -- Not `//`, which compiled to JavaScript cuts to 32 bits.
-        (n - 128 * quotient n 128 + 128) :: varintBytes (quotient n 128)
+        (n - 128 * quotient n 128 + 128) :: varintBytes (min (n - 1) (quotient n 128))
 
 
 {-| n divided by d, rounded down, exactly up to 2^53 (unlike `//` in JavaScript).

@@ -1,0 +1,851 @@
+module YouTube.Api exposing
+    ( Age(..)
+    , Channel
+    , Format
+    , Info
+    , Item(..)
+    , Page
+    , Request
+    , Target(..)
+    , Video
+    , channelRequest
+    , decodeChannel
+    , decodeInfo
+    , decodePage
+    , decodeRelated
+    , errorText
+    , feedRequest
+    , moreOfChannelRequest
+    , moreResultsRequest
+    , pageRequest
+    , parseFeed
+    , partRequest
+    , relatedRequest
+    , searchRequest
+    , target
+    , thumbnailUrl
+    , videoRequest
+    , viewsText
+    )
+
+{-| YouTube without an account: the requests, and the decoding of the answers into what the app shows.
+
+There is no public API for this without a key, so these are the ones that YouTube's own website and apps use ("InnerTube"),
+as FreeTube, NewPipe and yt-dlp do. They change now and then: if videos stop playing, look at what the first entries that work without
+a "PO token" and without a "JS player" are in yt-dlp's list of clients (yt_dlp/extractor/youtube/\_base.py, public domain), and change
+`streamsClient` to one of them.
+
+Pages are asked for as the website. Streams are asked for as an app of YouTube's for which the addresses come ready to use: those
+the website gets have to go through a program in its JavaScript first, which can't run here. That app is also only given H.264 and AAC,
+which are what Elm OS plays.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode
+import Date
+import Effect
+import HtmlParser
+import Json.Decode
+import Json.Encode
+
+
+{-| For Main's Effect.Http.
+-}
+type alias Request =
+    { url : String, headers : List ( String, String ), body : Maybe Bytes }
+
+
+type alias Video =
+    { id : String
+    , title : String
+    , channel : String
+    , channelId : Maybe String
+    , -- As YouTube writes them: "10:35", "23M views". Empty when it isn't said.
+      length : String
+    , views : String
+    , age : Age
+    }
+
+
+{-| YouTube says "3 weeks ago" in lists, and the time (in seconds) in feeds.
+-}
+type Age
+    = Ago String
+    | At Int
+
+
+type alias Channel =
+    { id : String
+    , name : String
+    , -- How many subscribers it has, or a description.
+      about : String
+    }
+
+
+{-| What a page lists.
+-}
+type Item
+    = VideoItem Video
+    | ChannelItem Channel
+
+
+{-| `more` is what to ask for the next page with.
+-}
+type alias Page =
+    { items : List Item, more : Maybe String }
+
+
+{-| What there is to know about a video to play it. `formats` have the biggest pictures first.
+-}
+type alias Info =
+    { title : String
+    , channel : String
+    , channelId : String
+    , description : String
+    , views : Int
+    , seconds : Int
+    , formats : List Format
+    , sound : Format
+    }
+
+
+{-| A stream: an MP4 file in fragments, with only pictures or only sound (Streamed.elm). `start` is how many bytes there are up to
+the end of its index. `lines` is what YouTube names a quality after (1080 for 1080p): the height, or the width of a video
+that is taller than wide. It is 0 for sound.
+-}
+type alias Format =
+    { lines : Int, framesPerSecond : Int, url : String, start : Int }
+
+
+
+-- REQUESTS
+
+
+type alias Client =
+    { name : String, number : String, version : String, userAgent : String, details : List ( String, String ) }
+
+
+{-| What pages are asked for as.
+-}
+pagesClient : Client
+pagesClient =
+    { name = "WEB"
+    , number = "1"
+    , version = "2.20260708.00.00"
+    , userAgent = "Mozilla/5.0"
+    , details = []
+    }
+
+
+{-| What streams are asked for as.
+-}
+streamsClient : Client
+streamsClient =
+    { name = "IOS_PRODUCER"
+    , number = "92"
+    , version = "0.147.945"
+    , userAgent = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    , details =
+        [ ( "deviceMake", "Apple" )
+        , ( "deviceModel", "iPhone16,2" )
+        , ( "osName", "iPhone" )
+        , ( "osVersion", "18.3.2.22D82" )
+        ]
+    }
+
+
+ask : Client -> String -> List ( String, Json.Encode.Value ) -> Request
+ask client endpoint fields =
+    { url = "https://www.youtube.com/youtubei/v1/" ++ endpoint ++ "?prettyPrint=false"
+    , headers =
+        [ ( "Content-Type", "application/json" )
+        , ( "User-Agent", client.userAgent )
+        , ( "X-YouTube-Client-Name", client.number )
+        , ( "X-YouTube-Client-Version", client.version )
+        ]
+    , body =
+        Json.Encode.object
+            (( "context"
+             , Json.Encode.object
+                [ ( "client"
+                  , Json.Encode.object
+                        (List.map (Tuple.mapSecond Json.Encode.string)
+                            (( "clientName", client.name ) :: ( "clientVersion", client.version ) :: ( "hl", "en" ) :: client.details)
+                        )
+                  )
+                ]
+             )
+                :: fields
+            )
+            |> Json.Encode.encode 0
+            |> Bytes.Encode.string
+            |> Bytes.Encode.encode
+            |> Just
+    }
+
+
+{-| Asks one of the website's endpoints.
+-}
+pageRequest : String -> List ( String, Json.Encode.Value ) -> Request
+pageRequest =
+    ask pagesClient
+
+
+searchRequest : String -> Request
+searchRequest query =
+    pageRequest "search" [ ( "query", Json.Encode.string query ) ]
+
+
+moreResultsRequest : String -> Request
+moreResultsRequest more =
+    pageRequest "search" [ ( "continuation", Json.Encode.string more ) ]
+
+
+{-| A channel's newest videos.
+-}
+channelRequest : String -> Request
+channelRequest id =
+    pageRequest
+        "browse"
+        [ ( "browseId", Json.Encode.string id )
+
+        -- The page's Videos tab.
+        , ( "params", Json.Encode.string "EgZ2aWRlb3PyBgQKAjoA" )
+        ]
+
+
+moreOfChannelRequest : String -> Request
+moreOfChannelRequest more =
+    pageRequest "browse" [ ( "continuation", Json.Encode.string more ) ]
+
+
+{-| The videos YouTube puts beside a video.
+-}
+relatedRequest : String -> Request
+relatedRequest id =
+    pageRequest "next" [ ( "videoId", Json.Encode.string id ) ]
+
+
+videoRequest : String -> Request
+videoRequest id =
+    ask streamsClient
+        "player"
+        [ ( "videoId", Json.Encode.string id )
+        , ( "contentCheckOk", Json.Encode.bool True )
+        , ( "racyCheckOk", Json.Encode.bool True )
+        ]
+
+
+{-| A part of a stream, both ends included.
+-}
+partRequest : { from : Int, to : Int } -> Format -> Request
+partRequest { from, to } format =
+    { url = format.url
+    , headers =
+        [ ( "User-Agent", streamsClient.userAgent )
+        , ( "Range", "bytes=" ++ String.fromInt from ++ "-" ++ String.fromInt to )
+        ]
+    , body = Nothing
+    }
+
+
+{-| A channel's 15 newest videos, with when each came out: much less to download than its page.
+-}
+feedRequest : String -> Request
+feedRequest channelId =
+    { url = "https://www.youtube.com/feeds/videos.xml?channel_id=" ++ channelId, headers = [], body = Nothing }
+
+
+thumbnailUrl : String -> String
+thumbnailUrl id =
+    "https://i.ytimg.com/vi/" ++ id ++ "/mqdefault.jpg"
+
+
+{-| Why a request for a page or a video's streams failed.
+-}
+errorText : Effect.HttpError -> String
+errorText error =
+    case error of
+        Effect.BadBody { status } ->
+            if status == 403 || status == 429 then
+                -- Its "Sorry..." page: it happens to servers and to shared connections more than to homes.
+                "YouTube takes this network's requests for a bot's, and refuses them for now. Try again later."
+
+            else
+                Effect.httpErrorToString error
+
+        Effect.BadUrl _ ->
+            Effect.httpErrorToString error
+
+        Effect.Timeout ->
+            Effect.httpErrorToString error
+
+        Effect.NetworkError _ ->
+            Effect.httpErrorToString error
+
+        Effect.Interrupted ->
+            Effect.httpErrorToString error
+
+        Effect.FailedToDecodeBody _ ->
+            Effect.httpErrorToString error
+
+
+
+-- ADDRESSES
+
+
+type Target
+    = VideoTarget String
+    | ChannelTarget String
+
+
+{-| What an address on YouTube leads to; Nothing for any other.
+-}
+target : String -> Maybe Target
+target url =
+    let
+        address : String
+        address =
+            [ "https://", "http://", "www.", "m.", "music." ] |> List.foldl dropPrefix (String.trim url)
+
+        ( path, query ) =
+            case String.split "?" address of
+                before :: after ->
+                    ( String.split "/" before, String.join "?" after |> String.split "#" |> List.head |> Maybe.withDefault "" |> String.split "&" )
+
+                [] ->
+                    ( [], [] )
+
+        video : String -> Maybe Target
+        video id =
+            if isVideoId id then
+                Just (VideoTarget id)
+
+            else
+                Nothing
+    in
+    case path of
+        "youtu.be" :: id :: _ ->
+            video id
+
+        [ "youtube.com", "watch" ] ->
+            List.filter (String.startsWith "v=") query |> List.head |> Maybe.andThen (\field -> video (String.dropLeft 2 field))
+
+        "youtube.com" :: "channel" :: id :: _ ->
+            Just (ChannelTarget id)
+
+        "youtube.com" :: kind :: id :: _ ->
+            if List.member kind [ "shorts", "embed", "live", "v" ] then
+                video id
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+isVideoId : String -> Bool
+isVideoId id =
+    String.length id == 11 && String.all (\char -> Char.isAlphaNum char || char == '-' || char == '_') id
+
+
+dropPrefix : String -> String -> String
+dropPrefix prefix string =
+    if String.startsWith prefix string then
+        String.dropLeft (String.length prefix) string
+
+    else
+        string
+
+
+
+-- PAGES
+
+
+{-| Search results, or more of any list.
+-}
+decodePage : Json.Decode.Decoder Page
+decodePage =
+    parts |> Json.Decode.map toPage
+
+
+toPage : List Part -> Page
+toPage found =
+    { items =
+        List.filterMap
+            (\part ->
+                case part of
+                    ItemPart item ->
+                        Just item
+
+                    MorePart _ ->
+                        Nothing
+            )
+            found
+    , more =
+        List.filterMap
+            (\part ->
+                case part of
+                    ItemPart _ ->
+                        Nothing
+
+                    MorePart more ->
+                        Just more
+            )
+            found
+            |> List.reverse
+            |> List.head
+    }
+
+
+{-| A channel and its newest videos. In its own page's list a video doesn't say whose it is.
+-}
+decodeChannel : Json.Decode.Decoder ( Channel, Page )
+decodeChannel =
+    Json.Decode.map2
+        (\channel page -> ( channel, { page | items = List.map (videoFrom channel) page.items } ))
+        (Json.Decode.at [ "metadata", "channelMetadataRenderer" ]
+            (Json.Decode.map3 Channel
+                (Json.Decode.field "externalId" Json.Decode.string)
+                (Json.Decode.field "title" Json.Decode.string)
+                (optional (Json.Decode.field "description" Json.Decode.string) "")
+            )
+        )
+        decodePage
+
+
+videoFrom : Channel -> Item -> Item
+videoFrom channel item =
+    case item of
+        VideoItem video ->
+            VideoItem { video | channel = channel.name, channelId = Just channel.id }
+
+        ChannelItem _ ->
+            item
+
+
+decodeRelated : Json.Decode.Decoder Page
+decodeRelated =
+    Json.Decode.at [ "contents", "twoColumnWatchNextResults", "secondaryResults" ] decodePage
+
+
+type Part
+    = ItemPart Item
+    | MorePart String
+
+
+{-| SkipHaltCheck: the JSON it reads has only so many boxes inside each other.
+
+Finds the videos and channels in an answer. They are deep inside, in boxes that differ from page to page and change now and
+then, so this looks in all boxes of the known kinds, and skips the rest (ads, Shorts, playlists...).
+-}
+parts : Json.Decode.Decoder (List Part)
+parts =
+    Json.Decode.oneOf
+        [ Json.Decode.list (Json.Decode.lazy (\_ -> parts)) |> Json.Decode.map List.concat
+        , Json.Decode.keyValuePairs Json.Decode.value
+            |> Json.Decode.map
+                (List.concatMap
+                    (\( name, value ) ->
+                        (if name == "videoRenderer" then
+                            Json.Decode.map (\video -> [ ItemPart (VideoItem video) ]) decodeVideo
+
+                         else if name == "lockupViewModel" then
+                            Json.Decode.map (\video -> [ ItemPart (VideoItem video) ]) decodeLockup
+
+                         else if name == "channelRenderer" then
+                            Json.Decode.map (\channel -> [ ItemPart (ChannelItem channel) ]) decodeFoundChannel
+
+                         else if name == "continuationItemRenderer" then
+                            Json.Decode.map (\more -> [ MorePart more ])
+                                (Json.Decode.at [ "continuationEndpoint", "continuationCommand", "token" ] Json.Decode.string)
+
+                         else if List.member name boxes then
+                            parts
+
+                         else
+                            Json.Decode.succeed []
+                        )
+                            |> (\decoder -> Json.Decode.decodeValue decoder value |> Result.withDefault [])
+                    )
+                )
+        , Json.Decode.succeed []
+        ]
+
+
+boxes : List String
+boxes =
+    [ "contents"
+    , "content"
+    , "twoColumnSearchResultsRenderer"
+    , "primaryContents"
+    , "sectionListRenderer"
+    , "itemSectionRenderer"
+    , "twoColumnBrowseResultsRenderer"
+    , "tabs"
+    , "tabRenderer"
+    , "richGridRenderer"
+    , "richItemRenderer"
+    , "secondaryResults"
+    , "results"
+    , "onResponseReceivedCommands"
+    , "onResponseReceivedActions"
+    , "onResponseReceivedEndpoints"
+    , "appendContinuationItemsAction"
+    , "continuationItems"
+    ]
+
+
+decodeVideo : Json.Decode.Decoder Video
+decodeVideo =
+    Json.Decode.map7 Video
+        (Json.Decode.field "videoId" Json.Decode.string)
+        (Json.Decode.field "title" decodeText)
+        (optional (Json.Decode.field "ownerText" decodeText) "")
+        (Json.Decode.maybe
+            (Json.Decode.at [ "ownerText", "runs" ]
+                (Json.Decode.index 0 (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string))
+            )
+        )
+        (optional (Json.Decode.field "lengthText" decodeText) "")
+        (optional (Json.Decode.field "viewCountText" decodeText) "")
+        (optional (Json.Decode.field "publishedTimeText" decodeText) "" |> Json.Decode.map Ago)
+
+
+{-| The newer kind of entry. It has rows of texts: in some lists the channel's name first, and then how many views and how long ago.
+-}
+decodeLockup : Json.Decode.Decoder Video
+decodeLockup =
+    let
+        metadata : List String -> Json.Decode.Decoder a -> Json.Decode.Decoder a
+        metadata path =
+            Json.Decode.at ([ "metadata", "lockupMetadataViewModel" ] ++ path)
+
+        rows : Json.Decode.Decoder (List (List String))
+        rows =
+            optional
+                (metadata [ "metadata", "contentMetadataViewModel", "metadataRows" ]
+                    (Json.Decode.list
+                        (optional
+                            (Json.Decode.field "metadataParts"
+                                (Json.Decode.list
+                                    (Json.Decode.map2 (\text label -> String.trim (spelledOut text label))
+                                        (optional (Json.Decode.field "text" decodeText) "")
+                                        (optional (Json.Decode.field "accessibilityLabel" Json.Decode.string) "")
+                                    )
+                                )
+                            )
+                            []
+                        )
+                    )
+                )
+                []
+
+        -- "5.8M" is a number of views, as its label says.
+        spelledOut : String -> String -> String
+        spelledOut text label =
+            if String.endsWith "views" label && not (String.contains "view" text) then
+                text ++ " views"
+
+            else
+                text
+    in
+    Json.Decode.field "contentType" Json.Decode.string
+        |> Json.Decode.andThen
+            (\kind ->
+                if kind == "LOCKUP_CONTENT_TYPE_VIDEO" then
+                    Json.Decode.map5
+                        (\id title rowsFound length channelId ->
+                            let
+                                details : List String
+                                details =
+                                    List.reverse rowsFound |> List.head |> Maybe.withDefault []
+                            in
+                            { id = id
+                            , title = title
+                            , channel =
+                                if List.length rowsFound > 1 then
+                                    List.head rowsFound |> Maybe.andThen List.head |> Maybe.withDefault ""
+
+                                else
+                                    ""
+                            , channelId = channelId
+                            , length = length
+                            , views = List.head details |> Maybe.withDefault ""
+                            , age = Ago (List.drop 1 details |> List.head |> Maybe.withDefault "")
+                            }
+                        )
+                        (Json.Decode.field "contentId" Json.Decode.string)
+                        (metadata [ "title" ] decodeText)
+                        rows
+                        (optional lockupLength "")
+                        (Json.Decode.maybe
+                            (metadata
+                                [ "image", "decoratedAvatarViewModel", "rendererContext", "commandContext", "onTap", "innertubeCommand", "browseEndpoint", "browseId" ]
+                                Json.Decode.string
+                            )
+                        )
+
+                else
+                    Json.Decode.fail "it isn't a video"
+            )
+
+
+{-| It is in a badge over the picture.
+-}
+lockupLength : Json.Decode.Decoder String
+lockupLength =
+    Json.Decode.at [ "contentImage", "thumbnailViewModel", "overlays" ]
+        (Json.Decode.list
+            (optional
+                (Json.Decode.at [ "thumbnailBottomOverlayViewModel", "badges" ]
+                    (Json.Decode.list (optional (Json.Decode.at [ "thumbnailBadgeViewModel", "text" ] Json.Decode.string) ""))
+                )
+                []
+            )
+        )
+        |> Json.Decode.map (\texts -> List.concat texts |> List.filter (\text -> text /= "") |> List.head |> Maybe.withDefault "")
+
+
+decodeFoundChannel : Json.Decode.Decoder Channel
+decodeFoundChannel =
+    Json.Decode.map3 Channel
+        (Json.Decode.field "channelId" Json.Decode.string)
+        (Json.Decode.field "title" decodeText)
+        -- For a channel with a handle this is its subscribers.
+        (optional (Json.Decode.field "videoCountText" decodeText) "")
+
+
+{-| The ways YouTube writes a text.
+-}
+decodeText : Json.Decode.Decoder String
+decodeText =
+    Json.Decode.oneOf
+        [ Json.Decode.field "simpleText" Json.Decode.string
+        , Json.Decode.field "content" Json.Decode.string
+        , Json.Decode.field "runs" (Json.Decode.list (Json.Decode.field "text" Json.Decode.string)) |> Json.Decode.map String.concat
+        ]
+
+
+optional : Json.Decode.Decoder a -> a -> Json.Decode.Decoder a
+optional decoder default =
+    Json.Decode.oneOf [ decoder, Json.Decode.succeed default ]
+
+
+
+-- A VIDEO
+
+
+{-| What a video is and its streams, or why it can't be played.
+-}
+decodeInfo : Json.Decode.Decoder (Result String Info)
+decodeInfo =
+    Json.Decode.map2 Tuple.pair
+        (Json.Decode.at [ "playabilityStatus", "status" ] Json.Decode.string)
+        (optional (Json.Decode.at [ "playabilityStatus", "reason" ] Json.Decode.string) "")
+        |> Json.Decode.andThen
+            (\( status, reason ) ->
+                if status == "OK" then
+                    Json.Decode.map3
+                        (\details isLive formats ->
+                            let
+                                pictures : List Format
+                                pictures =
+                                    List.filterMap
+                                        (\( mimeType, format ) ->
+                                            if String.startsWith "video/mp4; codecs=\"avc1" mimeType then
+                                                Just format
+
+                                            else
+                                                Nothing
+                                        )
+                                        formats
+                                        |> List.sortBy (\format -> ( -format.lines, -format.framesPerSecond ))
+
+                                sounds : List Format
+                                sounds =
+                                    List.filterMap
+                                        (\( mimeType, format ) ->
+                                            -- AAC-LC. The other AAC (mp4a.40.5) would play with its high tones missing.
+                                            if String.startsWith "audio/mp4; codecs=\"mp4a.40.2" mimeType then
+                                                Just format
+
+                                            else
+                                                Nothing
+                                        )
+                                        formats
+                            in
+                            if isLive then
+                                Err "It is live now, which can't be played here yet."
+
+                            else
+                                case ( pictures, sounds ) of
+                                    ( _ :: _, sound :: _ ) ->
+                                        Ok (details pictures sound)
+
+                                    _ ->
+                                        Err "YouTube gave no version of it that can be played here."
+                        )
+                        (Json.Decode.field "videoDetails" decodeDetails)
+                        (optional (Json.Decode.at [ "videoDetails", "isLive" ] Json.Decode.bool) False)
+                        (optional (Json.Decode.at [ "streamingData", "adaptiveFormats" ] (Json.Decode.list (Json.Decode.maybe decodeFormat) |> Json.Decode.map (List.filterMap identity))) [])
+
+                else if String.isEmpty reason then
+                    Json.Decode.succeed (Err ("YouTube says " ++ status ++ "."))
+
+                else
+                    Json.Decode.succeed (Err ("YouTube says: " ++ reason))
+            )
+
+
+decodeDetails : Json.Decode.Decoder (List Format -> Format -> Info)
+decodeDetails =
+    Json.Decode.map6 Info
+        (Json.Decode.field "title" Json.Decode.string)
+        (Json.Decode.field "author" Json.Decode.string)
+        (Json.Decode.field "channelId" Json.Decode.string)
+        (optional (Json.Decode.field "shortDescription" Json.Decode.string) "")
+        (optional (Json.Decode.field "viewCount" decodeStringInt) 0)
+        (optional (Json.Decode.field "lengthSeconds" decodeStringInt) 0)
+
+
+decodeFormat : Json.Decode.Decoder ( String, Format )
+decodeFormat =
+    Json.Decode.map6
+        (\mimeType width height framesPerSecond url end ->
+            ( mimeType, { lines = min width height, framesPerSecond = framesPerSecond, url = url, start = end + 1 } )
+        )
+        (Json.Decode.field "mimeType" Json.Decode.string)
+        (optional (Json.Decode.field "width" Json.Decode.int) 0)
+        (optional (Json.Decode.field "height" Json.Decode.int) 0)
+        (optional (Json.Decode.field "fps" Json.Decode.int) 0)
+        (Json.Decode.field "url" Json.Decode.string)
+        (Json.Decode.at [ "indexRange", "end" ] decodeStringInt)
+
+
+{-| Numbers come as texts.
+-}
+decodeStringInt : Json.Decode.Decoder Int
+decodeStringInt =
+    Json.Decode.string
+        |> Json.Decode.andThen
+            (\string ->
+                case String.toInt string of
+                    Just int ->
+                        Json.Decode.succeed int
+
+                    Nothing ->
+                        Json.Decode.fail "it isn't a number"
+            )
+
+
+
+-- FEEDS
+
+
+{-| The videos of a channel's feed, the newest first.
+-}
+parseFeed : String -> List Video
+parseFeed xml =
+    case String.split "<entry>" xml of
+        channel :: entries ->
+            List.filterMap (feedVideo (inside "name" channel)) entries
+
+        [] ->
+            []
+
+
+feedVideo : String -> String -> Maybe Video
+feedVideo channel entry =
+    let
+        id : String
+        id =
+            inside "yt:videoId" entry
+    in
+    if isVideoId id then
+        Just
+            { id = id
+            , title = inside "title" entry
+            , channel = channel
+            , channelId = Just (inside "yt:channelId" entry)
+            , length = ""
+            , views =
+                case String.split "<media:statistics views=\"" entry of
+                    _ :: after :: _ ->
+                        String.split "\"" after
+                            |> List.head
+                            |> Maybe.andThen String.toInt
+                            |> Maybe.map viewsText
+                            |> Maybe.withDefault ""
+
+                    _ ->
+                        ""
+            , age = inside "published" entry |> seconds |> Maybe.map At |> Maybe.withDefault (Ago "")
+            }
+
+    else
+        Nothing
+
+
+{-| The text of the first element with this name, which has no attributes.
+-}
+inside : String -> String -> String
+inside name xml =
+    case String.split ("<" ++ name ++ ">") xml of
+        _ :: after :: _ ->
+            String.split ("</" ++ name ++ ">") after
+                |> List.head
+                |> Maybe.withDefault ""
+                |> HtmlParser.parse
+                |> HtmlParser.textContent
+
+        _ ->
+            ""
+
+
+{-| A time such as "2026-11-24T17:49:58+00:00", which feeds always give in UTC, in seconds since 1970.
+-}
+seconds : String -> Maybe Int
+seconds text =
+    let
+        number : Int -> Maybe Int
+        number start =
+            String.toInt (String.slice start (start + 2) text)
+    in
+    Maybe.map4
+        (\day hour minute second ->
+            -- 719163 is 1 January 1970 counted the way `Date.toRataDie` counts.
+            (Date.toRataDie day - 719163) * 86400 + hour * 3600 + minute * 60 + second
+        )
+        (Date.fromIsoString (String.left 10 text) |> Result.toMaybe)
+        (number 11)
+        (number 14)
+        (number 17)
+
+
+{-| As YouTube shortens it: "1.2K views".
+-}
+viewsText : Int -> String
+viewsText count =
+    let
+        short : Int -> String -> String
+        short unit letter =
+            if count < 10 * unit then
+                String.fromFloat (toFloat (count * 10 // unit) / 10) ++ letter ++ " views"
+
+            else
+                String.fromInt (count // unit) ++ letter ++ " views"
+    in
+    if count < 1000 then
+        String.fromInt count ++ " views"
+
+    else if count < 1000000 then
+        short 1000 "K"
+
+    else if count < 1000000000 then
+        short 1000000 "M"
+
+    else
+        short 1000000000 "B"

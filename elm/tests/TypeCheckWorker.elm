@@ -45,6 +45,9 @@ answerAll moduleText ( cache, jobs ) =
 
                 Workers.StudiedPicture _ ->
                     notTypeCheck "not a type check"
+
+                Workers.ShieldedFile _ ->
+                    notTypeCheck "not a type check"
         )
         cache
         jobs

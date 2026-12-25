@@ -92,18 +92,18 @@ suite =
                 -- 1 2 3      4 1
                 -- 4 5 6  ->  5 2
                 --            6 3
-                Image.turn PictureInfo.RightTop { width = 3, height = 2, pixels = Array.fromList [ 1, 2, 3, 4, 5, 6 ] }
-                    |> Expect.equal { width = 2, height = 3, pixels = Array.fromList [ 4, 1, 5, 2, 6, 3 ] }
+                Image.turn PictureInfo.RightTop (Image.fromArray 3 2 (Array.fromList [ 1, 2, 3, 4, 5, 6 ]))
+                    |> Expect.equal (Image.fromArray 2 3 (Array.fromList [ 4, 1, 5, 2, 6, 3 ]))
             )
         , Test.test "and one whose first row goes up the left"
             (\_ ->
-                Image.turn PictureInfo.LeftBottom { width = 3, height = 2, pixels = Array.fromList [ 1, 2, 3, 4, 5, 6 ] }
-                    |> Expect.equal { width = 2, height = 3, pixels = Array.fromList [ 3, 6, 2, 5, 1, 4 ] }
+                Image.turn PictureInfo.LeftBottom (Image.fromArray 3 2 (Array.fromList [ 1, 2, 3, 4, 5, 6 ]))
+                    |> Expect.equal (Image.fromArray 2 3 (Array.fromList [ 3, 6, 2, 5, 1, 4 ]))
             )
         , Test.test "shrinks to fit, averaging"
             (\_ ->
-                Image.shrink 2 { width = 4, height = 2, pixels = Array.fromList [ 0xFF, 0xFF, 0x040404FF, 0x040404FF, 0xFF, 0xFF, 0x080808FF, 0x080808FF ] }
-                    |> Expect.equal { width = 2, height = 1, pixels = Array.fromList [ 0xFF, 0x060606FF ] }
+                Image.shrink 2 (Image.fromArray 4 2 (Array.fromList [ 0xFF, 0xFF, 0x040404FF, 0x040404FF, 0xFF, 0xFF, 0x080808FF, 0x080808FF ]))
+                    |> Expect.equal (Image.fromArray 2 1 (Array.fromList [ 0xFF, 0x060606FF ]))
             )
         , Test.test "the full-size file of small copies"
             (\_ ->

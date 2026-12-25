@@ -69,6 +69,7 @@ module Ui exposing
     , lazy2
     , lazy3
     , lazy4
+    , lazy5
     , lazy6
     , lazyCache
     , lazyKeyed
@@ -316,7 +317,7 @@ frameAt ms recording =
             else
                 let
                     middle =
-                        (low + high) // 2
+                        low + (high - low) // 2
                 in
                 if offset middle <= ms then
                     search middle high
@@ -597,114 +598,125 @@ screenshotId maybeState acc =
     )
 
 
+{-| The most elements inside each other in a screenshot.
+-}
+maxDepth : Int
+maxDepth =
+    10000
+
+
 {-| A screenshot as an element that `viewList` can draw: its Ints ids are counted from 0 in
 the order they come in the tree, with the state of each element with state under its id.
 -}
-expand : Interned.Interner ElementCompact -> NodeId -> ScreenshotIds -> ( ScreenshotIds, Element Int )
-expand nodes nodeId acc =
-    case Interned.byId nodeId nodes |> Maybe.map Interned.value of
-        Just (CompactTextInput data) ->
-            screenshotId (Just (TextInputState data.state)) acc
-                |> Tuple.mapSecond (\id -> TextInput { id = id, style = data.style, isValid = data.isValid })
+expand : Int -> Interned.Interner ElementCompact -> NodeId -> ScreenshotIds -> ( ScreenshotIds, Element Int )
+expand stepsLeft nodes nodeId acc =
+    if stepsLeft <= 0 then
+        ( acc, Empty )
 
-        Just (CompactTextInputMultiline data) ->
-            screenshotId (Just (TextInputMultilineState data.state)) acc
-                |> Tuple.mapSecond (\id -> TextInputMultiline { id = id, style = data.style })
+    else
+        case Interned.byId nodeId nodes |> Maybe.map Interned.value of
+            Just (CompactTextInput data) ->
+                screenshotId (Just (TextInputState data.state)) acc
+                    |> Tuple.mapSecond (\id -> TextInput { id = id, style = data.style, isValid = data.isValid })
 
-        Just (CompactCodeEditor data) ->
-            screenshotId (Just (CodeEditorState data.state)) acc
-                |> Tuple.mapSecond (\id -> CodeEditor { id = id, style = data.style, underlines = data.underlines })
+            Just (CompactTextInputMultiline data) ->
+                screenshotId (Just (TextInputMultilineState data.state)) acc
+                    |> Tuple.mapSecond (\id -> TextInputMultiline { id = id, style = data.style })
 
-        Just (CompactText data) ->
-            ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
+            Just (CompactCodeEditor data) ->
+                screenshotId (Just (CodeEditorState data.state)) acc
+                    |> Tuple.mapSecond (\id -> CodeEditor { id = id, style = data.style, underlines = data.underlines })
 
-        Just (CompactButton data child) ->
-            let
-                ( acc2, id ) =
-                    screenshotId (Just (ButtonState data.state)) acc
+            Just (CompactText data) ->
+                ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
 
-                ( acc3, inFrontElements ) =
-                    expandList nodes data.inFront acc2
+            Just (CompactButton data child) ->
+                let
+                    ( acc2, id ) =
+                        screenshotId (Just (ButtonState data.state)) acc
 
-                ( acc4, child2 ) =
-                    expand nodes child acc3
-            in
-            ( acc4
-            , Button
-                { id = id
-                , pad = data.pad
-                , style = data.style
-                , borderAndFillFocus = data.borderAndFillFocus
-                , borderAndFillHover = data.borderAndFillHover
-                , cachedSize = data.cachedSize
-                , inFront = inFrontElements
-                }
-                child2
-            )
+                    ( acc3, inFrontElements ) =
+                        expandList (stepsLeft - 1) nodes data.inFront acc2
 
-        Just (CompactRow data children) ->
-            expandList nodes children acc |> Tuple.mapSecond (Row data)
-
-        Just (CompactColumn data children) ->
-            expandList nodes children acc |> Tuple.mapSecond (Column data)
-
-        Just (CompactSingle data child) ->
-            let
-                ( acc2, maybeId ) =
-                    if data.hasId then
-                        screenshotId Nothing acc |> Tuple.mapSecond Just
-
-                    else
-                        ( acc, Nothing )
-
-                ( acc3, child2 ) =
-                    expand nodes child acc2
-            in
-            ( acc3, Single { pad = data.pad, style = data.style, cachedSize = data.cachedSize, id = maybeId } child2 )
-
-        Just (CompactInFront data children) ->
-            List.foldl
-                (\( position, child ) ( acc2, done ) ->
-                    let
-                        ( acc3, child2 ) =
-                            expand nodes child acc2
-                    in
-                    ( acc3, ( position, child2 ) :: done )
+                    ( acc4, child2 ) =
+                        expand (stepsLeft - 1) nodes child acc3
+                in
+                ( acc4
+                , Button
+                    { id = id
+                    , pad = data.pad
+                    , style = data.style
+                    , borderAndFillFocus = data.borderAndFillFocus
+                    , borderAndFillHover = data.borderAndFillHover
+                    , cachedSize = data.cachedSize
+                    , inFront = inFrontElements
+                    }
+                    child2
                 )
-                ( acc, [] )
-                children
-                |> Tuple.mapSecond (\done -> InFront data (List.reverse done))
 
-        Just (CompactQuads data) ->
-            ( acc, Quads data )
+            Just (CompactRow data children) ->
+                expandList (stepsLeft - 1) nodes children acc |> Tuple.mapSecond (Row data)
 
-        Just (CompactPicture data) ->
-            ( acc, Picture data )
+            Just (CompactColumn data children) ->
+                expandList (stepsLeft - 1) nodes children acc |> Tuple.mapSecond (Column data)
 
-        Just CompactEmpty ->
-            ( acc, Empty )
+            Just (CompactSingle data child) ->
+                let
+                    ( acc2, maybeId ) =
+                        if data.hasId then
+                            screenshotId Nothing acc |> Tuple.mapSecond Just
 
-        Just (CompactViewport data child) ->
-            let
-                ( acc2, id ) =
-                    screenshotId (Just (ViewportState data.state)) acc
+                        else
+                            ( acc, Nothing )
 
-                ( acc3, child2 ) =
-                    expand nodes child acc2
-            in
-            ( acc3, Viewport { id = id, viewportHeight = data.viewportHeight } child2 )
+                    ( acc3, child2 ) =
+                        expand (stepsLeft - 1) nodes child acc2
+                in
+                ( acc3, Single { pad = data.pad, style = data.style, cachedSize = data.cachedSize, id = maybeId } child2 )
 
-        Nothing ->
-            ( acc, Empty )
+            Just (CompactInFront data children) ->
+                List.foldl
+                    (\( position, child ) ( acc2, done ) ->
+                        let
+                            ( acc3, child2 ) =
+                                expand (stepsLeft - 1) nodes child acc2
+                        in
+                        ( acc3, ( position, child2 ) :: done )
+                    )
+                    ( acc, [] )
+                    children
+                    |> Tuple.mapSecond (\done -> InFront data (List.reverse done))
+
+            Just (CompactQuads data) ->
+                ( acc, Quads data )
+
+            Just (CompactPicture data) ->
+                ( acc, Picture data )
+
+            Just CompactEmpty ->
+                ( acc, Empty )
+
+            Just (CompactViewport data child) ->
+                let
+                    ( acc2, id ) =
+                        screenshotId (Just (ViewportState data.state)) acc
+
+                    ( acc3, child2 ) =
+                        expand (stepsLeft - 1) nodes child acc2
+                in
+                ( acc3, Viewport { id = id, viewportHeight = data.viewportHeight } child2 )
+
+            Nothing ->
+                ( acc, Empty )
 
 
-expandList : Interned.Interner ElementCompact -> List NodeId -> ScreenshotIds -> ( ScreenshotIds, List (Element Int) )
-expandList nodes ids acc =
+expandList : Int -> Interned.Interner ElementCompact -> List NodeId -> ScreenshotIds -> ( ScreenshotIds, List (Element Int) )
+expandList stepsLeft nodes ids acc =
     List.foldl
         (\id ( acc2, done ) ->
             let
                 ( acc3, element ) =
-                    expand nodes id acc2
+                    expand stepsLeft nodes id acc2
             in
             ( acc3, element :: done )
         )
@@ -719,7 +731,7 @@ screenshotElement : Screenshot -> ( Model Int, Element Int )
 screenshotElement screenshot =
     let
         ( acc, element ) =
-            expand screenshot.nodes screenshot.frame.root { next = 0, uiState = SeqDict.empty }
+            expand maxDepth screenshot.nodes screenshot.frame.root { next = 0, uiState = SeqDict.empty }
     in
     ( { init | uiState = UiState acc.uiState }, element )
 
@@ -2110,7 +2122,7 @@ lazy6 _ func a b c d e f =
 
 {-| `f a b c`, built only when `a`, `b` or `c` has changed since the last frame; like
 `Html.Lazy.lazy3`, for parts of the UI that are slow to build and seldom change, such
-as a long list of wrapped text. (`lazy`, `lazy5` and so on can join it once something
+as a long list of wrapped text. (`lazy` and `lazy7` and so on can join it once something
 uses them: elm-review allows no unused exports.)
 
 This is what you write; as it stands it just calls `f`. At build time tools/wire
@@ -2130,6 +2142,11 @@ lazy3 _ f a b c =
 lazy4 : LazyCache id -> (a -> b -> c -> d -> Element id) -> a -> b -> c -> d -> Element id
 lazy4 _ f a b c d =
     f a b c d
+
+
+lazy5 : LazyCache id -> (a -> b -> c -> d -> e -> Element id) -> a -> b -> c -> d -> e -> Element id
+lazy5 _ f a b c d e =
+    f a b c d e
 
 
 lazy2 : LazyCache id -> (a -> b -> Element id) -> a -> b -> Element id
@@ -2515,23 +2532,24 @@ columnSize gap children =
         )
 
 
-{-| Where each child of a row or column goes.
+{-| Where each child of a row or column goes, from the size of each.
 -}
 childPositions :
-    Bool
+    (child -> Coord Units.UiPixels)
+    -> Bool
     -> Int
     -> Coord Units.UiPixels
-    -> List (Element id)
-    -> List ( Coord Units.UiPixels, Element id )
-childPositions isRow gap position children =
+    -> List child
+    -> List ( Coord Units.UiPixels, child )
+childPositions sizeOf isRow gap position children =
     List.foldl
         (\child ( at, acc ) ->
             ( Coord.plus
                 (if isRow then
-                    Coord.xy (Coord.xRaw (sizeHelper child) + gap) 0
+                    Coord.xy (Coord.xRaw (sizeOf child) + gap) 0
 
                  else
-                    Coord.xy 0 (Coord.yRaw (sizeHelper child) + gap)
+                    Coord.xy 0 (Coord.yRaw (sizeOf child) + gap)
                 )
                 at
             , ( at, child ) :: acc
@@ -3011,7 +3029,11 @@ sourcesAtHelper model point clip position element found =
             List ( Coord Units.UiPixels, Element id )
             -> Maybe (List { source : Source, bounds : Bounds Units.UiPixels })
         firstOf children =
-            findFirst (\( at, child ) -> sourcesAtHelper model point clip at child found) children
+            findFirst (\( at, child ) -> inElement at child) children
+
+        inElement : Coord Units.UiPixels -> Element id -> Maybe (List { source : Source, bounds : Bounds Units.UiPixels })
+        inElement at child =
+            sourcesAtHelper model point clip at child found
 
         orItself :
             Maybe (List { source : Source, bounds : Bounds Units.UiPixels })
@@ -3071,22 +3093,23 @@ sourcesAtHelper model point clip position element found =
 
             Button data child ->
                 -- The ones in front first.
-                firstOf
-                    (List.reverse (List.map (Tuple.pair position) data.inFront)
-                        ++ [ ( Coord.plus (paddingTopLeft data.pad) position, child ) ]
-                    )
-                    |> orItself
+                case findFirst (inElement position) (List.reverse data.inFront) of
+                    Just inFront2 ->
+                        Just inFront2
+
+                    Nothing ->
+                        inElement (Coord.plus (paddingTopLeft data.pad) position) child |> orItself
 
             Row data children ->
-                firstOf (childPositions True data.gap position children)
+                firstOf (childPositions sizeHelper True data.gap position children)
 
             Column data children ->
-                firstOf (childPositions False data.gap position children)
+                firstOf (childPositions sizeHelper False data.gap position children)
 
             Single data child ->
                 let
                     inChild =
-                        firstOf [ ( Coord.plus (paddingTopLeft data.pad) position, child ) ]
+                        inElement (Coord.plus (paddingTopLeft data.pad) position) child
                 in
                 -- Only a fill can be seen everywhere in it.
                 case data.style of
@@ -3106,7 +3129,7 @@ sourcesAtHelper model point clip position element found =
                         orItself inChild
 
             InFront _ children ->
-                firstOf (List.reverse (List.map (\( coord, child ) -> ( Coord.plus coord position, child )) children))
+                findFirst (\( coord, child ) -> inElement (Coord.plus coord position) child) (List.reverse children)
 
             Viewport data child ->
                 let
@@ -3201,13 +3224,13 @@ buttonsHelper model clip position element found =
             List.foldl
                 (\( at, child ) found2 -> buttonsHelper model clip at child found2)
                 found
-                (childPositions True data.gap position children)
+                (childPositions sizeHelper True data.gap position children)
 
         Column data children ->
             List.foldl
                 (\( at, child ) found2 -> buttonsHelper model clip at child found2)
                 found
-                (childPositions False data.gap position children)
+                (childPositions sizeHelper False data.gap position children)
 
         Single data child ->
             buttonsHelper model clip (Coord.plus (paddingTopLeft data.pad) position) child found
@@ -3489,11 +3512,11 @@ hoverHelper model hovers point position element =
                 ( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers
 
             Row data children ->
-                childPositions True data.gap position children
+                childPositions sizeHelper True data.gap position children
                     |> List.foldl (\( at, child ) acc -> hoverHelper model acc point at child) hovers
 
             Column data children ->
-                childPositions False data.gap position children
+                childPositions sizeHelper False data.gap position children
                     |> List.foldl (\( at, child ) acc -> hoverHelper model acc point at child) hovers
 
             Single data child ->
@@ -3624,12 +3647,12 @@ findInputHelper model id position element =
         Row data children ->
             findFirst
                 (\( at, child ) -> findInputHelper model id at child)
-                (childPositions True data.gap position children)
+                (childPositions sizeHelper True data.gap position children)
 
         Column data children ->
             findFirst
                 (\( at, child ) -> findInputHelper model id at child)
-                (childPositions False data.gap position children)
+                (childPositions sizeHelper False data.gap position children)
 
         Single data child ->
             findInputHelper model id (Coord.plus (paddingTopLeft data.pad) position) child
@@ -4105,12 +4128,12 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                             data.inFront
 
                 Row data children ->
-                    childPositions True data.gap position children
+                    childPositions sizeHelper True data.gap position children
                         |> List.concatMap
                             (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
 
                 Column data children ->
-                    childPositions False data.gap position children
+                    childPositions sizeHelper False data.gap position children
                         |> List.concatMap
                             (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
 

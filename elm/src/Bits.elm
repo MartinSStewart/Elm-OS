@@ -103,7 +103,7 @@ findCode starts code low high =
         let
             middle : Int
             middle =
-                (low + high) // 2
+                low + (high - low) // 2
         in
         if at middle starts <= code then
             findCode starts code middle high

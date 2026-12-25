@@ -24,6 +24,7 @@ module CodeEditor exposing
     , isSaved
     , isSearching
     , keyMsg
+    , kindColor
     , markSaved
     , matchCount
     , matchNumber
@@ -178,30 +179,21 @@ forgetChanges model =
 
 toRanges : List Int -> List ( Int, Int )
 toRanges lines =
-    case lines of
-        first :: rest ->
-            let
-                ( last, others ) =
-                    runEnd first rest
-            in
-            ( first, last ) :: toRanges others
+    List.foldr
+        (\line ranges ->
+            case ranges of
+                ( first, last ) :: others ->
+                    if first == line + 1 then
+                        ( line, last ) :: others
 
-        [] ->
-            []
+                    else
+                        ( line, line ) :: ranges
 
-
-runEnd : Int -> List Int -> ( Int, List Int )
-runEnd last rest =
-    case rest of
-        next :: more ->
-            if next == last + 1 then
-                runEnd next more
-
-            else
-                ( last, rest )
-
-        [] ->
-            ( last, [] )
+                [] ->
+                    [ ( line, line ) ]
+        )
+        []
+        lines
 
 
 {-| The parts of the text to underline, where a check of the text's version `revision`
@@ -1029,8 +1021,9 @@ type alias Range =
 -}
 inverse : List Change -> List Range
 inverse changes =
-    List.sortBy .at changes
-        |> List.foldl
+    -- Not sorted by place: two changes can be at the same one, in this order.
+    changes
+        |> List.foldr
             (\made ( moved, ranges ) ->
                 let
                     from : Int

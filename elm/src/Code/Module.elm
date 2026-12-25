@@ -9,14 +9,15 @@ text. So `text (fromText x) == x` for every text, code or not.
 
 A module starts as its text, and the Code app reads it into a tree soon after (`read`), as
 reading every module of a commit at once would take seconds. The text made from a tree is
-kept too, but never saved with the Model: `restored` makes it again when a program starts.
+kept too, but never saved with the Model: `restored` makes it again when a program starts, before the log is
+replayed.
 
 -}
 
 import Formatter
 import LargeData exposing (LargeData)
 import Rules.Ast
-import Rules.Check
+import Rules.FromSource
 import Rules.ToSource
 import SeqDict exposing (SeqDict)
 
@@ -305,7 +306,7 @@ printsBack text_ =
 
 parse : String -> Maybe Rules.Ast.NewModule
 parse text_ =
-    Rules.Check.parse text_ |> Result.toMaybe |> Maybe.map Rules.Ast.uncheckModule
+    Rules.FromSource.parse text_ |> Result.toMaybe |> Maybe.map Rules.Ast.uncheckModule
 
 
 {-| Tells a module's texts apart (not against someone who wants them mistaken).

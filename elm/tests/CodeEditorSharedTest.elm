@@ -77,6 +77,21 @@ suite =
                     CodeEditor.ChangedSince _ ->
                         Expect.fail "The edits are elsewhere"
             )
+        , Test.test "a change with two parts at the same place undone after an edit"
+            (\() ->
+                case
+                    CodeEditor.withText "a\n\n\n\nb"
+                        |> CodeEditor.replaceShared 1 "\n\na\n"
+                        |> CodeEditor.replaceDifferences "x\n\na\n"
+                        |> CodeEditor.withoutShared 1
+                of
+                    CodeEditor.WithoutShared undone ->
+                        ( CodeEditor.text undone, CodeEditor.text (CodeEditor.undo undone) )
+                            |> Expect.equal ( "xa\n\n\n\nb", "a\n\n\n\nb" )
+
+                    CodeEditor.ChangedSince _ ->
+                        Expect.fail "The edit is elsewhere"
+            )
         , Test.test "a history goes on where it was"
             (\() ->
                 CodeEditor.withText "a"

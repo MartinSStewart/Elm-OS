@@ -203,7 +203,7 @@ font or sprite needs no flash. `make atlas` writes it as `build/atlas.png`.
 
 ## Sound files: decoded in Elm as they play
 
-`Audio.fromFile` plays an `AudioFile` (`elm/src/AudioFile.elm`), which is an MP3 file's bytes as
+`Audio.fromFile` plays an `AudioFile` (`elm/src/AudioFile.elm`), which is an MP3, M4A or Ogg file's bytes as
 `LargeData Bytes` and what checking it found: its length, and where to start reading for any
 moment of it. `AudioFile.fromBytes` does that check, once, so keep the result in the Model.
 
@@ -212,12 +212,18 @@ AudioFile.fromBytes response.body
     |> Result.map (\file -> Audio.audio (Audio.fromFile file) startTime)
 ```
 
-The decoder is `elm/src/Mp3.elm`. The audio process does the decoding, and gets only the name of
+The decoders are `elm/src/Mp3.elm`, `Aac.elm` (in the MP4 files `Mp4.elm` reads) and `Vorbis.elm` (in the Ogg
+files `Ogg.elm` reads). The audio process does the decoding, and gets only the name of
 the file on the data disk: it reads the few hundred bytes of each frame with `LargeData.slice`, so
 neither process has the whole song in memory. It decodes half a second ahead, one frame at a time
 between the host's requests (`elm/src/AudioStream.elm`, `AudioMix.decodeAhead`). What it has
 decoded is only a cache: where the song is still follows from the time and the description, so
 seeking is a new description, and a restarted audio process carries on in the right place.
+
+XM files (`elm/src/Xm.elm`) aren't recorded sound but notes and the instruments to play them with,
+so their blocks are worked out by playing the song: `Xm/Timeline.elm` finds the order of its rows,
+and `Xm/Channel.elm` does what FastTracker 2 does with each channel in a tick. To start in the
+middle it plays everything before that without mixing it, which takes some tens of milliseconds.
 
 ## Switching builds without restarting
 

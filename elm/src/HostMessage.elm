@@ -188,14 +188,22 @@ type alias StorageState =
 sleepReport : Bytes.Decode.Decoder DebugInfo.Types.SleepReport
 sleepReport =
     Bytes.Decode.map5
-        (\at asleepS kind lowPowerS ( wokeBy, error ) ->
-            { at = round at, asleepS = asleepS, kind = kind, lowPowerS = lowPowerS, wokeBy = wokeBy, error = error }
+        (\( at, asleepS ) ( kind, lowPowerS ) ( wokeBy, alarmS ) alarmError error ->
+            { at = round at
+            , asleepS = asleepS
+            , kind = kind
+            , lowPowerS = lowPowerS
+            , wokeBy = wokeBy
+            , alarmS = alarmS
+            , alarmError = alarmError
+            , error = error
+            }
         )
-        Postcard.decodeFloat64
-        Postcard.decodeFloat64
+        (Postcard.decodeTuple Postcard.decodeFloat64 Postcard.decodeFloat64)
+        (Postcard.decodeTuple Postcard.decodeString (Postcard.decodeMaybe Postcard.decodeFloat64))
+        (Postcard.decodeTuple Postcard.decodeString (Postcard.decodeMaybe Postcard.decodeFloat64))
         Postcard.decodeString
-        (Postcard.decodeMaybe Postcard.decodeFloat64)
-        (Postcard.decodeTuple Postcard.decodeString Postcard.decodeString)
+        Postcard.decodeString
 
 
 type HttpFailure
@@ -707,7 +715,7 @@ largeBody =
                         Bytes.Decode.map (\body -> Just (LargeData.set body)) Postcard.decodeBytes
 
                     1 ->
-                        Bytes.Decode.map (LargeData.stored { typeName = "Bytes.Bytes", current = True } (Bytes.Decode.decode Wire.decodeBytes)) Postcard.decodeString
+                        Bytes.Decode.map Wire.storedBytes Postcard.decodeString
 
                     _ ->
                         Bytes.Decode.fail

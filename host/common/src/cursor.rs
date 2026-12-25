@@ -96,6 +96,42 @@ impl Picture {
     }
 }
 
+/// What /init asked elmos-gpu for and the cursor planes don't show yet, only the newest of each.
+#[derive(Debug, Default, PartialEq)]
+pub struct Wanted {
+    /// The colour, and the picture.
+    pub picture: Option<(u32, Picture)>,
+    /// The display's connector, and where on it.
+    pub place: Option<(u32, i32, i32)>,
+}
+
+impl Wanted {
+    /// Takes the whole lines out of what /init sent (gpu/src/main.rs has them).
+    pub fn read(&mut self, input: &mut Vec<u8>) {
+        let Some(end) = input.iter().rposition(|&b| b == b'\n') else { return };
+        for line in String::from_utf8_lossy(&input[..end]).lines() {
+            match line.split(' ').collect::<Vec<_>>().as_slice() {
+                ["c", fill, picture @ ..] => {
+                    if let (Ok(fill), Some(picture)) = (fill.parse(), Picture::parse(picture)) {
+                        self.picture = Some((fill, picture));
+                    }
+                }
+                ["m", connector, x, y] => {
+                    if let (Ok(connector), Ok(x), Ok(y)) = (connector.parse(), x.parse(), y.parse()) {
+                        self.place = Some((connector, x, y));
+                    }
+                }
+                _ => {}
+            }
+        }
+        input.drain(..=end);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Wanted::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +172,26 @@ mod tests {
         let q = Picture::from_atlas(&atlas, 100, 1, [99, 0], [10, 3600], None);
         assert_eq!((q.width, q.hot), (PLANE, [PLANE - 1, 0]));
         assert_eq!(&q.pixels[..4], &[0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn only_the_newest_place() {
+        let mut wanted = Wanted::default();
+        let mut input = b"m 31 10 20\nm 31 11 21\nm 32 -5 7\nm 3".to_vec();
+        wanted.read(&mut input);
+        assert_eq!(wanted, Wanted { picture: None, place: Some((32, -5, 7)) });
+        assert_eq!(input, b"m 3");
+        input.extend_from_slice(b"2 1 2\n");
+        wanted.read(&mut input);
+        assert_eq!(wanted.place, Some((32, 1, 2)));
+        assert!(input.is_empty());
+    }
+
+    #[test]
+    fn a_picture_and_a_place() {
+        let picture = Picture::default();
+        let mut wanted = Wanted::default();
+        wanted.read(&mut format!("c 5 {}\nm 31 1 2\nnonsense\n", picture.line()).into_bytes());
+        assert_eq!(wanted, Wanted { picture: Some((5, picture)), place: Some((31, 1, 2)) });
     }
 }

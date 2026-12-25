@@ -45,3 +45,8 @@ type UiId
     | DeclineE2eeButton
     | CancelE2eeButton
     | RequestE2eeButton
+      -- Picks a file to go with the message being written, and takes one off again by its number.
+    | AttachButton
+    | RemoveAttachmentButton Int
+      -- Joins the open conversation's call, or leaves it.
+    | CallButton

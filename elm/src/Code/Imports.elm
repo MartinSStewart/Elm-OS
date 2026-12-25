@@ -244,14 +244,21 @@ lineAt lines n =
     List.head (List.drop n lines)
 
 
+{-| More than there are.
+-}
+maxModules : Int
+maxModules =
+    100000
+
+
 {-| The shortest path of imports from `from` to `target`, as `target`, `from`, ..., `target`:
 breadth first, looking at each module's imports once (`importsOf` lexes the module).
 -}
 pathTo : (String -> List String) -> String -> String -> Maybe (List String)
 pathTo importsOf target from =
     let
-        go : List ( String, List String ) -> Set String -> Maybe (List String)
-        go queue seen =
+        go : Int -> List ( String, List String ) -> Set String -> Maybe (List String)
+        go stepsLeft queue seen =
             case queue of
                 [] ->
                     Nothing
@@ -265,11 +272,15 @@ pathTo importsOf target from =
                     if List.member target nexts then
                         Just (List.reverse (target :: back))
 
+                    else if stepsLeft <= 0 then
+                        Nothing
+
                     else
-                        go (rest ++ List.map (\next -> ( next, next :: back )) nexts)
+                        go (stepsLeft - 1)
+                            (rest ++ List.map (\next -> ( next, next :: back )) nexts)
                             (List.foldl Set.insert seen nexts)
     in
-    go [ ( from, [ from, target ] ) ] (Set.singleton from)
+    go maxModules [ ( from, [ from, target ] ) ] (Set.singleton from)
 
 
 {-| Modules Elm imports by default, which need no import.

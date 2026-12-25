@@ -20,8 +20,6 @@ import Compiler.Elm.Package
 import Compiler.IR.Canonical
 import Compiler.IR.Canonical.Interface
 import Compiler.IR.Source
-import Compiler.Lexer.Primitives
-import Compiler.Parse.Error
 import Compiler.Parse.Module
 import Compiler.Reporting.Result
 import Data.Map
@@ -38,19 +36,9 @@ type alias Problem =
     Compiler.Checker.Problem
 
 
-projectType : Compiler.Parse.Module.ProjectType
-projectType =
-    Compiler.Parse.Module.Application
-
-
 package : Compiler.Elm.Package.Name
 package =
     Compiler.Checker.packageName "author" "project"
-
-
-parseSource : String -> Result Compiler.Parse.Error.Module Compiler.Parse.Module.Module
-parseSource text =
-    Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule projectType) Compiler.Parse.Error.ModuleBadEnd text
 
 
 {-| The module's problems, for a text that doesn't parse or check.
@@ -69,17 +57,12 @@ problems result =
 -}
 parse : String -> Result (List Problem) Rules.Ast.ParsedModule
 parse text =
-    case parseSource text of
+    case Rules.FromSource.parse text of
         Ok module_ ->
-            Ok
-                (Rules.FromSource.convert
-                    { expr = \_ _ -> (), pattern = \_ _ -> (), annotation = \_ -> (), resolve = \_ -> Nothing }
-                    text
-                    module_
-                )
+            Ok module_
 
         Err _ ->
-            Err (problems (Compiler.Checker.check projectType package Dict.empty text))
+            Err (problems (Compiler.Checker.check Rules.FromSource.projectType package Dict.empty text))
 
 
 {-| `text` (in one piece: Formatter.flat) as a tree with types, and its interface, given those
@@ -90,7 +73,7 @@ check interfaces text =
     let
         checked : Compiler.Checker.WithTypes
         checked =
-            Compiler.Checker.checkWithTypes projectType package interfaces text
+            Compiler.Checker.checkWithTypes Rules.FromSource.projectType package interfaces text
     in
     case ( typed interfaces text checked, checked.result.interface ) of
         ( Just tree, Just interface ) ->
@@ -119,7 +102,7 @@ typed interfaces text checked =
             of
                 Ok ( env, _, _ ) ->
                     typedModule env
-                        (addDecls canonicalData.decls { exprs = Dict.empty, patterns = Dict.empty, typeOf = found.typeOf })
+                        (addDecls canonicalData.decls { exprs = Dict.empty, patterns = Dict.empty, annotations = checked.result.annotations, typeOf = found.typeOf })
                         text
                         found.parsed
 
@@ -138,7 +121,7 @@ typedModule env nodes text module_ =
             Rules.FromSource.convert
                 { expr = \kind region -> Dict.get ( exprKind kind, regionKey region ) nodes.exprs
                 , pattern = \kind region -> Dict.get ( patternKind kind, regionKey region ) nodes.patterns
-                , annotation = Maybe.map (\tipe -> { tipe = \() -> tipe, origin = typeOrigin tipe })
+                , annotation = Maybe.map (\tipe -> { tipe = \() -> tipe, origin = typeOrigin tipe, scheme = Nothing })
                 , resolve = \tipe -> Compiler.Canonicalize.Type.canonicalize env tipe |> Compiler.Reporting.Result.run |> Result.toMaybe
                 }
                 text
@@ -148,7 +131,7 @@ typedModule env nodes text module_ =
         Just
             (Rules.Ast.mapModule
                 { region = identity
-                , info = \_ -> Maybe.withDefault { tipe = \() -> Compiler.IR.Canonical.TUnit, origin = Rules.Ast.Local }
+                , info = \_ -> Maybe.withDefault { tipe = \() -> Compiler.IR.Canonical.TUnit, origin = Rules.Ast.Local, scheme = Nothing }
                 , reference = \_ _ reference -> reference
                 , expr = \_ -> Nothing
                 }
@@ -198,6 +181,9 @@ type alias Key =
 type alias Nodes =
     { exprs : Dict Key Rules.Ast.Typed
     , patterns : Dict Key Rules.Ast.Typed
+
+    -- Of the module's own top level values.
+    , annotations : Dict String (Compiler.IR.Canonical.Annotation String)
 
     -- By eco's number for the node.
     , typeOf : Int -> Maybe (() -> Compiler.IR.Canonical.Type String)
@@ -322,13 +308,13 @@ patternKind kind =
             12
 
 
-addExprNode : Rules.FromSource.ExprKind -> Rules.Ast.Origin -> Compiler.Core.Annotation.Region -> Int -> Nodes -> Nodes
-addExprNode kind origin region id nodes =
+addExprNode : Rules.FromSource.ExprKind -> Rules.Ast.Origin -> Maybe (Compiler.IR.Canonical.Type String) -> Compiler.Core.Annotation.Region -> Int -> Nodes -> Nodes
+addExprNode kind origin scheme region id nodes =
     case nodes.typeOf id of
         Just tipe ->
             -- A `let` with several groups of definitions is a node for each, all with the type of
             -- its body.
-            { nodes | exprs = Dict.insert ( exprKind kind, regionKey region ) { tipe = tipe, origin = origin } nodes.exprs }
+            { nodes | exprs = Dict.insert ( exprKind kind, regionKey region ) { tipe = tipe, origin = origin, scheme = scheme } nodes.exprs }
 
         Nothing ->
             nodes
@@ -340,7 +326,7 @@ addPatternNode kind origin region id nodes =
         Just tipe ->
             { nodes
                 | patterns =
-                    Dict.insert ( patternKind kind, regionKey region ) { tipe = tipe, origin = origin } nodes.patterns
+                    Dict.insert ( patternKind kind, regionKey region ) { tipe = tipe, origin = origin, scheme = Nothing } nodes.patterns
             }
 
         Nothing ->
@@ -383,6 +369,11 @@ constructorOrigin home (Compiler.IR.Canonical.Forall _ tipe) =
             Rules.Ast.DefinedIn (rawName home)
 
 
+schemeOf : Compiler.IR.Canonical.Annotation String -> Compiler.IR.Canonical.Type String
+schemeOf (Compiler.IR.Canonical.Forall _ tipe) =
+    tipe
+
+
 resultType : Compiler.IR.Canonical.Type String -> Compiler.IR.Canonical.Type String
 resultType tipe =
     case tipe of
@@ -398,30 +389,30 @@ addExpr (Compiler.Core.Annotation.At region info) nodes =
     let
         add : Rules.FromSource.ExprKind -> Nodes
         add kind =
-            addExprNode kind Rules.Ast.Local region info.id nodes
+            addExprNode kind Rules.Ast.Local Nothing region info.id nodes
 
-        name : Rules.Ast.Origin -> Nodes
-        name origin =
-            addExprNode Rules.FromSource.NameKind origin region info.id nodes
+        name : Rules.Ast.Origin -> Maybe (Compiler.IR.Canonical.Annotation String) -> Nodes
+        name origin annotation =
+            addExprNode Rules.FromSource.NameKind origin (Maybe.map schemeOf annotation) region info.id nodes
     in
     case info.node of
         Compiler.IR.Canonical.VarLocal _ ->
-            name Rules.Ast.Local
+            name Rules.Ast.Local Nothing
 
-        Compiler.IR.Canonical.VarTopLevel home _ ->
-            name (Rules.Ast.DefinedIn (rawName home))
+        Compiler.IR.Canonical.VarTopLevel home topLevel ->
+            name (Rules.Ast.DefinedIn (rawName home)) (Dict.get topLevel nodes.annotations)
 
         Compiler.IR.Canonical.VarKernel kernel module_ _ ->
-            name (Rules.Ast.DefinedIn (kernel ++ ".Kernel." ++ module_))
+            name (Rules.Ast.DefinedIn (kernel ++ ".Kernel." ++ module_)) Nothing
 
-        Compiler.IR.Canonical.VarForeign home _ _ ->
-            name (Rules.Ast.DefinedIn (rawName home))
+        Compiler.IR.Canonical.VarForeign home _ annotation ->
+            name (Rules.Ast.DefinedIn (rawName home)) (Just annotation)
 
         Compiler.IR.Canonical.VarCtor _ home _ _ annotation ->
-            name (constructorOrigin home annotation)
+            name (constructorOrigin home annotation) (Just annotation)
 
         Compiler.IR.Canonical.VarDebug _ _ _ ->
-            name (Rules.Ast.DefinedIn "Debug")
+            name (Rules.Ast.DefinedIn "Debug") Nothing
 
         Compiler.IR.Canonical.VarOperator _ _ _ _ ->
             add Rules.FromSource.OperatorFunctionKind

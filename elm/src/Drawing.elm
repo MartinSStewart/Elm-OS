@@ -361,14 +361,11 @@ smooth { width, tint, uiScale } file =
         { size = Coord.xy width width
         , scale = 1 / toFloat (Units.scaleInt uiScale)
         , image =
-            Image.fromPixels
-                { width = pixels
-                , height = pixels
-                , pixels =
-                    LargeData.get file
-                        |> List.map (\layer -> { layer | color = Color.multiply tint layer.color })
-                        |> VectorEditor.Shape.pixels pixels
-                }
+            LargeData.get file
+                |> List.map (\layer -> { layer | color = Color.multiply tint layer.color })
+                |> VectorEditor.Shape.pixels pixels
+                |> Image.fromArray pixels pixels
+                |> Image.fromPixels
         , sampling = Sprite.Nearest
         }
 

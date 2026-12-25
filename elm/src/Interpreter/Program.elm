@@ -70,7 +70,7 @@ global moduleName name before =
                 known before (Interpreter.Types.Function (Interpreter.Types.Builtin native) [])
 
         Nothing ->
-            case loadModule moduleName before of
+            case loadModule maxDepth moduleName before of
                 Err problem ->
                     Missing problem
 
@@ -109,34 +109,49 @@ global moduleName name before =
                                     Missing ("The debugger can't run " ++ fullName)
 
 
-loadModule : String -> Program -> Result String ( Program, Interpreter.Syntax.Module )
-loadModule name before =
-    case Dict.get name before.modules of
-        Just module_ ->
-            Ok ( before, module_ )
-
-        Nothing ->
-            case before.source name of
-                Nothing ->
-                    Err ("The debugger has no source code for the module " ++ name)
-
-                Just text ->
-                    case Interpreter.Syntax.load (\other -> Dict.get other before.modules) name text of
-                        Ok module_ ->
-                            Ok ( { before | modules = Dict.insert name module_ before.modules }, module_ )
-
-                        Err [] ->
-                            Err ("The source code of the module " ++ name ++ " doesn't parse")
-
-                        Err needed ->
-                            loadAll needed before |> Result.andThen (loadModule name)
+{-| How many modules can import one another in a row, more than there are.
+-}
+maxDepth : Int
+maxDepth =
+    10000
 
 
-loadAll : List String -> Program -> Result String Program
-loadAll names before =
-    case names of
-        name :: rest ->
-            loadModule name before |> Result.andThen (\( after, _ ) -> loadAll rest after)
+loadModule : Int -> String -> Program -> Result String ( Program, Interpreter.Syntax.Module )
+loadModule stepsLeft name before =
+    if stepsLeft <= 0 then
+        Err ("The modules that " ++ name ++ " needs go too deep")
 
-        [] ->
-            Ok before
+    else
+        case Dict.get name before.modules of
+            Just module_ ->
+                Ok ( before, module_ )
+
+            Nothing ->
+                case before.source name of
+                    Nothing ->
+                        Err ("The debugger has no source code for the module " ++ name)
+
+                    Just text ->
+                        case Interpreter.Syntax.load (\other -> Dict.get other before.modules) name text of
+                            Ok module_ ->
+                                Ok ( { before | modules = Dict.insert name module_ before.modules }, module_ )
+
+                            Err [] ->
+                                Err ("The source code of the module " ++ name ++ " doesn't parse")
+
+                            Err needed ->
+                                loadAll (stepsLeft - 1) needed before |> Result.andThen (loadModule (stepsLeft - 1) name)
+
+
+loadAll : Int -> List String -> Program -> Result String Program
+loadAll stepsLeft names before =
+    if stepsLeft <= 0 then
+        Ok before
+
+    else
+        case names of
+            name :: rest ->
+                loadModule (stepsLeft - 1) name before |> Result.andThen (\( after, _ ) -> loadAll stepsLeft rest after)
+
+            [] ->
+                Ok before

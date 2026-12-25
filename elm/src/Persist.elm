@@ -93,7 +93,6 @@ import Dict
 import Eco.GC
 import Effect exposing (Effect)
 import HostMessage
-import LargeData
 import Pieces
 import Process
 import Set exposing (Set)
@@ -116,6 +115,10 @@ type alias Config model msg =
 
     -- The answer to a request that was cut off by a restart or a power cut.
     , httpInterrupted : String -> msg
+
+    -- Fills in what the Model keeps but isn't saved with it. Called once with the Model from the
+    -- snapshot, before the log is replayed on it, as `update` may need it for every message.
+    , restored : model -> model
 
     -- The jobs for workers (Effect.Async) the Model is waiting for, to start again once
     -- it is restored: the host isn't running them any more (after a restart or a power
@@ -684,7 +687,7 @@ update config codecs msg model =
                             else
                                 restore config codecs snapshot.data
                     in
-                    ( Replaying disk restored early
+                    ( Replaying disk { restored | model = config.restored restored.model } early
                     , [ Effect.ReplayLog { after = Maybe.withDefault 0 restored.seq } ]
                     )
 
@@ -1039,7 +1042,7 @@ writeSnapshot config codecs app pending since =
         -- length, so that it is called once the Model is encoded.
         large : List String
         large =
-            LargeData.afterSnapshot before
+            Wire.afterSnapshot before
 
         ( noted, noteEffects ) =
             config.update (config.snapshotWritten (Bytes.width before + model.width + Bytes.width after)) app

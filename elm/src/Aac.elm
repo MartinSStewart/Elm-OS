@@ -18,6 +18,7 @@ import Array exposing (Array)
 import Bits
 import Bitwise
 import Bytes exposing (Bytes)
+import CosineTransform
 import FlatArray exposing (FlatArray)
 
 
@@ -289,7 +290,7 @@ readElements fileInfo index words total pos done =
                 index
                 words
                 total
-                end
+                (max (pos + 1) end)
                 ({ kind = kind, first = finish fileInfo.rate block coded.tns (scale seed coded), second = silentSpectrum } :: done)
 
     else if kind == 1 then
@@ -393,7 +394,7 @@ readElements fileInfo index words total pos done =
                 index
                 words
                 total
-                end
+                (max (pos + 1) end)
                 ({ kind = 1, first = finish fileInfo.rate block first.tns left, second = finish fileInfo.rate secondBlock second.tns right } :: done)
 
     else if kind == 4 then
@@ -414,14 +415,16 @@ readElements fileInfo index words total pos done =
             index
             words
             total
-            ((if Bits.peek words (pos + 7) 1 == 1 then
-                8 * ((start + 7) // 8)
+            (max (pos + 1)
+                ((if Bits.peek words (pos + 7) 1 == 1 then
+                    8 * ((start + 7) // 8)
 
-              else
-                start
-             )
-                + 8
-                * bytes
+                  else
+                    start
+                 )
+                    + 8
+                    * bytes
+                )
             )
             done
 
@@ -436,11 +439,13 @@ readElements fileInfo index words total pos done =
             index
             words
             total
-            (if short == 15 then
-                pos + 15 + 8 * (14 + Bits.peek words (pos + 7) 8)
+            (max (pos + 1)
+                (if short == 15 then
+                    pos + 15 + 8 * (14 + Bits.peek words (pos + 7) 8)
 
-             else
-                pos + 7 + 8 * short
+                 else
+                    pos + 7 + 8 * short
+                )
             )
             done
 
@@ -661,7 +666,7 @@ readSections words total block groups band pos done =
                     count =
                         min length (block.bandCount - band)
                 in
-                readSections words total block groups (band + count) end (List.repeat count (Bits.peek words pos 4) ++ done)
+                readSections words total block groups (band + count) (max (pos + 1) end) (List.repeat count (Bits.peek words pos 4) ++ done)
 
         [] ->
             ( List.reverse done, pos )
@@ -1499,10 +1504,10 @@ synthesize spectrum channel =
         waves : FlatArray Float
         waves =
             if isShort then
-                List.foldl (\block done -> FlatArray.append done (cosines shortTransform (128 * block) spectrum.lines)) FlatArray.empty (List.range 0 7)
+                List.foldl (\block done -> FlatArray.append done (CosineTransform.cosines shortTransform (128 * block) spectrum.lines)) FlatArray.empty (List.range 0 7)
 
             else
-                cosines longTransform 0 spectrum.lines
+                CosineTransform.cosines longTransform 0 spectrum.lines
 
         longIn : FlatArray Float
         longIn =
@@ -1655,334 +1660,16 @@ synthesize spectrum channel =
         )
 
 
-{-| What `cosines` needs for a number of lines: the angles to turn its numbers by before and after the
-Fourier transform (as cosine, sine, cosine...), and where that leaves each of its results.
+{-| Samples are 16-bit numbers in the standard, hence the 32768.
 -}
-type alias Transform =
-    { size : Int, before : FlatArray Float, after : FlatArray Float, places : FlatArray Int, volume : Float }
-
-
-longTransform : Transform
+longTransform : CosineTransform.Transform
 longTransform =
-    transform 1024
+    CosineTransform.transform { size = 1024, volume = 1 / (1024 * 32768) }
 
 
-shortTransform : Transform
+shortTransform : CosineTransform.Transform
 shortTransform =
-    transform 128
-
-
-transform : Int -> Transform
-transform size =
-    let
-        turns : (Int -> Float) -> FlatArray Float
-        turns angle =
-            FlatArray.initialize size
-                (\i ->
-                    if Bitwise.and i 1 == 0 then
-                        cos (angle (i // 2))
-
-                    else
-                        sin (angle (i // 2))
-                )
-
-        -- The number with the same digits in base 8, the other way round.
-        turnedRound : Int -> Int -> Int -> Int
-        turnedRound left i done =
-            if left <= 1 then
-                done
-
-            else
-                turnedRound (left // 8) (i // 8) (done * 8 + modBy 8 i)
-    in
-    { size = size
-    , before = turns (\i -> pi * toFloat (4 * i + 1) / toFloat (4 * size))
-    , after = turns (\i -> pi * toFloat i / toFloat size)
-    , places = FlatArray.initialize (size // 2) (\i -> turnedRound (size // 2) i 0)
-    , -- Samples are 16-bit numbers in the standard.
-      volume = 1 / (toFloat size * 32768)
-    }
-
-
-{-| The cosine transform (type 4) of `size` lines from this one on: number n is the sum over k of line k times
-cos(pi (2n + 1) (2k + 1) / (4 size)). It is a Fourier transform of half as many complex numbers, each made of two
-of the lines.
--}
-cosines : Transform -> Int -> FlatArray Float -> FlatArray Float
-cosines how start lines =
-    let
-        folded : FlatArray Float
-        folded =
-            FlatArray.initialize how.size
-                (\i ->
-                    let
-                        even : Int
-                        even =
-                            Bitwise.and i -2
-
-                        a : Float
-                        a =
-                            number (start + even) lines
-
-                        b : Float
-                        b =
-                            number (start + how.size - 1 - even) lines
-
-                        c : Float
-                        c =
-                            number even how.before
-
-                        s : Float
-                        s =
-                            number (even + 1) how.before
-                    in
-                    if i == even then
-                        a * c + b * s
-
-                    else
-                        b * c - a * s
-                )
-
-        half : Int
-        half =
-            how.size // 2
-
-        transformed : FlatArray Float
-        transformed =
-            fourier half (512 // half) 1 folded
-    in
-    FlatArray.initialize how.size
-        (\i ->
-            let
-                isEven : Bool
-                isEven =
-                    Bitwise.and i 1 == 0
-
-                k : Int
-                k =
-                    if isEven then
-                        i
-
-                    else
-                        how.size - 1 - i
-
-                place : Int
-                place =
-                    2 * at (Bitwise.shiftRightBy 1 k) how.places
-
-                re : Float
-                re =
-                    number place transformed
-
-                im : Float
-                im =
-                    number (place + 1) transformed
-
-                c : Float
-                c =
-                    number k how.after
-
-                s : Float
-                s =
-                    number (k + 1) how.after
-            in
-            if isEven then
-                how.volume * (re * c + im * s)
-
-            else
-                how.volume * (re * s - im * c)
-        )
-
-
-{-| The Fourier transform of `size` (a power of 8) complex numbers, in steps that each take eight at a
-time from as far apart as they can be. `done` is how much of it is done: 1, 8... It leaves the results
-in the order of their numbers' digits in base 8 the other way round.
--}
-fourier : Int -> Int -> Int -> FlatArray Float -> FlatArray Float
-fourier size rootStep done values =
-    if done >= size then
-        values
-
-    else
-        fourier size rootStep (8 * done) (FlatArray.fromList (eights values (size // 4) (rootStep * done) done (size // 8 - 1) []))
-
-
-{-| The eight results of each eight numbers up to this one, in front of the list. `gap` is between two of
-the eight, counting both parts of the numbers.
--}
-eights : FlatArray Float -> Int -> Int -> Int -> Int -> List Float -> List Float
-eights values gap rootStep done i results =
-    if i < 0 then
-        results
-
-    else
-        let
-            re : Int -> Float
-            re k =
-                number (2 * i + k * gap) values
-
-            im : Int -> Float
-            im k =
-                number (2 * i + k * gap + 1) values
-
-            -- Four of the even ones and four of the odd ones... (A to H are their numbers, 0 to 7)
-            rAE =
-                re 0 + re 4
-
-            iAE =
-                im 0 + im 4
-
-            rE =
-                re 0 - re 4
-
-            iE =
-                im 0 - im 4
-
-            rCG =
-                re 2 + re 6
-
-            iCG =
-                im 2 + im 6
-
-            rG =
-                im 2 - im 6
-
-            iG =
-                re 6 - re 2
-
-            rBF =
-                re 1 + re 5
-
-            iBF =
-                im 1 + im 5
-
-            rF =
-                re 1 - re 5
-
-            iF =
-                im 1 - im 5
-
-            rDH =
-                re 3 + re 7
-
-            iDH =
-                im 3 + im 7
-
-            rH =
-                im 3 - im 7
-
-            iH =
-                re 7 - re 3
-
-            erA =
-                rAE + rCG
-
-            eiA =
-                iAE + iCG
-
-            erC =
-                rAE - rCG
-
-            eiC =
-                iAE - iCG
-
-            erB =
-                rE + rG
-
-            eiB =
-                iE + iG
-
-            erD =
-                rE - rG
-
-            eiD =
-                iE - iG
-
-            orA =
-                rBF + rDH
-
-            oiA =
-                iBF + iDH
-
-            -- ... the odd ones turned by an eighth of a circle for each.
-            orC =
-                iBF - iDH
-
-            oiC =
-                rDH - rBF
-
-            orB =
-                (rF + rH + iF + iH) * sqrtHalf
-
-            oiB =
-                (iF + iH - rF - rH) * sqrtHalf
-
-            orD =
-                (iF - iH - rF + rH) * sqrtHalf
-
-            oiD =
-                (rH - rF - iF + iH) * sqrtHalf
-
-            root : Int
-            root =
-                2 * rootStep * (i // done)
-        in
-        eights values
-            gap
-            rootStep
-            done
-            (i - 1)
-            (erA
-                + orA
-                :: eiA
-                + oiA
-                :: turnRe root (erB + orB) (eiB + oiB)
-                :: turnIm root (erB + orB) (eiB + oiB)
-                :: turnRe (2 * root) (erC + orC) (eiC + oiC)
-                :: turnIm (2 * root) (erC + orC) (eiC + oiC)
-                :: turnRe (3 * root) (erD + orD) (eiD + oiD)
-                :: turnIm (3 * root) (erD + orD) (eiD + oiD)
-                :: turnRe (4 * root) (erA - orA) (eiA - oiA)
-                :: turnIm (4 * root) (erA - orA) (eiA - oiA)
-                :: turnRe (5 * root) (erB - orB) (eiB - oiB)
-                :: turnIm (5 * root) (erB - orB) (eiB - oiB)
-                :: turnRe (6 * root) (erC - orC) (eiC - oiC)
-                :: turnIm (6 * root) (erC - orC) (eiC - oiC)
-                :: turnRe (7 * root) (erD - orD) (eiD - oiD)
-                :: turnIm (7 * root) (erD - orD) (eiD - oiD)
-                :: results
-            )
-
-
-{-| A complex number turned by one of `roots`: its real part, and its imaginary one.
--}
-turnRe : Int -> Float -> Float -> Float
-turnRe root re im =
-    re * number root roots + im * number (root + 1) roots
-
-
-turnIm : Int -> Float -> Float -> Float
-turnIm root re im =
-    im * number root roots - re * number (root + 1) roots
-
-
-{-| The cosine and sine of each 512th of a circle.
--}
-roots : FlatArray Float
-roots =
-    FlatArray.initialize 1024
-        (\i ->
-            if Bitwise.and i 1 == 0 then
-                cos (2 * pi * toFloat (i // 2) / 512)
-
-            else
-                sin (2 * pi * toFloat (i // 2) / 512)
-        )
-
-
-sqrtHalf : Float
-sqrtHalf =
-    sqrt 0.5
+    CosineTransform.transform { size = 128, volume = 1 / (128 * 32768) }
 
 
 
@@ -2043,7 +1730,7 @@ bessel x =
     let
         go : Float -> Float -> Float -> Float
         go n term sum =
-            if term < sum * 1.0e-17 then
+            if n > 1000 || term < sum * 1.0e-17 then
                 sum
 
             else

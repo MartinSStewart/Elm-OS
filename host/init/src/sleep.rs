@@ -7,6 +7,12 @@
 //! keys), and then it stays awake with the lid closed. Their wakeups are turned off
 //! for the sleep and back on after.
 //!
+//! Elm can ask to be woken at a time (`wake_at`: the next calendar notification). That
+//! is an alarm in the hardware clock (the RTC), which runs while the computer sleeps, so
+//! waiting for it costs no battery. With the lid still closed, the computer then stays
+//! awake for a few seconds (`AWAKE_FOR`), for Elm to show the notification and play its
+//! sound, and sleeps again.
+//!
 //! Suspend-to-idle ("s2idle", most laptops since about 2020) only saves much battery
 //! when the chipset reaches S0ix; the report says how long it did (ACPI's LPIT), and
 //! `no_driver` lists the PCI devices Linux leaves powered on because no driver looks
@@ -30,6 +36,38 @@ const SLEEP_AGAIN_AFTER: f64 = 10.0;
 const FIRST_WAIT: f64 = 15.0;
 const LONGEST_WAIT: f64 = 120.0;
 
+/// The hardware clock's alarm.
+const WAKE_ALARM: &str = "/sys/class/rtc/rtc0/wakealarm";
+
+/// How long the computer stays awake for what it was woken for, with the lid closed
+/// (seconds).
+const AWAKE_FOR: f64 = 10.0;
+/// An alarm this soon (seconds) could go off before the computer is asleep, and then
+/// nothing would wake it: stay awake for it instead.
+const TOO_SOON: f64 = 10.0;
+/// Hardware clocks that can't set an alarm for a date only take one within a day: for a
+/// later one wake up on the way there (seconds). With the lid closed it sleeps again at
+/// once, with a new alarm.
+const FARTHEST: f64 = 23.0 * 3600.0;
+
+/// What to do about a `wake_at`.
+#[derive(Debug, PartialEq)]
+pub enum Plan {
+    /// Sleep, with an alarm after so many seconds, if any.
+    Sleep(Option<f64>),
+    /// It is almost time: don't sleep for so many seconds.
+    StayAwake(f64),
+}
+
+/// Both in milliseconds since 1970. A `wake_at` long past is no reason to stay awake.
+pub fn plan(wake_at: Option<f64>, now_ms: f64) -> Plan {
+    match wake_at.map(|at| (at - now_ms) / 1000.0) {
+        Some(s) if s > TOO_SOON => Plan::Sleep(Some(s)),
+        Some(s) if s > -TOO_SOON => Plan::StayAwake(s.max(0.0) + AWAKE_FOR),
+        _ => Plan::Sleep(None),
+    }
+}
+
 /// How long to wait before trying to sleep again, while the lid stays closed.
 pub struct Retry {
     wait: f64,
@@ -43,9 +81,12 @@ impl Retry {
     /// After a sleep (or a failed one) with the lid still closed: how many seconds
     /// until trying again (0: now). The wait doubles each time the computer woke
     /// straight away or couldn't sleep, up to two minutes, and starts again after a
-    /// good sleep.
+    /// good sleep. Woken by the alarm, it stays awake for `AWAKE_FOR`.
     pub fn after(&mut self, report: &SleepReport) -> f64 {
-        if report.error.is_empty() && report.asleep_s >= SLEEP_AGAIN_AFTER {
+        if report.woke_by == ALARM {
+            self.wait = FIRST_WAIT;
+            AWAKE_FOR
+        } else if report.error.is_empty() && report.asleep_s >= SLEEP_AGAIN_AFTER {
             self.wait = FIRST_WAIT;
             0.0
         } else {
@@ -61,14 +102,20 @@ impl Retry {
     }
 }
 
-/// Sleeps, and says how it went. Only as PID 1.
-pub fn sleep() -> SleepReport {
+/// `SleepReport::woke_by` when the alarm's time had come.
+const ALARM: &str = "alarm";
+
+/// Sleeps, and says how it went. Wakes after `alarm` seconds at the latest, if given.
+/// Only as PID 1.
+pub fn sleep(alarm: Option<f64>) -> SleepReport {
     let mut report = SleepReport {
         at: 0.0,
         asleep_s: 0.0,
         kind: String::new(),
         low_power_s: None,
         woke_by: String::new(),
+        alarm_s: None,
+        alarm_error: String::new(),
         error: String::new(),
     };
     if !sys::is_pid1() {
@@ -89,12 +136,30 @@ pub fn sleep() -> SleepReport {
     log!("host", "sleeping: {state} ({})", mem_sleep.trim());
 
     let quieted = quiet_wakeups();
+    if let Some(after) = alarm {
+        match set_alarm(after) {
+            Ok(set) => {
+                log!("host", "the alarm will wake it in {set:.0} s");
+                report.alarm_s = Some(set);
+            }
+            Err(e) => {
+                log!("host", "couldn't set the alarm: {e}");
+                report.alarm_s = Some(after);
+                report.alarm_error = e;
+            }
+        }
+    }
     let counts = wakeup_counts();
     let residency = read_number(LOW_POWER_RESIDENCY);
     let (boot, mono) = (clock(libc::CLOCK_BOOTTIME), now());
     let result = std::fs::write("/sys/power/state", state);
     // The boot-time clock counts the time asleep; the monotonic one doesn't.
-    report.asleep_s = ((clock(libc::CLOCK_BOOTTIME) - boot) - (now() - mono)).max(0.0);
+    let passed = clock(libc::CLOCK_BOOTTIME) - boot;
+    report.asleep_s = (passed - (now() - mono)).max(0.0);
+    if report.alarm_s.is_some() && report.alarm_error.is_empty() {
+        // So it doesn't go off later, awake or turned off.
+        let _ = std::fs::write(WAKE_ALARM, "0");
+    }
     report.at = protocol::wall_clock_ms();
     match result {
         Err(e) => report.error = format!("{state}: {e}"),
@@ -102,6 +167,11 @@ pub fn sleep() -> SleepReport {
             report.low_power_s =
                 residency.zip(read_number(LOW_POWER_RESIDENCY)).map(|(a, b)| b.saturating_sub(a) as f64 / 1e6);
             report.woke_by = woken_by(&counts, &wakeup_counts());
+            // Whatever the kernel calls the clock. By the time rather than by its wakeups:
+            // it is also time if the lid opened just then.
+            if alarm.is_some_and(|after| passed >= after - 1.0) {
+                report.woke_by = ALARM.into();
+            }
             if report.woke_by.is_empty() {
                 if let Some(irq) = read_number("/sys/power/pm_wakeup_irq") {
                     report.woke_by = format!("irq {irq}");
@@ -125,6 +195,19 @@ pub fn sleep() -> SleepReport {
         log!("host", "couldn't sleep: {}", report.error);
     }
     report
+}
+
+/// Sets the hardware clock's alarm so many seconds from now, or sooner if it can't be set
+/// that far ahead: how many it was set to.
+fn set_alarm(after: f64) -> Result<f64, String> {
+    // The kernel refuses a new alarm while there is one.
+    std::fs::write(WAKE_ALARM, "0").map_err(|e| format!("{WAKE_ALARM}: {e}"))?;
+    // "+N": from what the hardware clock says now, which may differ from the system's.
+    // It counts whole seconds, so one more, to never be early.
+    let set = |s: f64| std::fs::write(WAKE_ALARM, format!("+{:.0}", s.ceil() + 1.0)).map(|_| s);
+    set(after)
+        .or_else(|e| if after > FARTHEST { set(FARTHEST) } else { Err(e) })
+        .map_err(|e| format!("{WAKE_ALARM}: {e}"))
 }
 
 /// "mem" (the platform's own sleep) if the kernel offers it, else "freeze".
@@ -263,6 +346,8 @@ mod tests {
             kind: "s2idle".into(),
             low_power_s: None,
             woke_by: String::new(),
+            alarm_s: None,
+            alarm_error: String::new(),
             error: error.into(),
         }
     }
@@ -281,6 +366,27 @@ mod tests {
         retry.after(&report(2.0, ""));
         retry.reset();
         assert_eq!(retry.after(&report(2.0, "")), 15.0);
+    }
+
+    #[test]
+    fn stays_awake_a_little_after_the_alarm() {
+        let mut retry = Retry::new();
+        retry.after(&report(1.0, ""));
+        let alarm = SleepReport { woke_by: ALARM.into(), ..report(3600.0, "") };
+        assert_eq!(retry.after(&alarm), AWAKE_FOR);
+        // Not a bad sleep, however short.
+        assert_eq!(retry.after(&SleepReport { asleep_s: 2.0, ..alarm }), AWAKE_FOR);
+        assert_eq!(retry.after(&report(1.0, "")), 15.0);
+    }
+
+    #[test]
+    fn plans_the_alarm() {
+        let now = 1_796_342_400_000.0;
+        assert_eq!(plan(None, now), Plan::Sleep(None));
+        assert_eq!(plan(Some(now + 3_600_000.0), now), Plan::Sleep(Some(3600.0)));
+        assert_eq!(plan(Some(now + 4_000.0), now), Plan::StayAwake(14.0));
+        assert_eq!(plan(Some(now - 500.0), now), Plan::StayAwake(10.0));
+        assert_eq!(plan(Some(now - 60_000.0), now), Plan::Sleep(None));
     }
 
     #[test]

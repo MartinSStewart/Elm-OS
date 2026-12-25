@@ -7,6 +7,7 @@ import Bytes.Encode
 import Color
 import Drawing
 import Expect
+import Image
 import LargeData
 import Sha256
 import Test exposing (Test)
@@ -51,18 +52,17 @@ suite =
                                 |> Expect.equal (Just picture)
                         )
                 )
-                [ ( "flat", { width = 70, height = 5, pixels = Array.repeat 350 0xFFFFFFFF } )
-                , ( "one clear pixel", { width = 1, height = 1, pixels = Array.repeat 1 0 } )
-                , ( "one pixel", { width = 1, height = 1, pixels = Array.repeat 1 0x336699FF } )
-                , ( "two colours", { width = 9, height = 1, pixels = Array.initialize 9 (\i -> 0xFF0000FF + modBy 2 i) } )
-                , ( "every pixel different, big", { width = 300, height = 200, pixels = Array.initialize 60000 (\i -> i * 2654435761 |> modBy 4294967296) } )
-                , ( "every pixel different", { width = 13, height = 11, pixels = Array.initialize 143 (\i -> i * 2654435 |> modBy 4294967296) } )
-                , ( "stripes down", { width = 40, height = 30, pixels = Array.initialize 1200 (\i -> modBy 40 i * 99991 + 255) } )
+                [ ( "flat", Image.fromArray 70 5 (Array.repeat 350 0xFFFFFFFF) )
+                , ( "one clear pixel", Image.fromArray 1 1 (Array.repeat 1 0) )
+                , ( "one pixel", Image.fromArray 1 1 (Array.repeat 1 0x336699FF) )
+                , ( "two colours", Image.fromArray 9 1 (Array.initialize 9 (\i -> 0xFF0000FF + modBy 2 i)) )
+                , ( "every pixel different, big", Image.fromArray 300 200 (Array.initialize 60000 (\i -> i * 2654435761 |> modBy 4294967296)) )
+                , ( "every pixel different", Image.fromArray 13 11 (Array.initialize 143 (\i -> i * 2654435 |> modBy 4294967296)) )
+                , ( "stripes down", Image.fromArray 40 30 (Array.initialize 1200 (\i -> modBy 40 i * 99991 + 255)) )
                 , ( "a drawing"
-                  , { width = 100
-                    , height = 80
-                    , pixels =
-                        Array.initialize 8000
+                  , Image.fromArray 100
+                        80
+                        (Array.initialize 8000
                             (\i ->
                                 if (modBy 100 i - 50) ^ 2 + (i // 100 - 40) ^ 2 < 600 then
                                     0xFF0000FF
@@ -73,7 +73,7 @@ suite =
                                 else
                                     0
                             )
-                    }
+                        )
                   )
                 ]
             )
@@ -90,7 +90,7 @@ suite =
                                     0xFFFFFFFF
                             )
                 in
-                WebPEncode.encode { width = 640, height = 384, pixels = pixels }
+                WebPEncode.encode (Image.fromArray 640 384 pixels)
                     |> Bytes.width
                     -- 983,040 bytes of pixels, nearly all in copies of 4096 pixels.
                     |> Expect.atMost 300

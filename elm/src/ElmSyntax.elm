@@ -126,7 +126,13 @@ highlightLine : State -> String -> ( List ( Kind, String ), State )
 highlightLine state line =
     let
         ( runs, end ) =
-            lex state (String.toList line) []
+            let
+                chars : List Char
+                chars =
+                    String.toList line
+            in
+            -- One more, as the end of a comment or a string can come first.
+            lex (List.length chars + 1) state chars []
     in
     ( merge (List.reverse runs), end )
 
@@ -149,113 +155,117 @@ merge runs =
 
 {-| Runs are collected newest first.
 -}
-lex : State -> List Char -> List ( Kind, String ) -> ( List ( Kind, String ), State )
-lex state chars acc =
-    case state of
-        InComment depth ->
-            let
-                ( comment, rest, after ) =
-                    blockComment depth chars []
-            in
-            continueAfterComment after rest (addRun Comment comment acc)
+lex : Int -> State -> List Char -> List ( Kind, String ) -> ( List ( Kind, String ), State )
+lex stepsLeft state chars acc =
+    if stepsLeft <= 0 then
+        ( acc, state )
 
-        InMultilineString ->
-            let
-                ( string, rest, closed ) =
-                    multilineString chars []
-            in
-            if closed then
-                lex Normal rest (addRun StringLiteral string acc)
+    else
+        case state of
+            InComment depth ->
+                let
+                    ( comment, rest, after ) =
+                        blockComment depth chars []
+                in
+                continueAfterComment (stepsLeft - 1) after rest (addRun Comment comment acc)
 
-            else
-                ( addRun StringLiteral string acc, InMultilineString )
+            InMultilineString ->
+                let
+                    ( string, rest, closed ) =
+                        multilineString chars []
+                in
+                if closed then
+                    lex (stepsLeft - 1) Normal rest (addRun StringLiteral string acc)
 
-        Normal ->
-            case chars of
-                [] ->
-                    ( acc, Normal )
+                else
+                    ( addRun StringLiteral string acc, InMultilineString )
 
-                '-' :: '-' :: _ ->
-                    ( addRun Comment chars acc, Normal )
+            Normal ->
+                case chars of
+                    [] ->
+                        ( acc, Normal )
 
-                '{' :: '-' :: rest ->
-                    let
-                        ( comment, rest2, after ) =
-                            blockComment 1 rest [ '-', '{' ]
-                    in
-                    continueAfterComment after rest2 (addRun Comment comment acc)
+                    '-' :: '-' :: _ ->
+                        ( addRun Comment chars acc, Normal )
 
-                '"' :: '"' :: '"' :: rest ->
-                    let
-                        ( string, rest2, closed ) =
-                            multilineString rest [ '"', '"', '"' ]
-                    in
-                    if closed then
-                        lex Normal rest2 (addRun StringLiteral string acc)
-
-                    else
-                        ( addRun StringLiteral string acc, InMultilineString )
-
-                '"' :: rest ->
-                    let
-                        ( string, rest2 ) =
-                            quoted '"' rest [ '"' ]
-                    in
-                    lex Normal rest2 (addRun StringLiteral string acc)
-
-                '\'' :: rest ->
-                    let
-                        ( string, rest2 ) =
-                            quoted '\'' rest [ '\'' ]
-                    in
-                    lex Normal rest2 (addRun StringLiteral string acc)
-
-                c :: rest ->
-                    if Char.isDigit c then
+                    '{' :: '-' :: rest ->
                         let
-                            ( digits, rest2 ) =
-                                span isNumberChar rest
+                            ( comment, rest2, after ) =
+                                blockComment 1 rest [ '-', '{' ]
                         in
-                        lex Normal rest2 (addRun NumberLiteral (c :: digits) acc)
+                        continueAfterComment (stepsLeft - 1) after rest2 (addRun Comment comment acc)
 
-                    else if Char.isAlpha c || c == '_' then
+                    '"' :: '"' :: '"' :: rest ->
                         let
-                            ( word, rest2 ) =
-                                span isNameChar rest
-
-                            text =
-                                String.fromList (c :: word)
-
-                            kind =
-                                if List.member text keywords then
-                                    Keyword
-
-                                else if Char.isUpper c then
-                                    TypeName
-
-                                else
-                                    Plain
+                            ( string, rest2, closed ) =
+                                multilineString rest [ '"', '"', '"' ]
                         in
-                        lex Normal rest2 (( kind, text ) :: acc)
+                        if closed then
+                            lex (stepsLeft - 1) Normal rest2 (addRun StringLiteral string acc)
 
-                    else if isOperatorChar c then
+                        else
+                            ( addRun StringLiteral string acc, InMultilineString )
+
+                    '"' :: rest ->
                         let
-                            ( symbols, rest2 ) =
-                                span isOperatorChar rest
+                            ( string, rest2 ) =
+                                quoted '"' rest [ '"' ]
                         in
-                        lex Normal rest2 (addRun Operator (c :: symbols) acc)
+                        lex (stepsLeft - 1) Normal rest2 (addRun StringLiteral string acc)
 
-                    else
-                        lex Normal rest (addRun Plain [ c ] acc)
+                    '\'' :: rest ->
+                        let
+                            ( string, rest2 ) =
+                                quoted '\'' rest [ '\'' ]
+                        in
+                        lex (stepsLeft - 1) Normal rest2 (addRun StringLiteral string acc)
+
+                    c :: rest ->
+                        if Char.isDigit c then
+                            let
+                                ( digits, rest2 ) =
+                                    span isNumberChar rest
+                            in
+                            lex (stepsLeft - 1) Normal rest2 (addRun NumberLiteral (c :: digits) acc)
+
+                        else if Char.isAlpha c || c == '_' then
+                            let
+                                ( word, rest2 ) =
+                                    span isNameChar rest
+
+                                text =
+                                    String.fromList (c :: word)
+
+                                kind =
+                                    if List.member text keywords then
+                                        Keyword
+
+                                    else if Char.isUpper c then
+                                        TypeName
+
+                                    else
+                                        Plain
+                            in
+                            lex (stepsLeft - 1) Normal rest2 (( kind, text ) :: acc)
+
+                        else if isOperatorChar c then
+                            let
+                                ( symbols, rest2 ) =
+                                    span isOperatorChar rest
+                            in
+                            lex (stepsLeft - 1) Normal rest2 (addRun Operator (c :: symbols) acc)
+
+                        else
+                            lex (stepsLeft - 1) Normal rest (addRun Plain [ c ] acc)
 
 
 {-| Lexes on after a comment, unless it is still open (and so took the rest of the line).
 -}
-continueAfterComment : State -> List Char -> List ( Kind, String ) -> ( List ( Kind, String ), State )
-continueAfterComment after rest acc =
+continueAfterComment : Int -> State -> List Char -> List ( Kind, String ) -> ( List ( Kind, String ), State )
+continueAfterComment stepsLeft after rest acc =
     case after of
         Normal ->
-            lex Normal rest acc
+            lex stepsLeft Normal rest acc
 
         _ ->
             ( acc, after )

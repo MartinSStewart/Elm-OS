@@ -278,11 +278,11 @@ wrapColumns columns line =
 
         go : Int -> Int -> List ( Int, Int ) -> List ( Int, Int )
         go start fits done =
-            if length - start <= fits then
+            if start >= length || length - start <= fits then
                 List.reverse (( start, length ) :: done)
 
             else
-                go (start + fits) (columns - 1) (( start, start + fits ) :: done)
+                go (start + max 1 fits) (columns - 1) (( start, start + max 1 fits ) :: done)
     in
     go 0 columns []
 
@@ -1001,9 +1001,8 @@ view scale viewport style offset hasFocus model =
                     Color.textColor
                     textArea
                     (Coord.xy
-                        (-- Spaces a row ends with can go past its edge.
-                         textLeft + min (innerWidth style) (rowX style cursorRowText state.cursorPosition) - caretWidth style
-                        )
+                        -- Spaces a row ends with can go past its edge.
+                        (textLeft + min (innerWidth style) (rowX style cursorRowText state.cursorPosition) - caretWidth style)
                         (top cursorRow)
                     )
                     (Coord.xy (caretWidth style) height)

@@ -56,7 +56,7 @@ type Attributes
 -}
 attributeList : Attributes -> List ( String, String )
 attributeList (Attributes text) =
-    readAttributes (normaliseSpaces text) []
+    readAttributes (String.length text + 1) (normaliseSpaces text) []
 
 
 {-| The nodes of an HTML document or fragment, in order.
@@ -65,7 +65,7 @@ parse : String -> List Node
 parse html =
     case String.split "<" html of
         first :: pieces ->
-            scan pieces (addText first { stack = [], top = [] }) |> closeAll
+            closeEverything (scan (List.length pieces) pieces (addText first { stack = [], top = [] }))
 
         [] ->
             []
@@ -168,52 +168,56 @@ type alias Open =
     { name : String, attributes : Attributes, children : List Node }
 
 
-scan : List String -> Scan -> Scan
-scan pieces state =
-    case pieces of
-        [] ->
-            state
+scan : Int -> List String -> Scan -> Scan
+scan stepsLeft pieces state =
+    if stepsLeft <= 0 then
+        state
 
-        piece :: rest ->
-            if String.startsWith "!--" piece then
-                let
-                    ( rest2, state2 ) =
-                        comment (String.dropLeft 3 piece) [] rest state
-                in
-                scan rest2 state2
+    else
+        case pieces of
+            [] ->
+                state
 
-            else if String.startsWith "!" piece then
-                -- <!DOCTYPE html> and the like.
-                case tagAndText piece rest of
-                    Just ( _, text, rest2 ) ->
-                        scan rest2 (addText text state)
+            piece :: rest ->
+                if String.startsWith "!--" piece then
+                    let
+                        ( rest2, state2 ) =
+                            comment (String.dropLeft 3 piece) [] rest state
+                    in
+                    scan (stepsLeft - 1) rest2 state2
 
-                    Nothing ->
-                        scan rest (addText ("<" ++ piece) state)
+                else if String.startsWith "!" piece then
+                    -- <!DOCTYPE html> and the like.
+                    case tagAndText piece rest of
+                        Just ( _, text, rest2 ) ->
+                            scan (stepsLeft - 1) rest2 (addText text state)
 
-            else if String.startsWith "/" piece then
-                case tagAndText (String.dropLeft 1 piece) rest of
-                    Just ( tag, text, rest2 ) ->
-                        scan rest2 (addText text (closeTag (String.trim tag |> String.toLower) state))
+                        Nothing ->
+                            scan (stepsLeft - 1) rest (addText ("<" ++ piece) state)
 
-                    Nothing ->
-                        scan rest (addText ("<" ++ piece) state)
+                else if String.startsWith "/" piece then
+                    case tagAndText (String.dropLeft 1 piece) rest of
+                        Just ( tag, text, rest2 ) ->
+                            scan (stepsLeft - 1) rest2 (addText text (closeTag (String.trim tag |> String.toLower) state))
 
-            else if startsWithLetter piece then
-                case tagAndText piece rest of
-                    Just ( tag, text, rest2 ) ->
-                        let
-                            ( rest3, state2 ) =
-                                openTag tag text rest2 state
-                        in
-                        scan rest3 state2
+                        Nothing ->
+                            scan (stepsLeft - 1) rest (addText ("<" ++ piece) state)
 
-                    Nothing ->
-                        scan rest (addText ("<" ++ piece) state)
+                else if startsWithLetter piece then
+                    case tagAndText piece rest of
+                        Just ( tag, text, rest2 ) ->
+                            let
+                                ( rest3, state2 ) =
+                                    openTag tag text rest2 state
+                            in
+                            scan (stepsLeft - 1) rest3 state2
 
-            else
-                -- A "<" that doesn't start a tag.
-                scan rest (addText ("<" ++ piece) state)
+                        Nothing ->
+                            scan (stepsLeft - 1) rest (addText ("<" ++ piece) state)
+
+                else
+                    -- A "<" that doesn't start a tag.
+                    scan (stepsLeft - 1) rest (addText ("<" ++ piece) state)
 
 
 {-| A comment: from after "<!--" up to "-->", which may be some pieces on (the comment
@@ -355,7 +359,7 @@ openTag tag text rest state =
 
         state2 : Scan
         state2 =
-            closeImplied name state
+            closeImplied (List.length state.stack) name state
     in
     if selfClosing || isVoid name then
         ( rest, addText text (addNode (Element name attributes []) state2) )
@@ -400,41 +404,45 @@ rawText closing before pieces =
 
 {-| Tags that close an open tag of the same kind they'd otherwise be inside.
 -}
-closeImplied : String -> Scan -> Scan
-closeImplied name state =
-    let
-        closes : List String
-        closes =
-            case name of
-                "p" ->
-                    [ "p" ]
+closeImplied : Int -> String -> Scan -> Scan
+closeImplied stepsLeft name state =
+    if stepsLeft <= 0 then
+        state
 
-                "li" ->
-                    [ "li" ]
+    else
+        let
+            closes : List String
+            closes =
+                case name of
+                    "p" ->
+                        [ "p" ]
 
-                "tr" ->
-                    [ "tr", "td", "th" ]
+                    "li" ->
+                        [ "li" ]
 
-                "td" ->
-                    [ "td", "th" ]
+                    "tr" ->
+                        [ "tr", "td", "th" ]
 
-                "th" ->
-                    [ "td", "th" ]
+                    "td" ->
+                        [ "td", "th" ]
 
-                _ ->
-                    []
-    in
-    case state.stack of
-        open :: _ ->
-            if List.member open.name closes then
-                -- A <tr> closes an open <td> and then the <tr> it was in.
-                closeImplied name (closeTag open.name state)
+                    "th" ->
+                        [ "td", "th" ]
 
-            else
+                    _ ->
+                        []
+        in
+        case state.stack of
+            open :: _ ->
+                if List.member open.name closes then
+                    -- A <tr> closes an open <td> and then the <tr> it was in.
+                    closeImplied (stepsLeft - 1) name (closeTag open.name state)
+
+                else
+                    state
+
+            [] ->
                 state
-
-        [] ->
-            state
 
 
 {-| Closes the innermost open tag with this name, and the ones inside it.
@@ -442,39 +450,52 @@ closeImplied name state =
 closeTag : String -> Scan -> Scan
 closeTag name state =
     if List.any (\open -> open.name == name) state.stack then
-        closeTagHelper name state
+        closeTagHelper (List.length state.stack) name state
 
     else
         state
 
 
-closeTagHelper : String -> Scan -> Scan
-closeTagHelper name state =
-    case state.stack of
-        open :: rest ->
-            let
-                state2 : Scan
-                state2 =
-                    addNode (Element open.name open.attributes (List.reverse open.children)) { state | stack = rest }
-            in
-            if open.name == name then
-                state2
+closeTagHelper : Int -> String -> Scan -> Scan
+closeTagHelper stepsLeft name state =
+    if stepsLeft <= 0 then
+        state
 
-            else
-                closeTagHelper name state2
+    else
+        case state.stack of
+            open :: rest ->
+                let
+                    state2 : Scan
+                    state2 =
+                        addNode (Element open.name open.attributes (List.reverse open.children)) { state | stack = rest }
+                in
+                if open.name == name then
+                    state2
 
-        [] ->
-            state
+                else
+                    closeTagHelper (stepsLeft - 1) name state2
+
+            [] ->
+                state
 
 
-closeAll : Scan -> List Node
-closeAll state =
-    case state.stack of
-        open :: rest ->
-            closeAll (addNode (Element open.name open.attributes (List.reverse open.children)) { state | stack = rest })
+closeEverything : Scan -> List Node
+closeEverything state =
+    closeAll (List.length state.stack + 1) state
 
-        [] ->
-            List.reverse state.top
+
+closeAll : Int -> Scan -> List Node
+closeAll stepsLeft state =
+    if stepsLeft <= 0 then
+        List.reverse state.top
+
+    else
+        case state.stack of
+            open :: rest ->
+                closeAll (stepsLeft - 1) (addNode (Element open.name open.attributes (List.reverse open.children)) { state | stack = rest })
+
+            [] ->
+                List.reverse state.top
 
 
 addNode : Node -> Scan -> Scan
@@ -561,20 +582,32 @@ isVoid name =
 readTag : String -> ( String, Attributes )
 readTag tag =
     let
+        ( first, _ ) =
+            splitName tag
+
         ( name, rest ) =
-            case String.indexes " " tag of
-                index :: _ ->
-                    ( String.left index tag, String.dropLeft (index + 1) tag )
+            -- Rare: a tag name ended by a newline or a tab.
+            splitName
+                (if hasOtherSpace first then
+                    normaliseSpaces tag
 
-                [] ->
-                    ( tag, "" )
+                 else
+                    tag
+                )
     in
-    if hasOtherSpace name then
-        -- Rare: a tag name ended by a newline or a tab.
-        readTag (normaliseSpaces tag)
+    ( String.toLower name, Attributes rest )
 
-    else
-        ( String.toLower name, Attributes rest )
+
+{-| What is before the first space and after it.
+-}
+splitName : String -> ( String, String )
+splitName tag =
+    case String.indexes " " tag of
+        index :: _ ->
+            ( String.left index tag, String.dropLeft (index + 1) tag )
+
+        [] ->
+            ( tag, "" )
 
 
 hasOtherSpace : String -> Bool
@@ -595,44 +628,48 @@ normaliseSpaces text =
 
 {-| `name="value" name='value' name=value name`, one after another.
 -}
-readAttributes : String -> List ( String, String ) -> List ( String, String )
-readAttributes text acc =
-    let
-        trimmed : String
-        trimmed =
-            String.trimLeft text
-    in
-    if String.isEmpty trimmed then
+readAttributes : Int -> String -> List ( String, String ) -> List ( String, String )
+readAttributes stepsLeft text acc =
+    if stepsLeft <= 0 then
         List.reverse acc
 
     else
-        case ( firstIndex "=" trimmed, firstIndex " " trimmed ) of
-            ( Just equals, space ) ->
-                if Maybe.withDefault equals space < equals && not (String.startsWith "=" (String.trimLeft (String.dropLeft (Maybe.withDefault equals space) trimmed))) then
-                    -- `name other=...`: an attribute with no value first.
-                    noValue (Maybe.withDefault equals space) trimmed acc
+        let
+            trimmed : String
+            trimmed =
+                String.trimLeft text
+        in
+        if String.isEmpty trimmed then
+            List.reverse acc
 
-                else
-                    let
-                        name : String
-                        name =
-                            String.left equals trimmed |> String.trim |> String.toLower
+        else
+            case ( firstIndex "=" trimmed, firstIndex " " trimmed ) of
+                ( Just equals, space ) ->
+                    if Maybe.withDefault equals space < equals && not (String.startsWith "=" (String.trimLeft (String.dropLeft (Maybe.withDefault equals space) trimmed))) then
+                        -- `name other=...`: an attribute with no value first.
+                        noValue (stepsLeft - 1) (Maybe.withDefault equals space) trimmed acc
 
-                        ( value, rest ) =
-                            readValue (String.dropLeft (equals + 1) trimmed |> String.trimLeft)
-                    in
-                    readAttributes rest (( name, decodeCharRefs value ) :: acc)
+                    else
+                        let
+                            name : String
+                            name =
+                                String.left equals trimmed |> String.trim |> String.toLower
 
-            ( Nothing, Just space ) ->
-                noValue space trimmed acc
+                            ( value, rest ) =
+                                readValue (String.dropLeft (equals + 1) trimmed |> String.trimLeft)
+                        in
+                        readAttributes (stepsLeft - 1) rest (( name, decodeCharRefs value ) :: acc)
 
-            ( Nothing, Nothing ) ->
-                List.reverse (( String.toLower trimmed, "" ) :: acc)
+                ( Nothing, Just space ) ->
+                    noValue (stepsLeft - 1) space trimmed acc
+
+                ( Nothing, Nothing ) ->
+                    List.reverse (( String.toLower trimmed, "" ) :: acc)
 
 
-noValue : Int -> String -> List ( String, String ) -> List ( String, String )
-noValue end text acc =
-    readAttributes (String.dropLeft end text) (( String.left end text |> String.toLower, "" ) :: acc)
+noValue : Int -> Int -> String -> List ( String, String ) -> List ( String, String )
+noValue stepsLeft end text acc =
+    readAttributes stepsLeft (String.dropLeft end text) (( String.left end text |> String.toLower, "" ) :: acc)
 
 
 readValue : String -> ( String, String )

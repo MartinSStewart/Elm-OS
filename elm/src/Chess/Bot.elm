@@ -122,13 +122,13 @@ search : Bool -> Int -> Int -> Int -> Chess.Rules.Position -> Int
 search followCaptures depth alpha beta position =
     if depth <= 0 then
         if followCaptures then
-            settle alpha beta position
+            settle maxCaptures alpha beta position
 
         else
             evaluate position
 
     else
-        case tryMoves followCaptures depth alpha beta position (ordered position (Chess.Rules.candidates position)) Nothing of
+        case tryMoves followCaptures (depth - 1) alpha beta position (ordered position (Chess.Rules.candidates position)) Nothing of
             Just score ->
                 score
 
@@ -141,7 +141,7 @@ search followCaptures depth alpha beta position =
                     0
 
 
-{-| The best score of these moves, or Nothing if none is legal.
+{-| The best score of these moves, looking `depth` moves ahead after them, or Nothing if none is legal.
 -}
 tryMoves : Bool -> Int -> Int -> Int -> Chess.Rules.Position -> List Chess.Rules.Move -> Maybe Int -> Maybe Int
 tryMoves followCaptures depth alpha beta position moves best =
@@ -157,7 +157,7 @@ tryMoves followCaptures depth alpha beta position moves best =
                 Just next ->
                     let
                         score =
-                            -(search followCaptures (depth - 1) -beta -alpha next)
+                            -(search followCaptures depth -beta -alpha next)
 
                         better =
                             max score (Maybe.withDefault score best)
@@ -169,27 +169,35 @@ tryMoves followCaptures depth alpha beta position moves best =
                         tryMoves followCaptures depth (max alpha better) beta position rest (Just better)
 
 
+{-| There are 32 pieces.
+-}
+maxCaptures : Int
+maxCaptures =
+    32
+
+
 {-| How good the position is once the captures are over: the side to move takes, or stops.
 -}
-settle : Int -> Int -> Chess.Rules.Position -> Int
-settle alpha beta position =
+settle : Int -> Int -> Int -> Chess.Rules.Position -> Int
+settle capturesLeft alpha beta position =
     let
         still =
             evaluate position
     in
-    if still >= beta then
+    if still >= beta || capturesLeft <= 0 then
         still
 
     else
-        settleMoves (max alpha still)
+        settleMoves (capturesLeft - 1)
+            (max alpha still)
             beta
             position
             (ordered position (List.filter (\move -> gain position move > 0) (Chess.Rules.candidates position)))
             still
 
 
-settleMoves : Int -> Int -> Chess.Rules.Position -> List Chess.Rules.Move -> Int -> Int
-settleMoves alpha beta position moves best =
+settleMoves : Int -> Int -> Int -> Chess.Rules.Position -> List Chess.Rules.Move -> Int -> Int
+settleMoves capturesLeft alpha beta position moves best =
     case moves of
         [] ->
             best
@@ -197,18 +205,18 @@ settleMoves alpha beta position moves best =
         move :: rest ->
             case Chess.Rules.play move position of
                 Nothing ->
-                    settleMoves alpha beta position rest best
+                    settleMoves capturesLeft alpha beta position rest best
 
                 Just next ->
                     let
                         better =
-                            max best -(settle -beta -alpha next)
+                            max best -(settle capturesLeft -beta -alpha next)
                     in
                     if better >= beta then
                         better
 
                     else
-                        settleMoves (max alpha better) beta position rest better
+                        settleMoves capturesLeft (max alpha better) beta position rest better
 
 
 {-| The likely best moves first, which is what lets the search skip most of the others:

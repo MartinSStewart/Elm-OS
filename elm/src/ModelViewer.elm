@@ -369,6 +369,8 @@ children width model depth path node =
             []
 
 
+{-| SkipHaltCheck: it only goes into the values that are open, which are only so many.
+-}
 rows : Int -> Model -> Int -> List Int -> String -> ModelTree.Node root -> List (Ui.Element UiId)
 rows width model depth path label node =
     let

@@ -1095,21 +1095,21 @@ offsets position square steps =
 -}
 slide : Int -> Position -> ( Int, Int ) -> List Int
 slide from position direction =
-    slideOn from from position direction
+    slideOn 8 from from position direction
 
 
 {-| `slide` from `square` on, for a piece that started at `origin`: on a board that wraps, it
-stops before it is back there.
+stops before it is back there. It goes at most `stepsLeft` squares.
 -}
-slideOn : Int -> Int -> Position -> ( Int, Int ) -> List Int
-slideOn origin square position direction =
+slideOn : Int -> Int -> Int -> Position -> ( Int, Int ) -> List Int
+slideOn stepsLeft origin square position direction =
     case offset position square direction of
         Just next ->
-            if next == origin then
+            if next == origin || stepsLeft <= 0 then
                 []
 
             else if pieceAt next position == Nothing then
-                next :: slideOn origin next position direction
+                next :: slideOn (stepsLeft - 1) origin next position direction
 
             else
                 [ next ]

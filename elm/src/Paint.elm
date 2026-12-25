@@ -61,12 +61,14 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
 import Drawing
+import FlatArray
 import Hex
 import Image exposing (Image)
 import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
+import OneOrGreater
 import Paint.ColorSpace
 import Paint.Types
 import Set exposing (Set)
@@ -848,6 +850,14 @@ fill points model =
             model
 
 
+{-| How many steps a fill can take, with a brush of this radius: some for each pixel it reaches, as it
+can come back to one by a shorter way.
+-}
+maxVisits : Int -> Int
+maxVisits r =
+    100 + 50 * (2 * r + 1) * (2 * r + 1)
+
+
 fillAround : Model -> Int -> Int -> Int -> ( Int, Int ) -> Work -> Work
 fillAround model r color target ( cx, cy ) previous =
     let
@@ -894,25 +904,29 @@ fillAround model r color target ( cx, cy ) previous =
         -- Walks out from the mouse, a pixel at a time (the 8 pixels around it), to every
         -- walkable pixel that is within the limit, by the shortest walk. A pixel's distance
         -- can fall when a shorter way to it is found, and then it is walked on from again.
-        spread : Queue -> Work -> Work
-        spread queue w =
-            case queue of
-                Queue [] [] ->
-                    w
+        spread : Int -> Queue -> Work -> Work
+        spread stepsLeft queue w =
+            if stepsLeft <= 0 then
+                w
 
-                Queue [] back ->
-                    spread (Queue (List.reverse back) []) w
+            else
+                case queue of
+                    Queue [] [] ->
+                        w
 
-                Queue (( x, y, distance ) :: front) back ->
-                    if distance > (Dict.get (y * canvasWidth_ + x) w.distances |> Maybe.withDefault distance) then
-                        spread (Queue front back) w
+                    Queue [] back ->
+                        spread (stepsLeft - 1) (Queue (List.reverse back) []) w
 
-                    else
-                        let
-                            ( queue2, w2 ) =
-                                List.foldl (step x y distance) ( Queue front back, w ) neighbours
-                        in
-                        spread queue2 w2
+                    Queue (( x, y, distance ) :: front) back ->
+                        if distance > (Dict.get (y * canvasWidth_ + x) w.distances |> Maybe.withDefault distance) then
+                            spread (stepsLeft - 1) (Queue front back) w
+
+                        else
+                            let
+                                ( queue2, w2 ) =
+                                    List.foldl (step x y distance) ( Queue front back, w ) neighbours
+                            in
+                            spread (stepsLeft - 1) queue2 w2
 
         step x y distance ( dx, dy, cost ) ( queue, w ) =
             let
@@ -954,7 +968,7 @@ fillAround model r color target ( cx, cy ) previous =
                 )
     in
     if isWalkable start ( cx, cy ) then
-        spread
+        spread (maxVisits r)
             (Queue [ ( cx, cy, 0 ) ] [])
             (setDistance 0 (cy * canvasWidth_ + cx) (setPixel across canvasWidth_ color ( cx, cy ) start))
 
@@ -1050,7 +1064,7 @@ nextName saved =
             Set.fromList (List.map .name saved)
 
         find n =
-            if Set.member ("Picture " ++ String.fromInt n) taken then
+            if n <= Set.size taken && Set.member ("Picture " ++ String.fromInt n) taken then
                 find (n + 1)
 
             else
@@ -1115,10 +1129,9 @@ canvasPixels model =
                 )
                 model.canvas.chunks
     in
-    { width = width
-    , height = chunksDown model.canvas * chunkSize
-    , pixels =
-        Array.initialize (width * chunksDown model.canvas * chunkSize)
+    Image.fromArray width
+        (chunksDown model.canvas * chunkSize)
+        (Array.initialize (width * chunksDown model.canvas * chunkSize)
             (\i ->
                 let
                     x =
@@ -1131,7 +1144,7 @@ canvasPixels model =
                     |> Maybe.andThen (Array.get (inChunk x y))
                     |> Maybe.withDefault 0
             )
-    }
+        )
 
 
 {-| Makes a saved picture, or one of elm/assets, the canvas, which can be undone.
@@ -1146,7 +1159,7 @@ openSaved windowSize name model =
             in
             -- A canvas the picture's own size, so that saving it again doesn't
             -- change its size.
-            openPicture windowSize (chunksFor pixels.width pixels.height) pixels.width pixels.height pixels.pixels model
+            openPicture windowSize (chunksFor pixels.width pixels.height) pixels.width pixels.height (Image.toArray pixels) model
 
         Nothing ->
             model
@@ -1890,13 +1903,6 @@ sidebar usages model =
     let
         row3 =
             List.range 0 2 |> List.map (colorSlider model)
-
-        chunksOf n list =
-            if List.isEmpty list then
-                []
-
-            else
-                List.take n list :: chunksOf n (List.drop n list)
     in
     Ui.left (Units.ui sidebarWidth)
         (Ui.column gap
@@ -1910,7 +1916,7 @@ sidebar usages model =
              ]
                 ++ row3
                 ++ List.map (Ui.row 4)
-                    (chunksOf 8 (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
+                    (OneOrGreater.chunksOf (OneOrGreater.atLeastOne 8) (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
                 ++ [ Ui.row
                         4
                         (List.map (toolButton model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ]
@@ -2182,8 +2188,11 @@ thumbnail box file =
     case WebP.decode (LargeData.get file) of
         Just picture ->
             let
-                { width, height, pixels } =
+                pixels =
                     WebP.toPixels picture
+
+                { width, height } =
+                    pixels
 
                 ( maxWidth, maxHeight ) =
                     Coord.toTuple box
@@ -2205,12 +2214,9 @@ thumbnail box file =
                     Image.fromPixels
                         { width = small.width
                         , height = small.height
-                        , pixels =
-                            Array.initialize (small.width * small.height)
-                                (\i ->
-                                    Array.get (i // small.width * step * width + modBy small.width i * step) pixels
-                                        |> Maybe.withDefault 0
-                                )
+                        , rows =
+                            FlatArray.initialize small.height
+                                (\y -> FlatArray.initialize small.width (\x -> Image.pixelAt pixels (x * step) (y * step)))
                         }
             in
             Ui.center { size = box }

@@ -109,7 +109,7 @@ type Progress acc
 -}
 pageSize : Int
 pageSize =
-    64
+    128
 
 
 blocks : Context acc -> State acc -> Maybe acc
@@ -128,12 +128,12 @@ blocks context state =
                         stored context { state | pos = state.pos + 3 }
 
                     1 ->
-                        codes context fixedLengths fixedDistances (state.pos + 3) state.cur state.curLen state.out 0 0
+                        codes context fixedLengths fixedDistances (state.pos + 3) state.cur state.curLen state.out
 
                     2 ->
                         case dynamicTables context.words (state.pos + 3) of
                             Just ( pos, lengths, distances ) ->
-                                codes context lengths distances pos state.cur state.curLen state.out 0 0
+                                codes context lengths distances pos state.cur state.curLen state.out
 
                             Nothing ->
                                 Broken
@@ -153,7 +153,7 @@ blocks context state =
                             Nothing
 
                 else
-                    blocks context next
+                    blocks context { next | pos = max (state.pos + 1) next.pos }
 
             Finished acc ->
                 Just acc
@@ -184,7 +184,7 @@ flush context cur curLen out =
 
 rowsOut : Context acc -> Out acc -> Out acc
 rowsOut context out =
-    if out.rowLength > 0 && out.rowStart + out.rowLength <= out.size then
+    if out.rowLength > 0 && out.rowStart < out.size && out.rowStart + out.rowLength <= out.size then
         let
             acc =
                 context.rows.row (ringSlice context.slots out.ring out.rowStart (out.rowStart + out.rowLength)) out.acc
@@ -214,7 +214,7 @@ ringSliceHelp slots ring start page end done =
         first =
             page * pageSize
     in
-    if first + pageSize <= start then
+    if page < 0 || first + pageSize <= start then
         done
 
     else
@@ -236,30 +236,106 @@ ringSliceHelp slots ring start page end done =
                 done
 
 
-{-| The output byte at this index, from the ring (so one of the last pages).
+{-| A back reference: `left` more bytes from `distance` back. (Its Going's `pos` means nothing.)
 -}
-ringByte : Int -> Array (FlatArray Int) -> Int -> Int
-ringByte slots ring index =
-    case Array.get (modBy slots (index // pageSize)) ring of
-        Just reversed ->
-            FlatArray.get (FlatArray.length reversed - 1 - modBy pageSize index) reversed |> Maybe.withDefault 0
+copy : Context acc -> Int -> Int -> List Int -> Int -> Out acc -> Progress acc
+copy context distance left cur curLen out =
+    if left <= 0 then
+        Going { pos = 0, cur = cur, curLen = curLen, out = out }
 
-        Nothing ->
-            0
+    else if distance <= curLen then
+        let
+            source =
+                oldestFirst distance cur []
+        in
+        copyList context source source left cur curLen out
+
+    else
+        let
+            from =
+                out.size + curLen - distance
+
+            offset =
+                modBy pageSize from
+
+            -- Up to the end of the page they are in, of the pages, or of the one being filled.
+            count =
+                max 1 (min (min left (pageSize - curLen)) (min (pageSize - offset) (distance - curLen)))
+
+            copied =
+                case Array.get (modBy context.slots (from // pageSize)) out.ring of
+                    Just reversed ->
+                        copyPage reversed (FlatArray.length reversed - 1 - offset) count cur
+
+                    Nothing ->
+                        List.repeat count 0 ++ cur
+        in
+        if curLen + count == pageSize then
+            case flush context copied pageSize out of
+                Going flushed ->
+                    copy context distance (left - count) [] 0 flushed.out
+
+                done ->
+                    done
+
+        else
+            copy context distance (left - count) copied (curLen + count) out
 
 
-listAt : Int -> List Int -> Int
-listAt i list =
-    case list of
-        x :: rest ->
-            if i <= 0 then
-                x
+{-| `count` bytes of a page (which has the last first), from index `i` down, put in front of `cur`.
+-}
+copyPage : FlatArray Int -> Int -> Int -> List Int -> List Int
+copyPage reversed i count cur =
+    if count <= 0 then
+        cur
 
-            else
-                listAt (i - 1) rest
+    else
+        copyPage reversed (i - 1) (count - 1) (word i reversed :: cur)
 
-        [] ->
-            0
+
+{-| `left` bytes from a list, over and over.
+-}
+copyList : Context acc -> List Int -> List Int -> Int -> List Int -> Int -> Out acc -> Progress acc
+copyList context all source left cur curLen out =
+    if left <= 0 then
+        Going { pos = 0, cur = cur, curLen = curLen, out = out }
+
+    else
+        case source of
+            byte :: rest ->
+                if curLen == pageSize - 1 then
+                    case flush context (byte :: cur) pageSize out of
+                        Going flushed ->
+                            copyList context all rest (left - 1) [] 0 flushed.out
+
+                        done ->
+                            done
+
+                else
+                    copyList context all rest (left - 1) (byte :: cur) (curLen + 1) out
+
+            [] ->
+                if List.isEmpty all then
+                    Broken
+
+                else
+                    copyList context all all left cur curLen out
+
+
+{-| The first `count` of a list, turned around.
+-}
+oldestFirst : Int -> List Int -> List Int -> List Int
+oldestFirst count list done =
+    if count <= 0 then
+        done
+
+    else
+        case list of
+            x :: rest ->
+                oldestFirst (count - 1) rest (x :: done)
+
+            [] ->
+                done
 
 
 
@@ -525,7 +601,7 @@ readLengths words table pos n reversed =
                 previous :: _ ->
                     let
                         repeat =
-                            3 + peek words pos2 2
+                            3 + max 0 (peek words pos2 2)
                     in
                     readLengths words table (pos2 + 2) (n - repeat) (List.repeat repeat previous ++ reversed)
 
@@ -535,14 +611,14 @@ readLengths words table pos n reversed =
         else if symbol == 17 then
             let
                 repeat =
-                    3 + peek words pos2 3
+                    3 + max 0 (peek words pos2 3)
             in
             readLengths words table (pos2 + 3) (n - repeat) (List.repeat repeat 0 ++ reversed)
 
         else
             let
                 repeat =
-                    11 + peek words pos2 7
+                    11 + max 0 (peek words pos2 7)
             in
             readLengths words table (pos2 + 7) (n - repeat) (List.repeat repeat 0 ++ reversed)
 
@@ -571,33 +647,11 @@ distanceExtras =
     FlatArray.fromList [ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 ]
 
 
-{-| A block's codes, up to its end code. While `left` is above 0 it is copying a back
-reference: `left` more bytes from `distance` back. (One function rather than two that
-call each other, so that it is a loop in JavaScript too.)
+{-| A block's codes, up to its end code.
 -}
-codes : Context acc -> Huffman -> Huffman -> Int -> List Int -> Int -> Out acc -> Int -> Int -> Progress acc
-codes context lengths distances pos cur curLen out distance left =
-    if left > 0 then
-        let
-            byte =
-                if distance <= curLen then
-                    listAt (distance - 1) cur
-
-                else
-                    ringByte context.slots out.ring (out.size + curLen - distance)
-        in
-        if curLen == pageSize - 1 then
-            case flush context (byte :: cur) pageSize out of
-                Going flushed ->
-                    codes context lengths distances pos [] 0 flushed.out distance (left - 1)
-
-                done ->
-                    done
-
-        else
-            codes context lengths distances pos (byte :: cur) (curLen + 1) out distance (left - 1)
-
-    else if pos > context.bits then
+codes : Context acc -> Huffman -> Huffman -> Int -> List Int -> Int -> Out acc -> Progress acc
+codes context lengths distances pos cur curLen out =
+    if pos > context.bits then
         Broken
 
     else
@@ -608,8 +662,12 @@ codes context lengths distances pos cur curLen out distance left =
             symbol =
                 Bitwise.and found 1023
 
+            -- However broken the file, each code is at least a bit.
+            nextPos =
+                pos + 1
+
             pos2 =
-                pos + Bitwise.shiftRightBy 10 found
+                pos + max 1 (Bitwise.shiftRightBy 10 found)
         in
         if found < 0 then
             Broken
@@ -618,13 +676,13 @@ codes context lengths distances pos cur curLen out distance left =
             if curLen == pageSize - 1 then
                 case flush context (symbol :: cur) pageSize out of
                     Going flushed ->
-                        codes context lengths distances pos2 [] 0 flushed.out 0 0
+                        codes context lengths distances pos2 [] 0 flushed.out
 
                     done ->
                         done
 
             else
-                codes context lengths distances pos2 (symbol :: cur) (curLen + 1) out 0 0
+                codes context lengths distances pos2 (symbol :: cur) (curLen + 1) out
 
         else if symbol == 256 then
             Going { pos = pos2, cur = cur, curLen = curLen, out = out }
@@ -656,4 +714,9 @@ codes context lengths distances pos cur curLen out distance left =
                 Broken
 
             else
-                codes context lengths distances (pos3 + distanceExtra) cur curLen out back length
+                case copy context back length cur curLen out of
+                    Going copied ->
+                        codes context lengths distances (max nextPos (pos3 + distanceExtra)) copied.cur copied.curLen copied.out
+
+                    done ->
+                        done

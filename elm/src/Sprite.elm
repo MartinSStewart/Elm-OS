@@ -2268,7 +2268,7 @@ ellipsis fontSize font maxWidth string =
                             String.toList emoji
                 )
             |> String.fromList
-            |> ellipsisHelper fontSize font (Quantity.unwrap maxWidth)
+            |> ellipsisHelper (String.length string + 1) fontSize font (Quantity.unwrap maxWidth)
 
 
 {-| How many characters, from the first, start no further right than `limit`.
@@ -2302,17 +2302,21 @@ ellipsisDots font =
             "…"
 
 
-ellipsisHelper : FontSize -> Font -> Int -> String -> String
-ellipsisHelper fontSize font maxWidth string =
-    let
-        candidate =
-            String.trimRight string ++ ellipsisDots font
-    in
-    if String.isEmpty string || textWidthRaw fontSize font candidate <= maxWidth then
-        candidate
+ellipsisHelper : Int -> FontSize -> Font -> Int -> String -> String
+ellipsisHelper stepsLeft fontSize font maxWidth string =
+    if stepsLeft <= 0 then
+        ellipsisDots font
 
     else
-        ellipsisHelper fontSize font maxWidth (String.left (Emoji.stepBack string (String.length string)) string)
+        let
+            candidate =
+                String.trimRight string ++ ellipsisDots font
+        in
+        if String.isEmpty string || textWidthRaw fontSize font candidate <= maxWidth then
+            candidate
+
+        else
+            ellipsisHelper (stepsLeft - 1) fontSize font maxWidth (String.left (Emoji.stepBack string (String.length string)) string)
 
 
 {-| Breaks text into lines at most `maxWidth` wide, between words. A word wider than
@@ -2544,8 +2548,8 @@ wrapMonoLine fontSize limit64 line =
 
         -- The rest of `segment` from `offset` on, onto the line, and as many more
         -- lines as it takes. `cut` is the last place to cut its text at or before another.
-        place : (Int -> Int) -> Segment -> Int -> Int -> MonoWrap -> MonoWrap
-        place cut segment length offset state =
+        place : Int -> (Int -> Int) -> Segment -> Int -> Int -> MonoWrap -> MonoWrap
+        place stepsLeft cut segment length offset state =
             let
                 room : Int
                 room =
@@ -2565,7 +2569,7 @@ wrapMonoLine fontSize limit64 line =
                         -- An emoji longer than a line, which has to be cut.
                         offset + room
             in
-            if length - offset <= room then
+            if stepsLeft <= 0 || length - offset <= room then
                 { state
                     | current =
                         if offset == 0 then
@@ -2581,6 +2585,7 @@ wrapMonoLine fontSize limit64 line =
 
             else
                 place
+                    (stepsLeft - 1)
                     cut
                     segment
                     length
@@ -2601,6 +2606,7 @@ wrapMonoLine fontSize limit64 line =
             List.foldl
                 (\segment state ->
                     place
+                        (2 * String.length segment.text + 1)
                         (if Emoji.mayHaveEmoji segment.text then
                             Emoji.snap segment.text
 
