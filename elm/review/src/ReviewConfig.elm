@@ -139,13 +139,13 @@ rules =
     -- for src/Generated/ModelTree.elm, which uses those of the types the Model has now.
     -- Drawing is what draws the pictures saved in Paint and the Vector editor, for code to use (or not). Nonempty and NonemptyArray
     -- are kept whole, like a package, whichever of their functions are used. Rules is only used
-    -- by tools/rules, which isn't checked here.
+    -- by tools/rules, which isn't checked here, and StdioLink by build/wire/src/ElmOsJit.elm (`make dev-jit`).
     , NoUnused.Exports.rule
         |> Review.Rule.ignoreErrorsForDirectories [ "src/Rules/" ]
-        |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Pieces.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawing.elm", "src/Inspect.elm" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/StdioLink.elm", "src/Wire.elm", "src/Pieces.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawing.elm", "src/Inspect.elm" ]
     , NoUnused.Modules.rule
         |> Review.Rule.ignoreErrorsForDirectories [ "src/Rules/" ]
-        |> Review.Rule.ignoreErrorsForFiles [ "src/UiSource.elm", "src/Nonempty.elm", "src/NonemptyArray.elm" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/StdioLink.elm", "src/UiSource.elm", "src/Nonempty.elm", "src/NonemptyArray.elm" ]
     , NoUnused.Parameters.rule
         -- Unsafe.unreachable recurses on purpose, to crash with a stack overflow.
         |> Review.Rule.ignoreErrorsForFiles [ "src/Unsafe.elm" ]

@@ -7,6 +7,7 @@ module Persist exposing
     , Process
     , Sent
     , appModel
+    , atStart
     , crc32
     , fromHost
     , hash
@@ -14,6 +15,7 @@ module Persist exposing
     , namedShape
     , program
     , restore
+    , step
     , update
     )
 
@@ -198,10 +200,25 @@ host starts it again for those, and sends it only their messages.
 program : Config model msg -> Codecs model -> Program () (Process model msg) (Msg msg)
 program config codecs =
     Platform.worker
-        { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, cleaner = MicrophoneCleaner.init, framesSinceGc = 0 }, Cmd.none )
-        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames |> decodeBetweenSamples msg |> collectBeforeSound process msg
+        { init = \_ -> ( atStart, Cmd.none )
+        , update = step Effect.toCmd config codecs
         , subscriptions = \process -> subscriptions config process.persist
         }
+
+
+{-| What the program starts with, before the host has told it anything.
+-}
+atStart : Process model msg
+atStart =
+    { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, cleaner = MicrophoneCleaner.init, framesSinceGc = 0 }
+
+
+{-| The program's `update`, sending its effects to the host with `send`: on the port, or as
+StdioLink.elm does.
+-}
+step : (List Effect -> Cmd (Msg msg)) -> Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, Cmd (Msg msg) )
+step send config codecs msg process =
+    processUpdate config codecs msg process |> collectBetweenFrames send |> decodeBetweenSamples msg |> collectBeforeSound process msg
 
 
 {-| The effects as a Cmd, and every `framesPerGc` frames a minor garbage collection
@@ -216,13 +233,13 @@ is still alive, so one every 8 frames is little extra work, well before the nurs
 fills by itself. Eco.GC is eco's own package (eco/kernel), not a public API.
 
 -}
-collectBetweenFrames : ( Process model msg, List Effect ) -> ( Process model msg, Cmd (Msg msg) )
-collectBetweenFrames ( process, effects ) =
+collectBetweenFrames : (List Effect -> Cmd (Msg msg)) -> ( Process model msg, List Effect ) -> ( Process model msg, Cmd (Msg msg) )
+collectBetweenFrames send ( process, effects ) =
     if List.any isRender effects then
         if process.framesSinceGc + 1 >= framesPerGc then
             ( { process | framesSinceGc = 0 }
             , Cmd.batch
-                [ Effect.toCmd effects
+                [ send effects
 
                 -- After a timer of 0, so on the event loop's next turn, once the frame
                 -- has gone out on the port.
@@ -233,10 +250,10 @@ collectBetweenFrames ( process, effects ) =
             )
 
         else
-            ( { process | framesSinceGc = process.framesSinceGc + 1 }, Effect.toCmd effects )
+            ( { process | framesSinceGc = process.framesSinceGc + 1 }, send effects )
 
     else
-        ( process, Effect.toCmd effects )
+        ( process, send effects )
 
 
 {-| In the audio process, once the samples the host asked for are sent, gets some of what will

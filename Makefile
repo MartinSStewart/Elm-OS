@@ -159,7 +159,7 @@ PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_L
 
 .PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
-        dev dev-native dev-check bench
+        dev dev-native dev-jit dev-check bench
 
 all: $(BUILD)/bzImage $(BUILD)/initramfs.cpio $(BUILD)/initramfs-qemu.cpio | check-fresh
 	@echo "Built $(BUILD)/bzImage and $(BUILD)/initramfs.cpio" $(SAY)
@@ -1042,6 +1042,8 @@ measure-frames: all $(BUILD)/data-empty.img | check-run-deps
 #                    bugs and speed don't show. So check with dev-native, or `make run`.
 #   make dev-native  the native build/elm that goes into Elm OS: the same bytes, but
 #                    eco takes a minute or more to compile it.
+#   make dev-jit     the native code, but made while the program runs, by eco's JIT (what
+#                    `eco run` uses). An experiment.
 #
 # DEV_SIZE sets the window's size (it can be resized too); 3840x2160 gives the 2x UI. A list such as 1920x1080,1920x1080
 # opens a window per display, side by side as Elm sees them. To start afresh, remove the
@@ -1072,6 +1074,23 @@ DEV_RUN = ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) \
 
 dev: $(BUILD)/elm.js $(BUILD)/elmos-dev
 	$(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm.js' $(BUILD)/elm.js
+
+# What `eco run` hands to eco-run, its JIT, in two steps, so that the program that is running
+# goes on while the next one compiles, and if that fails. Nobody can subscribe to the ports of a
+# program in the JIT, so this one starts in ElmOsJit, which is ElmOs with StdioLink.elm in place
+# of Persist.elm's ports.
+$(BUILD)/elm.mlir: $(BUILD)/wire/.done tools/rules/ship.js $(BUILD)/eco-setting | check-deps
+	$(SHIP_CHECKED_CODE)
+	sed -e 's/^module ElmOs /module ElmOsJit /' \
+	    -e 's/^main : .*/main : Program System.Environment (StdioLink.Model Main.Model Main.Msg) (StdioLink.Msg Main.Msg)/' \
+	    -e 's/^    Persist\.program /    StdioLink.program /' \
+	    -e 's/^import Persist$$/import Persist\nimport StdioLink\nimport System/' \
+	    $(BUILD)/wire/src/ElmOs.elm > $(BUILD)/ElmOsJit.elm
+	cmp -s $(BUILD)/ElmOsJit.elm $(BUILD)/wire/src/ElmOsJit.elm || cp $(BUILD)/ElmOsJit.elm $(BUILD)/wire/src/ElmOsJit.elm
+	cd $(BUILD)/wire && $(ECO) make src/ElmOsJit.elm --output=$(abspath $@)
+
+dev-jit: $(BUILD)/elm.mlir $(BUILD)/elmos-dev
+	ECO_RUN=$(RT)/../../bin/eco-run $(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm.mlir' $(BUILD)/elm.mlir
 
 dev-native: $(BUILD)/elm $(BUILD)/elmos-dev
 	$(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm' $(BUILD)/elm
@@ -1312,5 +1331,5 @@ MAKEFLAGS += -s --no-print-directory
 SAY = >>"$$ELMOS_SAY"
 SHELL := $(CURDIR)/tools/quiet-sh
 eco migration refresh docker run run-cpu run-usb test test-gpu test-usb test-displays test-persist \
-test-switch test-build test-errors test-update test-install run-install measure-frames usb-write dev dev-native bench: private SHELL := /bin/sh
+test-switch test-build test-errors test-update test-install run-install measure-frames usb-write dev dev-native dev-jit bench: private SHELL := /bin/sh
 endif

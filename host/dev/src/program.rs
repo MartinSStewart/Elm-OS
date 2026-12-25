@@ -1,7 +1,7 @@
 //! Starting the Elm program as /init does, reading what it sends, and watching the Elm
 //! code to rebuild it.
 
-use std::os::unix::io::AsRawFd;
+use std::os::unix::io::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
@@ -20,10 +20,14 @@ const LINK_JS: &str = include_str!("../../protocol/link.js");
 
 /// Starts a copy of the program (so the build can replace the file meanwhile) with
 /// our socket as its ELMOS_HOST_FD, as /init does (host/init/src/elm.rs). A `.js`
-/// program (eco's JavaScript build) runs in Node, with link.js.
+/// program (eco's JavaScript build) runs in Node, with link.js. A `.mlir` one (`make
+/// dev-jit`) runs in eco-run, eco's JIT, as `eco run` would run it. Nothing can be linked into
+/// it to use the socket, so it gets it as its stdin and stdout, for elm/src/StdioLink.elm.
 pub fn spawn(program: &Path, run_dir: &Path) -> std::io::Result<(Child, UnixStream)> {
-    let js = program.extension().is_some_and(|e| e == "js");
-    let copy = run_dir.join(format!("elm-dev-{}{}", std::process::id(), if js { ".js" } else { "" }));
+    let extension = program.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let (js, jit) = (extension == "js", extension == "mlir");
+    let dot = if js || jit { "." } else { "" };
+    let copy = run_dir.join(format!("elm-dev-{}{dot}{}", std::process::id(), if js || jit { extension } else { "" }));
     std::fs::copy(program, &copy)?;
     let (ours, theirs) = UnixStream::pair()?;
     let fd = theirs.as_raw_fd();
@@ -31,10 +35,23 @@ pub fn spawn(program: &Path, run_dir: &Path) -> std::io::Result<(Child, UnixStre
         let mut node = Command::new("node");
         node.arg("-e").arg(LINK_JS).arg(&copy);
         node
+    } else if jit {
+        // ECO_RUN is the variable `eco run` itself finds eco-run with.
+        let mut eco_run = Command::new(std::env::var_os("ECO_RUN").unwrap_or("eco-run".into()));
+        // What it compiles is kept beside the program, so only what changed is compiled again.
+        // What runs often is compiled again, optimized, while the program runs.
+        let cache = program.with_extension("jit-cache");
+        eco_run.arg(format!("--cache-dir={}", cache.display())).arg("--tier=on").arg(&copy);
+        eco_run
     } else {
         Command::new(&copy)
     };
-    command.env("ELMOS_HOST_FD", "3").stdin(Stdio::null());
+    if jit {
+        command.stdin(OwnedFd::from(theirs.try_clone()?)).stdout(OwnedFd::from(theirs.try_clone()?));
+    } else {
+        command.stdin(Stdio::null());
+    }
+    command.env("ELMOS_HOST_FD", "3");
     // Where eco's LargeData kernel keeps the Model's big values, as on Elm OS.
     if let Some(dir) = crate::large_data_dir() {
         command.env("ECO_LARGE_DATA_DIR", dir);
@@ -51,12 +68,14 @@ pub fn spawn(program: &Path, run_dir: &Path) -> std::io::Result<(Child, UnixStre
         });
     }
     let child = command.spawn();
-    // spawn returns once the program is running, so the copy can go; but Node reads
-    // the JavaScript after that, so that copy stays until the next start replaces it.
-    if !js {
+    // spawn returns once the program is running, so the copy can go; but Node and eco-run read
+    // theirs after that, so that copy stays until the next start replaces it.
+    if !js && !jit {
         let _ = std::fs::remove_file(&copy);
     }
-    Ok((child.map_err(|e| if js { std::io::Error::new(e.kind(), format!("node: {e}")) } else { e })?, ours))
+    let named = |name: &str, e: std::io::Error| std::io::Error::new(e.kind(), format!("{name}: {e}"));
+    let child = child.map_err(|e| if js { named("node", e) } else if jit { named("eco-run", e) } else { e })?;
+    Ok((child, ours))
 }
 
 /// Reads program number `id`'s messages until it closes the socket, calling `wake`
