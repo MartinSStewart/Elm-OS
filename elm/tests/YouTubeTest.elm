@@ -333,7 +333,7 @@ suite =
                                         , channel = "Someone"
                                         , channelId = Nothing
                                         , thumbnail = "https://i2.hdslb.com/a.jpg@320w_180h_1c.jpg"
-                                        , length = "26:46"
+                                        , length = "26:06"
                                         , views = "4K views"
                                         , age = YouTube.Api.At 1797971265
                                         }
@@ -427,7 +427,7 @@ vimeoFeed =
 bilibiliSearch : String
 bilibiliSearch =
     """{"code":0,"message":"OK","data":{"numPages":3,"result":[{"result_type":"tips","data":[]},{"result_type":"video","data":[
-{"bvid":"BV1","title":"A <em class=\\"keyword\\">Cat</em>","author":"Someone","pic":"//i2.hdslb.com/a.jpg","duration":"26:46","play":4043,"pubdate":1797971265}]}]}}"""
+{"bvid":"BV1","title":"A <em class=\\"keyword\\">Cat</em>","author":"Someone","pic":"//i2.hdslb.com/a.jpg","duration":"26:6","play":4043,"pubdate":1797971265}]}]}}"""
 
 
 

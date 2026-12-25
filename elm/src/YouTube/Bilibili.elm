@@ -393,9 +393,21 @@ decodeFound =
         (Json.Decode.field "title" Json.Decode.string)
         (Json.Decode.field "author" Json.Decode.string)
         (Json.Decode.field "pic" Json.Decode.string)
-        (Json.Decode.field "duration" Json.Decode.string)
+        (Json.Decode.field "duration" Json.Decode.string |> Json.Decode.map paddedSeconds)
         (Json.Decode.field "play" Json.Decode.int)
         (Json.Decode.field "pubdate" Json.Decode.int)
+
+
+{-| A found length such as "5:0" as "5:00".
+-}
+paddedSeconds : String -> String
+paddedSeconds length =
+    case String.split ":" length of
+        [ minutes, seconds ] ->
+            minutes ++ ":" ++ String.padLeft 2 '0' seconds
+
+        _ ->
+            length
 
 
 {-| A found title marks the words searched for with tags.
