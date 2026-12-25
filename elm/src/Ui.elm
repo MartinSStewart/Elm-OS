@@ -2151,9 +2151,9 @@ elWithId id data child =
 
 
 {-| `child`, with `shown` in front of it at this place (from its top left corner) while the mouse
-is over it, such as a button on a picture. `shown` is cut off at the child's edges. The id is the
-child's: with the mouse over the child but not over a button, `hover` finds it, and a click on it
-does nothing.
+is over it, such as a button on a picture. `shown` can only be pressed where it is inside the
+child. The id is the child's: with the mouse over the child but not over a button, `hover` finds
+it, and a click on it does nothing.
 -}
 showOnHover : id -> ( Coord Units.UiPixels, Element id ) -> Element id -> Element id
 showOnHover id ( position, shown ) child =
@@ -4100,8 +4100,12 @@ findElement id element =
         InFront _ children ->
             findFirst (\( _, child ) -> findElement id child) children
 
-        Text _ ->
-            Nothing
+        Text data ->
+            if data.linkId == Just id then
+                Just element
+
+            else
+                Nothing
 
         Quads _ ->
             Nothing
@@ -4462,7 +4466,9 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                         isShown =
                             case maybeHover of
                                 Just hoverId ->
-                                    hoverId == data.id || findElement hoverId data.shown /= Nothing
+                                    (hoverId == data.id)
+                                        || (findElement hoverId child /= Nothing)
+                                        || (findElement hoverId data.shown /= Nothing)
 
                                 Nothing ->
                                     False

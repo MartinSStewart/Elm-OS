@@ -2140,26 +2140,26 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.MessagesViewport ->
             ModelTree.variant "MessagesViewport" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.MessageLink ->
-            ModelTree.variant "MessageLink" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.MessageLink _ ->
+            ModelTree.variant "MessageLink" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.MessageButton _ ->
-            ModelTree.variant "MessageButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.MessageHover _ ->
+            ModelTree.variant "MessageHover" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.ReplyButton ->
-            ModelTree.variant "ReplyButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.ReplyButton _ ->
+            ModelTree.variant "ReplyButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
         AtChat.Types.ThreadButton _ ->
             ModelTree.variant "ThreadButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.EditButton ->
-            ModelTree.variant "EditButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.EditButton _ ->
+            ModelTree.variant "EditButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.DeleteButton ->
-            ModelTree.variant "DeleteButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.DeleteButton _ ->
+            ModelTree.variant "DeleteButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.QuickReaction _ ->
-            ModelTree.variant "QuickReaction" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.QuickReaction _ _ ->
+            ModelTree.variant "QuickReaction" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
         AtChat.Types.ReactionButton _ _ ->
             ModelTree.variant "ReactionButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
@@ -2253,26 +2253,31 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.MessagesViewport ->
             ModelTree.noChild i
 
-        AtChat.Types.MessageLink ->
-            ModelTree.noChild i
+        AtChat.Types.MessageLink a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.MessageLink new))) a0
 
-        AtChat.Types.MessageButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.MessageButton new))) a0
+        AtChat.Types.MessageHover a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.MessageHover new))) a0
 
-        AtChat.Types.ReplyButton ->
-            ModelTree.noChild i
+        AtChat.Types.ReplyButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ReplyButton new))) a0
 
         AtChat.Types.ThreadButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadButton new))) a0
 
-        AtChat.Types.EditButton ->
-            ModelTree.noChild i
+        AtChat.Types.EditButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.EditButton new))) a0
 
-        AtChat.Types.DeleteButton ->
-            ModelTree.noChild i
+        AtChat.Types.DeleteButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.DeleteButton new))) a0
 
-        AtChat.Types.QuickReaction a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.QuickReaction new))) a0
+        AtChat.Types.QuickReaction a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.QuickReaction new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.QuickReaction a0 new))) a1
 
         AtChat.Types.ReactionButton a0 a1 ->
             case i of
@@ -2353,10 +2358,6 @@ names_AtChat_Types_UiId =
     , "CancelButton"
     , "SidebarViewport"
     , "MessagesViewport"
-    , "MessageLink"
-    , "ReplyButton"
-    , "EditButton"
-    , "DeleteButton"
     , "SearchInput"
     , "PrivateKeyInput"
     , "PrivateKeyButton"
@@ -2408,39 +2409,27 @@ choose_AtChat_Types_UiId put i =
             ModelTree.apply put AtChat.Types.MessagesViewport
 
         12 ->
-            ModelTree.apply put AtChat.Types.MessageLink
-
-        13 ->
-            ModelTree.apply put AtChat.Types.ReplyButton
-
-        14 ->
-            ModelTree.apply put AtChat.Types.EditButton
-
-        15 ->
-            ModelTree.apply put AtChat.Types.DeleteButton
-
-        16 ->
             ModelTree.apply put AtChat.Types.SearchInput
 
-        17 ->
+        13 ->
             ModelTree.apply put AtChat.Types.PrivateKeyInput
 
-        18 ->
+        14 ->
             ModelTree.apply put AtChat.Types.PrivateKeyButton
 
-        19 ->
+        15 ->
             ModelTree.apply put AtChat.Types.AcceptE2eeButton
 
-        20 ->
+        16 ->
             ModelTree.apply put AtChat.Types.DeclineE2eeButton
 
-        21 ->
+        17 ->
             ModelTree.apply put AtChat.Types.CancelE2eeButton
 
-        22 ->
+        18 ->
             ModelTree.apply put AtChat.Types.RequestE2eeButton
 
-        23 ->
+        19 ->
             ModelTree.apply put AtChat.Types.AttachButton
 
         _ ->

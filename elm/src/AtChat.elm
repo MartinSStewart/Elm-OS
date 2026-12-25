@@ -215,7 +215,6 @@ type alias LoggedInData =
 
     -- The message whose buttons (reply, react, edit...) show, by its number in the
     -- conversation that is open.
-    , selectedMessage : Maybe Int
     , composing : Composing
     , -- The files that go with the next message (a new one or a reply), by their number in
       -- it: the message's text has [!1] where the first one is.
@@ -272,6 +271,8 @@ type alias Actions =
     , scroll : Scroll
     , -- Puts this in the message box, and focuses it.
       setDraft : Maybe String
+    , -- Empties this box of the login form, and focuses it: a step's box starts empty.
+      emptyInput : Maybe AtChat.Types.UiId
     , openLink : Maybe String
     }
 
@@ -695,7 +696,14 @@ host effects =
 
 noActions : Actions
 noActions =
-    { effects = [], requests = [], scroll = NoScroll, setDraft = Nothing, openLink = Nothing }
+    { effects = [], requests = [], scroll = NoScroll, setDraft = Nothing, emptyInput = Nothing, openLink = Nothing }
+
+
+{-| `host`, and this box of the login form is emptied and focused.
+-}
+emptyInput : AtChat.Types.UiId -> List Effect -> OutMsg
+emptyInput id effects =
+    Do { noActions | effects = effects, emptyInput = Just id }
 
 
 {-| `host`, and the conversation moves as `scroll` says.
@@ -745,7 +753,6 @@ loggedIn loginData selected model =
                         { local = AtChat.Local.init local
                         , selected = Nothing
                         , thread = Nothing
-                        , selectedMessage = Nothing
                         , composing = NewMessage
                         , attachments = SeqDict.empty
                         , calls = SeqDict.map (\_ peers -> NonemptyDict.toSeqDict peers) loginData.voiceChatPeers
@@ -781,10 +788,10 @@ updateFromBackend toFrontend model =
                     ( { model | state = mapLoginError "That code isn't right." model.state }, NoOutMsg )
 
                 AtChat.Protocol.NeedsTwoFactorToken ->
-                    ( { model | state = LoginForm (EnterTwoFactorCode Nothing), code = "" }, NoOutMsg )
+                    ( { model | state = LoginForm (EnterTwoFactorCode Nothing), code = "" }, emptyInput AtChat.Types.CodeInput [] )
 
                 AtChat.Protocol.NeedsAccountSetup ->
-                    ( { model | state = LoginForm (EnterName Nothing) }, NoOutMsg )
+                    ( { model | state = LoginForm (EnterName Nothing), name = "" }, emptyInput AtChat.Types.NameInput [] )
 
                 AtChat.Protocol.RecoveryPasswordInvalid ->
                     ( { model | state = mapLoginError "That password isn't right." model.state }, NoOutMsg )
@@ -965,6 +972,7 @@ combine first second =
                         _ ->
                             b.scroll
                 , setDraft = Maybe.withDefault a.setDraft (Maybe.map Just b.setDraft)
+                , emptyInput = Maybe.withDefault a.emptyInput (Maybe.map Just b.emptyInput)
                 , openLink = Maybe.withDefault a.openLink (Maybe.map Just b.openLink)
                 }
 
@@ -1361,7 +1369,6 @@ select guildOrDmId thread model =
                         { data
                             | selected = Just guildOrDmId
                             , thread = thread
-                            , selectedMessage = Nothing
                             , composing = NewMessage
                             , attachments =
                                 if moved then
@@ -1946,7 +1953,7 @@ startEditing utcOffsetMinutes id model =
             in
             case text of
                 Just text2 ->
-                    ( { model | state = LoggedIn { data | composing = Editing id, selectedMessage = Nothing }, draft = text2 }
+                    ( { model | state = LoggedIn { data | composing = Editing id }, draft = text2 }
                     , Do { noActions | setDraft = Just text2 }
                     )
 
@@ -2051,7 +2058,7 @@ submit model =
             case AtChat.EmailAddress.fromString (String.trim model.email) of
                 Just email ->
                     send (AtChat.Protocol.GetLoginTokenRequest email) { model | state = LoginForm (EnterCode email Nothing), code = "" }
-                        |> Tuple.mapSecond host
+                        |> Tuple.mapSecond (emptyInput AtChat.Types.CodeInput)
 
                 Nothing ->
                     ( { model | state = LoginForm (EnterEmail (Just "That isn't an email address.")) }, NoOutMsg )
@@ -3295,40 +3302,15 @@ onClick utcOffsetMinutes event id model =
                 LoginForm _ ->
                     ( model, NoOutMsg )
 
-        AtChat.Types.MessageButton number ->
-            ( mapLoggedIn
-                (\data ->
-                    { data
-                        | selectedMessage =
-                            if data.selectedMessage == Just number then
-                                Nothing
+        AtChat.Types.MessageHover _ ->
+            ( model, NoOutMsg )
 
-                            else
-                                Just number
-                        , composing =
-                            case data.composing of
-                                ConfirmingDelete _ ->
-                                    NewMessage
-
-                                _ ->
-                                    data.composing
-                    }
-                )
-                model
-            , NoOutMsg
-            )
-
-        AtChat.Types.ReplyButton ->
+        AtChat.Types.ReplyButton number ->
             case model.state of
                 LoggedIn data ->
-                    case data.selectedMessage of
-                        Just number ->
-                            ( { model | state = LoggedIn { data | composing = ReplyingTo number, selectedMessage = Nothing } }
-                            , Do { noActions | setDraft = Just model.draft }
-                            )
-
-                        Nothing ->
-                            ( model, NoOutMsg )
+                    ( { model | state = LoggedIn { data | composing = ReplyingTo number } }
+                    , Do { noActions | setDraft = Just model.draft }
+                    )
 
                 CheckingLogin ->
                     ( model, NoOutMsg )
@@ -3352,15 +3334,19 @@ onClick utcOffsetMinutes event id model =
                 LoginForm _ ->
                     ( model, NoOutMsg )
 
-        AtChat.Types.EditButton ->
+        AtChat.Types.EditButton number ->
+            startEditing utcOffsetMinutes number model
+
+        AtChat.Types.DeleteButton number ->
             case model.state of
                 LoggedIn data ->
-                    case data.selectedMessage of
-                        Just number ->
-                            startEditing utcOffsetMinutes number model
+                    if data.composing == ConfirmingDelete number then
+                        changeMessage AtChat.Protocol.Local_DeleteMessage
+                            number
+                            (mapLoggedIn (\data2 -> { data2 | composing = NewMessage }) model)
 
-                        Nothing ->
-                            ( model, NoOutMsg )
+                    else
+                        ( mapLoggedIn (\data2 -> { data2 | composing = ConfirmingDelete number }) model, NoOutMsg )
 
                 CheckingLogin ->
                     ( model, NoOutMsg )
@@ -3368,45 +3354,12 @@ onClick utcOffsetMinutes event id model =
                 LoginForm _ ->
                     ( model, NoOutMsg )
 
-        AtChat.Types.DeleteButton ->
-            case model.state of
-                LoggedIn data ->
-                    case ( data.selectedMessage, data.composing ) of
-                        ( Just number, ConfirmingDelete confirming ) ->
-                            if number == confirming then
-                                changeMessage AtChat.Protocol.Local_DeleteMessage
-                                    number
-                                    (mapLoggedIn (\data2 -> { data2 | composing = NewMessage, selectedMessage = Nothing }) model)
+        AtChat.Types.QuickReaction number index ->
+            case List.drop index quickReactions |> List.head of
+                Just emoji ->
+                    toggleReaction number (AtChat.Emoji.EmojiOrCustomEmoji_Emoji (AtChat.Emoji.UnicodeEmoji emoji)) model
 
-                            else
-                                ( mapLoggedIn (\data2 -> { data2 | composing = ConfirmingDelete number }) model, NoOutMsg )
-
-                        ( Just number, _ ) ->
-                            ( mapLoggedIn (\data2 -> { data2 | composing = ConfirmingDelete number }) model, NoOutMsg )
-
-                        ( Nothing, _ ) ->
-                            ( model, NoOutMsg )
-
-                CheckingLogin ->
-                    ( model, NoOutMsg )
-
-                LoginForm _ ->
-                    ( model, NoOutMsg )
-
-        AtChat.Types.QuickReaction index ->
-            case model.state of
-                LoggedIn data ->
-                    case Maybe.map2 Tuple.pair data.selectedMessage (List.drop index quickReactions |> List.head) of
-                        Just ( number, emoji ) ->
-                            toggleReaction number (AtChat.Emoji.EmojiOrCustomEmoji_Emoji (AtChat.Emoji.UnicodeEmoji emoji)) model
-
-                        Nothing ->
-                            ( model, NoOutMsg )
-
-                CheckingLogin ->
-                    ( model, NoOutMsg )
-
-                LoginForm _ ->
+                Nothing ->
                     ( model, NoOutMsg )
 
         AtChat.Types.ReactionButton number index ->
@@ -3519,7 +3472,7 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.MessagesViewport ->
             ( model, NoOutMsg )
 
-        AtChat.Types.MessageLink ->
+        AtChat.Types.MessageLink _ ->
             ( model, NoOutMsg )
 
 
@@ -3553,11 +3506,7 @@ onKey utcOffsetMinutes event press model =
             LoggedIn data ->
                 case data.composing of
                     NewMessage ->
-                        if data.selectedMessage /= Nothing then
-                            ( mapLoggedIn (\data2 -> { data2 | selectedMessage = Nothing }) model, NoOutMsg )
-
-                        else
-                            onClick utcOffsetMinutes event AtChat.Types.BackButton model
+                        onClick utcOffsetMinutes event AtChat.Types.BackButton model
 
                     _ ->
                         onClick utcOffsetMinutes event AtChat.Types.CancelButton model
@@ -3652,25 +3601,25 @@ onTextInput event id text model =
         AtChat.Types.MessagesViewport ->
             ( model, NoOutMsg )
 
-        AtChat.Types.MessageLink ->
+        AtChat.Types.MessageLink _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.MessageButton _ ->
+        AtChat.Types.MessageHover _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.ReplyButton ->
+        AtChat.Types.ReplyButton _ ->
             ( model, NoOutMsg )
 
         AtChat.Types.ThreadButton _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.EditButton ->
+        AtChat.Types.EditButton _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.DeleteButton ->
+        AtChat.Types.DeleteButton _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.QuickReaction _ ->
+        AtChat.Types.QuickReaction _ _ ->
             ( model, NoOutMsg )
 
         AtChat.Types.ReactionButton _ _ ->
@@ -3784,7 +3733,7 @@ view windowSize utcOffsetMinutes model =
             _ ->
                 case model.state of
                     CheckingLogin ->
-                        Ui.column gap [ heading "at-chat", connectionStatus model ]
+                        centered windowSize [ heading "at-chat", connectionStatus model ]
 
                     LoginForm step ->
                         loginView windowSize step model
@@ -3865,7 +3814,7 @@ loginView windowSize step model =
     let
         width : Int
         width =
-            innerWidth windowSize
+            min 360 (innerWidth windowSize)
 
         form : String -> AtChat.Types.UiId -> String -> Maybe String -> List (Ui.Element UiId)
         form explanation inputId buttonLabel error =
@@ -3887,8 +3836,7 @@ loginView windowSize step model =
         startOver =
             Ui.button { id = UiId.AtChat AtChat.Types.StartOverButton, pad = Ui.padXY 6 0 } (Ui.text "Use another email")
     in
-    Ui.column
-        gap
+    centered windowSize
         (heading "at-chat"
             :: (case step of
                     EnterEmail error ->
@@ -3916,6 +3864,14 @@ loginView windowSize step model =
                         connectionStatus model
                ]
         )
+
+
+{-| One under the other, in the middle of the window, as at-chat's login page is.
+-}
+centered : Coord Units.UiPixels -> List (Ui.Element id) -> Ui.Element id
+centered windowSize elements =
+    Ui.column gap (List.map (Ui.centerX (Units.ui (innerWidth windowSize))) elements)
+        |> Ui.center { size = Coord.xy (innerWidth windowSize) (innerHeight windowSize) }
 
 
 loggedInView : Coord Units.UiPixels -> AtChat.Effect.Time.Zone -> LoggedInData -> Model -> Ui.Element UiId
@@ -4858,7 +4814,8 @@ messagesView context root conversation =
         )
 
 
-{-| A message, its buttons when it is selected, and its thread's size.
+{-| A message and its thread's size. Its buttons show at its top right while the mouse is over
+it, as on at-chat.
 -}
 messageView :
     MessageContext
@@ -4893,29 +4850,32 @@ messageView context number lookUp message =
         smallButton id label =
             Ui.button { id = UiId.AtChat id, pad = Ui.padXY 4 0 } (Ui.text label)
 
-        buttons : List (Ui.Element UiId)
+        buttons : Ui.Element UiId
         buttons =
-            if context.data.selectedMessage == Just number then
-                -- Two rows, so they fit a quarter screen.
-                [ Ui.row 4 (List.indexedMap (\index emoji -> smallButton (AtChat.Types.QuickReaction index) emoji) quickReactions)
-                , Ui.row
-                    4
-                    ((if isText then
-                        [ smallButton AtChat.Types.ReplyButton "Reply" ]
+            Ui.el
+                { pad = Ui.padXY 2 1
+                , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.outlineColor, fillColor = Color.fillColor }
+                }
+                (Ui.row
+                    2
+                    (List.indexedMap (\index emoji -> smallButton (AtChat.Types.QuickReaction number index) emoji) quickReactions
+                        ++ (if isText then
+                                [ smallButton (AtChat.Types.ReplyButton number) "Reply" ]
 
-                      else
-                        []
-                     )
-                        ++ (if context.inThread then
+                            else
+                                []
+                           )
+                        -- With a thread, the button under the message opens it.
+                        ++ (if context.inThread || threadSize /= Nothing then
                                 []
 
                             else
                                 [ smallButton (AtChat.Types.ThreadButton number) "Thread" ]
                            )
                         ++ (if isMine && isText then
-                                [ smallButton AtChat.Types.EditButton "Edit"
+                                [ smallButton (AtChat.Types.EditButton number) "Edit"
                                 , smallButton
-                                    AtChat.Types.DeleteButton
+                                    (AtChat.Types.DeleteButton number)
                                     (if context.data.composing == ConfirmingDelete number then
                                         "Really delete?"
 
@@ -4928,33 +4888,35 @@ messageView context number lookUp message =
                                 []
                            )
                     )
-                ]
-
-            else
-                []
-    in
-    withAuthorIcon context
-        message
-        (\narrow ->
-            Ui.column 2
-                (messageBody narrow (Just number) lookUp message
-                    :: buttons
-                    ++ (case threadSize of
-                            Just size ->
-                                [ smallButton
-                                    (AtChat.Types.ThreadButton number)
-                                    (if size == 1 then
-                                        "1 reply in its thread"
-
-                                     else
-                                        String.fromInt size ++ " replies in its thread"
-                                    )
-                                ]
-
-                            Nothing ->
-                                []
-                       )
                 )
+    in
+    Ui.showOnHover
+        (UiId.AtChat (AtChat.Types.MessageHover number))
+        ( Coord.xy (max 0 (context.width - Coord.xRaw (Ui.size buttons))) 0, buttons )
+        (Ui.left (Units.ui context.width)
+            (withAuthorIcon context
+                message
+                (\narrow ->
+                    Ui.column 2
+                        (messageBody narrow (Just number) lookUp message
+                            :: (case threadSize of
+                                    Just size ->
+                                        [ smallButton
+                                            (AtChat.Types.ThreadButton number)
+                                            (if size == 1 then
+                                                "1 reply in its thread"
+
+                                             else
+                                                String.fromInt size ++ " replies in its thread"
+                                            )
+                                        ]
+
+                                    Nothing ->
+                                        []
+                               )
+                        )
+                )
+            )
         )
 
 
@@ -4976,8 +4938,8 @@ withAuthorIcon context message content =
     Ui.row 8 [ icon, content { context | width = context.width - messageIconSize - 8 } ]
 
 
-{-| Who wrote it and when (a button that shows its buttons, if `number` is given), what it
-replies to, its text, its files and its reactions.
+{-| Who wrote it and when, what it replies to, its text, its files and (if `number` is given)
+its reactions.
 -}
 messageBody :
     MessageContext
@@ -4993,33 +4955,11 @@ messageBody context number lookUp message =
 
         byLine : AtChat.Id.Id AtChat.Id.UserId -> Time.Posix -> Ui.Element UiId
         byLine userId time =
-            let
-                text : Ui.Element UiId
-                text =
-                    Ui.customText
-                        Sprite.Small
-                        [ segment Color.textColor (Sprite.Sans Sprite.Bold) (userName local userId)
-                        , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  " ++ timeToString context.timeZone time)
-                        ]
-            in
-            case number of
-                Just number2 ->
-                    Ui.customButton
-                        { id = UiId.AtChat (AtChat.Types.MessageButton number2)
-                        , pad = Ui.noPadding
-                        , inFront = []
-                        , style =
-                            if context.data.selectedMessage == Just number2 then
-                                Ui.FillOnly Color.gitSelectedRowColor
-
-                            else
-                                Ui.NoBorderOrFill
-                        , borderAndFillFocus = Ui.BorderOnly { borderWidth = 1, borderColor = Color.highlightColor }
-                        }
-                        text
-
-                Nothing ->
-                    text
+            Ui.customText
+                Sprite.Small
+                [ segment Color.textColor (Sprite.Sans Sprite.Bold) (userName local userId)
+                , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  " ++ timeToString context.timeZone time)
+                ]
 
         note : String -> Ui.Element UiId
         note text =
@@ -5114,7 +5054,7 @@ messageBody context number lookUp message =
                                             []
                                    )
                             )
-                            |> Ui.links (UiId.AtChat AtChat.Types.MessageLink)
+                            |> Ui.links (UiId.AtChat (AtChat.Types.MessageLink (Maybe.withDefault -1 number)))
                        ]
                     ++ List.map (fileView context number) (attachedFiles message)
                     ++ reactionsRow
@@ -5173,7 +5113,7 @@ fileView context number file =
                   , link = file.url
                   }
                 ]
-                |> Ui.links (UiId.AtChat AtChat.Types.MessageLink)
+                |> Ui.links (UiId.AtChat (AtChat.Types.MessageLink (Maybe.withDefault -1 number)))
 
         picture : Maybe (Ui.Element UiId)
         picture =

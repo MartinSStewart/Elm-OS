@@ -2068,7 +2068,7 @@ step event unnoted =
                             Nothing ->
                                 ( model, [] )
 
-                    ( UiId.AtChat AtChat.Types.MessageLink, { relativePositionToUi, ui } ) :: _ ->
+                    ( UiId.AtChat (AtChat.Types.MessageLink _), { relativePositionToUi, ui } ) :: _ ->
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                             Just url ->
                                 openInWebViewer url model
@@ -8985,13 +8985,21 @@ atChatApp main_ =
                                 Nothing ->
                                     ( model, [] )
 
-                        ( opened, linkEffects ) =
-                            case actions.openLink of
-                                Just url ->
-                                    openInWebViewer url withDraft
+                        ( withInput, inputEffects ) =
+                            case actions.emptyInput of
+                                Just id ->
+                                    showText (UiId.AtChat id) "" withDraft
 
                                 Nothing ->
                                     ( withDraft, [] )
+
+                        ( opened, linkEffects ) =
+                            case actions.openLink of
+                                Just url ->
+                                    openInWebViewer url withInput
+
+                                Nothing ->
+                                    ( withInput, [] )
                     in
                     ( { opened
                         | uiState = atChatScroll actions.scroll opened
@@ -9002,7 +9010,7 @@ atChatApp main_ =
                             else
                                 opened.filePicker
                       }
-                    , actions.effects ++ List.concatMap atChatRequest actions.requests ++ draftEffects ++ linkEffects
+                    , actions.effects ++ List.concatMap atChatRequest actions.requests ++ draftEffects ++ inputEffects ++ linkEffects
                     )
     , handlers =
         { onAppOpen = AtChat.onAppOpen
