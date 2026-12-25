@@ -28,7 +28,8 @@
 #                   QEMU, and boot that disk without the stick (scripts/test-install.py)
 #   make atlas      build/atlas.png, the texture atlas as Elm makes it at the start (pixel font, sprites) to look at
 #   make format     format every Elm source (tools/format); make format-check fails if one isn't formatted
-#   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx)
+#   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx, so
+#                   it isn't part of make check: its rules are moving to make rules)
 #   make review-tests  run the tests of the custom review rules
 #   make rules      check Elm OS's own code rules (elm/src/Rules, tools/rules/README.md); make rules-fix
 #                   also applies their fixes
@@ -79,7 +80,7 @@ include versions.mk
 # /mnt/project-files/eco-cache, so only the first checkout of a given set of patches builds it
 # (ECO_PATCHED_CACHE, see that script). Your own eco, if you have one, isn't replaced or used:
 # other projects may need another version. Every rule here runs this copy, and it goes first on
-# PATH for the tools they start (elm-review, elm-test). `make ECO=/path/to/eco` uses another eco
+# PATH for the tools they start (elm-review, elm-test-rs). `make ECO=/path/to/eco` uses another eco
 # instead and builds nothing; `make ECO_PATCHED=0` builds and uses that eco commit unpatched.
 ECO_PATCHED ?= 1
 ECO_DIR    ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/elm-os/eco-$(ECO_VER)$(if $(filter 1,$(ECO_PATCHED)),-patched)
@@ -113,7 +114,7 @@ $(shell tools/build-patched-eco.sh $(ECO_DIR) $(if $(filter 1,$(ECO_PATCHED)),,-
 ifneq ($(.SHELLSTATUS),0)
 $(error Couldn't build eco into $(ECO_DIR); see above)
 endif
-# eco/kernel (Eco.GC, in Persist.elm) where elm-review and elm-test look for packages.
+# eco/kernel (Eco.GC, in Persist.elm) where elm-review and elm-test-rs look for packages.
 # Nothing else needs it there, so a failure (a package download, say) doesn't stop the build.
 $(shell tools/elm-home-eco-kernel.sh $(ECO_DIR))
 ifneq ($(.SHELLSTATUS),0)
@@ -125,6 +126,8 @@ endif
 # lib/eco-runtime next to the real eco binary (following symlinks). If this picks a
 # different bundle from the one that compiled elm.o, the link fails with undefined eco_* symbols.
 ECO_BIN    := $(realpath $(shell command -v $(ECO)))
+# Runs the Elm tests in the folder it is started in, with elm-test-rs.
+ELM_TEST   := $(abspath tools/elm-test.sh) $(ECO_BIN)
 RT         ?= $(or $(ECO_RUNTIME_DIR),$(abspath $(dir $(ECO_BIN))/../lib/eco-runtime))
 KERNEL_SRC ?= linux
 # Linux's stable releases (6.12.1 onwards) are only in the stable tree, not Linus's.
@@ -512,7 +515,7 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	cd $(BUILD)/wire-test && $(ECO) make src/ElmOs.elm --output=/dev/null && \
-	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) $(ELM_TEST)
 	# Freezing a parent module and its child modules (tools/wire/test/freeze) must give
 	# frozen modules that import only what they use, or they can import each other.
 	rm -rf $(BUILD)/wire-freeze-test && cp -r tools/wire/test/freeze $(BUILD)/wire-freeze-test
@@ -1226,26 +1229,28 @@ test-new-app: $(BUILD)/new-app.js $(BUILD)/format.js $(BUILD)/wire-tool
 	cd $(BUILD)/new-app-test && $(ECO) make src/ElmOs.elm --output=/dev/null
 	@echo "passed: test-new-app" $(SAY)
 
-# ---- elm-review (rules in elm/review; review/suppressed lists the findings left for later)
+# ---- elm-review (rules in elm/review). From npm, so only run by hand, and not in CI, which
+# publishes what computers download: its rules are moving to elm/src/Rules (make rules).
+ELM_REVIEW := npx --yes elm-review@2.13.5 --compiler $(ECO_BIN)
 
 review: $(BUILD)/wire/.done
-	cd elm && npx --yes elm-review --compiler $(ECO_BIN)
+	cd elm && $(ELM_REVIEW)
 	@echo "passed: review" $(SAY)
 
 review-fix:
-	cd elm && npx --yes elm-review --compiler $(ECO_BIN) --fix-all
+	cd elm && $(ELM_REVIEW) --fix-all
 
 review-tests:
-	cd elm/review && npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	cd elm/review && $(ELM_TEST)
 	@echo "passed: review-tests" $(SAY)
 
-# Unit tests of the Elm program's pure logic (elm/tests), run in node with elm-test.
+# Unit tests of the Elm program's pure logic (elm/tests), run in node with elm-test-rs.
 # They run on the build/wire copy, so they can use the generated encoders and decoders.
 elm-tests: $(BUILD)/wire/.done
 	rm -rf $(BUILD)/wire/tests && cp -r elm/tests $(BUILD)/wire/tests
 	$(CARGO) run -q --locked --manifest-path host/Cargo.toml -p protocol --bin protocol-examples --target-dir $(abspath $(BUILD)/cargo-tools) > $(BUILD)/protocol-examples.json
 	python3 -I tools/protocol-examples.py host/protocol/examples.json $(BUILD)/protocol-examples.json $(BUILD)/wire/tests/ProtocolExamples.elm
-	cd $(BUILD)/wire && ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire/test-large) ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	cd $(BUILD)/wire && ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire/test-large) ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) $(ELM_TEST)
 	@echo "passed: elm-tests" $(SAY)
 
 # The host's side of the messages between Elm and the host, against the examples in
@@ -1269,7 +1274,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. Elm makes it as each program starts (elm/src/Atlas.elm)

@@ -23,7 +23,7 @@ make run          # boot in a QEMU window (GPU); make run-cpu for CPU drawing
 make dev          # run just the Elm program in a desktop window, rebuilds on save
 make dev-native   # the same with the native build that goes into Elm OS
 make new-app NAME="Dice"   # make a new app from a template (so does the Code app's New app button)
-make check        # every test that doesn't boot (elm-review, Elm tests, wire, protocol)
+make check        # every test that doesn't boot (code rules, Elm tests, wire, protocol)
 make test         # headless boot smoke test; see the Makefile for the other test-* targets
 make usb          # USB stick image; make usb-write DEV=/dev/sdX writes it
 ```
