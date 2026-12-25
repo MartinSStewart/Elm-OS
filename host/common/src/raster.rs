@@ -2,16 +2,13 @@
 //! dumb buffer when there is no GPU, and the dev runner's window, host/dev).
 
 use crate::atlas::{Tri, ATLAS_H, ATLAS_W};
-use crate::images::{IMAGES_H, IMAGES_W};
 use crate::video;
 
-/// What triangles sample: the atlas (atlas.rs), the image texture (images.rs) for
-/// those with `Tri::IMAGE`, or the picture a video shows (video.rs) for those with
+/// What triangles sample: the atlas (atlas.rs), or the picture a video shows (video.rs) for those with
 /// `Tri::VIDEO` (None while it has no picture yet: then they show nothing).
 #[derive(Clone, Copy)]
 pub struct Textures<'a> {
     pub atlas: &'a [u8],
-    pub images: &'a [u8],
     pub videos: &'a [Option<video::Picture<'a>>],
 }
 
@@ -64,56 +61,39 @@ fn wrap(i: i32, start: u16, len: u16, clamp: bool) -> i32 {
     }
 }
 
-/// The atlas pixel at u, v (wrapped into the triangle's tile, if it has one).
-fn sample(atlas: &[u8], tile: [u16; 4], u: f32, v: f32) -> u32 {
-    let x = wrap(u.floor() as i32, tile[0], tile[2], false).clamp(0, ATLAS_W as i32 - 1) as usize;
-    let y = wrap(v.floor() as i32, tile[1], tile[3], false).clamp(0, ATLAS_H as i32 - 1) as usize;
-    atlas[y * ATLAS_W + x] as u32
+/// The atlas pixel at u, v (wrapped or clamped into the triangle's tile, if it has one), as
+/// red, green, blue, alpha.
+fn sample(atlas: &[u8], tile: [u16; 4], clamp: bool, u: f32, v: f32) -> [u32; 4] {
+    let x = wrap(u.floor() as i32, tile[0], tile[2], clamp).clamp(0, ATLAS_W as i32 - 1) as usize;
+    let y = wrap(v.floor() as i32, tile[1], tile[3], clamp).clamp(0, ATLAS_H as i32 - 1) as usize;
+    let at = (y * ATLAS_W + x) * 4;
+    [atlas[at] as u32, atlas[at + 1] as u32, atlas[at + 2] as u32, atlas[at + 3] as u32]
 }
 
 /// The atlas at u, v with bilinear filtering: the four pixels around that point (atlas
 /// pixel i covers u from i to i + 1, so its middle is at i + 0.5), blended by distance.
 /// In a tile, each of the four wraps round on its own, so the pattern repeats seamlessly.
-fn sample_linear(atlas: &[u8], tile: [u16; 4], u: f32, v: f32) -> u32 {
+fn sample_linear(atlas: &[u8], tile: [u16; 4], clamp: bool, u: f32, v: f32) -> [u32; 4] {
     let (u, v) = (u - 0.5, v - 0.5);
     let (x0, y0) = (u.floor(), v.floor());
     let (fx, fy) = (u - x0, v - y0);
-    let at = |dx: f32, dy: f32| sample(atlas, tile, x0 + dx, y0 + dy) as f32;
-    let top = at(0.0, 0.0) * (1.0 - fx) + at(1.0, 0.0) * fx;
-    let bottom = at(0.0, 1.0) * (1.0 - fx) + at(1.0, 1.0) * fx;
-    (top * (1.0 - fy) + bottom * fy + 0.5) as u32
-}
-
-/// The image texture's pixel at u, v (wrapped into the tile, if there is one), as
-/// red, green, blue, alpha.
-fn image_pixel(images: &[u8], tile: [u16; 4], clamp: bool, u: f32, v: f32) -> [f32; 4] {
-    let x = wrap(u.floor() as i32, tile[0], tile[2], clamp).clamp(0, IMAGES_W as i32 - 1) as usize;
-    let y = wrap(v.floor() as i32, tile[1], tile[3], clamp).clamp(0, IMAGES_H as i32 - 1) as usize;
-    let at = (y * IMAGES_W + x) * 4;
-    [images[at] as f32, images[at + 1] as f32, images[at + 2] as f32, images[at + 3] as f32]
-}
-
-/// The image texture at u, v, by the nearest pixel or bilinear (as `sample_linear`).
-fn sample_image(images: &[u8], tile: [u16; 4], clamp: bool, u: f32, v: f32, linear: bool) -> [f32; 4] {
-    if !linear {
-        return image_pixel(images, tile, clamp, u, v);
-    }
-    let (u, v) = (u - 0.5, v - 0.5);
-    let (x0, y0) = (u.floor(), v.floor());
-    let (fx, fy) = (u - x0, v - y0);
-    let at = |dx: f32, dy: f32| image_pixel(images, tile, clamp, x0 + dx, y0 + dy);
+    let at = |dx: f32, dy: f32| sample(atlas, tile, clamp, x0 + dx, y0 + dy);
     let (a, b, c, d) = (at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0), at(1.0, 1.0));
     std::array::from_fn(|i| {
-        let top = a[i] * (1.0 - fx) + b[i] * fx;
-        let bottom = c[i] * (1.0 - fx) + d[i] * fx;
-        top * (1.0 - fy) + bottom * fy
+        let top = a[i] as f32 * (1.0 - fx) + b[i] as f32 * fx;
+        let bottom = c[i] as f32 * (1.0 - fx) + d[i] as f32 * fx;
+        (top * (1.0 - fy) + bottom * fy + 0.5) as u32
     })
+}
+
+/// Two channels multiplied, 0 to 255 standing for 0 to 1.
+fn times(a: u32, b: u32) -> u32 {
+    (a * b + 127) / 255
 }
 
 /// One textured triangle into `back` (w x h pixels, `stride` per row): each pixel
 /// samples the atlas at its interpolated u, v (the nearest pixel, or bilinear with
-/// `Tri::LINEAR`), and blends the colour in by the sample; or with `Tri::IMAGE` or
-/// `Tri::VIDEO`, the image texture's or the video's colour times the triangle's.
+/// `Tri::LINEAR`), or the video with `Tri::VIDEO`, and blends in that colour times the triangle's.
 pub fn fill_triangle(back: &mut [u32], stride: usize, w: u32, h: u32, textures: Textures, t: &Tri) {
     fill_triangle_rows(back, stride, w, 0, h, textures, t)
 }
@@ -122,7 +102,6 @@ pub fn fill_triangle(back: &mut [u32], stride: usize, w: u32, h: u32, textures: 
 /// (row y0 first): so that threads can each draw a band of the screen (host/dev).
 pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: u32, textures: Textures, t: &Tri) {
     let atlas = textures.atlas;
-    let image = t.flags & Tri::IMAGE != 0;
     let video = match t.video() {
         Some(i) => match textures.videos.get(i) {
             Some(Some(picture)) => Some((picture, picture.colors.factors())),
@@ -152,8 +131,8 @@ pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: 
     let flat = p0[2] == p1[2] && p1[2] == p2[2] && p0[3] == p1[3] && p1[3] == p2[3];
     let linear = t.flags & Tri::LINEAR != 0;
     let sample = if linear { sample_linear } else { sample };
-    let tile = t.tile;
-    let flat_cover = if video.is_some() { 0 } else { sample(atlas, tile, p0[2], p0[3]) };
+    let (tile, clamp) = (t.tile, t.flags & Tri::CLAMP != 0);
+    let flat_sample = if flat && video.is_none() { Some(sample(atlas, tile, clamp, p0[2], p0[3])) } else { None };
     let inv = 1.0 / area;
     if minx >= maxx || miny >= maxy {
         return;
@@ -176,45 +155,33 @@ pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: 
                 continue;
             }
             entered = true;
-            if image || video.is_some() {
-                let u = (w0 * p0[2] + w1 * p1[2] + w2 * p2[2]) * inv;
-                let v = (w0 * p0[3] + w1 * p1[3] + w2 * p2[3]) * inv;
-                let [ir, ig, ib, ia] = match video {
-                    Some((picture, factors)) => {
-                        let [r, g, b] = picture.sample(factors, u, v);
-                        [r, g, b, 255.0]
+            let [sr, sg, sb, cover] = match flat_sample {
+                Some(same) => same,
+                None => {
+                    let u = (w0 * p0[2] + w1 * p1[2] + w2 * p2[2]) * inv;
+                    let v = (w0 * p0[3] + w1 * p1[3] + w2 * p2[3]) * inv;
+                    match video {
+                        Some((picture, factors)) => {
+                            let [r, g, b] = picture.sample(factors, u, v);
+                            [(r + 0.5) as u32, (g + 0.5) as u32, (b + 0.5) as u32, 255]
+                        }
+                        None => sample(atlas, tile, clamp, u, v),
                     }
-                    None => sample_image(textures.images, tile, t.flags & Tri::CLAMP != 0, u, v, linear),
-                };
-                // The triangle's colour times the image's, blended in by their alpha.
-                let k = a as f32 * ia / 65025.0;
-                if k <= 0.0 {
-                    continue;
                 }
-                let blend = |c: u32, i: f32, d: u32| (c as f32 * i / 255.0 * k + d as f32 * (1.0 - k) + 0.5) as u32;
-                let (dr, dg, db) = ((*dst >> 16) & 255, (*dst >> 8) & 255, *dst & 255);
-                *dst = (blend(r, ir, dr) << 16) | (blend(g, ig, dg) << 8) | blend(b, ib, db);
-                continue;
-            }
-            let cover = if flat {
-                flat_cover
-            } else {
-                let u = (w0 * p0[2] + w1 * p1[2] + w2 * p2[2]) * inv;
-                let v = (w0 * p0[3] + w1 * p1[3] + w2 * p2[3]) * inv;
-                sample(atlas, tile, u, v)
             };
             if cover == 0 {
                 continue;
             }
+            let (r, g, b) = (times(r, sr), times(g, sg), times(b, sb));
             let k = a * cover; // 0 .. 255*255
             if k == 255 * 255 {
                 *dst = (r << 16) | (g << 8) | b;
                 continue;
             }
             let (dr, dg, db) = ((*dst >> 16) & 255, (*dst >> 8) & 255, *dst & 255);
-            let nr = (r * k + dr * (65025 - k)) / 65025;
-            let ng = (g * k + dg * (65025 - k)) / 65025;
-            let nb = (b * k + db * (65025 - k)) / 65025;
+            let nr = (r * k + dr * (65025 - k) + 32512) / 65025;
+            let ng = (g * k + dg * (65025 - k) + 32512) / 65025;
+            let nb = (b * k + db * (65025 - k) + 32512) / 65025;
             *dst = (nr << 16) | (ng << 8) | nb;
         }
     }
@@ -229,8 +196,8 @@ mod tests {
     #[test]
     fn a_tile_repeats() {
         // A 16 x 16 tile at 100, 3600 with one dot in it, at 8, 8.
-        let mut a = vec![0u8; ATLAS_W * ATLAS_H];
-        a[3608 * ATLAS_W + 108] = 255;
+        let mut a = crate::atlas::empty();
+        a[(3608 * ATLAS_W + 108) * 4..][..4].fill(255);
         let [tx, ty, tw, th] = [100u16, 3600, 16, 16];
         let (u0, v0) = (tx as f32, ty as f32);
         let (w, h) = (64u32, 40u32);
@@ -240,7 +207,7 @@ mod tests {
             let (tl, tr, bl, br) =
                 (corner(0.0, 0.0), corner(w as f32, 0.0), corner(0.0, h as f32), corner(w as f32, h as f32));
             let mut back = vec![0u32; (w * h) as usize];
-            let textures = Textures { atlas: &a, images: &[], videos: &[] };
+            let textures = Textures { atlas: &a, videos: &[] };
             fill_triangle(&mut back, w as usize, w, h, textures, &tri([tl, tr, br]));
             fill_triangle(&mut back, w as usize, w, h, textures, &tri([tl, br, bl]));
             for y in 0..h {
@@ -253,21 +220,20 @@ mod tests {
         }
     }
 
-    /// A 4 x 2 rectangle showing the image texture's pixels at 10, 20, by the nearest
+    /// A 4 x 2 rectangle showing the atlas's pixels at 10, 20, by the nearest
     /// pixel, over a grey background: opaque pixels as they are, a half transparent one
     /// halfway, and the triangle's colour multiplying them.
     #[test]
-    fn draws_the_image_texture() {
-        let mut images = crate::images::empty();
+    fn draws_colours() {
+        let mut a = crate::atlas::empty();
         let pixels = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 128]];
         for (i, p) in pixels.iter().enumerate() {
             for row in [20, 21] {
-                let at = (row * IMAGES_W + 10 + i) * 4;
-                images[at..at + 4].copy_from_slice(p);
+                let at = (row * ATLAS_W + 10 + i) * 4;
+                a[at..at + 4].copy_from_slice(p);
             }
         }
-        let a = vec![0u8; ATLAS_W * ATLAS_H];
-        let textures = Textures { atlas: &a, images: &images, videos: &[] };
+        let textures = Textures { atlas: &a, videos: &[] };
         let corner = |x: f32, y: f32| [x, y, 10.0 + x, 20.0 + y];
         let (tl, tr, bl, br) = (corner(0.0, 0.0), corner(4.0, 0.0), corner(0.0, 2.0), corner(4.0, 2.0));
         for (rgba, want) in [
@@ -276,7 +242,7 @@ mod tests {
         ] {
             let mut back = vec![0x808080u32; 8];
             for p in [[tl, tr, br], [tl, br, bl]] {
-                fill_triangle(&mut back, 4, 4, 2, textures, &Tri { p, rgba, flags: Tri::IMAGE, tile: [0; 4] });
+                fill_triangle(&mut back, 4, 4, 2, textures, &Tri { p, rgba, flags: 0, tile: [0; 4] });
             }
             assert_eq!(&back[..4], &want, "{rgba:08x}");
             assert_eq!(&back[4..], &want, "{rgba:08x}");
@@ -288,8 +254,8 @@ mod tests {
     /// dot, and one drawn twice is too bright here, where the tiles are half transparent.
     #[test]
     fn tiles_cover_each_pixel_once() {
-        let atlas = vec![255u8; ATLAS_W * ATLAS_H];
-        let textures = Textures { atlas: &atlas, images: &[], videos: &[] };
+        let atlas = vec![255u8; ATLAS_W * ATLAS_H * 4];
+        let textures = Textures { atlas: &atlas, videos: &[] };
         let (w, h) = (400u32, 300u32);
         for step in 0..60 {
             let size = 40.0 + step as f32 * 1.37;

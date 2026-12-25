@@ -29,8 +29,8 @@ module MediaViewer exposing
     )
 
 {-| The media viewer app: a list of previews of the screenshots, screen recordings and pictures
-saved from the web and videos so far (Main's `media`, newest first) and then of the textures everything is drawn
-from (`textures`), and the one picked, which can be dragged around and zoomed. A recording or a video plays (Play, or Space) and has a
+saved from the web and videos so far (Main's `media`, newest first) and then of the texture atlas everything is drawn
+from, and the one picked, which can be dragged around and zoomed. A recording or a video plays (Play, or Space) and has a
 bar to move through it; a screenshot is a recording of one frame.
 
 A screenshot is the UI as it was, so it is drawn again, as the screen it was taken on
@@ -45,7 +45,7 @@ includes where it was taken, a button that shows the place in the World map app.
 A video is an MP4 file that was added by its address (MediaViewer.Videos), from a link in another app, or by Syncthing.
 It goes on from where it was left.
 
-A texture is a quad showing all of it, as it is now, one of its pixels to a pixel of the picture.
+The atlas is a quad showing all of it, as it is now, one of its pixels to a pixel of the picture.
 
 -}
 
@@ -56,8 +56,6 @@ import Clock
 import Color
 import Coord exposing (Coord)
 import Duration exposing (Duration)
-import Effect
-import ImageCache
 import Keyboard
 import LargeData exposing (LargeData)
 import Layout
@@ -137,20 +135,15 @@ type Item
 -}
 type Picture
     = Item Item
-    | Texture Effect.Texture
+    | TextureAtlas
 
 
-{-| Everything in the list, in order: Main's list (newest first), then the textures. So an item
+{-| Everything in the list, in order: Main's list (newest first), then the atlas. So an item
 has the same place here as in Main's list.
 -}
 pictures : List Item -> List Picture
 pictures items =
-    List.map Item items ++ List.map Texture textures
-
-
-textures : List Effect.Texture
-textures =
-    [ Effect.AtlasTexture, Effect.ImageTexture ]
+    List.map Item items ++ [ TextureAtlas ]
 
 
 {-| The picture shown. None is while the panel for adding videos is there.
@@ -243,7 +236,7 @@ areaSize shown window =
                 Just (Item (Video _)) ->
                     0
 
-                Just (Texture _) ->
+                Just TextureAtlas ->
                     0
 
                 Nothing ->
@@ -582,7 +575,7 @@ select scale window items index model =
                             Item (SavedPicture _) ->
                                 0
 
-                            Texture _ ->
+                            TextureAtlas ->
                                 0
                 }
 
@@ -841,7 +834,7 @@ selectedItem items model =
         Just (Item item) ->
             Just item
 
-        Just (Texture _) ->
+        Just TextureAtlas ->
             Nothing
 
         Nothing ->
@@ -1197,8 +1190,8 @@ pictureSize picture =
         Item (Video video) ->
             toFloats (videoPixels video)
 
-        Texture texture ->
-            toFloats (textureSize texture)
+        TextureAtlas ->
+            toFloats atlasSize
 
 
 videoPixels : MediaViewer.Videos.Video -> Coord units
@@ -1215,24 +1208,14 @@ savedSize picture =
     ( toFloat picture.width, toFloat picture.height )
 
 
-textureSize : Effect.Texture -> Coord units
-textureSize texture =
-    case texture of
-        Effect.AtlasTexture ->
-            Coord.xy Atlas.width Atlas.height
-
-        Effect.ImageTexture ->
-            Coord.xy ImageCache.textureSize ImageCache.textureSize
+atlasSize : Coord units
+atlasSize =
+    Coord.xy Atlas.width Atlas.height
 
 
-textureName : Effect.Texture -> String
-textureName texture =
-    case texture of
-        Effect.AtlasTexture ->
-            "Texture atlas"
-
-        Effect.ImageTexture ->
-            "Image texture"
+atlasName : String
+atlasName =
+    "Texture atlas"
 
 
 {-| A screenshot's size in pixels of the screen it was taken on.
@@ -1391,7 +1374,7 @@ view lazyCache utcOffsetMinutes scale now window items model =
         )
 
 
-{-| When a screenshot was taken, a saved picture's or video's name, or which texture it is.
+{-| When a screenshot was taken, a saved picture's or video's name, or that it is the atlas.
 -}
 description : Maybe Int -> Picture -> String
 description utcOffsetMinutes picture =
@@ -1405,12 +1388,12 @@ description utcOffsetMinutes picture =
         Item (Video video) ->
             shortened 60 video.title
 
-        Texture texture ->
+        TextureAtlas ->
             let
                 ( w, h ) =
-                    Coord.toTuple (textureSize texture)
+                    Coord.toTuple atlasSize
             in
-            textureName texture ++ ", " ++ String.fromInt w ++ " x " ++ String.fromInt h
+            atlasName ++ ", " ++ String.fromInt w ++ " x " ++ String.fromInt h
 
 
 shortened : Int -> String -> String
@@ -1711,12 +1694,12 @@ preview lazyCache scale model index picture =
             Item (Video video) ->
                 previewVideo video
 
-            Texture texture ->
+            TextureAtlas ->
                 labelled
-                    -- At the bottom, as the image texture fills from the top.
+                    -- At the bottom, as the pictures there fill it from their top.
                     (Coord.xy 2 (Coord.yRaw previewSize - 24))
-                    (textureName texture)
-                    (previewPicture scale (toFloats (textureSize texture)) (textureTriangles texture))
+                    atlasName
+                    (previewPicture scale (toFloats atlasSize) atlasTriangles)
         )
 
 
@@ -1863,8 +1846,8 @@ imageArea lazyCache scale area selected position model =
                     |> pictureTriangles scale model.zoom model.offset area
                     |> inArea area
 
-            Just (Texture texture) ->
-                inArea area (pictureTriangles scale model.zoom model.offset area (textureTriangles texture))
+            Just TextureAtlas ->
+                inArea area (pictureTriangles scale model.zoom model.offset area atlasTriangles)
 
             Nothing ->
                 inArea area []
@@ -1900,21 +1883,11 @@ inArea area triangles =
         }
 
 
-{-| A quad showing the whole of a texture, corner to corner. The atlas only holds how much of
-each pixel is covered, so it shows as white shapes.
+{-| A quad showing the whole texture atlas, corner to corner. Glyphs and sprites are white in it.
 -}
-textureTriangles : Effect.Texture -> List (Sprite.Triangle Units.DevicePixels)
-textureTriangles texture =
-    let
-        quad =
-            Sprite.atlasRectangle Color.white Coord.origin (textureSize texture) ( 0, 0 )
-    in
-    case texture of
-        Effect.AtlasTexture ->
-            quad
-
-        Effect.ImageTexture ->
-            List.map (Sprite.fromImageTexture ( 0, 0 )) quad
+atlasTriangles : List (Sprite.Triangle Units.DevicePixels)
+atlasTriangles =
+    Sprite.atlasRectangle Color.white Coord.origin atlasSize ( 0, 0 )
 
 
 {-| A picture (made in its own pixels) drawn on a screen with the given UI scale, `zoom` of its

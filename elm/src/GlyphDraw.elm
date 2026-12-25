@@ -1,4 +1,4 @@
-module GlyphDraw exposing (Box, Fit, Zone, box, draw, fitLetters, fitStrokes)
+module GlyphDraw exposing (Box, Fit, Zone, box, draw, fitLetters, fitStrokes, whitePixel)
 
 {-| Turns a glyph's outline (TrueType.elm) into pixels: how much of each one it covers.
 
@@ -364,8 +364,8 @@ movedAbove below rest y =
 -- FILLING
 
 
-{-| The pixels of a box a glyph is in, one byte each, how much of it the glyph covers, row by row, with an
-empty pixel more all around it. The glyph is `shift` of a pixel right of where it would be. What there is
+{-| The pixels of a box a glyph is in, as the atlas has them (Effect.WriteTexture), row by row, with an
+empty pixel more all around it: white, with how much of the pixel the glyph covers as the alpha. The glyph is `shift` of a pixel right of where it would be. What there is
 outside the box is squashed into its edge.
 -}
 draw : Fit -> Box -> Float -> TrueType.Outline -> Bytes
@@ -425,7 +425,14 @@ fill end cell sum cells done =
             ( after, rest ) =
                 taken ((cell + 1) * 1048576) sum cells
         in
-        fill end (cell + 1) after rest (Bytes.Encode.unsignedInt8 (min 255 ((abs after * 255 + 32768) // 65536)) :: done)
+        fill end (cell + 1) after rest (whitePixel (min 255 ((abs after * 255 + 32768) // 65536)) :: done)
+
+
+{-| A pixel of the texture atlas: white with this alpha (0 to 255), so that it shows in a triangle's colour.
+-}
+whitePixel : Int -> Bytes.Encode.Encoder
+whitePixel alpha =
+    Bytes.Encode.unsignedInt32 Bytes.BE (0xFFFFFF00 + alpha)
 
 
 taken : Int -> Int -> List Int -> ( Int, List Int )

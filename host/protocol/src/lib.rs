@@ -37,10 +37,6 @@ pub struct RenderTriangle {
     /// atlas pixels: u, v outside it wrap round into it, so the triangle shows the
     /// rectangle tiled (a pattern). Width 0 for none: u, v are used as they are.
     pub tile: [u16; 4],
-    /// 1 to sample the image texture (common/src/images.rs, `Effect::WriteTexture`)
-    /// instead of the atlas: then u, v and the tile are in its pixels, and its colour
-    /// multiplies the triangle's.
-    pub image: u32,
     /// 1 to clamp u, v into the tile rather than wrap them round (so a picture's edge
     /// pixels repeat outwards, and bilinear sampling doesn't blend in its neighbours).
     pub clamp: u32,
@@ -70,8 +66,7 @@ pub const RENDER_TRIANGLE_BYTES: usize = 60;
 /// the 12 numbers of its corners as 32-bit floats, then three unsigned 32-bit integers:
 /// its colour; its tile's left (low 16 bits) and top (high 16 bits); and its tile's
 /// width (bits 0-14), whether it shows a video (bit 15 set), height (bits 16-28), whether u, v clamp into the tile rather than
-/// wrap round (bit 29 set), whether it samples the image texture rather than the atlas
-/// (bit 30 set), and whether it samples bilinearly (bit 31 set) or by the nearest pixel. None if the length isn't a whole number of triangles.
+/// wrap round (bit 29 set), and whether it samples bilinearly (bit 31 set) or by the nearest pixel. None if the length isn't a whole number of triangles.
 pub fn read_render(bytes: &[u8]) -> Option<Vec<RenderTriangle>> {
     if bytes.len() % RENDER_TRIANGLE_BYTES != 0 {
         return None;
@@ -90,7 +85,6 @@ pub fn read_render(bytes: &[u8]) -> Option<Vec<RenderTriangle>> {
                 t.tile = [at as u16, (at >> 16) as u16, size as u16 & 0x7fff, (size >> 16) as u16 & 0x1fff];
                 t.video = (size >> 15) & 1;
                 t.linear = size >> 31;
-                t.image = (size >> 30) & 1;
                 t.clamp = (size >> 29) & 1;
                 t
             })
@@ -269,13 +263,13 @@ pub enum Effect {
     },
     /// Closes a TLS connection; `ToElm::TlsClosed` follows.
     TlsClose { id: String },
-    /// Writes pixels into one of the textures (`Texture`; common/src/images.rs), `width`
+    /// Writes pixels into the texture atlas (common/src/atlas.rs), 4 bytes each (red, green, blue,
+    /// alpha, not premultiplied), `width`
     /// to a row, as many rows as `pixels` holds, with the top left one at left, top.
-    /// What falls outside the texture is dropped. The host keeps a copy (for the CPU
+    /// What falls outside it is dropped. The host keeps a copy (for the CPU
     /// rasteriser and a restarted GPU process); Elm writes everything again each time a
     /// program starts. No answer.
     WriteTexture {
-        texture: Texture,
         left: u32,
         top: u32,
         width: u32,
@@ -546,18 +540,6 @@ pub struct CursorImage {
     pub hot_y: u32,
     pub fill: [u32; 2],
     pub outline: Option<[u32; 2]>,
-}
-
-/// The textures triangles sample, which Elm fills with `Effect::WriteTexture`.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub enum Texture {
-    /// 2048 x 4096 coverage, one byte a pixel (0 to 255): glyphs and sprites. Elm makes
-    /// it (elm/src/Atlas.elm) and writes all of it as each program starts.
-    Atlas,
-    /// 2048 x 2048 RGBA, four bytes a pixel (red first, not premultiplied): pictures,
-    /// placed by Elm (elm/src/ImageCache.elm).
-    Images,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -1230,7 +1212,7 @@ mod tests {
         assert_eq!(read_render(&scenes[1].triangles), Some(vec![]));
         let bytes = &scenes[0].triangles;
         let at = |x: f32, y: f32| [x, y, 4.0 + x, 3588.0 + y];
-        let tri = |corners| RenderTriangle { corners, rgba: 0xffff_ffff, linear: 0, tile: [0; 4], image: 0, clamp: 0, video: 0 };
+        let tri = |corners| RenderTriangle { corners, rgba: 0xffff_ffff, linear: 0, tile: [0; 4], clamp: 0, video: 0 };
         let (tl, tr, br, bl) = (at(0.0, 0.0), at(10.0, 0.0), at(10.0, 10.0), at(0.0, 10.0));
         assert_eq!(read_render(bytes), Some(vec![tri([tl, tr, br]), tri([tl, br, bl])]));
         assert_eq!(read_render(&bytes[1..]), None);
@@ -1244,12 +1226,12 @@ mod tests {
         bytes.extend((16u32 + 20 * 65536 + (1 << 31)).to_le_bytes());
         let t = read_render(&bytes).unwrap()[0];
         assert_eq!((t.tile, t.linear), ([256, 224, 16, 20], 1));
-        // Bit 30: the image texture.
+        // Bit 29: clamped into the tile.
         let mut bytes = vec![0u8; 52];
         bytes.extend((3u32 + 4 * 65536).to_le_bytes());
-        bytes.extend((600u32 + 400 * 65536 + (1 << 30) + (1 << 29)).to_le_bytes());
+        bytes.extend((600u32 + 400 * 65536 + (1 << 29)).to_le_bytes());
         let t = read_render(&bytes).unwrap()[0];
-        assert_eq!((t.tile, t.linear, t.image, t.clamp), ([3, 4, 600, 400], 0, 1, 1));
+        assert_eq!((t.tile, t.linear, t.clamp), ([3, 4, 600, 400], 0, 1));
     }
 
     #[test]

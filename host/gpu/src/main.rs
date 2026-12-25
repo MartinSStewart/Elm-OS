@@ -14,23 +14,22 @@
 //!             /init, when its page flips were queued (our CPU's part done), and the
 //!             vblank it was shown at (DRM's flip event). Or "d\n" for a frame skipped
 //!             because a newer one was already waiting.
-//!   stdin  <- frames: first the writes into the textures since the last frame (u32
-//!             count, then for each u32 texture, 0 the atlas or 1 the image texture,
-//!             left, top, width, height and that many pixels, a byte each in the atlas
-//!             and RGBA in the image texture: common/src/images.rs), then the picture each
+//!   stdin  <- frames: first the writes into the texture atlas since the last frame (u32
+//!             count, then for each u32 left, top, width, height and that many RGBA
+//!             pixels: common/src/atlas.rs), then the picture each
 //!             video shows (u32 count, then common/src/video.rs Shown; the pictures themselves
 //!             are in memory shared with /init), then the scenes
 //!             (init/src/gpu.rs):
 //!             each triangle a Tri (common/src/atlas.rs), with x, y, u, v for each
 //!             corner, an 0xRRGGBBAA colour as Elm sends them, its flags (bilinear,
-//!             image texture) and the rectangle it repeats.
+//!             clamped) and the rectangle it repeats.
 //!   fd 3   <- cursor commands, one per line, handled on their own thread so the
 //!             cursor moves while a frame is drawing (cursors.rs): "m CONNECTOR X Y" moves it,
 //!             "c RGBA W H HX HY PIXELS" redraws it with that fill colour (W H HX HY PIXELS is
 //!             the picture, common::cursor::Picture::line).
 //!
-//! Every triangle samples the texture atlas or the image texture, which /init's frames
-//! write into (Elm makes both).
+//! Every triangle samples the texture atlas, which /init's frames write into (Elm makes
+//! it), or a video.
 //!
 //! The display path is the standard one (as in kmscube): GBM gives the GPU buffers
 //! that KMS can show, EGL renders into them, and each finished frame is shown with a
@@ -44,8 +43,7 @@
 mod cursors;
 mod ffi;
 
-use common::atlas::{Tri, ATLAS_H, ATLAS_W};
-use common::images::{Texture, IMAGES_H, IMAGES_W};
+use common::atlas::{self, Tri, ATLAS_H, ATLAS_W};
 use common::drm;
 use common::video::{Colors, Shared, Shown};
 use cursors::{Cursor, CursorPlane};
@@ -99,30 +97,24 @@ void main() {
 }
 ";
 
-/// The atlas holds coverage only (GL_ALPHA): it scales the colour's alpha. The image
-/// texture (`lin` >= 2, common/src/images.rs) holds colours, which multiply it.
-///
 /// The shader works in atlas pixels and fetches whole pixels (`at`), so that a triangle
 /// with a tile (`Tri::tile`) can wrap each pixel it reads round into the tile: its
 /// pattern repeats, seamlessly even when blended bilinearly.
 // highp where there is one: mediump can be a texel out across a 2048 pixel atlas (and
-// two across its 4096 rows).
+// three across its 6144 rows).
 const FS: &str = "#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
 precision mediump float;
 #endif
 uniform sampler2D atlas;
-uniform sampler2D images;
 varying vec2 v_uv;
 varying vec4 v_col;
 varying float v_lin;
 varying vec4 v_tile;
-const vec2 texel = vec2(1.0 / 2048.0, 1.0 / 4096.0); // ATLAS_W, ATLAS_H
-const vec2 image_texel = vec2(1.0 / 2048.0, 1.0 / 2048.0); // IMAGES_W, IMAGES_H
-// Texture pixel i (whole numbers), wrapped into the tile if there is one: the atlas's
-// coverage as white's alpha, or the image texture's colour.
-vec4 at(vec2 i, bool image, bool clamped) {
+const vec2 texel = vec2(1.0 / 2048.0, 1.0 / 6144.0); // ATLAS_W, ATLAS_H
+// Atlas pixel i (whole numbers), wrapped or clamped into the tile if there is one.
+vec4 at(vec2 i, bool clamped) {
     if (v_tile.z > 0.5) {
         if (clamped) {
             i = clamp(i, v_tile.xy, v_tile.xy + v_tile.zw - 1.0);
@@ -130,29 +122,24 @@ vec4 at(vec2 i, bool image, bool clamped) {
             i = v_tile.xy + mod(i - v_tile.xy, v_tile.zw);
         }
     }
-    if (image) {
-        return texture2D(images, (i + 0.5) * image_texel);
-    }
-    return vec4(1.0, 1.0, 1.0, texture2D(atlas, (i + 0.5) * texel).a);
+    return texture2D(atlas, (i + 0.5) * texel);
 }
 void main() {
-    // v_lin: Tri::flags, 1 bilinear + 2 the image texture + 4 clamp into the tile.
+    // v_lin: Tri::flags, 1 bilinear + 2 clamp into the tile.
     float flags = floor(v_lin + 0.5);
-    bool clamped = flags > 3.5;
-    flags -= clamped ? 4.0 : 0.0;
-    bool image = flags > 1.5;
-    bool linear = flags - (image ? 2.0 : 0.0) > 0.5;
+    bool clamped = flags > 1.5;
+    bool linear = flags - (clamped ? 2.0 : 0.0) > 0.5;
     vec4 sample;
     if (linear) {
         // Bilinear by hand, from four nearest pixels: pixel i is centred at i + 0.5.
         vec2 p = v_uv - 0.5;
         vec2 i = floor(p);
         vec2 f = p - i;
-        vec4 top = mix(at(i, image, clamped), at(i + vec2(1.0, 0.0), image, clamped), f.x);
-        vec4 bottom = mix(at(i + vec2(0.0, 1.0), image, clamped), at(i + vec2(1.0, 1.0), image, clamped), f.x);
+        vec4 top = mix(at(i, clamped), at(i + vec2(1.0, 0.0), clamped), f.x);
+        vec4 bottom = mix(at(i + vec2(0.0, 1.0), clamped), at(i + vec2(1.0, 1.0), clamped), f.x);
         sample = mix(top, bottom, f.y);
     } else {
-        sample = at(floor(v_uv), image, clamped);
+        sample = at(floor(v_uv), clamped);
     }
     gl_FragColor = v_col * sample;
 }
@@ -440,8 +427,7 @@ struct Vertex {
     u: f32,
     v: f32,
     rgba: [u8; 4],
-    /// `Tri::flags`: + 1.0 to sample bilinearly, + 2.0 to sample the image texture, + 4.0
-    /// to clamp into the tile.
+    /// `Tri::flags`: + 1.0 to sample bilinearly, + 2.0 to clamp into the tile.
     linear: f32,
     /// `Tri::tile`: left, top, width, height in atlas pixels, width 0 for none.
     tile: [f32; 4],
@@ -453,30 +439,22 @@ fn read_u32(input: &mut File) -> Option<u32> {
     Some(u32::from_ne_bytes(n))
 }
 
-/// Reads one frame from /init: the writes into the textures, which it makes right away
-/// (the atlas is bound to unit 0, the image texture to unit 1), then the number of videos and what each
+/// Reads one frame from /init: the writes into the atlas, which it makes right away, then the number of videos and what each
 /// shows, then the number of scenes, and for
 /// each the display's connector id, a count, and that many triangles. None when /init
 /// is gone.
 fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, videos: &mut Vec<Shown>, pixels: &mut Vec<u8>) -> Option<()> {
     let writes = read_u32(input)?;
     for _ in 0..writes {
-        let texture = Texture::from_id(read_u32(input)?).unwrap_or_else(|| die("write into no texture"));
         let (left, top, width, height) = (read_u32(input)?, read_u32(input)?, read_u32(input)?, read_u32(input)?);
-        if left as usize + width as usize > texture.width() || top as usize + height as usize > texture.height() {
-            die("texture write outside the texture");
+        if left as usize + width as usize > ATLAS_W || top as usize + height as usize > ATLAS_H {
+            die("atlas write outside the atlas");
         }
-        pixels.resize(width as usize * height as usize * texture.bytes_per_pixel(), 0);
+        pixels.resize(width as usize * height as usize * 4, 0);
         input.read_exact(pixels).ok()?;
-        let (unit, format) = match texture {
-            Texture::Atlas => (0, GL_ALPHA),
-            Texture::Images => (1, GL_RGBA),
-        };
-        // SAFETY: the atlas is bound to unit 0 and the image texture to unit 1, and the
-        // context is current; `pixels` holds width x height pixels of the texture's format
-        // (GL_UNPACK_ALIGNMENT is 1, for the atlas's rows of any width).
+        // SAFETY: the atlas is bound to the active texture unit, 0, and the context is
+        // current; `pixels` holds width x height RGBA pixels.
         unsafe {
-            glActiveTexture(GL_TEXTURE0 + unit);
             glTexSubImage2D(
                 GL_TEXTURE_2D,
                 0,
@@ -484,11 +462,10 @@ fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, videos: &mut 
                 top as i32,
                 width as i32,
                 height as i32,
-                format,
+                GL_RGBA,
                 GL_UNSIGNED_BYTE,
                 pixels.as_ptr() as *const c_void,
             );
-            glActiveTexture(GL_TEXTURE0);
         }
     }
     let count = read_u32(input)? as usize;
@@ -693,7 +670,6 @@ fn main() {
         glUseProgram(prog);
         let screen_uniform = glGetUniformLocation(prog, c"screen".as_ptr());
         glUniform1i(glGetUniformLocation(prog, c"atlas".as_ptr()), 0);
-        glUniform1i(glGetUniformLocation(prog, c"images".as_ptr()), 1);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         for i in 0..5 {
@@ -746,7 +722,12 @@ fn main() {
 
         // The atlas, sampled pixel for pixel: Elm puts glyphs on whole pixels. Empty
         // until /init's frames write into it.
-        let atlas = Texture::Atlas.empty();
+        let mut largest = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &mut largest);
+        if (largest as usize) < ATLAS_W.max(ATLAS_H) {
+            die(&format!("the texture atlas is too big for the GPU, whose textures are at most {largest} pixels"));
+        }
+        let empty = atlas::empty();
         let mut tex = 0;
         glGenTextures(1, &mut tex);
         glActiveTexture(GL_TEXTURE0);
@@ -755,31 +736,9 @@ fn main() {
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
-            GL_ALPHA as i32,
+            GL_RGBA as i32,
             ATLAS_W as i32,
             ATLAS_H as i32,
-            0,
-            GL_ALPHA,
-            GL_UNSIGNED_BYTE,
-            atlas.as_ptr() as *const c_void,
-        );
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-        // The image texture, on unit 1: transparent until /init writes into it.
-        let mut image_tex = 0;
-        glGenTextures(1, &mut image_tex);
-        glActiveTexture(GL_TEXTURE0 + 1);
-        glBindTexture(GL_TEXTURE_2D, image_tex);
-        let empty = Texture::Images.empty();
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            GL_RGBA as i32,
-            IMAGES_W as i32,
-            IMAGES_H as i32,
             0,
             GL_RGBA,
             GL_UNSIGNED_BYTE,
@@ -790,7 +749,6 @@ fn main() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glActiveTexture(GL_TEXTURE0);
 
         let mut timer = Timer::new();
 
@@ -874,7 +832,7 @@ fn main() {
         let mut videos: Vec<Shown> = Vec::new();
         let mut verts: Vec<Vertex> = Vec::new();
         // Vertices drawn one after another with the same program: which video they show (None for
-        // the atlas and the image texture), and where they end in `verts`.
+        // the atlas), and where they end in `verts`.
         let mut runs: Vec<(Option<usize>, usize)> = Vec::new();
         let mut pixels: Vec<u8> = Vec::new();
         let mut stdout = std::io::stdout();

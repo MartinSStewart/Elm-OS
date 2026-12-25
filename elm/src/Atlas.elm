@@ -1,10 +1,9 @@
-module Atlas exposing (Write, glyphsBottom, glyphsTop, height, width, writes)
+module Atlas exposing (Write, glyphsBottom, glyphsTop, height, picturesTop, width, writes)
 
-{-| The texture atlas that every triangle samples (see Sprite.elm): 2048 x 4096 pixels,
-one byte each, how much of the pixel is covered, 0 to 255. A triangle's colour is
-multiplied by it, so the atlas only holds shapes. Elm makes it, from the files in
-elm/assets, and sends it to the host (Effect.WriteTexture) each time a program starts; the
-host only keeps it, as it does the image texture.
+{-| The texture atlas that every triangle samples (see Sprite.elm): 2048 x 6144 pixels of
+4 bytes each: red, green, blue and alpha, not premultiplied. A triangle's colour is multiplied by it.
+Elm makes it and sends it to the host (Effect.WriteTexture); the host only keeps it. What is there as a
+program starts is from the files in elm/assets.
 
     x 0-300, y 0-200     town-collab's 10 x 18 pixel font (elm/assets/Fonts/pixel-font.webp),
                          25 glyphs to a row, each in a 12 x 20 cell, at 1, 1 in it
@@ -12,6 +11,10 @@ host only keeps it, as it does the image texture.
     y 256-3584           the glyphs of Noto Sans that have been on the screen, each drawn the
                          first time it is (ImageCache.elm, Fonts.elm)
     y 3584-4096          the sprites (Sprites.elm, elm/assets/Sprites)
+    y 4096-6144          the pictures on the screen, emoji too, in chunks of 32 x 32 (Image.elm, ImageCache.elm)
+
+Glyphs and sprites are white, with how much of each pixel they cover as its alpha, so that they show in the
+triangle's colour.
 
 Every glyph of the pixel font and every sprite has its edge pixels repeated once more around it. A
 triangle sampled bilinearly blends in the pixels just outside what it shows, and these make those
@@ -23,6 +26,7 @@ them, as their boxes have a bit of room.
 import Assets.Fonts
 import Bytes exposing (Bytes)
 import Bytes.Encode
+import GlyphDraw
 import LargeData
 import Sprites
 import WebP
@@ -35,7 +39,7 @@ width =
 
 height : Int
 height =
-    4096
+    6144
 
 
 {-| The rows that ImageCache puts glyphs in, up to but not including the second.
@@ -50,13 +54,20 @@ glyphsBottom =
     Sprites.top
 
 
-{-| Coverage, one byte a pixel, `width` to a row, with the top left one at left, top.
+{-| The first row of the pictures, which go on to the end of the atlas.
+-}
+picturesTop : Int
+picturesTop =
+    4096
+
+
+{-| Pixels (4 bytes each), `width` to a row, with the top left one at left, top.
 -}
 type alias Write =
     { left : Int, top : Int, width : Int, pixels : Bytes }
 
 
-{-| The atlas as a program starts, without any glyphs of Noto Sans, as writes to make in order.
+{-| The atlas as a program starts, without any glyphs of Noto Sans or pictures, as writes to make in order.
 -}
 writes : () -> List Write
 writes () =
@@ -120,7 +131,7 @@ pixelFont file =
         Bytes.Encode.encode
             (Bytes.Encode.sequence
                 (List.concatMap
-                    (\y -> List.map (\x -> Bytes.Encode.unsignedInt8 (cover x y)) (List.range 0 (cellsWidth - 1)))
+                    (\y -> List.map (\x -> GlyphDraw.whitePixel (cover x y)) (List.range 0 (cellsWidth - 1)))
                     (List.range 0 (cellsHeight - 1))
                 )
             )

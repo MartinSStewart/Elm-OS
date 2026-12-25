@@ -36,7 +36,7 @@ suite =
                 Atlas.writes ()
                     |> List.head
                     |> Maybe.map (\w -> ( w.left, w.top, ( w.width, Bytes.width w.pixels ) ))
-                    |> Expect.equal (Just ( 0, 0, ( 300, 300 * 200 ) ))
+                    |> Expect.equal (Just ( 0, 0, ( 300, 300 * 200 * 4 ) ))
             )
         , Test.test "a picture's pixels: the dot grid's one dot (as Pillow reads it)"
             (\_ ->
@@ -57,19 +57,19 @@ suite =
                         solid.fill
 
                     at w =
-                        Bytes.Decode.decode (Bytes.Decode.bytes ((y + 4 - w.top) * w.width + (x + 4 - w.left)) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt8)) w.pixels
+                        Bytes.Decode.decode (Bytes.Decode.bytes (((y + 4 - w.top) * w.width + (x + 4 - w.left)) * 4) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt32 Bytes.BE)) w.pixels
 
                     inside w =
                         let
                             rows =
-                                Bytes.width w.pixels // w.width
+                                Bytes.width w.pixels // w.width // 4
                         in
                         x + 4 >= w.left && x + 4 < w.left + w.width && y + 4 >= w.top && y + 4 < w.top + rows
                 in
                 Expect.equal
-                    ( List.filter (\w -> w.top < Atlas.glyphsBottom && w.top + Bytes.width w.pixels // w.width > Atlas.glyphsTop) writes
+                    ( List.filter (\w -> w.top < Atlas.glyphsBottom && w.top + Bytes.width w.pixels // w.width // 4 > Atlas.glyphsTop) writes
                     , writes |> List.filter inside |> List.reverse |> List.head |> Maybe.andThen at
                     )
-                    ( [], Just 255 )
+                    ( [], Just 0xFFFFFFFF )
             )
         ]

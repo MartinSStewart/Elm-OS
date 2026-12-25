@@ -1,16 +1,16 @@
-module ImageCache exposing (ImageCache, empty, place, textureSize)
+module ImageCache exposing (ImageCache, empty, place)
 
-{-| Where image chunks (Image.elm, and the emoji of Emoji.elm) are in the image texture (2048 x 2048, so 64 x 64
-places for 32 x 32 chunks), by their hashes (`emojiKey` for emoji). Each frame, `place` finds every chunk the
-frame shows a place, writing the ones that aren't there yet into the texture; when the
-texture is full, the chunk shown longest ago makes way.
+{-| Where in the texture atlas (Atlas.elm) the pictures and the glyphs of text on the screen are. Each frame,
+`place` finds everything the frame shows a place, writing what isn't there yet into the atlas.
 
-It does the same for the glyphs of text, by their keys (Fonts.elm), drawing each the first time it is
-shown. They go in the part of the atlas that Atlas.elm leaves empty, on shelves: rows of glyphs of about the
-same height. When it is full they all go, and the ones on screen are drawn again.
+Image chunks (Image.elm, and the emoji of Emoji.elm), by their hashes (`emojiKey` for emoji), have
+64 x 64 places for 32 x 32 chunks. When those are full, the chunk shown longest ago makes way.
+
+Glyphs, by their keys (Fonts.elm), are drawn the first time they are shown. They go on shelves: rows of
+glyphs of about the same height. When there is no room they all go, and the ones on screen are drawn again.
 
 Like Ui's LazyCache, it is never saved (tools/wire saves it as `empty`): after a restart
-the texture may be empty (after a reboot it is), and starting afresh writes whatever is
+the atlas may be empty (after a reboot it is), and starting afresh writes whatever is
 on screen into it again.
 
 -}
@@ -47,30 +47,28 @@ noGlyphs =
     { places = Dict.empty, shelves = Dict.empty, bottom = Atlas.glyphsTop }
 
 
-{-| The image texture is this many pixels across, and down.
--}
-textureSize : Int
-textureSize =
-    2048
-
-
 placesAcross : Int
 placesAcross =
-    textureSize // Image.chunkSize
+    Atlas.width // Image.chunkSize
+
+
+placesDown : Int
+placesDown =
+    (Atlas.height - Atlas.picturesTop) // Image.chunkSize
 
 
 empty : ImageCache
 empty =
-    ImageCache { places = Dict.empty, frame = 0, unused = List.range 0 (placesAcross * placesAcross - 1), glyphs = noGlyphs }
+    ImageCache { places = Dict.empty, frame = 0, unused = List.range 0 (placesAcross * placesDown - 1), glyphs = noGlyphs }
 
 
 position : Int -> ( Int, Int )
 position place_ =
-    ( modBy placesAcross place_ * Image.chunkSize, place_ // placesAcross * Image.chunkSize )
+    ( modBy placesAcross place_ * Image.chunkSize, Atlas.picturesTop + place_ // placesAcross * Image.chunkSize )
 
 
 {-| The frame's triangles (a list for each display), with the image chunks and glyphs they show
-found in their textures, and the writes that put the new ones there, which go before
+found in the atlas, and the writes that put the new ones there, which go before
 the frame. A chunk that can't have a place (more than 4096 different ones in a frame)
 isn't drawn.
 -}
@@ -143,7 +141,7 @@ placeAll (ImageCache cache) scenes =
 
                       else
                         { state2 | places = Dict.insert key { found | shown = frame } state2.places }
-                    , Sprite.fromImageTexture (position found.place) triangle :: kept
+                    , Sprite.fromAtlas (position found.place) triangle :: kept
                     )
 
                 Nothing ->
@@ -241,7 +239,7 @@ writeGlyph key state =
                 }
             , writes =
                 Effect.WriteTexture
-                    { texture = Effect.AtlasTexture, left = shelf.x, top = shelf.y, width = drawn.width, pixels = drawn.pixels }
+                    { left = shelf.x, top = shelf.y, width = drawn.width, pixels = drawn.pixels }
                     :: state.writes
           }
         )
@@ -272,7 +270,7 @@ writeChunk frame ( key, pixels ) state =
                     | places = Dict.insert key { place = place_, shown = frame } state2.places
                     , writes =
                         Effect.WriteTexture
-                            { texture = Effect.ImageTexture, left = left, top = top, width = Image.chunkSize, pixels = pixels }
+                            { left = left, top = top, width = Image.chunkSize, pixels = pixels }
                             :: state2.writes
                 }
 

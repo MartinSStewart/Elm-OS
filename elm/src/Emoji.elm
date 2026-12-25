@@ -3,7 +3,7 @@ module Emoji exposing (Part, Piece(..), charLength, chunks, mayHaveEmoji, pieces
 {-| Emoji in text: finding them (`pieces`) and their pictures (`chunks`).
 
 The pictures are Twemoji's, as in at-chat. They are colour pictures, so they are drawn from
-the image texture rather than the atlas of glyphs: Sprite lays them out in text, and
+the atlas in chunks, as pictures do, rather than on the glyphs' shelves: Sprite lays them out in text, and
 ImageCache asks for the ones on screen that aren't in the texture yet.
 
 An emoji is often several characters: a flag is two letters, a family is people held
@@ -420,7 +420,7 @@ picture emoji =
 
 
 {-| An emoji's whole picture `size` pixels across and down (at most `pictureSize`), as the
-image chunks for the image texture.
+image chunks for the atlas.
 -}
 chunks : Int -> Int -> List ( Part, Bytes )
 chunks emoji size =

@@ -24,6 +24,7 @@ import Array exposing (Array)
 import Assets.Sprites
 import Bytes exposing (Bytes)
 import Bytes.Encode
+import GlyphDraw
 import LargeData exposing (LargeData)
 import WebP
 
@@ -396,7 +397,7 @@ atlasWrites () =
                         (List.concatMap
                             (\row ->
                                 List.map
-                                    (\column -> Bytes.Encode.unsignedInt8 (cover (clamp 0 (l.width - 1) (column - 1)) (clamp 0 (l.height - 1) (row - 1))))
+                                    (\column -> GlyphDraw.whitePixel (cover (clamp 0 (l.width - 1) (column - 1)) (clamp 0 (l.height - 1) (row - 1))))
                                     (List.range 0 (w - 1))
                             )
                             (List.range 0 (h - 1))

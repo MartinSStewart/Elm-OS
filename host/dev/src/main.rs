@@ -89,8 +89,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use common::atlas::Tri;
-use common::images::{self, Texture};
+use common::atlas::{self, Tri};
 use common::raster;
 use protocol::{Display, Effect, PowerAction, Scene, ToElm, WifiState};
 use winit::application::ApplicationHandler;
@@ -193,10 +192,8 @@ struct Runner {
     o: Options,
     /// A window for each display, in the order of `o.sizes`; display i + 1 is screens[i].
     screens: Vec<Screen>,
-    /// The texture atlas (common/src/atlas.rs) and the image texture (images.rs), as
-    /// Elm wrote them.
+    /// The texture atlas (common/src/atlas.rs), as Elm wrote it.
     atlas: Vec<u8>,
-    images: Vec<u8>,
     videos: video::Videos,
     data: PathBuf,
     /// The last snapshot's.
@@ -511,16 +508,10 @@ impl Runner {
                 }
             }
             Effect::VideoData { video, restart, pictures } => self.videos.data(video, restart, pictures),
-            Effect::WriteTexture { texture, left, top, width, pixels } => {
-                let texture = match texture {
-                    protocol::Texture::Atlas => Texture::Atlas,
-                    protocol::Texture::Images => Texture::Images,
-                };
-                if texture == Texture::Atlas {
-                    // The cursor's picture is in it.
-                    self.cursor_shown = false;
-                }
-                self.write_texture(images::Write { texture, left, top, width, pixels });
+            Effect::WriteTexture { left, top, width, pixels } => {
+                // The cursor's picture is in it.
+                self.cursor_shown = false;
+                self.write_atlas(atlas::Write { left, top, width, pixels });
             }
             Effect::ListDir { path } => files::request(elm::program(), files::Request::ListDir { path }),
             Effect::ReadFiles { id, paths } => files::request(elm::program(), files::Request::ReadFiles { id, paths }),
@@ -672,7 +663,7 @@ impl Runner {
         }
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16) as u32;
         let videos = self.videos.pictures();
-        let textures = raster::Textures { atlas: &self.atlas, images: &self.images, videos: &videos };
+        let textures = raster::Textures { atlas: &self.atlas, videos: &videos };
         for screen in &mut self.screens {
             let Some(tris) = screen.scene.take() else { continue };
             // In bands, a thread each: one thread is too slow for a big window.
@@ -836,13 +827,10 @@ impl Screen {
 }
 
 impl Runner {
-    /// Keeps what Elm wrote into a texture.
-    fn write_texture(&mut self, write: images::Write) {
+    /// Keeps what Elm wrote into the atlas.
+    fn write_atlas(&mut self, write: atlas::Write) {
         if let Some(write) = write.clipped() {
-            write.apply(match write.texture {
-                Texture::Atlas => &mut self.atlas,
-                Texture::Images => &mut self.images,
-            });
+            write.apply(&mut self.atlas);
             // The next scene is drawn even if its triangles are the same.
             self.shown.clear();
         }
@@ -996,8 +984,7 @@ fn main() {
     let mut runner = Runner {
         o,
         screens: Vec::new(),
-        atlas: Texture::Atlas.empty(),
-        images: Texture::Images.empty(),
+        atlas: atlas::empty(),
         videos: video::Videos::default(),
         data,
         pieces: common::pieces::Pieces::default(),

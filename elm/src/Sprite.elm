@@ -6,6 +6,7 @@ module Sprite exposing
     , Segment
     , Style(..)
     , Tile
+    , TileEdge(..)
     , Triangle
     , Unplaced(..)
     , asVideo
@@ -22,7 +23,6 @@ module Sprite exposing
     , ellipsis
     , encoder
     , fromAtlas
-    , fromImageTexture
     , image
     , imagePart
     , inAtlas
@@ -53,8 +53,9 @@ module Sprite exposing
 
 {-| Turning things into textured triangles for the render port, after town-collab's Sprite.
 
-Every triangle samples the texture atlas (Atlas.elm, 2048 x 4096 pixels, which Elm makes
-and sends to the host) and multiplies the sample by its colour:
+Every triangle samples the texture atlas (Atlas.elm, 2048 x 6144 colour pixels, which Elm makes
+and sends to the host) and multiplies the sample by its colour. Glyphs and sprites are white in it, so they
+show in the triangle's colour; pictures are drawn with white triangles, so they show as they are.
 
   - glyphs of town-collab's 10 x 18 pixel font fill x 0-300, y 0-200, 25 to a row,
     in the order of `asciiChars` below, each at 1, 1 in a 12 x 20 cell
@@ -62,8 +63,8 @@ and sends to the host) and multiplies the sample by its colour:
     such as the solid block for flat colours, the dot grid tile and the cursors, each
     drawn at UI scale 1 and 2. Sprites.elm says where each is. Shapes sample a sprite in its 1x picture's pixels (`InSprite`), which
     `toDevice` turns into the picture for the UI scale.
-  - Noto Sans's glyphs, everywhere else, each drawn the first time it is shown, where
-    ImageCache.elm says
+  - Noto Sans's glyphs and the pictures of `image`, everywhere else, each put there the first time it is
+    shown, where ImageCache.elm says
 
 A triangle's corners are in UI pixels or device pixels (see Units). Shapes are made in
 UI pixels and `toDevice` scales them; text is drawn straight in device pixels, so on a
@@ -74,7 +75,7 @@ in the in the same places. Glyphs start at fractional pixels across; each one is
 quarter-pixel offsets, and the nearest is shown (`sansRunWidth`). Down, each
 line's baseline is on a whole pixel, which GlyphDraw.elm fits the glyphs to.
 
-Emoji in text are colour pictures (Emoji.elm), in the image texture like `image`'s, and the
+Emoji in text are colour pictures (Emoji.elm), put in the atlas like `image`'s, and the
 same in every font and colour: a bit bigger than the letters, in Noto Sans as wide as that
 takes, and in the pixel font cut to the characters they are.
 
@@ -127,12 +128,8 @@ picture.
 type UvSpace
     = AtlasPixels
     | InSprite Sprites.Name
-      -- Pixels of the image texture rather than the atlas: 2048 x 2048 colour pixels
-      -- that apps write into (Effect.WriteTexture), such as a paint program's canvas. The
-      -- triangle's colour multiplies the image's (white shows it as it is).
-    | InImage
       -- Pixels of an image chunk (Image.elm), 0 to 32 across and down, before it has a
-      -- place in the image texture: ImageCache.place gives it one (as `InImage`).
+      -- place in the atlas: ImageCache.place gives it one (as `AtlasPixels`).
     | InChunk Image.Chunk
       -- The same, of a chunk of an emoji's picture.
     | InEmoji Emoji.Part
@@ -152,9 +149,6 @@ inAtlas : Int -> Triangle a -> Triangle a
 inAtlas scale (Triangle t) =
     case t.uvSpace of
         AtlasPixels ->
-            Triangle t
-
-        InImage ->
             Triangle t
 
         InChunk _ ->
@@ -198,6 +192,7 @@ inAtlas scale (Triangle t) =
                                 , top = top + tile.top * k
                                 , width = tile.width * k
                                 , height = tile.height * k
+                                , edge = tile.edge
                                 }
                             )
                             t.tile
@@ -216,9 +211,18 @@ fromSprite name =
 past the rectangle, and wrap round into it, so the triangle shows it tiled over and
 over (a pattern, as in `dotGrid`). Each pixel wraps on its own, so even `Linear`
 sampling repeats seamlessly. The width is at most 32767, and the height 8191.
+
+With `Clamp` it shows the rectangle's edge pixels past it instead. A picture's chunks do that, so `Linear`
+never blends in what is next to them in the atlas.
+
 -}
 type alias Tile =
-    { left : Int, top : Int, width : Int, height : Int }
+    { left : Int, top : Int, width : Int, height : Int, edge : TileEdge }
+
+
+type TileEdge
+    = Repeat
+    | Clamp
 
 
 {-| How a triangle reads the atlas between its pixels: the nearest pixel (what text and
@@ -237,8 +241,7 @@ type Sampling
 {-| A triangle as Effect.renderBytes sends it (60 bytes, host/protocol/src/lib.rs
 read\_render): x, y, u, v of each corner as 32-bit floats, then as unsigned 32-bit
 integers the colour (0xRRGGBBAA), the tile's left + top \* 2^16, and its width +
-height \* 2^16 + 2^30 + 2^29 if it samples the image texture (`InImage`, whose u, v clamp
-into the tile rather than wrap round) + 2^31 if `Linear`; all little-endian. No tile is
+height \* 2^16 + 2^29 if it's a `Clamp` one + 2^31 if `Linear`; all little-endian. No tile is
 all 0s. A triangle showing a video has 2^15 in place of the size, and which video as `left`.
 -}
 encoder : Triangle Units.DevicePixels -> Bytes.Encode.Encoder
@@ -250,7 +253,7 @@ encoder (Triangle t) =
             Bytes.Encode.float32 Bytes.LE
 
         tile =
-            Maybe.withDefault { left = 0, top = 0, width = 0, height = 0 } t.tile
+            Maybe.withDefault { left = 0, top = 0, width = 0, height = 0, edge = Repeat } t.tile
     in
     Bytes.Encode.sequence
         [ f t.a.x
@@ -274,9 +277,6 @@ encoder (Triangle t) =
                 InVideo _ ->
                     -- Never sent: VideoStream.place turns these into InPlacedVideo.
                     0
-
-                InImage ->
-                    tile.left + tile.top * 65536
 
                 InChunk _ ->
                     tile.left + tile.top * 65536
@@ -304,22 +304,27 @@ encoder (Triangle t) =
                     Linear ->
                         2147483648
                   )
+                + (case tile.edge of
+                    Repeat ->
+                        0
+
+                    Clamp ->
+                        536870912
+                  )
                 + (case t.uvSpace of
-                    InImage ->
-                        -- The image texture, clamped into the tile: each chunk's edge
-                        -- pixels repeat outwards, so Linear never blends in the chunk next
-                        -- to it in the texture.
-                        1073741824 + 536870912
+                    InVideo _ ->
+                        32768
+
+                    InPlacedVideo _ ->
+                        32768
 
                     InChunk _ ->
-                        -- Never sent: ImageCache.place turns these into InImage.
-                        1073741824 + 536870912
+                        0
 
                     InEmoji _ ->
-                        1073741824 + 536870912
+                        0
 
                     InGlyph _ ->
-                        -- Never sent: ImageCache.place turns these into AtlasPixels.
                         0
 
                     AtlasPixels ->
@@ -327,12 +332,6 @@ encoder (Triangle t) =
 
                     InSprite _ ->
                         0
-
-                    InVideo _ ->
-                        32768
-
-                    InPlacedVideo _ ->
-                        32768
                   )
             )
         ]
@@ -684,7 +683,7 @@ chunkTriangles across index chunk =
                 Triangle
                     { t
                         | uvSpace = InChunk chunk
-                        , tile = Just { left = 0, top = 0, width = size, height = size }
+                        , tile = Just { left = 0, top = 0, width = size, height = size, edge = Clamp }
                     }
             )
 
@@ -821,9 +820,6 @@ triangleColorAt scale ( x, y ) (Triangle t) =
             InSprite _ ->
                 Nothing
 
-            InImage ->
-                Nothing
-
             InVideo _ ->
                 Nothing
 
@@ -831,7 +827,7 @@ triangleColorAt scale ( x, y ) (Triangle t) =
                 Nothing
 
 
-{-| What a triangle can show that needs a place in a texture: the image texture, or the atlas for a glyph.
+{-| What a triangle can show that needs a place in the atlas.
 -}
 type Unplaced
     = ImageChunk Image.Chunk
@@ -839,7 +835,7 @@ type Unplaced
     | GlyphPixels Int
 
 
-{-| What the triangle shows, if it shows something that has no place in a texture yet.
+{-| What the triangle shows, if it shows something that has no place in the atlas yet.
 -}
 unplaced : Triangle a -> Maybe Unplaced
 unplaced (Triangle t) =
@@ -859,9 +855,6 @@ unplaced (Triangle t) =
         InSprite _ ->
             Nothing
 
-        InImage ->
-            Nothing
-
         InVideo _ ->
             Nothing
 
@@ -869,26 +862,7 @@ unplaced (Triangle t) =
             Nothing
 
 
-{-| A triangle showing an image chunk (or an emoji's), showing it from the image texture, where the
-chunk's top left pixel is at the given place.
--}
-fromImageTexture : ( Int, Int ) -> Triangle a -> Triangle a
-fromImageTexture ( left, top ) (Triangle t) =
-    let
-        f v =
-            { v | u = v.u + toFloat left, v = v.v + toFloat top }
-    in
-    Triangle
-        { t
-            | a = f t.a
-            , b = f t.b
-            , c = f t.c
-            , tile = Maybe.map (\tile -> { tile | left = tile.left + left, top = tile.top + top }) t.tile
-            , uvSpace = InImage
-        }
-
-
-{-| A triangle showing a glyph, showing it from the atlas, where its box's top left pixel is at the given place.
+{-| A triangle showing what `unplaced` says, showing it from the atlas, where its top left pixel is at the given place.
 -}
 fromAtlas : ( Int, Int ) -> Triangle a -> Triangle a
 fromAtlas ( left, top ) (Triangle t) =
@@ -911,7 +885,13 @@ fromAtlas ( left, top ) (Triangle t) =
         , c = { x = c.x, y = c.y, u = c.u + dx, v = c.v + dy }
         , color = t.color
         , sampling = t.sampling
-        , tile = t.tile
+        , tile =
+            case t.tile of
+                Just tile ->
+                    Just { tile | left = tile.left + left, top = tile.top + top }
+
+                Nothing ->
+                    Nothing
         , uvSpace = AtlasPixels
         }
 
@@ -973,9 +953,6 @@ videoIn (Triangle t) =
         InSprite _ ->
             Nothing
 
-        InImage ->
-            Nothing
-
 
 asVideo : Int -> Triangle a -> Triangle a
 asVideo index (Triangle t) =
@@ -1028,7 +1005,7 @@ dotGridTile =
         { width, height } =
             Sprites.get 1 Sprites.DotGrid
     in
-    { left = 0, top = 0, width = width, height = height }
+    { left = 0, top = 0, width = width, height = height, edge = Repeat }
 
 
 {-| A rectangle (position, size) covered in the dot grid tile (elm/assets/Sprites/dot-grid.\*.webp),
@@ -2009,7 +1986,7 @@ emojiPicture color deviceClip number size ( left, top ) =
                             Triangle
                                 { t
                                     | uvSpace = InEmoji { emoji = number, size = size, chunk = chunk }
-                                    , tile = Just { left = 0, top = 0, width = chunkSize, height = chunkSize }
+                                    , tile = Just { left = 0, top = 0, width = chunkSize, height = chunkSize, edge = Clamp }
                                 }
                         )
             )

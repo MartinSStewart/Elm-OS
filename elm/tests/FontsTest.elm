@@ -27,7 +27,7 @@ toRows drawn =
                     Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse done))
 
                 else
-                    Bytes.Decode.map (\pixel -> Bytes.Decode.Loop ( left - 1, shade pixel :: done )) Bytes.Decode.unsignedInt8
+                    Bytes.Decode.map (\pixel -> Bytes.Decode.Loop ( left - 1, shade (modBy 256 pixel) :: done )) (Bytes.Decode.unsignedInt32 Bytes.BE)
             )
         )
         drawn.pixels
@@ -206,7 +206,7 @@ suite =
                     topAndBottom effect =
                         case effect of
                             Effect.WriteTexture write ->
-                                Just ( write.top, write.top + Bytes.width write.pixels // write.width )
+                                Just ( write.top, write.top + Bytes.width write.pixels // write.width // 4 )
 
                             _ ->
                                 Nothing

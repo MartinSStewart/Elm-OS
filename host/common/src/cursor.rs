@@ -40,7 +40,7 @@ impl Picture {
         let at = |[x, y]: [usize; 2], dx: usize, dy: usize| {
             let (x, y) = (x + dx, y + dy);
             if x < ATLAS_W && y < ATLAS_H {
-                atlas[y * ATLAS_W + x]
+                atlas[(y * ATLAS_W + x) * 4 + 3]
             } else {
                 0
             }
@@ -161,10 +161,10 @@ mod tests {
     #[test]
     fn a_picture_comes_out_of_the_atlas() {
         // A 2 x 2 cursor: its fill at 10, 3600, its outline at 20, 3600.
-        let mut atlas = vec![0u8; ATLAS_W * ATLAS_H];
-        atlas[3600 * ATLAS_W + 11] = 255;
-        atlas[3601 * ATLAS_W + 10] = 128;
-        atlas[3600 * ATLAS_W + 20] = 255;
+        let mut atlas = crate::atlas::empty();
+        atlas[(3600 * ATLAS_W + 11) * 4 + 3] = 255;
+        atlas[(3601 * ATLAS_W + 10) * 4 + 3] = 128;
+        atlas[(3600 * ATLAS_W + 20) * 4 + 3] = 255;
         let p = Picture::from_atlas(&atlas, 2, 2, [1, 1], [10, 3600], Some([20, 3600]));
         assert_eq!(p.pixels, vec![255, 0, 0, 255, 0, 128, 0, 0]);
         assert_eq!(p.hot, [1, 1]);

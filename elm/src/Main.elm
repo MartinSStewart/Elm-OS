@@ -531,7 +531,7 @@ type alias Model =
       frameTimings : List DebugInfo.Types.FrameTiming
     , -- Last frame's `Ui.lazy` elements: never saved (tools/wire saves it as empty).
       lazyCache : Ui.LazyCache UiId
-    , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
+    , -- Where the image chunks on screen are in the texture atlas: never saved (tools/wire
       -- saves it as empty).
       imageCache : ImageCache
     , -- The videos on screen, and what the host has of them: never saved (tools/wire saves it as empty).
@@ -9590,9 +9590,7 @@ draw msg beforeDraw =
             -- from elm/assets. Here rather than in `update`, as making it takes a while:
             -- replaying the log would make one for every program start in it.
             ( { beforeDraw | imageCache = ImageCache.empty }
-            , List.map
-                (\w -> Effect.WriteTexture { texture = Effect.AtlasTexture, left = w.left, top = w.top, width = w.width, pixels = w.pixels })
-                (Atlas.writes ())
+            , List.map Effect.WriteTexture (Atlas.writes ())
             )
 
         GotInput (Ok (Frame _ _)) ->
@@ -9670,7 +9668,7 @@ draw msg beforeDraw =
                         (\( display, ui ) -> { display = display.id, triangles = view model cursor display ui })
                         uis
 
-                -- The image chunks on screen, found in the image texture (or put there).
+                -- The image chunks on screen, found in the atlas (or put there).
                 ( imageCache, placed, imageWrites ) =
                     ImageCache.place model.imageCache (List.map .triangles scenes)
 

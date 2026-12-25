@@ -6,7 +6,6 @@ port module Effect exposing
     , PowerAction(..)
     , ShownVideo
     , SocketId(..)
-    , Texture(..)
     , TlsId(..)
     , badBody
     , bodyToString
@@ -129,11 +128,11 @@ type Effect
     | TlsOpen { id : TlsId, host : String, portNumber : Int }
     | TlsSend { id : TlsId, data : Bytes }
     | TlsClose TlsId
-      -- Pixels into one of the textures (see Texture), `width` to a row, as many rows
-      -- as `pixels` holds, with the top left one at left, top. What falls outside it
-      -- is dropped. The textures are empty when a program starts; the host keeps what
-      -- it is sent.
-    | WriteTexture { texture : Texture, left : Int, top : Int, width : Int, pixels : Bytes }
+      -- Pixels into the texture atlas that triangles sample (Atlas.elm), `width` to a row, as many
+      -- rows as `pixels` holds, with the top left one at left, top. Each is 4 bytes: red, green,
+      -- blue, alpha, not premultiplied. What falls outside the atlas is dropped. It is empty
+      -- when the computer starts; the host keeps what it is sent.
+    | WriteTexture { left : Int, top : Int, width : Int, pixels : Bytes }
       -- Builds Elm OS again from these modules (each its path under elm/src and its
       -- text) and switches to the new build (host/init/src/build.rs), which carries
       -- the Model over. `running` is the running build's (SourceCode.sourceCode): when
@@ -199,19 +198,6 @@ type Effect
 -}
 type alias ShownVideo =
     { video : Int, time : Duration, bt709 : Bool, fullRange : Bool }
-
-
-{-| The textures triangles sample (Sprite.elm), which Elm fills with WriteTexture.
-
-  - AtlasTexture: 2048 x 4096, coverage, one byte a pixel (0 to 255). Main writes all
-    of it as each program starts (Atlas.elm); glyphs and sprites come from it.
-  - ImageTexture: 2048 x 2048, RGBA, 4 bytes a pixel (red first, not premultiplied).
-    ImageCache.elm decides what goes where (apps draw images with Sprite.image).
-
--}
-type Texture
-    = AtlasTexture
-    | ImageTexture
 
 
 {-| Which WebSocket: the same text in what Elm asks and what the host answers.
@@ -496,10 +482,10 @@ encode effect =
         TlsClose id ->
             Postcard.variant 24 [ Postcard.string (tlsIdText id) ]
 
-        WriteTexture { texture, left, top, width, pixels } ->
+        WriteTexture { left, top, width, pixels } ->
             Postcard.variant
                 25
-                [ encodeTexture texture, Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]
+                [ Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]
 
         Build { modules, running } ->
             let
@@ -627,16 +613,6 @@ encodeBool bool =
          else
             0
         )
-
-
-encodeTexture : Texture -> Bytes.Encode.Encoder
-encodeTexture texture =
-    case texture of
-        AtlasTexture ->
-            Postcard.variant 0 []
-
-        ImageTexture ->
-            Postcard.variant 1 []
 
 
 encodePiece : Pieces.Piece -> Bytes.Encode.Encoder
