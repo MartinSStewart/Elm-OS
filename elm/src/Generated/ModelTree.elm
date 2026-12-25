@@ -15667,7 +15667,7 @@ field_VectorEditor_Layer put value i =
 
 
 tree_VectorEditor_Model put value =
-    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved", "deleting" ] (field_VectorEditor_Model put value)
+    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved", "deleting", "picking" ] (field_VectorEditor_Model put value)
 
 
 field_VectorEditor_Model put value i =
@@ -15708,8 +15708,11 @@ field_VectorEditor_Model put value i =
         11 ->
             ModelTree.list tree_Drawing_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
-        _ ->
+        12 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
 
 
 tree_VectorEditor_Node put value =
@@ -15801,6 +15804,9 @@ tree_VectorEditor_Types_UiId put value =
         VectorEditor.Types.NameInput ->
             ModelTree.variant "NameInput" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
+        VectorEditor.Types.LoadButton ->
+            ModelTree.variant "LoadButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
         VectorEditor.Types.SavedViewport ->
             ModelTree.variant "SavedViewport" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
@@ -15867,6 +15873,9 @@ args_VectorEditor_Types_UiId put value i =
         VectorEditor.Types.NameInput ->
             ModelTree.noChild i
 
+        VectorEditor.Types.LoadButton ->
+            ModelTree.noChild i
+
         VectorEditor.Types.SavedViewport ->
             ModelTree.noChild i
 
@@ -15896,6 +15905,7 @@ names_VectorEditor_Types_UiId =
     , "LayersViewport"
     , "SaveButton"
     , "NameInput"
+    , "LoadButton"
     , "SavedViewport"
     , "UsagesViewport"
     ]
@@ -15931,6 +15941,9 @@ choose_VectorEditor_Types_UiId put i =
             ModelTree.apply put VectorEditor.Types.NameInput
 
         9 ->
+            ModelTree.apply put VectorEditor.Types.LoadButton
+
+        10 ->
             ModelTree.apply put VectorEditor.Types.SavedViewport
 
         _ ->

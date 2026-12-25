@@ -6404,13 +6404,7 @@ vectorEditorMoved before after =
             VectorEditor.mouseMoved
                 (appUiSize UiId.VectorEditorApp after)
                 { ctrl = after.ctrl, shift = after.shift }
-                { over =
-                    -- Not while it's closed: this lays out every window, on each mouse move.
-                    if SeqDict.member UiId.VectorEditorApp after.appDisplays then
-                        vectorCanvasUnderMouse after
-
-                    else
-                        Nothing
+                { over = vectorCanvasUnderMouse after
                 , by = Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)
                 }
                 after.vectorEditor
@@ -6421,7 +6415,8 @@ vectorEditorMoved before after =
 -}
 vectorCanvasUnderMouse : Model -> Maybe (Coord Units.UiPixels)
 vectorCanvasUnderMouse model =
-    canvasIn (UiId.VectorEditor VectorEditor.Types.Canvas) (hover model) model
+    mouseInWindow UiId.VectorEditorApp model
+        |> Maybe.andThen (VectorEditor.onCanvas (appUiSize UiId.VectorEditorApp model) model.vectorEditor)
 
 
 {-| Which of ascii-collab's elements the mouse is over, and where on it.
@@ -9394,7 +9389,14 @@ appConfig app model =
 
         UiId.VectorEditorApp ->
             { name = "Vector editor"
-            , view = \size -> VectorEditor.view size (shownUsages Drawing.Vector model) (editorPictures Drawing.Vector model.vectorEditor.deleting model) model.vectorEditor
+            , view =
+                \size ->
+                    VectorEditor.view
+                        { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.VectorEditorApp model) }
+                        size
+                        (shownUsages Drawing.Vector model)
+                        (editorPictures Drawing.Vector model.vectorEditor.deleting model)
+                        model.vectorEditor
             , sizes = VectorEditor.windowSizes
             }
 

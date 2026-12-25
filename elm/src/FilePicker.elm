@@ -24,7 +24,6 @@ app never sees the others.
 import App
 import AudioFile
 import Bytes exposing (Bytes)
-import Bytes.Decode
 import Bytes.Encode
 import Color
 import Coord exposing (Coord)
@@ -199,7 +198,7 @@ chosen format file =
             Just { name = file.name, mimeType = ready.mimeType, bytes = ready.bytes, imageSize = ready.imageSize }
 
         VectorDrawing text ->
-            vectorLayers text
+            Drawing.vectorLayers text
                 |> Maybe.map
                     (\layers ->
                         case format of
@@ -217,12 +216,6 @@ chosen format file =
                                 , imageSize = Just ( vectorPixels, vectorPixels )
                                 }
                     )
-
-
-vectorLayers : LargeData Bytes -> Maybe (List VectorEditor.Shape.Layer)
-vectorLayers text =
-    LargeData.decodeBytes (Bytes.Decode.string (LargeData.width text)) text
-        |> Maybe.andThen VectorEditor.Shape.decode
 
 
 {-| How big a Vector editor drawing is made, across and down.
@@ -577,40 +570,9 @@ paintThumbnail box file =
     Paint.thumbnail box file
 
 
-{-| A square drawing as tall as the box, over the grey that shows what is see-through. Made
-at twice the size it is shown at, so that its edges are smooth on either scale of screen.
--}
 vectorThumbnail : Coord Units.UiPixels -> LargeData Bytes -> Ui.Element UiId
 vectorThumbnail box text =
-    case vectorLayers text of
-        Just layers ->
-            let
-                side : Int
-                side =
-                    Coord.yRaw box
-
-                square : Coord Units.UiPixels
-                square =
-                    Coord.xy side side
-            in
-            Ui.center { size = box }
-                (Ui.inFront
-                    [ ( Coord.origin
-                      , Ui.triangles { size = square, triangles = Sprite.rectangle (Color.checkerColor True) { topLeft = Coord.origin, bottomRight = square } Coord.origin square }
-                      )
-                    , ( Coord.origin
-                      , Ui.image
-                            { size = square
-                            , scale = 0.5
-                            , image = Image.fromPixels (Image.fromArray (2 * side) (2 * side) (VectorEditor.Shape.pixels (2 * side) layers))
-                            , sampling = Sprite.Linear
-                            }
-                      )
-                    ]
-                )
-
-        Nothing ->
-            Ui.center { size = box } (Ui.text "?")
+    Drawing.vectorThumbnail box text
 
 
 button : FilePicker.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId
