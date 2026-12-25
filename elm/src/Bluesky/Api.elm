@@ -22,6 +22,8 @@ module Bluesky.Api exposing
 decoding of the answers into what the app shows.
 -}
 
+import Bluesky.Did
+import Bluesky.PostUri
 import Date
 import Json.Decode
 
@@ -33,11 +35,11 @@ type Screen
       -- A handle or a DID.
     | ProfileScreen String
       -- A post's `at://` address.
-    | ThreadScreen String
+    | ThreadScreen Bluesky.PostUri.PostUri
 
 
 type alias Author =
-    { did : String
+    { did : Bluesky.Did.Did
     , handle : String
     , name : String
     , avatar : Maybe String
@@ -69,13 +71,13 @@ type alias Card =
 
 
 type Quote
-    = Quoted { uri : String, author : Author, text : List Span, date : Maybe Int, hasMore : Bool }
+    = Quoted { uri : Bluesky.PostUri.PostUri, author : Author, text : List Span, date : Maybe Int, hasMore : Bool }
       -- Deleted, blocked, or a list or a feed rather than a post.
     | QuoteUnavailable
 
 
 type alias Post =
-    { uri : String
+    { uri : Bluesky.PostUri.PostUri
     , author : Author
     , text : List Span
     , date : Maybe Int
@@ -154,7 +156,7 @@ feedUrl screen cursor =
             host ++ "app.bsky.feed.getAuthorFeed?actor=" ++ escape actor ++ "&filter=posts_and_author_threads&limit=" ++ pageSize ++ after
 
         ThreadScreen uri ->
-            host ++ "app.bsky.feed.getPostThread?uri=" ++ escape uri ++ "&depth=6&parentHeight=20"
+            host ++ "app.bsky.feed.getPostThread?uri=" ++ escape (Bluesky.PostUri.toString uri) ++ "&depth=6&parentHeight=20"
 
 
 profileUrl : String -> String
@@ -198,7 +200,7 @@ linkedScreen url =
 
         [ scheme, "bsky.app", "profile", actor, "post", key ] ->
             if scheme == "https:" || scheme == "http:" then
-                Just (ThreadScreen ("at://" ++ actor ++ "/app.bsky.feed.post/" ++ key))
+                Just (ThreadScreen (Bluesky.PostUri.fromString ("at://" ++ actor ++ "/app.bsky.feed.post/" ++ key)))
 
             else
                 Nothing
@@ -371,7 +373,7 @@ decodeAuthor =
             , sensitive = isSensitive values
             }
         )
-        (Json.Decode.field "did" Json.Decode.string)
+        (Json.Decode.field "did" (Json.Decode.map Bluesky.Did.fromString Json.Decode.string))
         (Json.Decode.field "handle" Json.Decode.string)
         (optional "displayName" Json.Decode.string)
         (optional "avatar" Json.Decode.string)
@@ -543,7 +545,7 @@ decodeQuote =
             (\uri author ( text, created ) embeds ->
                 Quoted { uri = uri, author = author, text = text, date = created, hasMore = not (List.isEmpty (Maybe.withDefault [] embeds)) }
             )
-            (Json.Decode.field "uri" Json.Decode.string)
+            (Json.Decode.field "uri" (Json.Decode.map Bluesky.PostUri.fromString Json.Decode.string))
             (Json.Decode.field "author" decodeAuthor)
             (Json.Decode.field "value" decodeRecord)
             (optional "embeds" (Json.Decode.list Json.Decode.value))
@@ -584,7 +586,7 @@ decodePost =
             , sensitive = isSensitive values
             }
         )
-        |> andMap (Json.Decode.field "uri" Json.Decode.string)
+        |> andMap (Json.Decode.field "uri" (Json.Decode.map Bluesky.PostUri.fromString Json.Decode.string))
         |> andMap (Json.Decode.field "author" decodeAuthor)
         |> andMap (Json.Decode.field "record" decodeRecord)
         |> andMap (withDefault "embed" decodeEmbed noEmbed)

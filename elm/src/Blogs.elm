@@ -44,6 +44,7 @@ import Array exposing (Array)
 import Blogs.Address
 import Blogs.Comments
 import Blogs.Medium
+import Blogs.PostId
 import Blogs.Rss
 import Blogs.Search
 import Blogs.Substack
@@ -865,7 +866,7 @@ openListed source post model =
                     post.slug
 
                 Blogs.Types.Feed _ ->
-                    post.id
+                    Blogs.PostId.toString post.id
 
         postState : BodyState -> CommentsState -> PostState
         postState body comments =
@@ -908,7 +909,7 @@ openListed source post model =
                     ( content, pictures ) =
                         readPost number post
                 in
-                if String.isEmpty post.id then
+                if String.isEmpty (Blogs.PostId.toString post.id) then
                     ( opened
                         (postState (BodyLoaded content) (CommentsUnavailable "Comments aren't shown for this blog, only for Substack and Medium."))
                     , pictures
@@ -1144,7 +1145,7 @@ gotList result blog model =
             in
             case blog.wanted of
                 Just id ->
-                    case List.filter (\post -> post.id == id) list.posts of
+                    case List.filter (\post -> Blogs.PostId.toString post.id == id) list.posts of
                         post :: _ ->
                             openListed blog.source post { model2 | post = Nothing }
 

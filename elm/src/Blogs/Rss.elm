@@ -5,6 +5,7 @@ newest posts, text and all.
 -}
 
 import Blogs.Address
+import Blogs.PostId
 import Blogs.Types
 import HtmlParser
 
@@ -53,11 +54,13 @@ post item =
             String.isEmpty full && String.contains "medium-feed-item" description
     in
     { id =
-        if String.startsWith "https://medium.com/p/" guid then
-            String.dropLeft 21 guid
+        Blogs.PostId.fromString
+            (if String.startsWith "https://medium.com/p/" guid then
+                String.dropLeft 21 guid
 
-        else
-            Blogs.Address.mediumId url |> Maybe.withDefault ""
+             else
+                Blogs.Address.mediumId url |> Maybe.withDefault ""
+            )
     , slug = ""
     , url = url
     , title = value "title" item

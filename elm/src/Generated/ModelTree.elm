@@ -2840,7 +2840,7 @@ tree_Blogs_Types_Post put value =
 field_Blogs_Types_Post put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Blogs.PostId.PostId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | slug = x })) value.slug
@@ -3132,10 +3132,10 @@ field_Bluesky_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
 
         5 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | adultAllowed = x })) value.adultAllowed
+            ModelTree.seqDict (ModelTree.opaqueTree "Bluesky.Did.Did") ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | adultAllowed = x })) value.adultAllowed
 
         6 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | signedOutShown = x })) value.signedOutShown
+            ModelTree.seqDict (ModelTree.opaqueTree "Bluesky.Did.Did") ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | signedOutShown = x })) value.signedOutShown
 
         7 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showOptions = x })) value.showOptions
@@ -3195,7 +3195,7 @@ tree_Bluesky_Api_Author put value =
 field_Bluesky_Api_Author put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | did = x })) value.did
+            ModelTree.opaqueTree "Bluesky.Did.Did" (ModelTree.Put (\x -> ModelTree.apply put { value | did = x })) value.did
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | handle = x })) value.handle
@@ -3277,7 +3277,7 @@ tree_Bluesky_Api_Post put value =
 field_Bluesky_Api_Post put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | uri = x })) value.uri
+            ModelTree.opaqueTree "Bluesky.PostUri.PostUri" (ModelTree.Put (\x -> ModelTree.apply put { value | uri = x })) value.uri
 
         1 ->
             tree_Bluesky_Api_Author (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
@@ -3347,7 +3347,7 @@ tree_Bluesky_Api_Quote put value =
 args_Bluesky_Api_Quote put value i =
     case value of
         Bluesky.Api.Quoted a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "uri", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uri = x1 })) value1.uri ), ( "author", \() -> tree_Bluesky_Api_Author (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | author = x1 })) value1.author ), ( "text", \() -> ModelTree.list tree_Bluesky_Api_Span (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ), ( "date", \() -> ModelTree.maybe ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | date = x1 })) value1.date ), ( "hasMore", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | hasMore = x1 })) value1.hasMore ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.Quoted new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "uri", \() -> ModelTree.opaqueTree "Bluesky.PostUri.PostUri" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uri = x1 })) value1.uri ), ( "author", \() -> tree_Bluesky_Api_Author (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | author = x1 })) value1.author ), ( "text", \() -> ModelTree.list tree_Bluesky_Api_Span (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ), ( "date", \() -> ModelTree.maybe ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | date = x1 })) value1.date ), ( "hasMore", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | hasMore = x1 })) value1.hasMore ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.Quoted new))) a0
 
         Bluesky.Api.QuoteUnavailable ->
             ModelTree.noChild i
@@ -3383,7 +3383,7 @@ args_Bluesky_Api_Screen put value i =
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.ProfileScreen new))) a0
 
         Bluesky.Api.ThreadScreen a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.ThreadScreen new))) a0
+            ModelTree.opaqueTree "Bluesky.PostUri.PostUri" (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.ThreadScreen new))) a0
 
 
 names_Bluesky_Api_Screen =
@@ -3537,10 +3537,10 @@ args_Bluesky_Types_UiId put value i =
             ModelTree.noChild i
 
         Bluesky.Types.RemoveAdultButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Types.RemoveAdultButton new))) a0
+            ModelTree.opaqueTree "Bluesky.Did.Did" (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Types.RemoveAdultButton new))) a0
 
         Bluesky.Types.RemoveShownButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Types.RemoveShownButton new))) a0
+            ModelTree.opaqueTree "Bluesky.Did.Did" (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Types.RemoveShownButton new))) a0
 
         Bluesky.Types.PostLink ->
             ModelTree.noChild i
@@ -12264,7 +12264,7 @@ field_Reddit_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
 
         6 ->
-            ModelTree.seqSet ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | revealed = x })) value.revealed
+            ModelTree.seqSet (ModelTree.opaqueTree "Reddit.PostId.PostId") (ModelTree.Put (\x -> ModelTree.apply put { value | revealed = x })) value.revealed
 
         7 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | readingUsb = x })) value.readingUsb
@@ -12305,7 +12305,7 @@ field_Reddit_Visit put value i =
             ModelTree.list tree_Reddit_Api_CommentRow (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
 
         4 ->
-            ModelTree.seqSet ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | folded = x })) value.folded
+            ModelTree.seqSet (ModelTree.opaqueTree "Reddit.CommentId.CommentId") (ModelTree.Put (\x -> ModelTree.apply put { value | folded = x })) value.folded
 
         5 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | after = x })) value.after
@@ -12324,7 +12324,7 @@ tree_Reddit_Api_Comment put value =
 field_Reddit_Api_Comment put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Reddit.CommentId.CommentId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
@@ -12360,7 +12360,7 @@ args_Reddit_Api_CommentRow put value i =
             tree_Reddit_Api_Comment (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.CommentRow new))) a0
 
         Reddit.Api.MoreReplies a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "count", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | count = x1 })) value1.count ), ( "parent", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | parent = x1 })) value1.parent ), ( "depth", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | depth = x1 })) value1.depth ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.MoreReplies new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "count", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | count = x1 })) value1.count ), ( "parent", \() -> ModelTree.opaqueTree "Reddit.CommentId.CommentId" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | parent = x1 })) value1.parent ), ( "depth", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | depth = x1 })) value1.depth ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.MoreReplies new))) a0
 
 
 tree_Reddit_Api_Listing put value =
@@ -12425,7 +12425,7 @@ tree_Reddit_Api_Post put value =
 field_Reddit_Api_Post put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Reddit.PostId.PostId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title

@@ -5,6 +5,7 @@ its own site uses. It isn't documented, and Medium may refuse it.
 -}
 
 import Blogs.Comments
+import Blogs.PostId
 import Blogs.Types
 import Json.Decode
 import Json.Encode
@@ -18,7 +19,7 @@ graphqlUrl =
 
 {-| The body of the request for a post's responses. Replies to a response aren't asked for.
 -}
-commentsQuery : String -> String
+commentsQuery : Blogs.PostId.PostId -> String
 commentsQuery postId =
     Json.Encode.encode 0
         (Json.Encode.object
@@ -26,7 +27,7 @@ commentsQuery postId =
               , Json.Encode.string
                     "query($id: ID!) { post(id: $id) { threadedPostResponses(paging: {limit: 50}) { posts { creator { name } createdAt clapCount content { bodyModel { paragraphs { text } } } } } } }"
               )
-            , ( "variables", Json.Encode.object [ ( "id", Json.Encode.string postId ) ] )
+            , ( "variables", Json.Encode.object [ ( "id", Json.Encode.string (Blogs.PostId.toString postId) ) ] )
             ]
         )
 

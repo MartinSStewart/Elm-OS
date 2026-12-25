@@ -49,6 +49,8 @@ import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
 import Reddit.Api
+import Reddit.CommentId
+import Reddit.PostId
 import Reddit.Types
 import SavedPictures
 import SeqDict exposing (SeqDict)
@@ -84,7 +86,7 @@ type alias Model =
     , counter : Int
 
     -- Posts (by id) whose pictures are shown though marked NSFW or spoiler.
-    , revealed : SeqSet String
+    , revealed : SeqSet Reddit.PostId.PostId
 
     -- Waiting for the cookie from a USB stick.
     , readingUsb : Bool
@@ -105,7 +107,7 @@ type alias Visit =
     , comments : List Reddit.Api.CommentRow
 
     -- Comments (by id) whose text and replies are folded away.
-    , folded : SeqSet String
+    , folded : SeqSet Reddit.CommentId.CommentId
     , after : Maybe String
     , waiting : Waiting
     , error : Maybe String
@@ -338,7 +340,7 @@ click event uiId model =
                         visit =
                             model.visit
 
-                        folded : SeqSet String
+                        folded : SeqSet Reddit.CommentId.CommentId
                         folded =
                             if SeqSet.member comment.id visit.folded then
                                 SeqSet.remove comment.id visit.folded
@@ -359,7 +361,7 @@ click event uiId model =
         Reddit.Types.RepliesButton index ->
             case ( Array.get index (Array.fromList model.visit.comments), model.visit.posts ) of
                 ( Just (Reddit.Api.MoreReplies more), post :: _ ) ->
-                    open (Reddit.Api.ThreadScreen (post.permalink ++ more.parent ++ "/")) model
+                    open (Reddit.Api.ThreadScreen (post.permalink ++ Reddit.CommentId.toString more.parent ++ "/")) model
 
                 _ ->
                     ( model, [] )
@@ -748,7 +750,7 @@ gotPosts number result visit =
         case decodeBody Reddit.Api.decodeListing result of
             Ok { posts, after } ->
                 let
-                    have : SeqSet String
+                    have : SeqSet Reddit.PostId.PostId
                     have =
                         SeqSet.fromList (List.map .id visit.posts)
                 in

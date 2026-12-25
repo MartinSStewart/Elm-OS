@@ -32,6 +32,8 @@ goes to that profile.
 import App
 import Array
 import Bluesky.Api
+import Bluesky.Did
+import Bluesky.PostUri
 import Bluesky.Types
 import Bytes exposing (Bytes)
 import Clock
@@ -74,8 +76,8 @@ type alias Model =
 
     -- Accounts (DID to handle) whose adult or graphic pictures are shown, and those
     -- shown though they ask not to be to people who aren't signed in.
-    , adultAllowed : SeqDict String String
-    , signedOutShown : SeqDict String String
+    , adultAllowed : SeqDict Bluesky.Did.Did String
+    , signedOutShown : SeqDict Bluesky.Did.Did String
 
     -- Whether the lists of those accounts are shown in place of the screen.
     , showOptions : Bool
@@ -266,7 +268,7 @@ click event uiId model =
             ( model, [] )
 
         Bluesky.Types.AuthorButton index ->
-            withEntry index model (\entry -> open (Bluesky.Api.ProfileScreen entry.post.author.did) model)
+            withEntry index model (\entry -> open (Bluesky.Api.ProfileScreen (Bluesky.Did.toString entry.post.author.did)) model)
 
         Bluesky.Types.ThreadButton index ->
             withEntry index model (\entry -> open (Bluesky.Api.ThreadScreen entry.post.uri) model)
@@ -714,7 +716,7 @@ gotPosts number result visit =
         finish
             (\entries ->
                 let
-                    have : SeqSet String
+                    have : SeqSet Bluesky.PostUri.PostUri
                     have =
                         SeqSet.fromList (List.map (\entry -> entry.post.uri) visit.entries)
                 in
@@ -1008,7 +1010,7 @@ optionsView model =
         ]
 
 
-accountList : String -> (String -> Bluesky.Types.UiId) -> SeqDict String String -> Ui.TargetSize -> Ui.Element UiId
+accountList : String -> (Bluesky.Did.Did -> Bluesky.Types.UiId) -> SeqDict Bluesky.Did.Did String -> Ui.TargetSize -> Ui.Element UiId
 accountList title remove accounts =
     Ui.column2
         4
