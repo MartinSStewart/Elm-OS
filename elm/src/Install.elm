@@ -6,6 +6,7 @@ module Install exposing
     , disksListed
     , fromUsbStick
     , init
+    , neverListed
     , onAppClose
     , onAppOpen
     , onClick
@@ -182,6 +183,9 @@ click id model =
         Install.Types.DoneButton ->
             ( { model | status = Nothing, chosen = Nothing }, [ Effect.ListDisks ] )
 
+        Install.Types.RestartButton ->
+            ( model, [ Effect.Power Effect.Restart ] )
+
         Install.Types.ListViewport ->
             ( model, [] )
 
@@ -265,16 +269,24 @@ disksListed disks model =
     }
 
 
+{-| Whether the disks were never listed in this Model: it is new (see `Main`, which then
+opens the app if Elm OS started from a USB stick).
+-}
+neverListed : Model -> Bool
+neverListed model =
+    model.disks == Nothing
+
+
 {-| A program starts: an install that was going on is no more (the computer restarted, or
 this is the disk it was installed on, whose data was copied part way through), and the
 disks may have changed: choose again. The disks listed before may be another computer's
-(the stick's data goes wherever the stick goes), so they are forgotten too; `Main` lists
-them again.
+(the stick's data goes wherever the stick goes), so they are forgotten too (empty, not
+`Nothing`: see `neverListed`); `Main` lists them again.
 -}
 programStarted : Model -> Model
 programStarted model =
     { model
-        | disks = Nothing
+        | disks = Maybe.map (\_ -> []) model.disks
         , status =
             case model.status of
                 Just (Install.Types.Running _) ->
@@ -399,11 +411,16 @@ body model =
             Ui.column2 8
                 [ Ui.colorText2 Color.successColor "Elm OS is installed."
                 , wrapped
-                    "Turn the computer off, take the USB stick out and turn it on again: it starts Elm OS from the disk. If another system starts instead, pick \"Elm OS\" in the computer's boot menu (a key such as F12, F11, F8 or Esc as it starts)."
+                    "Restart to start Elm OS from the disk, which is now first in the computer's boot order. If it starts from the USB stick again, take the stick out and restart. If another system starts instead, pick \"Elm OS\" in the computer's boot menu (a key such as F12, F11, F8 or Esc as it starts)."
                 , wrapped
                     "To start Elm OS from Linux Mint's GRUB menu instead, add these lines to the end of /etc/grub.d/40_custom in Mint, then run sudo update-grub:"
                 , Ui.fixed2 (Ui.column 0 (List.map (\line -> Ui.monoText (String.replace "\t" "    " line)) (String.lines grub)))
-                , button Install.Types.DoneButton "Done"
+                , Ui.fixed2
+                    (Ui.row 8
+                        [ Ui.button { id = uiId Install.Types.RestartButton, pad = small } (Ui.text "Restart")
+                        , Ui.button { id = uiId Install.Types.DoneButton, pad = small } (Ui.text "Done")
+                        ]
+                    )
                 ]
 
         Nothing ->

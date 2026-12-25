@@ -21,6 +21,7 @@ import GameBoy.Types
 import Git.Types
 import HackerNews.Types
 import HostMessage
+import Install
 import Install.Types
 import Main
 import MediaViewer.Types
@@ -72,6 +73,47 @@ withApps apps =
         | appDisplays = SeqDict.fromList (List.map (\app -> ( app, "eDP-1" )) apps)
         , showAppList = False
     }
+
+
+{-| The disk Elm OS started from, a USB stick or not.
+-}
+bootDisk : Bool -> Install.Types.Disk
+bootDisk usb =
+    { name = "sda"
+    , model = "Disk"
+    , bytes = 8000000000
+    , usb = usb
+    , booted = True
+    , busy = True
+    , installed = False
+    , layout = ""
+    , table = Install.Types.Gpt
+    , regions = []
+    }
+
+
+{-| As Elm OS first starts, with its display known.
+-}
+newModel : () -> Main.Model
+newModel () =
+    let
+        started : Main.Model
+        started =
+            withApps []
+    in
+    { started | showAppList = True }
+
+
+{-| Whether the Install app and the app list show after these disks are listed.
+-}
+installAndList : List HostMessage.ToElm -> Main.Model -> ( Bool, Bool )
+installAndList messages model =
+    let
+        after : Main.Model
+        after =
+            send messages model
+    in
+    ( SeqDict.member UiId.InstallApp after.appDisplays, after.showAppList )
 
 
 {-| Whether the wheel, with the mouse in the middle of the Paint app, zooms its canvas.
@@ -204,7 +246,38 @@ appFrames =
 suite : Test
 suite =
     Test.describe "Which app input reaches"
-        [ Test.test "the wheel reaches Paint's canvas"
+        [ Test.test "a new Model on a USB stick opens Install, with the app list closed"
+            (\_ ->
+                installAndList [ HostMessage.Disks [ bootDisk True ] ] (newModel ())
+                    |> Expect.equal ( True, False )
+            )
+        , Test.test "a new Model started from a disk doesn't open Install"
+            (\_ ->
+                installAndList [ HostMessage.Disks [ bootDisk False ] ] (newModel ())
+                    |> Expect.equal ( False, True )
+            )
+        , Test.test "a Model from before a restart doesn't open Install"
+            (\_ ->
+                let
+                    listed : Main.Model
+                    listed =
+                        send [ HostMessage.Disks [ bootDisk False ] ] (newModel ())
+                in
+                installAndList [ HostMessage.Disks [ bootDisk True ] ]
+                    { listed | install = Install.programStarted listed.install }
+                    |> Expect.equal ( False, True )
+            )
+        , Test.test "Install left open on a disk installed to closes, for the app list"
+            (\_ ->
+                let
+                    onStick : Main.Model
+                    onStick =
+                        send [ HostMessage.Disks [ bootDisk True ] ] (newModel ())
+                in
+                installAndList [ HostMessage.Disks [ bootDisk False ] ] onStick
+                    |> Expect.equal ( False, True )
+            )
+        , Test.test "the wheel reaches Paint's canvas"
             (\_ -> wheelZoomsPaint False |> Expect.equal True)
         , Test.test "the wheel doesn't go through the app list"
             (\_ -> wheelZoomsPaint True |> Expect.equal False)

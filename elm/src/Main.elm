@@ -2340,14 +2340,27 @@ step event unnoted =
 
         DisksListed disks ->
             let
-                model2 =
+                listed =
                     { model | install = Install.disksListed disks model.install }
             in
-            if Install.fromUsbStick model2.install then
-                ( model2, [] )
+            if not (Install.fromUsbStick listed.install) then
+                let
+                    ( closed, effects ) =
+                        closeApp UiId.InstallApp listed
+                in
+                -- A disk installed to starts with the data of the stick, where Install was
+                -- open and the app list closed: show the list rather than an empty screen.
+                ( { closed | showAppList = closed.showAppList || (appIsOpen UiId.InstallApp listed && SeqDict.isEmpty closed.appDisplays) }
+                , effects
+                )
+
+            else if Install.neverListed model.install then
+                -- A new Model on a USB stick: it is most likely there to be installed. The
+                -- app list would cover the window.
+                openApp UiId.InstallApp (mainDisplay listed) { listed | showAppList = False }
 
             else
-                closeApp UiId.InstallApp model2
+                ( listed, [] )
 
         InstallUpdate status ->
             ( { model | install = Install.statusUpdate status model.install }, [] )
