@@ -4807,7 +4807,7 @@ stringToHttpRequestId string =
             String.toInt number |> Maybe.map VideoRequest
 
         [ "calendar", number ] ->
-            String.toInt number |> Maybe.map (Calendar.LinkId.fromInt >> CalendarRequest)
+            String.toInt number |> Maybe.map (\id -> CalendarRequest (Calendar.LinkId.fromInt id))
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest

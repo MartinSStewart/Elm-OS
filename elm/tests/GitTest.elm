@@ -58,7 +58,7 @@ suite =
         , Test.test "parents come after their children even when their times are newer"
             (\_ ->
                 Git.Graph.order [ commit "a" [] 9, commit "b" [ "a" ] 1 ]
-                    |> List.map (.sha >> Git.CommitHash.toString)
+                    |> List.map (\ordered -> Git.CommitHash.toString ordered.sha)
                     |> Expect.equal [ "b", "a" ]
             )
         , Test.test "a commit listed twice is drawn once"

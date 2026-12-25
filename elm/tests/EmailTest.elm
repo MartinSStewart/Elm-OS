@@ -2,7 +2,6 @@ module EmailTest exposing (suite)
 
 import Bytes exposing (Bytes)
 import Bytes.Encode
-import Dict
 import Effect exposing (Effect)
 import Email
 import Email.Imap
@@ -277,7 +276,7 @@ suite =
                             -- One came since the list was made.
                             |> serveExists 61 [ fetchedMessage 10 "", fetchedMessage 11 "" ]
                 in
-                ( List.map (.uid >> Email.Uid.toInt) model.inbox, model.total, List.filter (String.contains "FETCH 10:59 ") (sent effects) |> List.length )
+                ( List.map (\summary -> Email.Uid.toInt summary.uid) model.inbox, model.total, List.filter (String.contains "FETCH 10:59 ") (sent effects) |> List.length )
                     |> Expect.equal ( [ 12, 11, 10 ], 61, 1 )
             )
         , Test.test "the server for an address"

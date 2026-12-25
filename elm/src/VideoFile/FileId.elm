@@ -1,4 +1,4 @@
-module VideoFile.FileId exposing (FileId, fromInt, toInt)
+module VideoFile.FileId exposing (FileId, fromInt)
 
 {-| What a video is known by: worked out from its contents.
 -}
@@ -11,8 +11,3 @@ type FileId
 fromInt : Int -> FileId
 fromInt =
     FileId
-
-
-toInt : FileId -> Int
-toInt (FileId id) =
-    id

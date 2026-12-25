@@ -1,4 +1,4 @@
-module Reddit.PostId exposing (PostId, fromString, toString)
+module Reddit.PostId exposing (PostId, fromString)
 
 {-| Reddit's id of a post.
 -}
@@ -11,8 +11,3 @@ type PostId
 fromString : String -> PostId
 fromString =
     PostId
-
-
-toString : PostId -> String
-toString (PostId id) =
-    id
