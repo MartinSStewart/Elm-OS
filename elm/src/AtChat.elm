@@ -3185,7 +3185,7 @@ attachedFiles message =
 
                                     picture : Maybe String
                                     picture =
-                                        if AtChat.FileStatus.contentTypeType file.contentType == AtChat.FileStatus.Image then
+                                        if isShownPicture file.contentType then
                                             case file.metadata of
                                                 Just (AtChat.FileStatus.FileMetadata_Image { imageSize }) ->
                                                     if AtChat.FileStatus.hasThumbnailImage imageSize then
@@ -3220,7 +3220,7 @@ attachedFiles message =
                                         , name = AtChat.FileName.toString file.fileName
                                         , size = file.fileSize
                                         , pictureUrl =
-                                            if AtChat.FileStatus.contentTypeType file.contentType == AtChat.FileStatus.Image then
+                                            if isShownPicture file.contentType then
                                                 case thumbnail of
                                                     AtChat.FileStatus.HasEncryptedThumbnail ->
                                                         Just ("https://at-chat.app/file/t/" ++ AtChat.FileStatus.fileHashToString file.fileHash)
@@ -3246,6 +3246,15 @@ attachedFiles message =
 
         _ ->
             []
+
+
+{-| Whether an attached file is shown as a picture. SVG isn't: nothing here draws it, so it is
+a file link.
+-}
+isShownPicture : AtChat.FileStatus.ContentType -> Bool
+isShownPicture contentType =
+    (AtChat.FileStatus.contentTypeType contentType == AtChat.FileStatus.Image)
+        && (contentType /= AtChat.FileStatus.contentType "image/svg+xml")
 
 
 wantedPictures : Model -> List ( String, Maybe Bytes )

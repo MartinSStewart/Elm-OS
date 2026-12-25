@@ -28,6 +28,7 @@ module Paint exposing
     , startPan
     , startStroke
     , strokeBy
+    , thumbnail
     , undo
     , view
     , wheel

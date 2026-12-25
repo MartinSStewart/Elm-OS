@@ -8738,7 +8738,7 @@ windowView app model size =
                 Just picking ->
                     Ui.inFront
                         [ ( Coord.origin, (appConfig app model).view size )
-                        , ( Coord.origin, FilePicker.view size (filePickerSources model) picking )
+                        , ( Coord.origin, FilePicker.view model.lazyCache size (filePickerSources model) picking )
                         ]
 
                 Nothing ->

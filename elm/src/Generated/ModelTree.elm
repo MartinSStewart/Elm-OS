@@ -7926,6 +7926,9 @@ tree_FilePicker_Types_UiId put value =
         FilePicker.Types.ChooseButton _ ->
             ModelTree.variant "ChooseButton" 1 (args_FilePicker_Types_UiId put value) names_FilePicker_Types_UiId (choose_FilePicker_Types_UiId put)
 
+        FilePicker.Types.ChooseSvgButton _ ->
+            ModelTree.variant "ChooseSvgButton" 1 (args_FilePicker_Types_UiId put value) names_FilePicker_Types_UiId (choose_FilePicker_Types_UiId put)
+
         FilePicker.Types.CancelButton ->
             ModelTree.variant "CancelButton" 0 (args_FilePicker_Types_UiId put value) names_FilePicker_Types_UiId (choose_FilePicker_Types_UiId put)
 
@@ -7943,6 +7946,9 @@ args_FilePicker_Types_UiId put value i =
 
         FilePicker.Types.ChooseButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (FilePicker.Types.ChooseButton new))) a0
+
+        FilePicker.Types.ChooseSvgButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (FilePicker.Types.ChooseSvgButton new))) a0
 
         FilePicker.Types.CancelButton ->
             ModelTree.noChild i
