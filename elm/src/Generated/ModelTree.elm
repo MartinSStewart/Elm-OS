@@ -17080,10 +17080,10 @@ field_YouTube_Model put value i =
             ModelTree.list tree_YouTube_Api_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | subscriptions = x })) value.subscriptions
 
         5 ->
-            ModelTree.seqDict ModelTree.string (ModelTree.list tree_YouTube_Api_Video) (ModelTree.Put (\x -> ModelTree.apply put { value | feeds = x })) value.feeds
+            ModelTree.seqDict (ModelTree.opaqueTree "YouTube.ChannelId.ChannelId") (ModelTree.list tree_YouTube_Api_Video) (ModelTree.Put (\x -> ModelTree.apply put { value | feeds = x })) value.feeds
 
         6 ->
-            ModelTree.seqDict ModelTree.int ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | feedRequests = x })) value.feedRequests
+            ModelTree.seqDict ModelTree.int (ModelTree.opaqueTree "YouTube.ChannelId.ChannelId") (ModelTree.Put (\x -> ModelTree.apply put { value | feedRequests = x })) value.feedRequests
 
         7 ->
             ModelTree.list tree_YouTube_Watched (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
@@ -17101,7 +17101,7 @@ field_YouTube_Model put value i =
             tree_YouTube_Subtitles (ModelTree.Put (\x -> ModelTree.apply put { value | subtitles = x })) value.subtitles
 
         12 ->
-            ModelTree.seqDict ModelTree.string tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+            ModelTree.seqDict (ModelTree.opaqueTree "YouTube.VideoId.VideoId") tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
@@ -17225,7 +17225,7 @@ tree_YouTube_Api_Channel put value =
 field_YouTube_Api_Channel put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "YouTube.ChannelId.ChannelId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
@@ -17259,7 +17259,7 @@ tree_YouTube_Api_Video put value =
 field_YouTube_Api_Video put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "YouTube.VideoId.VideoId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
@@ -17268,7 +17268,7 @@ field_YouTube_Api_Video put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
 
         3 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
+            ModelTree.maybe (ModelTree.opaqueTree "YouTube.ChannelId.ChannelId") (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
 
         4 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | length = x })) value.length
@@ -17407,7 +17407,7 @@ args_YouTube_Types_UiId put value i =
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ItemChannelButton new))) a0
 
         YouTube.Types.ChannelButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ChannelButton new))) a0
+            ModelTree.opaqueTree "YouTube.ChannelId.ChannelId" (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ChannelButton new))) a0
 
         YouTube.Types.SubscribeButton ->
             ModelTree.noChild i

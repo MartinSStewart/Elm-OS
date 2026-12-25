@@ -4,6 +4,8 @@ module YouTube.Types exposing (UiId(..))
 and can't import a module that imports it.
 -}
 
+import YouTube.ChannelId
+
 
 type UiId
     = SearchInput
@@ -22,7 +24,7 @@ type UiId
     | ItemButton Int
     | ItemChannelButton Int
       -- A channel by its id: in the list of subscriptions, or the one of the page or the video shown.
-    | ChannelButton String
+    | ChannelButton YouTube.ChannelId.ChannelId
     | SubscribeButton
     | ClearHistoryButton
       -- The player's. Clicking the picture plays and pauses too.

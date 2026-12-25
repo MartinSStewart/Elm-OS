@@ -39,11 +39,12 @@ import SeqDict exposing (SeqDict)
 import Streamed exposing (Streamed)
 import Time
 import YouTube.Api
+import YouTube.VideoId
 
 
 type Player
     = Player
-        { id : String
+        { id : YouTube.VideoId.VideoId
         , info : Maybe YouTube.Api.Info
         , -- The addresses in `info` don't work any more, as they do only for some hours: new ones are needed.
           isStale : Bool
@@ -82,7 +83,7 @@ type Wanted
 
 {-| Plays this video from this many milliseconds from its start.
 -}
-start : { id : String, quality : Int, position : Int } -> Player
+start : { id : YouTube.VideoId.VideoId, quality : Int, position : Int } -> Player
 start options =
     Player
         { id = options.id
@@ -106,7 +107,7 @@ notStarted =
     Starting { pictures = Nothing, sound = Nothing }
 
 
-videoId : Player -> String
+videoId : Player -> YouTube.VideoId.VideoId
 videoId (Player player) =
     player.id
 

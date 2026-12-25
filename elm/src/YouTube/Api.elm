@@ -48,6 +48,8 @@ import Effect
 import HtmlParser
 import Json.Decode
 import Json.Encode
+import YouTube.ChannelId
+import YouTube.VideoId
 
 
 {-| For Main's Effect.Http.
@@ -57,10 +59,10 @@ type alias Request =
 
 
 type alias Video =
-    { id : String
+    { id : YouTube.VideoId.VideoId
     , title : String
     , channel : String
-    , channelId : Maybe String
+    , channelId : Maybe YouTube.ChannelId.ChannelId
     , -- As YouTube writes them: "10:35", "23M views". Empty when it isn't said.
       length : String
     , views : String
@@ -76,7 +78,7 @@ type Age
 
 
 type alias Channel =
-    { id : String
+    { id : YouTube.ChannelId.ChannelId
     , name : String
     , -- How many subscribers it has, or a description.
       about : String
@@ -101,7 +103,7 @@ type alias Page =
 type alias Info =
     { title : String
     , channel : String
-    , channelId : String
+    , channelId : YouTube.ChannelId.ChannelId
     , description : String
     , views : Int
     , seconds : Int
@@ -204,11 +206,11 @@ moreResultsRequest more =
 
 {-| A channel's newest videos.
 -}
-channelRequest : String -> Request
+channelRequest : YouTube.ChannelId.ChannelId -> Request
 channelRequest id =
     pageRequest
         "browse"
-        [ ( "browseId", Json.Encode.string id )
+        [ ( "browseId", Json.Encode.string (YouTube.ChannelId.toString id) )
 
         -- The page's Videos tab.
         , ( "params", Json.Encode.string "EgZ2aWRlb3PyBgQKAjoA" )
@@ -222,16 +224,16 @@ moreOfChannelRequest more =
 
 {-| The videos YouTube puts beside a video.
 -}
-relatedRequest : String -> Request
+relatedRequest : YouTube.VideoId.VideoId -> Request
 relatedRequest id =
-    pageRequest "next" [ ( "videoId", Json.Encode.string id ) ]
+    pageRequest "next" [ ( "videoId", Json.Encode.string (YouTube.VideoId.toString id) ) ]
 
 
-videoRequest : String -> Request
+videoRequest : YouTube.VideoId.VideoId -> Request
 videoRequest id =
     ask streamsClient
         "player"
-        [ ( "videoId", Json.Encode.string id )
+        [ ( "videoId", Json.Encode.string (YouTube.VideoId.toString id) )
         , ( "contentCheckOk", Json.Encode.bool True )
         , ( "racyCheckOk", Json.Encode.bool True )
         ]
@@ -252,14 +254,14 @@ partRequest { from, to } format =
 
 {-| A channel's 15 newest videos, with when each came out: much less to download than its page.
 -}
-feedRequest : String -> Request
+feedRequest : YouTube.ChannelId.ChannelId -> Request
 feedRequest channelId =
-    { url = "https://www.youtube.com/feeds/videos.xml?channel_id=" ++ channelId, headers = [], body = Nothing }
+    { url = "https://www.youtube.com/feeds/videos.xml?channel_id=" ++ YouTube.ChannelId.toString channelId, headers = [], body = Nothing }
 
 
-thumbnailUrl : String -> String
+thumbnailUrl : YouTube.VideoId.VideoId -> String
 thumbnailUrl id =
-    "https://i.ytimg.com/vi/" ++ id ++ "/mqdefault.jpg"
+    "https://i.ytimg.com/vi/" ++ YouTube.VideoId.toString id ++ "/mqdefault.jpg"
 
 
 {-| Why a request for a page or a video's streams failed.
@@ -296,8 +298,8 @@ errorText error =
 
 
 type Target
-    = VideoTarget String
-    | ChannelTarget String
+    = VideoTarget YouTube.VideoId.VideoId
+    | ChannelTarget YouTube.ChannelId.ChannelId
 
 
 {-| What an address on YouTube leads to; Nothing for any other.
@@ -320,7 +322,7 @@ target url =
         video : String -> Maybe Target
         video id =
             if isVideoId id then
-                Just (VideoTarget id)
+                Just (VideoTarget (YouTube.VideoId.fromString id))
 
             else
                 Nothing
@@ -333,7 +335,7 @@ target url =
             List.filter (String.startsWith "v=") query |> List.head |> Maybe.andThen (\field -> video (String.dropLeft 2 field))
 
         "youtube.com" :: "channel" :: id :: _ ->
-            Just (ChannelTarget id)
+            Just (ChannelTarget (YouTube.ChannelId.fromString id))
 
         "youtube.com" :: kind :: id :: _ ->
             if List.member kind [ "shorts", "embed", "live", "v" ] then
@@ -408,7 +410,7 @@ decodeChannel =
         (\channel page -> ( channel, { page | items = List.map (videoFrom channel) page.items } ))
         (Json.Decode.at [ "metadata", "channelMetadataRenderer" ]
             (Json.Decode.map3 Channel
-                (Json.Decode.field "externalId" Json.Decode.string)
+                (Json.Decode.field "externalId" decodeChannelId)
                 (Json.Decode.field "title" Json.Decode.string)
                 (optional (Json.Decode.field "description" Json.Decode.string) "")
             )
@@ -501,12 +503,12 @@ boxes =
 decodeVideo : Json.Decode.Decoder Video
 decodeVideo =
     Json.Decode.map7 Video
-        (Json.Decode.field "videoId" Json.Decode.string)
+        (Json.Decode.field "videoId" decodeVideoId)
         (Json.Decode.field "title" decodeText)
         (optional (Json.Decode.field "ownerText" decodeText) "")
         (Json.Decode.maybe
             (Json.Decode.at [ "ownerText", "runs" ]
-                (Json.Decode.index 0 (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string))
+                (Json.Decode.index 0 (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] decodeChannelId))
             )
         )
         (optional (Json.Decode.field "lengthText" decodeText) "")
@@ -577,14 +579,14 @@ decodeLockup =
                             , age = Ago (List.drop 1 details |> List.head |> Maybe.withDefault "")
                             }
                         )
-                        (Json.Decode.field "contentId" Json.Decode.string)
+                        (Json.Decode.field "contentId" decodeVideoId)
                         (metadata [ "title" ] decodeText)
                         rows
                         (optional lockupLength "")
                         (Json.Decode.maybe
                             (metadata
                                 [ "image", "decoratedAvatarViewModel", "rendererContext", "commandContext", "onTap", "innertubeCommand", "browseEndpoint", "browseId" ]
-                                Json.Decode.string
+                                decodeChannelId
                             )
                         )
 
@@ -612,10 +614,20 @@ lockupLength =
 decodeFoundChannel : Json.Decode.Decoder Channel
 decodeFoundChannel =
     Json.Decode.map3 Channel
-        (Json.Decode.field "channelId" Json.Decode.string)
+        (Json.Decode.field "channelId" decodeChannelId)
         (Json.Decode.field "title" decodeText)
         -- For a channel with a handle this is its subscribers.
         (optional (Json.Decode.field "videoCountText" decodeText) "")
+
+
+decodeVideoId : Json.Decode.Decoder YouTube.VideoId.VideoId
+decodeVideoId =
+    Json.Decode.map YouTube.VideoId.fromString Json.Decode.string
+
+
+decodeChannelId : Json.Decode.Decoder YouTube.ChannelId.ChannelId
+decodeChannelId =
+    Json.Decode.map YouTube.ChannelId.fromString Json.Decode.string
 
 
 {-| The ways YouTube writes a text.
@@ -705,7 +717,7 @@ decodeDetails =
     Json.Decode.map6 Info
         (Json.Decode.field "title" Json.Decode.string)
         (Json.Decode.field "author" Json.Decode.string)
-        (Json.Decode.field "channelId" Json.Decode.string)
+        (Json.Decode.field "channelId" decodeChannelId)
         (optional (Json.Decode.field "shortDescription" Json.Decode.string) "")
         (optional (Json.Decode.field "viewCount" decodeStringInt) 0)
         (optional (Json.Decode.field "lengthSeconds" decodeStringInt) 0)
@@ -766,10 +778,10 @@ feedVideo channel entry =
     in
     if isVideoId id then
         Just
-            { id = id
+            { id = YouTube.VideoId.fromString id
             , title = inside "title" entry
             , channel = channel
-            , channelId = Just (inside "yt:channelId" entry)
+            , channelId = Just (YouTube.ChannelId.fromString (inside "yt:channelId" entry))
             , length = ""
             , views =
                 case String.split "<media:statistics views=\"" entry of

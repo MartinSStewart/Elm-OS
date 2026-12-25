@@ -17,9 +17,11 @@ import Ui
 import UiId
 import YouTube
 import YouTube.Api
+import YouTube.ChannelId
 import YouTube.Player
 import YouTube.Subtitles
 import YouTube.Types
+import YouTube.VideoId
 
 
 suite : Test
@@ -28,11 +30,11 @@ suite =
         [ Test.describe "addresses"
             (List.map
                 (\( address, expected ) -> Test.test address (\_ -> YouTube.Api.target address |> Expect.equal expected))
-                [ ( "https://www.youtube.com/watch?v=aqz-KE-bpKQ", Just (YouTube.Api.VideoTarget "aqz-KE-bpKQ") )
-                , ( "https://m.youtube.com/watch?list=abc&v=aqz-KE-bpKQ&t=30#here", Just (YouTube.Api.VideoTarget "aqz-KE-bpKQ") )
-                , ( "youtu.be/aqz-KE-bpKQ?si=abc", Just (YouTube.Api.VideoTarget "aqz-KE-bpKQ") )
-                , ( "https://www.youtube.com/shorts/aqz-KE-bpKQ", Just (YouTube.Api.VideoTarget "aqz-KE-bpKQ") )
-                , ( "https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg/videos", Just (YouTube.Api.ChannelTarget "UCSMOQeBJ2RAnuFungnQOxLg") )
+                [ ( "https://www.youtube.com/watch?v=aqz-KE-bpKQ", Just (YouTube.Api.VideoTarget (YouTube.VideoId.fromString "aqz-KE-bpKQ")) )
+                , ( "https://m.youtube.com/watch?list=abc&v=aqz-KE-bpKQ&t=30#here", Just (YouTube.Api.VideoTarget (YouTube.VideoId.fromString "aqz-KE-bpKQ")) )
+                , ( "youtu.be/aqz-KE-bpKQ?si=abc", Just (YouTube.Api.VideoTarget (YouTube.VideoId.fromString "aqz-KE-bpKQ")) )
+                , ( "https://www.youtube.com/shorts/aqz-KE-bpKQ", Just (YouTube.Api.VideoTarget (YouTube.VideoId.fromString "aqz-KE-bpKQ")) )
+                , ( "https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg/videos", Just (YouTube.Api.ChannelTarget (YouTube.ChannelId.fromString "UCSMOQeBJ2RAnuFungnQOxLg")) )
                 , ( "https://www.youtube.com/watch?v=short", Nothing )
                 , ( "https://www.youtube.com/feed/trending", Nothing )
                 , ( "https://example.com/watch?v=aqz-KE-bpKQ", Nothing )
@@ -46,15 +48,15 @@ suite =
                         (Ok
                             { items =
                                 [ YouTube.Api.VideoItem
-                                    { id = "aqz-KE-bpKQ"
+                                    { id = YouTube.VideoId.fromString "aqz-KE-bpKQ"
                                     , title = "Big Buck Bunny"
                                     , channel = "Blender"
-                                    , channelId = Just "UCSMOQeBJ2RAnuFungnQOxLg"
+                                    , channelId = Just (YouTube.ChannelId.fromString "UCSMOQeBJ2RAnuFungnQOxLg")
                                     , length = "10:35"
                                     , views = "23 views"
                                     , age = YouTube.Api.Ago "12 years ago"
                                     }
-                                , YouTube.Api.ChannelItem { id = "UC1", name = "Bunnies", about = "5 subscribers" }
+                                , YouTube.Api.ChannelItem { id = YouTube.ChannelId.fromString "UC1", name = "Bunnies", about = "5 subscribers" }
                                 ]
                             , more = Just "next page"
                             }
@@ -65,13 +67,13 @@ suite =
                 Json.Decode.decodeString YouTube.Api.decodeChannel channelAnswer
                     |> Expect.equal
                         (Ok
-                            ( { id = "UC1", name = "Blender", about = "Films" }
+                            ( { id = YouTube.ChannelId.fromString "UC1", name = "Blender", about = "Films" }
                             , { items =
                                     [ YouTube.Api.VideoItem
-                                        { id = "aqz-KE-bpKQ"
+                                        { id = YouTube.VideoId.fromString "aqz-KE-bpKQ"
                                         , title = "Big Buck Bunny"
                                         , channel = "Blender"
-                                        , channelId = Just "UC1"
+                                        , channelId = Just (YouTube.ChannelId.fromString "UC1")
                                         , length = "10:35"
                                         , views = "23K views"
                                         , age = YouTube.Api.Ago "1 month ago"
@@ -86,10 +88,10 @@ suite =
             (\_ ->
                 YouTube.Api.parseFeed feedAnswer
                     |> Expect.equal
-                        [ { id = "aqz-KE-bpKQ"
+                        [ { id = YouTube.VideoId.fromString "aqz-KE-bpKQ"
                           , title = "Buck & Bunny"
                           , channel = "Blender"
-                          , channelId = Just "UC1"
+                          , channelId = Just (YouTube.ChannelId.fromString "UC1")
                           , length = ""
                           , views = "1.2K views"
                           , age = YouTube.Api.At 1795542598
@@ -204,7 +206,7 @@ suite =
             )
         , Test.test "subtitles are asked for by the video's id"
             (\_ ->
-                (YouTube.Subtitles.request "aqz-KE-bpKQ").body
+                (YouTube.Subtitles.request (YouTube.VideoId.fromString "aqz-KE-bpKQ")).body
                     |> Maybe.andThen (\body -> Bytes.Decode.decode (Bytes.Decode.string (Bytes.width body)) body)
                     |> Maybe.andThen (\body -> Json.Decode.decodeString (Json.Decode.field "params" Json.Decode.string) body |> Result.toMaybe)
                     |> Expect.equal (Just "qgkPCgthcXotS0UtYnBLURgB")
@@ -249,7 +251,7 @@ suite =
                         YouTube.init
                             |> (\init ->
                                     { init
-                                        | player = Just (YouTube.Player.start { id = "aqz-KE-bpKQ", quality = 720, position = 0 })
+                                        | player = Just (YouTube.Player.start { id = YouTube.VideoId.fromString "aqz-KE-bpKQ", quality = 720, position = 0 })
                                         , fillsWindow = True
                                     }
                                )
@@ -308,7 +310,7 @@ type alias Run =
 
 playing : Run
 playing =
-    { player = YouTube.Player.start { id = "aqz-KE-bpKQ", quality = 720, position = 0 }
+    { player = YouTube.Player.start { id = YouTube.VideoId.fromString "aqz-KE-bpKQ", quality = 720, position = 0 }
     , time = 1000000
     , counter = 1
     , inFlight = []

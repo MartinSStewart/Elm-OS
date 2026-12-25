@@ -67,9 +67,11 @@ import Units
 import VideoFile exposing (VideoFile)
 import WebViewer.Picture
 import YouTube.Api
+import YouTube.ChannelId
 import YouTube.Player
 import YouTube.Subtitles
 import YouTube.Types
+import YouTube.VideoId
 
 
 {-| What the app remembers, also after a restart.
@@ -84,9 +86,9 @@ type alias Model =
       player : Maybe YouTube.Player.Player
     , subscriptions : List YouTube.Api.Channel
     , -- The newest videos of the channels subscribed to, by the channels' ids.
-      feeds : SeqDict String (List YouTube.Api.Video)
+      feeds : SeqDict YouTube.ChannelId.ChannelId (List YouTube.Api.Video)
     , -- The channels whose newest videos were asked for, by the numbers of the requests.
-      feedRequests : SeqDict Int String
+      feedRequests : SeqDict Int YouTube.ChannelId.ChannelId
     , -- The last watched first.
       history : List Watched
     , -- The most lines a video's pictures should have (720 for 720p).
@@ -97,7 +99,7 @@ type alias Model =
     , -- Those of the player's video.
       subtitles : Subtitles
     , -- The videos' pictures, by the videos' ids.
-      pictures : SeqDict String PictureEntry
+      pictures : SeqDict YouTube.VideoId.VideoId PictureEntry
     , -- Counts the pages, requests and pictures, which tells them apart.
       counter : Int
     }
@@ -120,7 +122,7 @@ type Page
     = SubscriptionsPage
     | HistoryPage
     | ResultsPage String
-    | ChannelPage String
+    | ChannelPage YouTube.ChannelId.ChannelId
     | WatchPage YouTube.Api.Video
 
 
@@ -629,7 +631,7 @@ channelShown model =
             Nothing
 
 
-isSubscribed : String -> Model -> Bool
+isSubscribed : YouTube.ChannelId.ChannelId -> Model -> Bool
 isSubscribed channelId model =
     List.any (\{ id } -> id == channelId) model.subscriptions
 
@@ -806,7 +808,7 @@ load model =
     case model.visit.page of
         SubscriptionsPage ->
             let
-                requests : List ( Int, String )
+                requests : List ( Int, YouTube.ChannelId.ChannelId )
                 requests =
                     List.indexedMap (\index channel -> ( model.counter + index, channel.id )) model.subscriptions
             in
@@ -983,7 +985,7 @@ audio model =
 
 {-| Fills in what wasn't known of a video when it was opened from its address.
 -}
-describe : String -> YouTube.Api.Info -> Model -> Model
+describe : YouTube.VideoId.VideoId -> YouTube.Api.Info -> Model -> Model
 describe id info model =
     let
         describeVideo : YouTube.Api.Video -> YouTube.Api.Video
@@ -1180,10 +1182,10 @@ withoutRepeats seen items =
                 id =
                     case item of
                         YouTube.Api.VideoItem video ->
-                            video.id
+                            YouTube.VideoId.toString video.id
 
                         YouTube.Api.ChannelItem channel ->
-                            channel.id
+                            YouTube.ChannelId.toString channel.id
             in
             if SeqSet.member id seen2 then
                 ( seen2, kept )
@@ -1197,7 +1199,7 @@ withoutRepeats seen items =
         |> List.reverse
 
 
-gotFeed : String -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
+gotFeed : YouTube.ChannelId.ChannelId -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
 gotFeed channelId result model =
     case okBody result of
         Ok body ->
@@ -1263,7 +1265,7 @@ withPictures ( model, effects ) =
 fetchPictures : Model -> ( Model, List Effect )
 fetchPictures model =
     let
-        picturesOf : Visit -> List String
+        picturesOf : Visit -> List YouTube.VideoId.VideoId
         picturesOf visit =
             List.filterMap
                 (\item ->
@@ -1276,11 +1278,11 @@ fetchPictures model =
                 )
                 (itemsOf model visit)
 
-        allWanted : SeqSet String
+        allWanted : SeqSet YouTube.VideoId.VideoId
         allWanted =
             List.concatMap picturesOf (model.visit :: model.back ++ model.forward) |> SeqSet.fromList
 
-        add : String -> ( Model, List Effect ) -> ( Model, List Effect )
+        add : YouTube.VideoId.VideoId -> ( Model, List Effect ) -> ( Model, List Effect )
         add id ( model2, fetches ) =
             if SeqDict.member id model2.pictures then
                 ( model2, fetches )
@@ -1302,7 +1304,7 @@ fetchPictures model =
         |> Tuple.mapSecond List.reverse
 
 
-pictureAt : Int -> Model -> Maybe String
+pictureAt : Int -> Model -> Maybe YouTube.VideoId.VideoId
 pictureAt number model =
     SeqDict.toList model.pictures
         |> List.filter (\( _, picture ) -> picture.number == number)
@@ -1805,7 +1807,7 @@ textButton id label =
     Ui.button { id = UiId.YouTube id, pad = Ui.padXY 6 1 } (Ui.text label)
 
 
-subscribeButton : String -> Model -> Ui.Element UiId
+subscribeButton : YouTube.ChannelId.ChannelId -> Model -> Ui.Element UiId
 subscribeButton channelId model =
     Ui.checkbox
         { id = UiId.YouTube YouTube.Types.SubscribeButton

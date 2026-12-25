@@ -12,6 +12,7 @@ import Bytes.Encode
 import Json.Decode
 import Json.Encode
 import YouTube.Api
+import YouTube.VideoId
 
 
 {-| A text and when it is said, in milliseconds from the video's start.
@@ -20,8 +21,13 @@ type alias Subtitle =
     { from : Int, until : Int, text : String }
 
 
-request : String -> YouTube.Api.Request
-request videoId =
+request : YouTube.VideoId.VideoId -> YouTube.Api.Request
+request id =
+    let
+        videoId : String
+        videoId =
+            YouTube.VideoId.toString id
+    in
     let
         -- A Protocol Buffers message: field 1 is the video, and field 3 is 1.
         inner : String
