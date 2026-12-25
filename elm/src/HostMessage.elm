@@ -17,6 +17,7 @@ import Bytes.Decode
 import Code.Types
 import DebugInfo.Types
 import Display exposing (Display)
+import Effect
 import Install.Types
 import LargeData exposing (LargeData)
 import MidiViewer.Types
@@ -68,7 +69,7 @@ type ToElm
       -- Where the data disk is mounted, if there is one, the HTTP requests an
       -- earlier program made that the host is still working on (Persist.elm), and the
       -- ids of the WebSockets open now (any other is closed).
-    | DataDisk (Maybe String) (List String) (List String)
+    | DataDisk (Maybe String) (List String) (List Effect.SocketId)
       -- id, status (404 included), body (Effect.bodyToString reads text)
     | HttpResponse String Int (LargeData Bytes)
       -- id, what went wrong, the host's message
@@ -95,17 +96,17 @@ type ToElm
       -- an earlier program got.
     | ReplayDone Int
       -- id, the server's response headers (a cookie it sets, say)
-    | WebSocketOpened String (List ( String, String ))
+    | WebSocketOpened Effect.SocketId (List ( String, String ))
       -- id, a message from the server (binary, or text as UTF-8)
-    | WebSocketMessage String Bytes
+    | WebSocketMessage Effect.SocketId Bytes
       -- id, why: it closed, or couldn't open. The id can be used again.
-    | WebSocketClosed String String
+    | WebSocketClosed Effect.SocketId String
       -- id: the TLS connection is open (Effect.TlsOpen).
-    | TlsOpened String
+    | TlsOpened Effect.TlsId
       -- id, bytes from the server as they came: a chunk can end anywhere.
-    | TlsData String Bytes
+    | TlsData Effect.TlsId Bytes
       -- id, why: it closed, or couldn't open. The id can be used again.
-    | TlsClosed String String
+    | TlsClosed Effect.TlsId String
       -- A display was plugged in or out: the displays now. Unlike Displays, not the
       -- start of a program.
     | DisplaysChanged (List Display)
@@ -172,7 +173,7 @@ type ToElm
       -- What Effect.MakeCertificate made.
     | Certificate { certificate : Bytes, key : Bytes }
       -- id, the peer's certificate: the connection is open (Effect.TlsOpenPeer).
-    | TlsPeerOpened String Bytes
+    | TlsPeerOpened Effect.TlsId Bytes
       -- The port, the address it came from and what it says (Effect.UdpListen).
     | UdpPacket Int String Bytes
 
@@ -312,7 +313,7 @@ decoder =
                         Bytes.Decode.map3 DataDisk
                             (Postcard.decodeMaybe Postcard.decodeString)
                             (Postcard.decodeList Postcard.decodeString)
-                            (Postcard.decodeList Postcard.decodeString)
+                            (Postcard.decodeList (Bytes.Decode.map Effect.SocketId Postcard.decodeString))
 
                     16 ->
                         Bytes.Decode.map3 httpResponse Postcard.decodeString Postcard.decodeUnsigned largeBody
@@ -353,14 +354,14 @@ decoder =
 
                     27 ->
                         Bytes.Decode.map2 WebSocketOpened
-                            Postcard.decodeString
+                            (Bytes.Decode.map Effect.SocketId Postcard.decodeString)
                             (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeString Postcard.decodeString))
 
                     28 ->
-                        Bytes.Decode.map2 WebSocketMessage Postcard.decodeString Postcard.decodeBytes
+                        Bytes.Decode.map2 WebSocketMessage (Bytes.Decode.map Effect.SocketId Postcard.decodeString) Postcard.decodeBytes
 
                     29 ->
-                        Bytes.Decode.map2 WebSocketClosed Postcard.decodeString Postcard.decodeString
+                        Bytes.Decode.map2 WebSocketClosed (Bytes.Decode.map Effect.SocketId Postcard.decodeString) Postcard.decodeString
 
                     30 ->
                         Bytes.Decode.map DisplaysChanged (Postcard.decodeList Display.decoder)
@@ -372,13 +373,13 @@ decoder =
                         Bytes.Decode.map ScrollMomentum Postcard.decodeFloat64
 
                     33 ->
-                        Bytes.Decode.map TlsOpened Postcard.decodeString
+                        Bytes.Decode.map TlsOpened (Bytes.Decode.map Effect.TlsId Postcard.decodeString)
 
                     34 ->
-                        Bytes.Decode.map2 TlsData Postcard.decodeString Postcard.decodeBytes
+                        Bytes.Decode.map2 TlsData (Bytes.Decode.map Effect.TlsId Postcard.decodeString) Postcard.decodeBytes
 
                     35 ->
-                        Bytes.Decode.map2 TlsClosed Postcard.decodeString Postcard.decodeString
+                        Bytes.Decode.map2 TlsClosed (Bytes.Decode.map Effect.TlsId Postcard.decodeString) Postcard.decodeString
 
                     36 ->
                         buildMessage
@@ -452,7 +453,7 @@ decoder =
                             Postcard.decodeBytes
 
                     55 ->
-                        Bytes.Decode.map2 TlsPeerOpened Postcard.decodeString Postcard.decodeBytes
+                        Bytes.Decode.map2 TlsPeerOpened (Bytes.Decode.map Effect.TlsId Postcard.decodeString) Postcard.decodeBytes
 
                     56 ->
                         Bytes.Decode.map3 UdpPacket Postcard.decodeUnsigned Postcard.decodeString Postcard.decodeBytes

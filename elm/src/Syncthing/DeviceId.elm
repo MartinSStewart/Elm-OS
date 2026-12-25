@@ -1,4 +1,4 @@
-module Syncthing.DeviceId exposing (fromBytes, fromCertificate, short, toBytes, toText)
+module Syncthing.DeviceId exposing (DeviceId, fromBytes, fromCertificate, short, toBytes, toText)
 
 {-| What Syncthing's devices are called: the SHA-256 of a device's certificate. It is kept as
 64 hex digits, and shown the way Syncthing shows it: base32, with a check digit after every
@@ -14,18 +14,22 @@ import OneOrGreater
 import Sha256
 
 
-fromCertificate : Bytes -> String
-fromCertificate =
-    Sha256.hex
+type DeviceId
+    = DeviceId String
 
 
-fromBytes : Bytes -> String
+fromCertificate : Bytes -> DeviceId
+fromCertificate certificate =
+    DeviceId (Sha256.hex certificate)
+
+
+fromBytes : Bytes -> DeviceId
 fromBytes bytes =
-    List.map (\byte -> String.padLeft 2 '0' (Hex.toString byte)) (byteList bytes) |> String.concat
+    DeviceId (List.map (\byte -> String.padLeft 2 '0' (Hex.toString byte)) (byteList bytes) |> String.concat)
 
 
-toBytes : String -> Bytes
-toBytes id =
+toBytes : DeviceId -> Bytes
+toBytes (DeviceId id) =
     Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 (hexToList id)))
 
 
@@ -56,13 +60,13 @@ byteList bytes =
 
 {-| The first 7 characters, by which Syncthing's own pages call a device in short.
 -}
-short : String -> String
+short : DeviceId -> String
 short id =
     String.left 7 (toText id)
 
 
-toText : String -> String
-toText id =
+toText : DeviceId -> String
+toText (DeviceId id) =
     base32 0 0 (hexToList id) []
         |> OneOrGreater.chunksOf (OneOrGreater.atLeastOne 13)
         |> List.concatMap (\chunk -> chunk ++ [ checkDigit chunk ])

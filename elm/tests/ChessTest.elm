@@ -451,7 +451,7 @@ bytesOf =
 
 {-| What opens: the ids of the connections asked for, in order.
 -}
-opened : List Effect -> List String
+opened : List Effect -> List Effect.TlsId
 opened effects =
     List.filterMap
         (\effect ->
@@ -484,7 +484,7 @@ line text =
     head "200 OK" ++ chunk (text ++ "\n")
 
 
-receive : String -> String -> Chess.Model -> ( Chess.Model, List Effect )
+receive : Effect.TlsId -> String -> Chess.Model -> ( Chess.Model, List Effect )
 receive id text model =
     Chess.tlsData 1000 id (Bytes.Encode.encode (bytesOf text)) model
 
@@ -540,13 +540,13 @@ playing =
                         Chess.tick True 1000 loggedIn
 
                     eventsId =
-                        List.head (opened effects) |> Maybe.withDefault ""
+                        List.head (opened effects) |> Maybe.withDefault (Effect.TlsId "")
 
                     ( found, gameEffects ) =
                         receive eventsId (line gameStartLine) listening
 
                     gameId =
-                        List.head (opened gameEffects) |> Maybe.withDefault ""
+                        List.head (opened gameEffects) |> Maybe.withDefault (Effect.TlsId "")
 
                     ( game, _ ) =
                         receive gameId (line gameFullLine) found
@@ -569,10 +569,10 @@ playing =
                         Chess.tick True 1000 loggedIn
 
                     ( found, gameEffects ) =
-                        receive (Maybe.withDefault "" (List.head (opened effects))) (line gameStartLine) listening
+                        receive (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects))) (line gameStartLine) listening
 
                     gameId =
-                        List.head (opened gameEffects) |> Maybe.withDefault ""
+                        List.head (opened gameEffects) |> Maybe.withDefault (Effect.TlsId "")
 
                     ( game, _ ) =
                         receive gameId (line gameFullLine) found
@@ -605,10 +605,10 @@ playing =
                         Chess.tick True 1000 loggedIn
 
                     ( found, gameEffects ) =
-                        receive (Maybe.withDefault "" (List.head (opened effects))) (line gameStartLine) listening
+                        receive (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects))) (line gameStartLine) listening
 
                     gameId =
-                        List.head (opened gameEffects) |> Maybe.withDefault ""
+                        List.head (opened gameEffects) |> Maybe.withDefault (Effect.TlsId "")
 
                     ( game, _ ) =
                         receive gameId (line gameFullLine) found
@@ -642,7 +642,7 @@ playing =
                     ( _, more ) =
                         Chess.tick True 60000 listening
                 in
-                Expect.equal ( 1, 1, [ Effect.TlsClose (Maybe.withDefault "" (List.head (opened effects))) ] )
+                Expect.equal ( 1, 1, [ Effect.TlsClose (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects))) ] )
                     ( List.length (opened effects)
                     , List.length (opened more)
                     , List.filter (\effect -> List.isEmpty (opened [ effect ])) more

@@ -187,18 +187,18 @@ type Input
       -- WebSockets (Effect.WebSocketOpen): the ids of the ones open now, after a
       -- restart (Persist.elm); one has opened, with the server's headers; a message
       -- on one; one has closed, and why.
-    | WebSocketsOpen (List String)
-    | WebSocketOpened String (List ( String, String ))
-    | WebSocketMessage String Bytes
-    | WebSocketClosed String String
+    | WebSocketsOpen (List Effect.SocketId)
+    | WebSocketOpened Effect.SocketId (List ( String, String ))
+    | WebSocketMessage Effect.SocketId Bytes
+    | WebSocketClosed Effect.SocketId String
       -- TLS connections (Effect.TlsOpen), the email and Chess apps'.
-    | TlsOpened String
-    | TlsData String Bytes
-    | TlsClosed String String
+    | TlsOpened Effect.TlsId
+    | TlsData Effect.TlsId Bytes
+    | TlsClosed Effect.TlsId String
       -- Syncthing's: the certificate it asked for, a connection open to the device with this
       -- certificate, and a packet from the local network.
     | CertificateMade { certificate : Bytes, key : Bytes }
-    | TlsPeerOpened String Bytes
+    | TlsPeerOpened Effect.TlsId Bytes
     | UdpPacket { portNumber : Int, from : String, data : Bytes }
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus

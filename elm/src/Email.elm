@@ -122,7 +122,7 @@ type alias Message =
 {-| One trip to the server: connect, log in, read, leave.
 -}
 type alias Session =
-    { id : String
+    { id : Effect.TlsId
     , job : Job
     , stage : Stage
     , buffer : String
@@ -560,9 +560,9 @@ startSession job model =
                 ( model2, closing ) =
                     closeSession model
 
-                id : String
+                id : Effect.TlsId
                 id =
-                    "email-" ++ String.fromInt (model2.sessionCount + 1)
+                    Effect.TlsId ("email-" ++ String.fromInt (model2.sessionCount + 1))
             in
             ( { model2
                 | sessionCount = model2.sessionCount + 1
@@ -595,7 +595,7 @@ startSession job model =
             ( model, [] )
 
 
-tlsOpened : String -> Model -> Model
+tlsOpened : Effect.TlsId -> Model -> Model
 tlsOpened id model =
     case model.session of
         Just session ->
@@ -609,7 +609,7 @@ tlsOpened id model =
             model
 
 
-tlsClosed : String -> String -> Model -> Model
+tlsClosed : Effect.TlsId -> String -> Model -> Model
 tlsClosed id reason model =
     case model.session of
         Just session ->
@@ -679,7 +679,7 @@ fail error model =
             model
 
 
-tlsData : String -> Bytes -> Model -> ( Model, List Effect )
+tlsData : Effect.TlsId -> Bytes -> Model -> ( Model, List Effect )
 tlsData id bytes model =
     case model.session of
         Just session ->

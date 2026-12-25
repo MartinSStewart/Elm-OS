@@ -72,12 +72,12 @@ effects =
     , Effect.WriteSnapshot { pieces = [ Pieces.New 0 (byteList [ 0, 1, 255 ]), Pieces.New 200 (byteList []) ], seq = 300, large = [] }
     , Effect.WriteSnapshot { pieces = [ Pieces.Again 200, Pieces.New 201 (byteList [ 7 ]) ], seq = 1, large = [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", "ab" ] }
     , Effect.ReplayLog { after = 12 }
-    , Effect.WebSocketOpen { id = "ascii-collab", url = "wss://ascii-collab.app/_w", headers = [ ( "Cookie", "sid=abc" ) ] }
-    , Effect.WebSocketSend { id = "ascii-collab", data = byteList [ 2, 1, 0, 255 ] }
-    , Effect.WebSocketClose "ascii-collab"
-    , Effect.TlsOpen { id = "email", host = "imap.fastmail.com", portNumber = 993 }
-    , Effect.TlsSend { id = "email", data = byteList [ 97, 49, 32, 76, 79, 71, 79, 85, 84, 13, 10 ] }
-    , Effect.TlsClose "email"
+    , Effect.WebSocketOpen { id = Effect.SocketId "ascii-collab", url = "wss://ascii-collab.app/_w", headers = [ ( "Cookie", "sid=abc" ) ] }
+    , Effect.WebSocketSend { id = Effect.SocketId "ascii-collab", data = byteList [ 2, 1, 0, 255 ] }
+    , Effect.WebSocketClose (Effect.SocketId "ascii-collab")
+    , Effect.TlsOpen { id = Effect.TlsId "email", host = "imap.fastmail.com", portNumber = 993 }
+    , Effect.TlsSend { id = Effect.TlsId "email", data = byteList [ 97, 49, 32, 76, 79, 71, 79, 85, 84, 13, 10 ] }
+    , Effect.TlsClose (Effect.TlsId "email")
     , Effect.WriteTexture { texture = Effect.ImageTexture, left = 3, top = 300, width = 2, pixels = byteList [ 255, 0, 0, 255, 0, 0, 255, 128 ] }
     , Effect.Build { modules = [ ( "Main.elm", "module Main exposing (main)\n" ), ( "Code/Types.elm", "" ) ], running = [ ( "Main.elm", "module Main exposing (main)\n" ) ] }
     , Effect.ListDisks
@@ -94,7 +94,7 @@ effects =
     , Effect.MountRemovable
     , Effect.ReadFile "/media/sdb1/Songs/Für Elise.mid"
     , Effect.MakeCertificate "syncthing"
-    , Effect.TlsOpenPeer { id = "syncthing-1", host = "192.168.1.5", portNumber = 22000, certificate = byteList [ 48, 1 ], key = byteList [ 48, 2, 255 ], protocol = "bep/1.0" }
+    , Effect.TlsOpenPeer { id = Effect.TlsId "syncthing-1", host = "192.168.1.5", portNumber = 22000, certificate = byteList [ 48, 1 ], key = byteList [ 48, 2, 255 ], protocol = "bep/1.0" }
     , Effect.UdpListen 21027
     , Effect.ShowVideos
         [ { video = 3000000000, time = Duration.milliseconds 1234.5, bt709 = True, fullRange = False }

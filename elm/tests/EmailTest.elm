@@ -55,7 +55,7 @@ feed text ( model, effects ) =
     in
     List.foldl
         (\piece ( model2, effects2 ) ->
-            Email.tlsData "email-1" (bytes piece) model2 |> Tuple.mapSecond (\more -> effects2 ++ more)
+            Email.tlsData (Effect.TlsId "email-1") (bytes piece) model2 |> Tuple.mapSecond (\more -> effects2 ++ more)
         )
         ( model, effects )
         chunks
@@ -95,9 +95,9 @@ serve responses model =
 serveExists : Int -> List String -> Email.Model -> ( Email.Model, List Effect )
 serveExists exists responses model =
     let
-        id : String
+        id : Effect.TlsId
         id =
-            Maybe.map .id model.session |> Maybe.withDefault ""
+            Maybe.map .id model.session |> Maybe.withDefault (Effect.TlsId "")
     in
     List.foldl
         (\text ( model2, effects ) ->
@@ -156,7 +156,7 @@ suite =
                 let
                     ( model, effects ) =
                         Email.link account Email.init
-                            |> (\( m, e ) -> ( Email.tlsOpened "email-1" m, e ))
+                            |> (\( m, e ) -> ( Email.tlsOpened (Effect.TlsId "email-1") m, e ))
                             |> feed (crlf "* OK ready\n")
                             |> feed (crlf "* CAPABILITY IMAP4rev1\na1 OK logged in\n")
                             |> feed (crlf "* 2 EXISTS\na2 OK [READ-ONLY] done\n")
@@ -195,7 +195,7 @@ suite =
                 let
                     ( model, _ ) =
                         Email.link account Email.init
-                            |> (\( m, e ) -> ( Email.tlsOpened "email-1" m, e ))
+                            |> (\( m, e ) -> ( Email.tlsOpened (Effect.TlsId "email-1") m, e ))
                             |> feed (crlf "* OK ready\n")
                             |> feed (crlf "a1 NO [AUTHENTICATIONFAILED] Invalid credentials\n")
                 in

@@ -138,7 +138,7 @@ type alias Config model msg =
 
     -- The WebSockets open now (by id), once the Model is restored: any other the
     -- Model thinks is open was closed by a restart or a power cut.
-    , webSocketsOpen : List String -> msg
+    , webSocketsOpen : List Effect.SocketId -> msg
 
     -- Called after `update` with each message that isn't being replayed from the log:
     -- draws a frame if the message asks for one. Drawing here, rather than in `update`,
@@ -455,7 +455,7 @@ type Model model msg
 
 
 type alias Disk =
-    { dir : String, httpInFlight : List String, webSocketsOpen : List String }
+    { dir : String, httpInFlight : List String, webSocketsOpen : List Effect.SocketId }
 
 
 {-| A message from the host for the program: its number in the host's log (if the host
@@ -492,7 +492,7 @@ type Msg msg
     = -- The disk, if there is one, and the ids of the HTTP requests an earlier run of
       -- this program made that the host is still answering: those weren't cut off.
       -- And the ids of the WebSockets open now.
-      DataDisk (Maybe String) (List String) (List String)
+      DataDisk (Maybe String) (List String) (List Effect.SocketId)
     | -- What the last snapshot written holds, which the host checked against its
       -- checksums; or Nothing, `damaged` when the file is there but it is cut short, isn't its
       -- checksum or lacks a piece (the host keeps it as snapshot-unreadable).

@@ -79,7 +79,7 @@ import Units
 {-| A streamed request.
 -}
 type alias Connection =
-    { id : String
+    { id : Effect.TlsId
     , -- Sent once the connection is open.
       request : String
     , response : Chess.Stream.Stream
@@ -240,7 +240,7 @@ connect : Int -> { method : String, path : String, body : Maybe String } -> Mode
 connect now { method, path, body } model =
     let
         id =
-            "chess-" ++ String.fromInt now ++ "-" ++ String.fromInt model.connectionCount
+            Effect.TlsId ("chess-" ++ String.fromInt now ++ "-" ++ String.fromInt model.connectionCount)
     in
     ( { id = id
       , request = Chess.Stream.request { method = method, path = path, token = model.token, body = body }
@@ -300,7 +300,7 @@ closeAll model =
     )
 
 
-waitingId : Model -> Maybe String
+waitingId : Model -> Maybe Effect.TlsId
 waitingId model =
     Maybe.map (\waiting -> waiting.connection.id) model.waiting
 
@@ -481,7 +481,7 @@ send connection =
     Effect.TlsSend { id = connection.id, data = Bytes.Encode.encode (Bytes.Encode.string connection.request) }
 
 
-tlsOpened : String -> Model -> ( Model, List Effect )
+tlsOpened : Effect.TlsId -> Model -> ( Model, List Effect )
 tlsOpened id model =
     let
         opened =
@@ -496,7 +496,7 @@ tlsOpened id model =
     ( model, List.map send opened )
 
 
-tlsData : Int -> String -> Bytes -> Model -> ( Model, List Effect )
+tlsData : Int -> Effect.TlsId -> Bytes -> Model -> ( Model, List Effect )
 tlsData now id bytes model =
     let
         receive : Connection -> ( Connection, List String )
@@ -575,7 +575,7 @@ andThen f line ( model, effects ) =
     ( model2, effects ++ more )
 
 
-tlsClosed : Int -> String -> String -> Model -> ( Model, List Effect )
+tlsClosed : Int -> Effect.TlsId -> String -> Model -> ( Model, List Effect )
 tlsClosed now id reason model =
     if Maybe.map .id model.events == Just id then
         case Maybe.andThen (\connection -> connection.response.status) model.events of

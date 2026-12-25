@@ -207,9 +207,9 @@ startPoint =
     Coord.xy 123 44
 
 
-socketId : String
+socketId : Effect.SocketId
 socketId =
-    "ascii-collab"
+    Effect.SocketId "ascii-collab"
 
 
 url : String
@@ -352,7 +352,7 @@ retryDelay =
 {-| After a restart: the sockets still open. A program before this one may have had
 the connection, and the host kept it; otherwise it is gone.
 -}
-webSocketsOpen : List String -> Model -> ( Model, List Effect )
+webSocketsOpen : List Effect.SocketId -> Model -> ( Model, List Effect )
 webSocketsOpen ids model =
     if List.member socketId ids then
         ( model, [] )

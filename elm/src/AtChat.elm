@@ -343,9 +343,9 @@ appVersion =
     428
 
 
-socketId : String
+socketId : Effect.SocketId
 socketId =
-    "at-chat"
+    Effect.SocketId "at-chat"
 
 
 serverUrl : String
@@ -426,7 +426,7 @@ retryDelay =
 {-| After a restart: the sockets still open. A program before this one may have had the
 connection, and the host kept it; otherwise it is gone.
 -}
-webSocketsOpen : List String -> Model -> ( Model, List Effect )
+webSocketsOpen : List Effect.SocketId -> Model -> ( Model, List Effect )
 webSocketsOpen ids modelBefore =
     let
         model : Model
@@ -1014,9 +1014,9 @@ changeLocally time change data model =
 
 {-| The socket of the call joined. Joining a call is opening it: the server then tells everyone.
 -}
-callSocketId : String
+callSocketId : Effect.SocketId
 callSocketId =
-    "at-chat-call"
+    Effect.SocketId "at-chat-call"
 
 
 {-| A conversation's call: a channel's, or a direct message's.

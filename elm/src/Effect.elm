@@ -5,7 +5,9 @@ port module Effect exposing
     , HttpResponse
     , PowerAction(..)
     , ShownVideo
+    , SocketId(..)
     , Texture(..)
+    , TlsId(..)
     , badBody
     , bodyToString
     , encode
@@ -117,16 +119,16 @@ type Effect
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
       -- webSocketMessage for each message, and last webSocketClosed, with the same id.
       -- A socket belongs to the host, so it stays open from one program to the next.
-    | WebSocketOpen { id : String, url : String, headers : List ( String, String ) }
-    | WebSocketSend { id : String, data : Bytes }
-    | WebSocketClose String
+    | WebSocketOpen { id : SocketId, url : String, headers : List ( String, String ) }
+    | WebSocketSend { id : SocketId, data : Bytes }
+    | WebSocketClose SocketId
       -- A TLS connection to a host and port (host/init/src/tls_socket.rs), for protocols
       -- that aren't HTTP (IMAP, for the email app). Answered on `fromHost` with
       -- tlsOpened, a tlsData for each chunk the server sends, and last tlsClosed, with
       -- the same id. The host only moves bytes.
-    | TlsOpen { id : String, host : String, portNumber : Int }
-    | TlsSend { id : String, data : Bytes }
-    | TlsClose String
+    | TlsOpen { id : TlsId, host : String, portNumber : Int }
+    | TlsSend { id : TlsId, data : Bytes }
+    | TlsClose TlsId
       -- Pixels into one of the textures (see Texture), `width` to a row, as many rows
       -- as `pixels` holds, with the top left one at left, top. What falls outside it
       -- is dropped. The textures are empty when a program starts; the host keeps what
@@ -179,7 +181,7 @@ type Effect
     | MakeCertificate String
       -- Like TlsOpen, to a peer known by its certificate (host/init/src/tls_socket.rs),
       -- which HostMessage.TlsPeerOpened brings: check it before sending anything.
-    | TlsOpenPeer { id : String, host : String, portNumber : Int, certificate : Bytes, key : Bytes, protocol : String }
+    | TlsOpenPeer { id : TlsId, host : String, portNumber : Int, certificate : Bytes, key : Bytes, protocol : String }
       -- The UDP packets to this port, broadcasts too, come as HostMessage.UdpPacket until
       -- the computer restarts. Asking again changes nothing.
     | UdpListen Int
@@ -210,6 +212,28 @@ type alias ShownVideo =
 type Texture
     = AtlasTexture
     | ImageTexture
+
+
+{-| Which WebSocket: the same text in what Elm asks and what the host answers.
+-}
+type SocketId
+    = SocketId String
+
+
+{-| Which TLS connection (TlsOpen, TlsOpenPeer).
+-}
+type TlsId
+    = TlsId String
+
+
+socketIdText : SocketId -> String
+socketIdText (SocketId id) =
+    id
+
+
+tlsIdText : TlsId -> String
+tlsIdText (TlsId id) =
+    id
 
 
 type PowerAction
@@ -450,7 +474,7 @@ encode effect =
 
         WebSocketOpen { id, url, headers } ->
             Postcard.variant 19
-                [ Postcard.string id
+                [ Postcard.string (socketIdText id)
                 , Postcard.string url
                 , Postcard.list
                     (\( name, value ) -> Bytes.Encode.sequence [ Postcard.string name, Postcard.string value ])
@@ -458,19 +482,19 @@ encode effect =
                 ]
 
         WebSocketSend { id, data } ->
-            Postcard.variant 20 [ Postcard.string id, Postcard.bytes data ]
+            Postcard.variant 20 [ Postcard.string (socketIdText id), Postcard.bytes data ]
 
         WebSocketClose id ->
-            Postcard.variant 21 [ Postcard.string id ]
+            Postcard.variant 21 [ Postcard.string (socketIdText id) ]
 
         TlsOpen { id, host, portNumber } ->
-            Postcard.variant 22 [ Postcard.string id, Postcard.string host, Postcard.unsigned portNumber ]
+            Postcard.variant 22 [ Postcard.string (tlsIdText id), Postcard.string host, Postcard.unsigned portNumber ]
 
         TlsSend { id, data } ->
-            Postcard.variant 23 [ Postcard.string id, Postcard.bytes data ]
+            Postcard.variant 23 [ Postcard.string (tlsIdText id), Postcard.bytes data ]
 
         TlsClose id ->
-            Postcard.variant 24 [ Postcard.string id ]
+            Postcard.variant 24 [ Postcard.string (tlsIdText id) ]
 
         WriteTexture { texture, left, top, width, pixels } ->
             Postcard.variant
@@ -559,7 +583,7 @@ encode effect =
 
         TlsOpenPeer { id, host, portNumber, certificate, key, protocol } ->
             Postcard.variant 39
-                [ Postcard.string id
+                [ Postcard.string (tlsIdText id)
                 , Postcard.string host
                 , Postcard.unsigned portNumber
                 , Postcard.bytes certificate

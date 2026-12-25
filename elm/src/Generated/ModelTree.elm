@@ -79,6 +79,7 @@ import Sprite
 import Sprites
 import StartupSound
 import Syncthing
+import Syncthing.Protocol
 import Syncthing.Types
 import TicTacToe
 import TicTacToe.Types
@@ -4291,7 +4292,7 @@ tree_Chess_Connection put value =
 field_Chess_Connection put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            tree_Effect_TlsId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | request = x })) value.request
@@ -6941,6 +6942,18 @@ choose_Effect_HttpError put i =
             ModelTree.apply put Effect.Interrupted
 
 
+tree_Effect_TlsId put value =
+    case value of
+        Effect.TlsId _ ->
+            ModelTree.variant "TlsId" 1 (args_Effect_TlsId put value) [] (ModelTree.unchanged put value)
+
+
+args_Effect_TlsId put value i =
+    case value of
+        Effect.TlsId a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Effect.TlsId new))) a0
+
+
 tree_ElmSyntax_State put value =
     case value of
         ElmSyntax.Normal ->
@@ -7565,7 +7578,7 @@ tree_Email_Session put value =
 field_Email_Session put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            tree_Effect_TlsId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             tree_Email_Job (ModelTree.Put (\x -> ModelTree.apply put { value | job = x })) value.job
@@ -13837,7 +13850,7 @@ tree_Syncthing_Connection put value =
 field_Syncthing_Connection put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            tree_Effect_TlsId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             tree_Syncthing_Protocol_Incoming (ModelTree.Put (\x -> ModelTree.apply put { value | incoming = x })) value.incoming
@@ -13877,7 +13890,7 @@ field_Syncthing_Device put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | known = x })) value.known
 
         _ ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | offers = x })) value.offers
+            ModelTree.seqDict (ModelTree.opaqueTree "Syncthing.FolderId.FolderId") ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | offers = x })) value.offers
 
 
 tree_Syncthing_Download put value =
@@ -13887,13 +13900,13 @@ tree_Syncthing_Download put value =
 field_Syncthing_Download put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | folder = x })) value.folder
+            ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\x -> ModelTree.apply put { value | folder = x })) value.folder
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | path = x })) value.path
 
         2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | device = x })) value.device
+            ModelTree.opaqueTree "Syncthing.DeviceId.DeviceId" (ModelTree.Put (\x -> ModelTree.apply put { value | device = x })) value.device
 
         3 ->
             tree_Syncthing_Protocol_Version (ModelTree.Put (\x -> ModelTree.apply put { value | version = x })) value.version
@@ -13902,7 +13915,7 @@ field_Syncthing_Download put value i =
             ModelTree.list tree_Syncthing_Protocol_Block (ModelTree.Put (\x -> ModelTree.apply put { value | left = x })) value.left
 
         5 ->
-            ModelTree.seqDict ModelTree.int tree_Syncthing_Protocol_Block (ModelTree.Put (\x -> ModelTree.apply put { value | pending = x })) value.pending
+            ModelTree.seqDict tree_Syncthing_Protocol_RequestId tree_Syncthing_Protocol_Block (ModelTree.Put (\x -> ModelTree.apply put { value | pending = x })) value.pending
 
         _ ->
             ModelTree.seqDict ModelTree.int (ModelTree.largeData ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | got = x })) value.got
@@ -13927,7 +13940,7 @@ field_Syncthing_Entry put value i =
             ModelTree.list tree_Syncthing_Protocol_Block (ModelTree.Put (\x -> ModelTree.apply put { value | blocks = x })) value.blocks
 
         4 ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sources = x })) value.sources
+            ModelTree.list (ModelTree.opaqueTree "Syncthing.DeviceId.DeviceId") (ModelTree.Put (\x -> ModelTree.apply put { value | sources = x })) value.sources
 
         _ ->
             tree_Syncthing_FileState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
@@ -13997,7 +14010,7 @@ field_Syncthing_Folder put value i =
             ModelTree.seqDict ModelTree.string tree_Syncthing_Entry (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
 
         _ ->
-            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "indexId", \() -> tree_Syncthing_Protobuf_Long (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | indexId = x1 })) value1.indexId ), ( "sequence", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sequence = x1 })) value1.sequence ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | progress = x })) value.progress
+            ModelTree.seqDict (ModelTree.opaqueTree "Syncthing.DeviceId.DeviceId") (\put1 value1 -> ModelTree.fields [ ( "indexId", \() -> tree_Syncthing_Protobuf_Long (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | indexId = x1 })) value1.indexId ), ( "sequence", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sequence = x1 })) value1.sequence ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | progress = x })) value.progress
 
 
 tree_Syncthing_Identity put value =
@@ -14013,7 +14026,7 @@ field_Syncthing_Identity put value i =
             ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | key = x })) value.key
 
         _ ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Syncthing.DeviceId.DeviceId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
 
 tree_Syncthing_Link put value =
@@ -14059,13 +14072,13 @@ field_Syncthing_Model put value i =
             ModelTree.maybe tree_Syncthing_Identity (ModelTree.Put (\x -> ModelTree.apply put { value | identity = x })) value.identity
 
         1 ->
-            ModelTree.seqDict ModelTree.string tree_Syncthing_Device (ModelTree.Put (\x -> ModelTree.apply put { value | devices = x })) value.devices
+            ModelTree.seqDict (ModelTree.opaqueTree "Syncthing.DeviceId.DeviceId") tree_Syncthing_Device (ModelTree.Put (\x -> ModelTree.apply put { value | devices = x })) value.devices
 
         2 ->
-            ModelTree.seqDict ModelTree.string tree_Syncthing_Folder (ModelTree.Put (\x -> ModelTree.apply put { value | folders = x })) value.folders
+            ModelTree.seqDict (ModelTree.opaqueTree "Syncthing.FolderId.FolderId") tree_Syncthing_Folder (ModelTree.Put (\x -> ModelTree.apply put { value | folders = x })) value.folders
 
         3 ->
-            ModelTree.seqDict ModelTree.string tree_Syncthing_Nearby (ModelTree.Put (\x -> ModelTree.apply put { value | nearby = x })) value.nearby
+            ModelTree.seqDict (ModelTree.opaqueTree "Syncthing.DeviceId.DeviceId") tree_Syncthing_Nearby (ModelTree.Put (\x -> ModelTree.apply put { value | nearby = x })) value.nearby
 
         4 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
@@ -14086,7 +14099,7 @@ field_Syncthing_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | diskLow = x })) value.diskLow
 
         10 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | listed = x })) value.listed
+            ModelTree.maybe (ModelTree.opaqueTree "Syncthing.FolderId.FolderId") (ModelTree.Put (\x -> ModelTree.apply put { value | listed = x })) value.listed
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
@@ -14112,7 +14125,7 @@ tree_Syncthing_Opening put value =
 field_Syncthing_Opening put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | connection = x })) value.connection
+            tree_Effect_TlsId (ModelTree.Put (\x -> ModelTree.apply put { value | connection = x })) value.connection
 
         1 ->
             tree_Syncthing_Address (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
@@ -14160,6 +14173,18 @@ field_Syncthing_Protocol_Incoming put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | greeted = x })) value.greeted
 
 
+tree_Syncthing_Protocol_RequestId put value =
+    case value of
+        Syncthing.Protocol.RequestId _ ->
+            ModelTree.variant "RequestId" 1 (args_Syncthing_Protocol_RequestId put value) [] (ModelTree.unchanged put value)
+
+
+args_Syncthing_Protocol_RequestId put value i =
+    case value of
+        Syncthing.Protocol.RequestId a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Protocol.RequestId new))) a0
+
+
 tree_Syncthing_Protocol_Version put value =
     ModelTree.list (ModelTree.tuple2 tree_Syncthing_Protobuf_Long ModelTree.int) put value
 
@@ -14203,24 +14228,24 @@ args_Syncthing_Types_UiId put value i =
             ModelTree.noChild i
 
         Syncthing.Types.NearbyButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.NearbyButton new))) a0
+            ModelTree.opaqueTree "Syncthing.DeviceId.DeviceId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.NearbyButton new))) a0
 
         Syncthing.Types.RemoveDeviceButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.RemoveDeviceButton new))) a0
+            ModelTree.opaqueTree "Syncthing.DeviceId.DeviceId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.RemoveDeviceButton new))) a0
 
         Syncthing.Types.SyncButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.SyncButton new))) a0
+            ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.SyncButton new))) a0
 
         Syncthing.Types.StopButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.StopButton new))) a0
+            ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.StopButton new))) a0
 
         Syncthing.Types.FilesButton a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.FilesButton new))) a0
+            ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.FilesButton new))) a0
 
         Syncthing.Types.OpenButton a0 a1 ->
             case i of
                 0 ->
-                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.OpenButton new a1))) a0
+                    ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.OpenButton new a1))) a0
 
                 _ ->
                     ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.OpenButton a0 new))) a1

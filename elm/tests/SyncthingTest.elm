@@ -1,12 +1,14 @@
 module SyncthingTest exposing (suite)
 
 import Bytes exposing (Bytes)
+import Bytes.Decode
 import Bytes.Encode
 import Effect
 import Expect
 import SeqDict
 import Syncthing
 import Syncthing.DeviceId
+import Syncthing.FolderId
 import Syncthing.Lz4
 import Syncthing.Protobuf
 import Syncthing.Protocol
@@ -21,7 +23,16 @@ suite =
         [ Test.test "shows a device's id as Syncthing does"
             (\_ ->
                 -- A certificate of Syncthing's own making, and what it says its id is.
-                Syncthing.DeviceId.toText "60fda8cebf8ad86fc38266340abde908d349799a4a7e90e4cb5b16c0fea56765"
+                Syncthing.DeviceId.toText
+                    (Syncthing.DeviceId.fromBytes
+                        (Bytes.Encode.encode
+                            (Bytes.Encode.sequence
+                                (List.map Bytes.Encode.unsignedInt8
+                                    (pairs (String.toList "60fda8cebf8ad86fc38266340abde908d349799a4a7e90e4cb5b16c0fea56765"))
+                                )
+                            )
+                        )
+                    )
                     |> Expect.equal "MD62RTV-7RLMG7R-Q4CMY2A-VPPJBDK-JUS6M2J-J7JBZGY-LLMLMB7-VFM5SQW"
             )
         , Test.test "a device's id as bytes and back"
@@ -92,7 +103,7 @@ suite =
             (\_ ->
                 let
                     ( model, actions ) =
-                        Syncthing.tlsPeerOpened 2000 "syncthing-0" (text "someone else") connecting
+                        Syncthing.tlsPeerOpened 2000 (Effect.TlsId "syncthing-0") (text "someone else") connecting
                 in
                 Expect.equal ( [ "close" ], True )
                     ( List.map describeAction actions
@@ -139,7 +150,7 @@ suite =
         ]
 
 
-deviceA : String
+deviceA : Syncthing.DeviceId.DeviceId
 deviceA =
     Syncthing.DeviceId.fromCertificate certificateA
 
@@ -166,8 +177,13 @@ concat parts =
 
 toList : Bytes -> List Int
 toList bytes =
-    -- Two hex digits a byte.
-    Syncthing.DeviceId.fromBytes bytes |> String.toList |> pairs
+    List.range 0 (Bytes.width bytes - 1)
+        |> List.filterMap
+            (\offset ->
+                Bytes.Decode.decode
+                    (Bytes.Decode.bytes offset |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt8))
+                    bytes
+            )
 
 
 pairs : List Char -> List Int
@@ -270,7 +286,7 @@ response id data =
     framed 4 [ Syncthing.Protobuf.int 1 id, Syncthing.Protobuf.bytesField 2 (text data) ]
 
 
-announcement : String -> Bytes
+announcement : Syncthing.DeviceId.DeviceId -> Bytes
 announcement id =
     Bytes.Encode.encode
         (Bytes.Encode.sequence
@@ -304,7 +320,7 @@ receive bytes model =
     -- Whichever connection there is.
     List.foldl
         (\n ( sofar, actions ) ->
-            Syncthing.tlsData 3000 ("syncthing-" ++ String.fromInt n) bytes sofar |> Tuple.mapSecond (\more -> actions ++ more)
+            Syncthing.tlsData 3000 (Effect.TlsId ("syncthing-" ++ String.fromInt n)) bytes sofar |> Tuple.mapSecond (\more -> actions ++ more)
         )
         ( model, [] )
         [ 0, 1 ]
@@ -319,15 +335,15 @@ syncedAndReconnected =
 
 greetedAgain : ( Syncthing.Model, List Syncthing.Action )
 greetedAgain =
-    Syncthing.tlsPeerOpened 2000 "syncthing-0" certificateA connecting
+    Syncthing.tlsPeerOpened 2000 (Effect.TlsId "syncthing-0") certificateA connecting
         |> Tuple.first
         |> receive (concat [ Syncthing.Protocol.hello "desktop", clusterConfig ])
         |> Tuple.first
-        |> Syncthing.onClick TestEvent.event (Syncthing.Types.SyncButton "music-1")
+        |> Syncthing.onClick TestEvent.event (Syncthing.Types.SyncButton (Syncthing.FolderId.fromString "music-1"))
         |> Tuple.first
         |> tick 2500
         |> tick 8000
-        |> Syncthing.tlsPeerOpened 8000 "syncthing-1" certificateA
+        |> Syncthing.tlsPeerOpened 8000 (Effect.TlsId "syncthing-1") certificateA
         |> Tuple.first
         |> receive (Syncthing.Protocol.hello "desktop")
 
