@@ -51,3 +51,7 @@ type UiId
     | RemoveAttachmentButton Int
       -- Joins the open conversation's call, or leaves it.
     | CallButton
+      -- Lets the others in the call hear the microphone, or stops that.
+    | MicrophoneButton
+      -- Someone's camera or screen in the call, by its LiveVideo.number: makes it bigger, or small again.
+    | CallVideoButton Int

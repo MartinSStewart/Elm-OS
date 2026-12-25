@@ -1,4 +1,8 @@
-module Opus exposing (Decoder, init, decode)
+module Opus exposing
+    ( Decoder, init, decode
+    , Allocation, BandInfo, Ec, allocationFor, at, atF, band, bits2pulses, bitexactCos, bitexactLog2tan
+    , cacheAt, caps, computeQn, eMeans, energyModel, fitPulses, forwardMdct, fracMul16, getI, getPulses, ilog, logN, over, overlap, pow2, pulses2bits, rotateForward, tellFrac, u
+    )
 
 {-| Decodes Opus (RFC 6716) packets into sound, as at-chat's calls send them: mono, 48 kHz.
 
@@ -9,6 +13,12 @@ speech can give, decodes to silence of the right length.
 Each packet also depends on the ones before it, so they must be given in order to one `Decoder`.
 
 @docs Decoder, init, decode
+
+
+# For Opus/Encoder.elm
+
+@docs Allocation, BandInfo, Ec, allocationFor, at, atF, band, bits2pulses, bitexactCos, bitexactLog2tan
+@docs cacheAt, caps, computeQn, eMeans, energyModel, fitPulses, forwardMdct, fracMul16, getI, getPulses, ilog, logN, over, overlap, pow2, pulses2bits, rotateForward, tellFrac, u
 
 -}
 
@@ -399,14 +409,21 @@ ecTell ec =
 
 ecTellFrac : Ec -> Int
 ecTellFrac ec =
+    tellFrac ec.totalBits ec.rng
+
+
+{-| Eighths of bits used so far, from the bits put in or taken out and the range.
+-}
+tellFrac : Int -> Int -> Int
+tellFrac totalBits rng =
     let
         l : Int
         l =
-            ilog ec.rng
+            ilog rng
 
         r : Int
         r =
-            over ec.rng (pow2 (l - 16))
+            over rng (pow2 (l - 16))
 
         b : Int
         b =
@@ -416,7 +433,7 @@ ecTellFrac ec =
         correction =
             FlatArray.get b tellCorrection |> Maybe.withDefault 65535
     in
-    ec.totalBits
+    totalBits
         * 8
         - (l
             * 8
@@ -2352,6 +2369,34 @@ computeAllocation end offsets cap allocTrim totalIn lm ec =
     interpBits2Pulses end skipStart bits1 bits2 thresh cap total skipRsv lm ec
 
 
+{-| The allocation for an encoder that has used this many bits and has this range, and whether it has to write a
+True bit (of probability 1/2) for it: it drops only the bands that the decoder drops without being told.
+-}
+allocationFor : { totalBits : Int, rng : Int } -> Int -> Int -> Array Int -> Int -> Int -> Int -> ( Allocation, Bool )
+allocationFor encoder storage end cap allocTrim bits lm =
+    let
+        -- One that reads True at the first question, which is whether to keep all the bands left.
+        reads : Ec
+        reads =
+            { bytes = FlatArray.empty
+            , storage = storage
+            , offs = 0
+            , endOffs = 0
+            , endWindow = 0
+            , endBits = 0
+            , totalBits = encoder.totalBits
+            , rng = encoder.rng
+            , val = 0
+            , rem = 0
+            , ext = 0
+            }
+
+        ( allocation, after ) =
+            computeAllocation end (Array.repeat end 0) cap allocTrim bits lm reads
+    in
+    ( allocation, after.rng /= encoder.rng || after.totalBits /= encoder.totalBits )
+
+
 interpBits2Pulses : Int -> Int -> Array Int -> Array Int -> Array Int -> Array Int -> Int -> Int -> Int -> Ec -> ( Allocation, Ec )
 interpBits2Pulses end skipStart bits1 bits2 thresh cap total0 skipRsv lm ec0 =
     let
@@ -2897,10 +2942,62 @@ unquantPulses n k spread blocks gain ec =
     ( mask, expRotation x n blocks k spread, ec2 )
 
 
+{-| Undoes the encoder's `rotateForward`.
+-}
 expRotation : Array Float -> Int -> Int -> Int -> Int -> Array Float
 expRotation x len stride k spread =
+    case rotationFor len stride k spread of
+        Just { c, s, stride2, part } ->
+            List.foldl
+                (\i y ->
+                    let
+                        first : Array Float
+                        first =
+                            if stride2 > 0 then
+                                rotation1 (i * part) part stride2 s c y
+
+                            else
+                                y
+                    in
+                    rotation1 (i * part) part 1 c s first
+                )
+                x
+                (List.range 0 (stride - 1))
+
+        Nothing ->
+            x
+
+
+{-| Spreads the numbers of a band a little into each other, so that few pulses don't sound like tones.
+-}
+rotateForward : Array Float -> Int -> Int -> Int -> Int -> Array Float
+rotateForward x len stride k spread =
+    case rotationFor len stride k spread of
+        Just { c, s, stride2, part } ->
+            List.foldl
+                (\i y ->
+                    let
+                        first : Array Float
+                        first =
+                            rotation1 (i * part) part 1 c -s y
+                    in
+                    if stride2 > 0 then
+                        rotation1 (i * part) part stride2 s -c first
+
+                    else
+                        first
+                )
+                x
+                (List.range 0 (stride - 1))
+
+        Nothing ->
+            x
+
+
+rotationFor : Int -> Int -> Int -> Int -> Maybe { c : Float, s : Float, stride2 : Int, part : Int }
+rotationFor len stride k spread =
     if 2 * k >= len || spread == 0 then
-        x
+        Nothing
 
     else
         let
@@ -2915,17 +3012,11 @@ expRotation x len stride k spread =
             theta : Float
             theta =
                 0.5 * gain * gain
-
-            c : Float
-            c =
-                cos (0.5 * pi * theta)
-
-            s : Float
-            s =
-                cos (0.5 * pi * (1 - theta))
-
-            stride2 : Int
-            stride2 =
+        in
+        Just
+            { c = cos (0.5 * pi * theta)
+            , s = cos (0.5 * pi * (1 - theta))
+            , stride2 =
                 if len >= 8 * stride then
                     List.foldl
                         (\_ s2 ->
@@ -2940,26 +3031,8 @@ expRotation x len stride k spread =
 
                 else
                     0
-
-            part : Int
-            part =
-                len // stride
-        in
-        List.foldl
-            (\i y ->
-                let
-                    first : Array Float
-                    first =
-                        if stride2 > 0 then
-                            rotation1 (i * part) part stride2 s c y
-
-                        else
-                            y
-                in
-                rotation1 (i * part) part 1 c s first
-            )
-            x
-            (List.range 0 (stride - 1))
+            , part = len // stride
+            }
 
 
 rotation1 : Int -> Int -> Int -> Float -> Float -> Array Float -> Array Float
@@ -4106,6 +4179,100 @@ inverseMdct freq first stride half outAt history =
         (List.range 0 (overlap // 2 - 1))
 
 
+{-| The MDCT (clt_mdct_forward) of `2 * half` samples from `start`, of which the first and last quarter of the overlap
+are left out: `half` numbers.
+-}
+forwardMdct : Int -> Int -> FlatArray Float -> Array Float
+forwardMdct half start samples =
+    let
+        quarter : Int
+        quarter =
+            half // 2
+
+        trig : Int -> Float
+        trig i =
+            cos (2 * pi * (toFloat i + 0.125) / toFloat (2 * half))
+
+        x : Int -> Float
+        x i =
+            FlatArray.get (start + i) samples |> Maybe.withDefault 0
+
+        w : Int -> Float
+        w i =
+            FlatArray.get i window |> Maybe.withDefault 0
+
+        folded : Int -> ( Float, Float )
+        folded i =
+            let
+                up : Int
+                up =
+                    overlap // 2 + 2 * i
+
+                down : Int
+                down =
+                    half - 1 + overlap // 2 - 2 * i
+
+                fromEnd : Int
+                fromEnd =
+                    i - (quarter - overlap // 4)
+            in
+            if i < overlap // 4 then
+                ( w (overlap // 2 - 1 - 2 * i) * x (up + half) + w (overlap // 2 + 2 * i) * x down
+                , w (overlap // 2 + 2 * i) * x up - w (overlap // 2 - 1 - 2 * i) * x (down - half)
+                )
+
+            else if fromEnd < 0 then
+                ( x down, x up )
+
+            else
+                ( w (overlap - 1 - 2 * fromEnd) * x down - w (2 * fromEnd) * x (up - half)
+                , w (overlap - 1 - 2 * fromEnd) * x up + w (2 * fromEnd) * x (down + half)
+                )
+
+        rotated : List ( Float, Float )
+        rotated =
+            List.map
+                (\i ->
+                    let
+                        ( re, im ) =
+                            folded i
+                    in
+                    ( (re * trig i - im * trig (quarter + i)) / toFloat quarter
+                    , (im * trig i + re * trig (quarter + i)) / toFloat quarter
+                    )
+                )
+                (List.range 0 (quarter - 1))
+
+        transformed : Array ( Float, Float )
+        transformed =
+            Array.fromList (fourier (factorsOf quarter) rotated)
+
+        at2 : Int -> ( Float, Float )
+        at2 i =
+            Array.get i transformed |> Maybe.withDefault ( 0, 0 )
+    in
+    Array.initialize half
+        (\k ->
+            if Bitwise.and k 1 == 0 then
+                let
+                    ( re, im ) =
+                        at2 (k // 2)
+                in
+                im * trig (quarter + k // 2) - re * trig (k // 2)
+
+            else
+                let
+                    i : Int
+                    i =
+                        (half - 1 - k) // 2
+
+                    ( re, im ) =
+                        at2 i
+                in
+                re * trig (quarter + i) + im * trig i
+        )
+
+
 {-| The pitch postfilter (comb_filter), in place over `n` samples from `at`.
 -}
 combFilter : Int -> Int -> Int -> Int -> Float -> Float -> Int -> Int -> Array Float -> Array Float
@@ -4231,6 +4398,13 @@ combFilter start n t0in t1in g0 g1 tapset0 tapset1 history =
 -- A FRAME (celt_decode_with_ec)
 
 
+{-| The most eighths of bits a band can use (init_caps).
+-}
+caps : Int -> Array Int
+caps lm =
+    Array.initialize bandCount (\i -> Bitwise.shiftRightBy 2 ((at (21 * 2 * lm + i) cacheCaps + 64) * bandWidth i * pow2 lm))
+
+
 decodeFrame : Int -> Int -> FlatArray Int -> Decoder -> ( List Float, Decoder )
 decodeFrame lm end bytes state =
     let
@@ -4346,7 +4520,7 @@ decodeFrame lm end bytes state =
 
             cap : Array Int
             cap =
-                Array.initialize bandCount (\i -> Bitwise.shiftRightBy 2 ((at (21 * 2 * lm + i) cacheCaps + 64) * bandWidth i * m))
+                caps lm
 
             -- Extra bits asked for in some bands (dynalloc).
             ( offsets, ( totalBits8, ec9 ) ) =

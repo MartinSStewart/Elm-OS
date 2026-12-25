@@ -102,6 +102,7 @@ effects =
         , { video = 7, time = Duration.milliseconds 0, bt709 = False, fullRange = True }
         ]
     , Effect.ShowVideos []
+    , Effect.Microphone True
     , Effect.VideoData
         { video = 7
         , restart = True

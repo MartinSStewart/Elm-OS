@@ -176,6 +176,10 @@ type ToElm
     | TlsPeerOpened Effect.TlsId Bytes
       -- The port, the address it came from and what it says (Effect.UdpListen).
     | UdpPacket Int String Bytes
+      -- The next 20 ms from the microphone (Effect.Microphone): one channel, 16-bit little-endian.
+    | MicrophoneSound { sampleRate : Int, samples : Bytes }
+      -- Why there is no more sound from it, until it is turned on again.
+    | MicrophoneFailed String
 
 
 {-| How the data disk is (host persist.rs): whether it is low on space (under a tenth
@@ -457,6 +461,14 @@ decoder =
 
                     56 ->
                         Bytes.Decode.map3 UdpPacket Postcard.decodeUnsigned Postcard.decodeString Postcard.decodeBytes
+
+                    57 ->
+                        Bytes.Decode.map2 (\sampleRate samples -> MicrophoneSound { sampleRate = sampleRate, samples = samples })
+                            Postcard.decodeUnsigned
+                            Postcard.decodeBytes
+
+                    58 ->
+                        Bytes.Decode.map MicrophoneFailed Postcard.decodeString
 
                     _ ->
                         Bytes.Decode.fail

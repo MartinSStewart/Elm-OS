@@ -1007,12 +1007,25 @@ args_AsciiCollab_Types_UserId put value i =
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.UserId new))) a0
 
 
+tree_AtChat_CallVideoId put value =
+    ModelTree.record [ "sender", "source" ] (field_AtChat_CallVideoId put value)
+
+
+field_AtChat_CallVideoId put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sender = x })) value.sender
+
+        _ ->
+            ModelTree.opaqueTree "AtChat.CallVideoSource" (ModelTree.Put (\x -> ModelTree.apply put { value | source = x })) value.source
+
+
 tree_AtChat_Content put value =
     tree_AtChat_Message_MessageContent tree_AtChat_Id_Id tree_AtChat_Id_Id put value
 
 
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId", "callVoices", "callSound" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId", "callVoices", "callSound", "callVideos", "callVideoCounter", "bigCallVideo", "microphone" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -1098,8 +1111,20 @@ field_AtChat_Model put value i =
         26 ->
             ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "decoder", \() -> tree_Opus_Decoder (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | decoder = x1 })) value1.decoder ), ( "playsUntil", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | playsUntil = x1 })) value1.playsUntil ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callVoices = x })) value.callVoices
 
-        _ ->
+        27 ->
             ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "startAt", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | startAt = x1 })) value1.startAt ), ( "source", \() -> ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | source = x1 })) value1.source ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callSound = x })) value.callSound
+
+        28 ->
+            ModelTree.seqDict tree_AtChat_CallVideoId (ModelTree.opaqueTree "LiveVideo.LiveVideo") (ModelTree.Put (\x -> ModelTree.apply put { value | callVideos = x })) value.callVideos
+
+        29 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | callVideoCounter = x })) value.callVideoCounter
+
+        30 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bigCallVideo = x })) value.bigCallVideo
+
+        _ ->
+            ModelTree.opaqueTree "AtChat.MicrophoneState" (ModelTree.Put (\x -> ModelTree.apply put { value | microphone = x })) value.microphone
 
 
 tree_AtChat_PictureState put value =
@@ -2203,6 +2228,12 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.CallButton ->
             ModelTree.variant "CallButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
+        AtChat.Types.MicrophoneButton ->
+            ModelTree.variant "MicrophoneButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.CallVideoButton _ ->
+            ModelTree.variant "CallVideoButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
 
 args_AtChat_Types_UiId put value i =
     case value of
@@ -2344,6 +2375,12 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.CallButton ->
             ModelTree.noChild i
 
+        AtChat.Types.MicrophoneButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.CallVideoButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.CallVideoButton new))) a0
+
 
 names_AtChat_Types_UiId =
     [ "EmailInput"
@@ -2367,6 +2404,7 @@ names_AtChat_Types_UiId =
     , "RequestE2eeButton"
     , "AttachButton"
     , "CallButton"
+    , "MicrophoneButton"
     ]
 
 
@@ -2432,8 +2470,11 @@ choose_AtChat_Types_UiId put i =
         19 ->
             ModelTree.apply put AtChat.Types.AttachButton
 
-        _ ->
+        24 ->
             ModelTree.apply put AtChat.Types.CallButton
+
+        _ ->
+            ModelTree.apply put AtChat.Types.MicrophoneButton
 
 
 tree_AtChat_Url_Protocol put value =

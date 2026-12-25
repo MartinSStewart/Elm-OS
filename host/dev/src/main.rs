@@ -28,6 +28,7 @@
 //!   - Wifi is made up (fake.rs); the wired network is always connected.
 //!   - MIDI is real (host/init's midi.rs): a USB piano keyboard plugged into your
 //!     computer shows in the MIDI app, unless another program has it open.
+//!   - So is the microphone (microphone.rs), but not the sound that Elm plays: there is none.
 //!   - The debug overlay's stats are host/init's stats.rs, measuring this process
 //!     and the Elm program's.
 //!
@@ -70,6 +71,11 @@ mod stats;
 mod workers;
 #[path = "../../init/src/midi.rs"]
 mod midi;
+#[path = "../../init/src/microphone.rs"]
+mod microphone;
+#[path = "../../init/src/alsa.rs"]
+#[allow(dead_code)] // playing: there is no sound yet
+mod alsa;
 #[path = "../../init/src/video.rs"]
 #[allow(dead_code)] // shown: for elmos-gpu
 mod video;
@@ -501,6 +507,7 @@ impl Runner {
                 tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
             }
             Effect::UdpListen { port } => udp::listen(port),
+            Effect::Microphone { on } => microphone::turn(on),
             Effect::ShowVideos { videos } => {
                 // The scene after this one can have the same triangles.
                 if self.videos.show(&videos) {

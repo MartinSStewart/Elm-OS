@@ -191,6 +191,8 @@ type Effect
       -- The next pictures of a video, in the order they are decoded in, some time before they are shown. With
       -- `restart`, they aren't the ones after those sent before, but start with one that can be decoded on its own.
     | VideoData { video : Int, restart : Bool, pictures : List VideoFile.Picture }
+      -- Records from the microphone, as HostMessage.MicrophoneSound, or stops.
+    | Microphone Bool
 
 
 {-| A video on the screen: `VideoData`'s number for it, the moment it shows, and which numbers its colours are
@@ -602,6 +604,9 @@ encode effect =
                     (\{ time, data } -> Bytes.Encode.sequence [ Postcard.float64 (Duration.inMilliseconds time), Postcard.bytes data ])
                     pictures
                 ]
+
+        Microphone on ->
+            Postcard.variant 43 [ encodeBool on ]
 
 
 encodeBool : Bool -> Bytes.Encode.Encoder

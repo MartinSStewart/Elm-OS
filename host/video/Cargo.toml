@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-# /usr/bin/elmos-video: decodes one H.264 video, in a process of its own (src/main.rs).
+# /usr/bin/elmos-video: decodes one H.264 or VP8 video, in a process of its own (src/main.rs).
 [[bin]]
 name = "elmos-video"
 path = "src/main.rs"
@@ -15,3 +15,6 @@ libc = "0.2"
 # The H.264 decoder: all Rust, no unsafe code in the decoder itself, and about twice as fast on one
 # thread as the other Rust ones. Without its global allocator ("global-alloc").
 rusty_h264-decoder = { version = "0.19", default-features = false, features = ["std", "asm"] }
+# The VP8 decoder, for calls: browsers send VP8. All Rust, no dependencies, and tested on the
+# WebM project's own test videos; unsafe only in its SSE2 loop filter.
+vp8-decoder = "0.1.3"

@@ -47,6 +47,7 @@ mod http;
 mod input;
 mod install;
 mod memory;
+mod microphone;
 mod midi;
 mod net;
 mod persist;

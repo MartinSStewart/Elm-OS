@@ -48,8 +48,9 @@ The details behind the short overview in the [README](../README.md).
   driver, `/init` draws on the CPU instead. Mesa comes prebuilt from Alpine Linux.
 - Videos: Elm reads the file (`elm/src/Mp4.elm`) and sends the compressed pictures a second ahead
   of when they are shown (`elm/src/VideoStream.elm`). `/init` hands them to `elmos-video`
-  (`host/video`), a process for each video that decodes H.264 into memory `/init` and `elmos-gpu`
-  share, so no picture is copied through a pipe. A triangle can show the video's picture as it can
+  (`host/video`), a process for each video that decodes H.264 or VP8 into memory `/init` and
+  `elmos-gpu` share, so no picture is copied through a pipe. The videos of at-chat's calls
+  (`elm/src/LiveVideo.elm`) go the same way, each picture as soon as it comes. A triangle can show the video's picture as it can
   show an image (`RenderTriangle::video`), so windows and menus cover videos as they do anything.
 - Elm draws only when the host sends a `frame` message, which follows the display's refresh.
   Each frame is 60 bytes per triangle (three corners of screen and atlas coordinates as

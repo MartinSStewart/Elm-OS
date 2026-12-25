@@ -161,7 +161,9 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::File { .. }
         | ToElm::Certificate { .. }
         | ToElm::TlsPeerOpened { .. }
-        | ToElm::UdpPacket { .. } => return None,
+        | ToElm::UdpPacket { .. }
+        | ToElm::MicrophoneSound { .. }
+        | ToElm::MicrophoneFailed { .. } => return None,
     })
 }
 

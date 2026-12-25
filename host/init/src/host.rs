@@ -35,6 +35,7 @@ use crate::stats::Stats;
 use crate::sys::{self, now};
 use crate::files::{self, Request};
 use crate::tls_socket;
+use crate::microphone;
 use crate::udp;
 use crate::video::Videos;
 use crate::websocket;
@@ -596,6 +597,7 @@ impl Host {
                     tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
                 }
                 Effect::UdpListen { port } => udp::listen(port),
+                Effect::Microphone { on } => microphone::turn(on),
                 Effect::ShowVideos { videos } => {
                     self.videos.show(&videos);
                 }

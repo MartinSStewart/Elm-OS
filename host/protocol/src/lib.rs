@@ -382,6 +382,8 @@ pub enum Effect {
     /// to another place in the video. The host decodes them in a process of its own (video.rs). What
     /// a file is, and which pictures are needed when, is worked out in Elm (VideoStream.elm).
     VideoData { video: u32, restart: bool, pictures: Vec<VideoPicture> },
+    /// Records from the microphone (`ToElm::MicrophoneSound`), or stops.
+    Microphone { on: bool },
 }
 
 /// A video on the screen.
@@ -405,7 +407,7 @@ pub struct VideoPicture {
     /// When it is shown, in milliseconds from the start of the video.
     pub time_ms: f64,
     /// An H.264 access unit as a byte stream (with start codes: H.264's Annex B), with the
-    /// parameter sets it needs in front of one that can be decoded on its own.
+    /// parameter sets it needs in front of one that can be decoded on its own. Or a VP8 frame.
     #[serde(with = "serde_bytes")]
     pub data: Vec<u8>,
 }
@@ -806,6 +808,16 @@ pub enum ToElm {
         #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
+    /// The next 20 ms from the microphone, after `Effect::Microphone`: one channel, 16-bit
+    /// little-endian.
+    MicrophoneSound {
+        sample_rate: u32,
+        #[serde(with = "serde_bytes")]
+        samples: Vec<u8>,
+    },
+    /// There is no microphone, or it stopped working: nothing more comes until the next
+    /// `Effect::Microphone`.
+    MicrophoneFailed { reason: String },
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -1051,6 +1063,7 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::UdpListen { .. } => "UdpListen",
         Effect::ShowVideos { .. } => "ShowVideos",
         Effect::VideoData { .. } => "VideoData",
+        Effect::Microphone { .. } => "Microphone",
     }
 }
 
@@ -1137,9 +1150,10 @@ mod tests {
             Effect::UdpListen { .. } => "udpListen",
             Effect::ShowVideos { .. } => "showVideos",
             Effect::VideoData { .. } => "videoData",
+            Effect::Microphone { .. } => "microphone",
         }
     }
-    const EFFECT_TAGS: usize = 43;
+    const EFFECT_TAGS: usize = 44;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -1200,9 +1214,11 @@ mod tests {
             ToElm::Certificate { .. } => "certificate",
             ToElm::TlsPeerOpened { .. } => "tlsPeerOpened",
             ToElm::UdpPacket { .. } => "udpPacket",
+            ToElm::MicrophoneSound { .. } => "microphoneSound",
+            ToElm::MicrophoneFailed { .. } => "microphoneFailed",
         }
     }
-    const TO_ELM_TAGS: usize = 57;
+    const TO_ELM_TAGS: usize = 59;
 
     #[test]
     fn reads_the_render_example() {

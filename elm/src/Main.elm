@@ -202,6 +202,9 @@ type Input
     | CertificateMade { certificate : Bytes, key : Bytes }
     | TlsPeerOpened Effect.TlsId Bytes
     | UdpPacket { portNumber : Int, from : String, data : Bytes }
+      -- at-chat's, in a call: the next 20 ms from the microphone, and why there is no more.
+    | MicrophoneSound { sampleRate : Int, samples : Bytes }
+    | MicrophoneFailed String
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus
       -- A build of Elm OS made here needs a migration from the running Model's types.
@@ -436,6 +439,12 @@ toInput message =
 
         HostMessage.UdpPacket portNumber from data ->
             Ok (UdpPacket { portNumber = portNumber, from = from, data = data })
+
+        HostMessage.MicrophoneSound sound ->
+            Ok (MicrophoneSound sound)
+
+        HostMessage.MicrophoneFailed reason ->
+            Ok (MicrophoneFailed reason)
 
         HostMessage.Build status ->
             Ok (BuildUpdate status)
@@ -2583,6 +2592,20 @@ step event unnoted =
 
         UdpPacket packet ->
             ( { model | syncthing = Syncthing.udpPacket (timeMillis model) packet model.syncthing }, [] )
+
+        MicrophoneSound sound ->
+            let
+                ( atChat, effects ) =
+                    AtChat.microphoneSound sound model.atChat
+            in
+            ( { model | atChat = atChat }, effects )
+
+        MicrophoneFailed reason ->
+            let
+                ( atChat, outMsg ) =
+                    AtChat.microphoneFailed reason model.atChat
+            in
+            (atChatApp model).perform outMsg { model | atChat = atChat }
 
         BuildUpdate status ->
             let
@@ -9730,7 +9753,7 @@ draw msg beforeDraw =
 -}
 videoFiles : Model -> List VideoFile
 videoFiles model =
-    MediaViewer.videoFiles model.media ++ YouTube.videoFiles model.youTube
+    MediaViewer.videoFiles model.media ++ YouTube.videoFiles model.youTube ++ AtChat.videoFiles model.atChat
 
 
 {-| What should be playing (Persist.elm sends it to the audio process).
@@ -10050,7 +10073,7 @@ webSocketInput input model =
                 AtChat.webSocketClosed reason model.atChat |> withAtChat
 
             else if id == AtChat.callSocketId then
-                ( { model | atChat = AtChat.callClosed model.atChat }, [] )
+                AtChat.callClosed model.atChat |> withAtChat
 
             else
                 ( model, [] )

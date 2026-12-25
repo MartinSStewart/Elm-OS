@@ -1,4 +1,4 @@
-//! elmos-video: decodes one H.264 video for /init (init/src/video.rs starts one for each
+//! elmos-video: decodes one H.264 or VP8 video for /init (init/src/video.rs starts one for each
 //! video on screen).
 //!
 //! It is a process of its own because it reads files from anywhere: a broken one that makes
@@ -12,7 +12,6 @@
 //! is sent, in order, while it has free places to put them.
 
 use common::video::{self, Shared, SLOTS};
-use rusty_h264_decoder::Decoder;
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
@@ -35,10 +34,73 @@ struct Unit {
 }
 
 impl Unit {
-    /// Whether decoding can start at it: Elm puts the parameter sets in front of those
-    /// (VideoFile.elm).
+    /// H.264, which has start codes, rather than VP8, where these bytes can't be the start of a
+    /// picture (a VP8 one that decoding can start at goes on with 0x9d).
+    fn is_h264(&self) -> bool {
+        self.data.starts_with(&[0, 0, 0, 1])
+    }
+
+    /// Whether decoding can start at it. For H.264 that is one with the parameter sets in front:
+    /// Elm puts them there (VideoFile.elm), and browsers do in calls, some after a delimiter
+    /// (a unit of kind 9, of 2 bytes).
     fn is_key(&self) -> bool {
-        self.data.get(..5).is_some_and(|d| d[..4] == [0, 0, 0, 1] && d[4] & 31 == 7)
+        let first = |at: usize| self.data.get(at..at + 5).filter(|d| d[..4] == [0, 0, 0, 1]).map(|d| d[4] & 31);
+        if self.is_h264() {
+            first(0) == Some(7) || first(0) == Some(9) && first(6) == Some(7)
+        } else {
+            self.data.first().is_some_and(|b| b & 1 == 0)
+        }
+    }
+}
+
+/// For films (H.264) and calls (either).
+enum Decoder {
+    H264(rusty_h264_decoder::Decoder),
+    Vp8(vp8_decoder::Decoder),
+}
+
+/// The brightness, or one of the two colours, of a decoded picture: its rows are `stride` apart.
+struct Plane<'a> {
+    from: &'a [u8],
+    stride: usize,
+}
+
+impl Decoder {
+    /// One for pictures like `unit`.
+    fn new(unit: &Unit) -> Decoder {
+        if unit.is_h264() {
+            Decoder::H264(rusty_h264_decoder::Decoder::new())
+        } else {
+            Decoder::Vp8(vp8_decoder::Decoder::new())
+        }
+    }
+
+    fn is_for(&self, unit: &Unit) -> bool {
+        matches!(self, Decoder::H264(_)) == unit.is_h264()
+    }
+
+    /// Decodes a picture and gives it to `show`: its size, and its Y, Cb and Cr.
+    fn decode(&mut self, data: &[u8], show: impl FnOnce(u32, u32, [Plane; 3])) -> Result<(), String> {
+        match self {
+            Decoder::H264(decoder) => {
+                if let Some(picture) = decoder.decode(data).map_err(|e| format!("{e:?}"))? {
+                    let plane = |from, stride| Plane { from, stride };
+                    let planes = [plane(&picture.y, picture.width), plane(&picture.u, picture.width / 2), plane(&picture.v, picture.width / 2)];
+                    show(picture.width as u32, picture.height as u32, planes);
+                    decoder.recycle_frame(picture);
+                }
+            }
+            Decoder::Vp8(decoder) => {
+                if let Some(picture) = decoder.decode(data).map_err(|e| format!("{e:?}"))? {
+                    let colour = |from| Plane { from, stride: picture.uv_stride };
+                    let planes = [Plane { from: picture.y, stride: picture.y_stride }, colour(picture.u), colour(picture.v)];
+                    // Without the last column and row of an odd size, which VP8 allows (a shared
+                    // window can have one): the pictures we share are of whole chroma pixels.
+                    show(picture.width & !1, picture.height & !1, planes);
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -50,7 +112,8 @@ fn to_skip(units: &VecDeque<Unit>, now: f64) -> usize {
 }
 
 struct State {
-    decoder: Decoder,
+    /// None until the first picture.
+    decoder: Option<Decoder>,
     epoch: u32,
     units: VecDeque<Unit>,
     free: Vec<u32>,
@@ -76,7 +139,7 @@ impl State {
                 let Some(epoch) = number(rest) else { return false };
                 self.epoch = u32::from_le_bytes(epoch);
                 self.units.clear();
-                self.decoder = Decoder::new();
+                self.decoder = None;
                 self.now = f64::MIN;
                 4
             }
@@ -139,38 +202,42 @@ impl State {
         let skip = to_skip(&self.units, self.now);
         if skip > 0 {
             self.units.drain(..skip);
-            self.decoder = Decoder::new();
+            self.decoder = None;
         }
         let Some(unit) = self.units.pop_front() else { return };
-        let picture = match self.decoder.decode(&unit.data) {
-            Ok(Some(picture)) => picture,
-            Ok(None) => return,
-            Err(e) => {
-                let error = format!("{e:?}");
-                if error != self.error {
-                    eprintln!("[video] at {:.0} ms: {error}", unit.time);
-                    self.error = error;
-                }
-                return;
-            }
-        };
-        let (w, h) = (picture.width as u32, picture.height as u32);
         // Late, and one that comes after it is due already.
         let late = unit.time < self.now && self.units.iter().take(SLOTS).any(|u| u.time > unit.time && u.time <= self.now);
-        if (late && self.shown_late.elapsed() < SHOW_LATE_EVERY) || !video::valid_size(w, h) {
-            self.decoder.recycle_frame(picture);
-            return;
+        let left_out = late && self.shown_late.elapsed() < SHOW_LATE_EVERY;
+        let mut decoder = self.decoder.take().filter(|d| d.is_for(&unit)).unwrap_or_else(|| Decoder::new(&unit));
+        let free = &mut self.free;
+        let mut placed = None;
+        let result = decoder.decode(&unit.data, |w, h, planes| {
+            if left_out || !video::valid_size(w, h) {
+                return;
+            }
+            let Some(slot) = free.pop() else { return };
+            let place = memory.slot_mut(slot as usize, video::picture_bytes(w, h));
+            let (w2, h2) = (w as usize / 2, h as usize / 2);
+            let mut at = 0;
+            for (plane, (columns, rows)) in planes.iter().zip([(2 * w2, 2 * h2), (w2, h2), (w2, h2)]) {
+                for row in plane.from.chunks(plane.stride).take(rows) {
+                    place[at..at + columns].copy_from_slice(&row[..columns]);
+                    at += columns;
+                }
+            }
+            placed = Some((slot, w, h));
+        });
+        self.decoder = Some(decoder);
+        if let Err(error) = result {
+            if error != self.error {
+                eprintln!("[video] at {:.0} ms: {error}", unit.time);
+                self.error = error;
+            }
         }
+        let Some((slot, w, h)) = placed else { return };
         if late {
             self.shown_late = Instant::now();
         }
-        let Some(slot) = self.free.pop() else { return };
-        let (luma, chroma) = (w as usize * h as usize, (w as usize / 2) * (h as usize / 2));
-        let place = memory.slot_mut(slot as usize, luma + 2 * chroma);
-        place[..luma].copy_from_slice(&picture.y[..luma]);
-        place[luma..luma + chroma].copy_from_slice(&picture.u[..chroma]);
-        place[luma + chroma..].copy_from_slice(&picture.v[..chroma]);
-        self.decoder.recycle_frame(picture);
         let mut message = Vec::with_capacity(24);
         for n in [self.epoch, slot, w, h] {
             message.extend_from_slice(&n.to_le_bytes());
@@ -213,7 +280,7 @@ fn main() {
     };
     lock_down();
     let mut state = State {
-        decoder: Decoder::new(),
+        decoder: None,
         epoch: 0,
         units: VecDeque::new(),
         free: (0..SLOTS as u32).collect(),
@@ -259,12 +326,36 @@ mod tests {
         let film = include_bytes!("../tests-data/repeated-frame-number.h264");
         let sums: Vec<u32> = rusty_h264_decoder::split_access_units(film)
             .into_iter()
-            .scan(Decoder::new(), |decoder, unit| Some(decoder.decode(unit).unwrap().unwrap()))
+            .scan(rusty_h264_decoder::Decoder::new(), |decoder, unit| Some(decoder.decode(unit).unwrap().unwrap()))
             .map(|picture| picture.y.iter().map(|&y| y as u32).sum())
             .collect();
         assert_eq!(
             sums,
             [344317, 343259, 345064, 346100, 343906, 340470, 342740, 341916, 339884, 338716, 338855, 339554]
         );
+    }
+
+    /// The first pictures of a call's camera (Chrome's made-up one, 640x480 VP8), each after its
+    /// length: one that decoding can start at, then others. The sums are of the brightness of ffmpeg's pictures.
+    #[test]
+    fn vp8() {
+        let mut film = &include_bytes!("../tests-data/call.vp8")[..];
+        let mut decoder: Option<Decoder> = None;
+        let mut sums = Vec::new();
+        let mut keys = Vec::new();
+        while let Some((length, rest)) = film.split_first_chunk() {
+            let (data, rest) = rest.split_at(u32::from_le_bytes(*length) as usize);
+            film = rest;
+            let unit = Unit { time: 0.0, data: data.to_vec() };
+            keys.push(unit.is_key());
+            assert!(!unit.is_h264());
+            let sum = |w: u32, h: u32, planes: [Plane; 3]| {
+                let rows = planes[0].from.chunks(planes[0].stride).take(h as usize);
+                sums.push(rows.map(|row| row[..w as usize].iter().map(|&y| y as u32).sum::<u32>()).sum::<u32>());
+            };
+            decoder.get_or_insert_with(|| Decoder::new(&unit)).decode(&unit.data, sum).unwrap();
+        }
+        assert_eq!(keys, [true, false, false, false]);
+        assert_eq!(sums, [11012087, 12007444, 1427852, 2412365]);
     }
 }
