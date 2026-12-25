@@ -119,6 +119,34 @@ suite =
                     , standing "side" "old"
                     ]
             )
+        , Test.test "lacksRunning: only a list without the running commit, and only when that is a commit"
+            (\_ ->
+                let
+                    lacks : List String -> Git.CommitHash.CommitHash -> Bool
+                    lacks shas running =
+                        let
+                            git : Git.Types.Model
+                            git =
+                                Git.Types.init
+                        in
+                        Git.lacksRunning
+                            { running = running
+                            , base = Git.CommitHash.none
+                            , uncommitted = []
+                            , stashes = []
+                            , now = Nothing
+                            }
+                            { git | commits = SeqDict.fromList (List.map (\sha -> ( hash sha, commit sha [] 1 )) shas) }
+                in
+                Expect.equal
+                    [ True, False, False, False, False ]
+                    [ lacks [ "old" ] (hash "new")
+                    , lacks [ "old", "new" ] (hash "new")
+                    , lacks [] (hash "new")
+                    , lacks [ "old" ] Git.CommitHash.none
+                    , lacks [ "old" ] Git.uncommittedSha
+                    ]
+            )
         , Test.test "relativeTime says how long ago"
             (\_ ->
                 Expect.equal

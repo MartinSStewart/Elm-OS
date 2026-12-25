@@ -13,6 +13,7 @@ module Git exposing
     , gotCheckoutTree
     , gotDetail
     , gotResponse
+    , lacksRunning
     , onAppClose
     , onAppOpen
     , onClick
@@ -20,6 +21,7 @@ module Git exposing
     , onSlide
     , onTextInput
     , parseTime
+    , refresh
     , relativeTime
     , requestId
     , standing
@@ -371,6 +373,17 @@ type alias Request =
     , base : Git.CommitHash.CommitHash
     , uncommitted : List String
     }
+
+
+{-| Whether commits are loaded, but not the one the running program was made from. A new
+version starting does this: the list is kept from the version before it.
+-}
+lacksRunning : Git.Types.Context -> Git.Types.Model -> Bool
+lacksRunning context model =
+    (context.running /= Git.CommitHash.none)
+        && (context.running /= uncommittedSha)
+        && not (SeqDict.isEmpty model.commits)
+        && not (SeqDict.member context.running model.commits)
 
 
 {-| Asks GitHub for the newest commits of each branch. What is shown stays until the
@@ -1226,11 +1239,11 @@ summary context model =
                         [ ( "Running " ++ short context.running
                           , Color.textColor
                           )
-                        , ( if SeqDict.isEmpty model.commits then
+                        , ( if not (lacksRunning context model) then
                                 ""
 
                             else
-                                "That commit isn't among the commits loaded. \"Load older commits\", under the list, finds more."
+                                "That commit isn't in the list. Refresh loads the newest commits, and \"Load older commits\", under the list, older ones."
                           , Color.dimTextColor
                           )
                         ]

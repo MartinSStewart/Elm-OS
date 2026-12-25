@@ -2192,10 +2192,12 @@ step event unnoted =
 
                 code =
                     Code.withPictures (drawingEntries kept) started
+
+                ( withCommits, gitEffects ) =
+                    refreshCommits { kept | code = code }
             in
-            ( { kept
+            ( { withCommits
                 | system = Just info
-                , code = code
                 , uiState = Code.reloadShown codeUiState code
                 , install = Install.programStarted model.install
                 , network = Network.programStarted model.network
@@ -2212,7 +2214,7 @@ step event unnoted =
                             model.notifications
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
-              [ Effect.ListDisks ]
+              Effect.ListDisks :: gitEffects
             )
 
         BootInfo bootInput ->
@@ -2418,15 +2420,33 @@ reconnect model =
             ( model, [] )
 
 
-{-| Fetches the weather when the computer has just got onto a network, by cable or wifi.
+{-| Fetches the weather when the computer has just got onto a network, by cable or wifi, and
+the commits an open Git app lacks.
 -}
 whenOnline : Model -> Model -> ( Model, List Effect )
 whenOnline before after =
     if Network.isOnline after.network && not (Network.isOnline before.network) then
-        fetchWeather after
+        let
+            ( withWeather, weatherEffects ) =
+                fetchWeather after
+        in
+        refreshCommits withWeather |> Tuple.mapSecond (\gitEffects -> weatherEffects ++ gitEffects)
 
     else
         ( after, [] )
+
+
+{-| A Git app left open while Elm OS changed to a newer version (an install, an update) has
+a list from before that version's commit: this loads it again.
+-}
+refreshCommits : Model -> ( Model, List Effect )
+refreshCommits model =
+    if appIsOpen UiId.GitApp model && Network.isOnline model.network && Git.lacksRunning (gitContext model) model.git then
+        Git.refresh (gitRequest model) model.git
+            |> Tuple.mapFirst (\git -> { model | git = git })
+
+    else
+        ( model, [] )
 
 
 {-| The weather to show when wifi goes (or is about to change networks): it stays if a
