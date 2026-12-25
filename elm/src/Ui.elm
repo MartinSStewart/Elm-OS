@@ -2881,7 +2881,8 @@ ellipsisText2 { color, font } text3 target =
 
 {-| The element with its outermost border (an `el`'s or a button's, inside nothing but other
 wrappers of the same size) in this colour: an app's window with the focus in it. A button keeps
-its own colours while it has the focus or the mouse is over it.
+its own colours while it has the focus or the mouse is over it. Of elements in front of each other,
+each one's border.
 -}
 withOutlineColor : Color -> Element id -> Element id
 withOutlineColor color element =
@@ -2913,8 +2914,9 @@ withOutlineColor color element =
         Column _ _ ->
             element
 
-        InFront _ _ ->
-            element
+        InFront data children ->
+            -- Such as the file picker in front of the app that asked for a file.
+            InFront data (List.map (\( position, child ) -> ( position, withOutlineColor color child )) children)
 
         Quads _ ->
             element

@@ -6782,7 +6782,8 @@ displayUi model display =
             ( bounds.topLeft
             , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
                 |> (if hasFocus app model then
-                        focusOutline
+                        -- A video that fills the window has no border, so it isn't outlined.
+                        Ui.withOutlineColor Color.focusedWindowColor
 
                     else
                         identity
@@ -6830,24 +6831,6 @@ displayUi model display =
                 ( Coord.origin, Ui.empty )
            ]
         |> Ui.inFront
-
-
-{-| The window of the app with the focus, with an outline in front of it: an app's own border would
-be under a zoomed picture or a video that fills the window.
--}
-focusOutline : Ui.Element UiId -> Ui.Element UiId
-focusOutline window =
-    Ui.inFront
-        [ ( Coord.origin, window )
-        , ( Coord.origin
-          , Ui.elWithSize
-                { size = Ui.size window
-                , pad = Ui.noPadding
-                , style = Ui.BorderOnly { borderWidth = 2, borderColor = Color.focusedUiColor }
-                }
-                (\_ -> Ui.empty)
-          )
-        ]
 
 
 {-| In the top right corner of the display being recorded, until Print Screen stops it. It isn't

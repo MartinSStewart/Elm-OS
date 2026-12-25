@@ -39,6 +39,7 @@ module Color exposing
     , findMatchColor
     , focusedInputColor
     , focusedUiColor
+    , focusedWindowColor
     , fromInt
     , gameBoyShade
     , gitLaneColor
@@ -276,6 +277,14 @@ focusedInputColor =
 focusedUiColor : Color
 focusedUiColor =
     rgb255 90 140 255
+
+
+{-| The border of the window with the focus: fainter than `focusedUiColor`, but not to be mistaken
+for `outlineColor`, the border of the others.
+-}
+focusedWindowColor : Color
+focusedWindowColor =
+    rgb255 82 113 180
 
 
 {-| Selected and hovered buttons, and the border of focused text inputs.
