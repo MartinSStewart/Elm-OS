@@ -9539,6 +9539,9 @@ tree_Install_Types_UiId put value =
         Install.Types.DoneButton ->
             ModelTree.variant "DoneButton" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
+        Install.Types.RestartButton ->
+            ModelTree.variant "RestartButton" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
+
         Install.Types.ListViewport ->
             ModelTree.variant "ListViewport" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
@@ -9580,6 +9583,9 @@ args_Install_Types_UiId put value i =
         Install.Types.DoneButton ->
             ModelTree.noChild i
 
+        Install.Types.RestartButton ->
+            ModelTree.noChild i
+
         Install.Types.ListViewport ->
             ModelTree.noChild i
 
@@ -9592,6 +9598,7 @@ names_Install_Types_UiId =
     , "ConfirmButton"
     , "CancelButton"
     , "DoneButton"
+    , "RestartButton"
     , "ListViewport"
     ]
 
@@ -9618,6 +9625,9 @@ choose_Install_Types_UiId put i =
 
         6 ->
             ModelTree.apply put Install.Types.DoneButton
+
+        7 ->
+            ModelTree.apply put Install.Types.RestartButton
 
         _ ->
             ModelTree.apply put Install.Types.ListViewport

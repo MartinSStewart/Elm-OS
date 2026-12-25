@@ -199,11 +199,8 @@ def shot(cmd, name):
 
 cmd, facts = boot(True, "stick")
 click = clicker(cmd, facts)
-click("Install")
+# A new Model on a stick: the Install app is open and the app list closed.
 facts.wait("install", lambda v: "nvme0n1" in v["disks"], "the Install app to list the NVMe disk", timeout=60)
-# Clicks only reach the app once the app list, shown at start, is hidden (the Windows key).
-cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
-facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
 click("Free space...")
 time.sleep(2)
 shot(cmd, "install-pick")
@@ -218,7 +215,11 @@ if result != "installed":
 print("installed from the stick")
 if "[install] boot entry Boot" not in log():
     fail("no UEFI boot entry was added")
-power_off(cmd)
+click("Restart")
+try:
+    qemu.wait(timeout=60)  # -no-reboot: QEMU ends where the computer would restart
+except subprocess.TimeoutExpired:
+    fail("the Install app's Restart button didn't restart the computer")
 
 # ---- the disk afterwards
 
@@ -311,11 +312,7 @@ print("spoiled the disk's kernel and tools, and marked its data")
 
 cmd, facts = boot(True, "update")
 click = clicker(cmd, facts)
-click("Install")
 facts.wait("install", lambda v: "nvme0n1" in v["disks"], "the Install app to list the NVMe disk", timeout=60)
-# Clicks only reach the app once the app list, shown at start, is hidden (the Windows key).
-cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
-facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
 click("Update the Elm OS on it")
 time.sleep(2)
 click("Update…")

@@ -87,4 +87,5 @@ type UiId
     | ConfirmButton
     | CancelButton
     | DoneButton
+    | RestartButton
     | ListViewport
