@@ -205,6 +205,7 @@ type Input
       -- at-chat's, in a call: the next 20 ms from the microphone, and why there is no more.
     | MicrophoneSound { sampleRate : Int, samples : Bytes }
     | MicrophoneFailed String
+    | MicrophoneUsed String
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus
       -- A build of Elm OS made here needs a migration from the running Model's types.
@@ -446,6 +447,9 @@ toInput message =
         HostMessage.MicrophoneFailed reason ->
             Ok (MicrophoneFailed reason)
 
+        HostMessage.MicrophoneUsed name ->
+            Ok (MicrophoneUsed name)
+
         HostMessage.Build status ->
             Ok (BuildUpdate status)
 
@@ -623,6 +627,8 @@ type alias Model =
 
     -- When the test sound (the Debug app's button, and the QEMU tests) started playing.
     , testSoundAt : Maybe Time.Posix
+    , -- A laptop's sound goes through the kernel's older driver, without its microphones (Effect.SoundDriver).
+      olderSoundDriver : Bool
     , startupSound : StartupSound.Model
 
     -- A laptop's lid is closed. A calendar reminder then plays a sound, as nobody sees it.
@@ -810,6 +816,7 @@ init =
     , filePicker = FilePicker.init
     , testFacts = Nothing
     , testSoundAt = Nothing
+    , olderSoundDriver = False
     , startupSound = StartupSound.init
     , lidClosed = False
     , notificationSoundAt = Nothing
@@ -2221,12 +2228,21 @@ step event unnoted =
                         -- The host only says when it closes or opens.
                         , lidClosed = model.lidClosed && bootInfo.boot == model.bootInfo.boot
                     }
+
+                -- The kernel starts with the older one each time.
+                soundDriver : List Effect
+                soundDriver =
+                    if bootInfo.boot /= model.bootInfo.boot then
+                        [ Effect.SoundDriver { older = model.olderSoundDriver } ]
+
+                    else
+                        []
             in
             if BootInfo.batteryLow bootInfo && not (BootInfo.batteryLow model.bootInfo) then
-                showDebug next |> Tuple.mapSecond (\more -> effects ++ more)
+                showDebug next |> Tuple.mapSecond (\more -> effects ++ soundDriver ++ more)
 
             else
-                ( next, effects )
+                ( next, effects ++ soundDriver )
 
         Brightness brightnessInput ->
             Brightness.update brightnessInput model.brightness
@@ -2311,6 +2327,9 @@ step event unnoted =
                     AtChat.microphoneSound sound model.atChat
             in
             ( { model | atChat = atChat }, effects )
+
+        MicrophoneUsed name ->
+            ( { model | atChat = AtChat.microphoneUsed name model.atChat }, [] )
 
         MicrophoneFailed reason ->
             let
@@ -2648,6 +2667,11 @@ click model id =
         UiId.MuteButton ->
             ( { model | volume = SoundVolume.toggleMute model.time model.volume }, [] )
 
+        UiId.OlderSoundDriverButton ->
+            ( { model | olderSoundDriver = not model.olderSoundDriver }
+            , [ Effect.SoundDriver { older = not model.olderSoundDriver } ]
+            )
+
         UiId.TestSoundButton ->
             -- A little ahead, as the sound card plays what it is given some tens of ms
             -- later: a sound that starts "now" would lose its start.
@@ -2877,6 +2901,9 @@ elementChanged elementEvent id model =
         UiId.TestSoundButton ->
             ( model, [] )
 
+        UiId.OlderSoundDriverButton ->
+            ( model, [] )
+
         UiId.ConfirmPowerButton ->
             ( model, [] )
 
@@ -3046,6 +3073,9 @@ appOf id =
             Nothing
 
         UiId.TestSoundButton ->
+            Nothing
+
+        UiId.OlderSoundDriverButton ->
             Nothing
 
         UiId.Network _ ->
@@ -5096,6 +5126,9 @@ dragSelect focus mouse position model =
             model
 
         UiId.TestSoundButton ->
+            model
+
+        UiId.OlderSoundDriverButton ->
             model
 
         UiId.Calculator _ ->

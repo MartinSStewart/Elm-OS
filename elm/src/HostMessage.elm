@@ -184,6 +184,8 @@ type ToElm
     | MicrophoneSound { sampleRate : Int, samples : Bytes }
       -- Why there is no more sound from it, until it is turned on again.
     | MicrophoneFailed String
+      -- What the microphone is called: before its first sound, and when it becomes another.
+    | MicrophoneUsed String
 
 
 {-| How the data disk is (host persist.rs): whether it is low on space (under a tenth
@@ -473,6 +475,9 @@ decoder =
 
                     58 ->
                         Bytes.Decode.map MicrophoneFailed Postcard.decodeString
+
+                    59 ->
+                        Bytes.Decode.map MicrophoneUsed Postcard.decodeString
 
                     60 ->
                         Bytes.Decode.map4

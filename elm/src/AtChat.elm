@@ -31,6 +31,7 @@ module AtChat exposing
     , init
     , microphoneFailed
     , microphoneSound
+    , microphoneUsed
     , onAppClose
     , onAppOpen
     , onClick
@@ -209,8 +210,8 @@ type CallVideoSource
 type MicrophoneState
     = -- Or why it can't be on.
       MicrophoneOff (Maybe String)
-      -- How many packets were sent since.
-    | MicrophoneOn { input : Microphone, encoder : Opus.Encoder.Encoder, sent : Int }
+      -- What it is called, once the host has said, and how many packets were sent since it is on.
+    | MicrophoneOn { name : Maybe String, input : Microphone, encoder : Opus.Encoder.Encoder, sent : Int }
 
 
 type PictureState
@@ -1253,7 +1254,7 @@ toggleMicrophone model =
         changeMicrophone (MicrophoneOff Nothing) model
 
     else
-        changeMicrophone (MicrophoneOn { input = Microphone.init, encoder = Opus.Encoder.init, sent = 0 }) model
+        changeMicrophone (MicrophoneOn { name = Nothing, input = Microphone.init, encoder = Opus.Encoder.init, sent = 0 }) model
 
 
 changeMicrophone : MicrophoneState -> Model -> ( Model, OutMsg )
@@ -1272,6 +1273,18 @@ changeMicrophone microphone model =
             ( model, NoOutMsg )
 
 
+{-| Which microphone it is.
+-}
+microphoneUsed : String -> Model -> Model
+microphoneUsed name model =
+    case model.microphone of
+        MicrophoneOn on ->
+            { model | microphone = MicrophoneOn { on | name = Just name } }
+
+        MicrophoneOff _ ->
+            model
+
+
 {-| There is no microphone, or it was pulled out.
 -}
 microphoneFailed : String -> Model -> ( Model, OutMsg )
@@ -1284,19 +1297,19 @@ microphoneFailed reason model =
 microphoneSound : { sampleRate : Int, samples : Bytes } -> Model -> ( Model, List Effect )
 microphoneSound sound model =
     case ( model.microphone, model.state, Maybe.map2 Tuple.pair model.call model.lamderaId ) of
-        ( MicrophoneOn { input, encoder, sent }, LoggedIn data, Just ( _, lamderaId ) ) ->
+        ( MicrophoneOn on, LoggedIn data, Just ( _, lamderaId ) ) ->
             let
                 ( samples, newInput ) =
-                    Microphone.louder sound input
+                    Microphone.louder sound on.input
 
                 ( opus, newEncoder ) =
-                    Opus.Encoder.encode samples encoder
+                    Opus.Encoder.encode samples on.encoder
 
                 label : String
                 label =
                     senderLabel ( (AtChat.Local.model data.local).localUser.session.userId, AtChat.Effect.Lamdera.ClientId lamderaId )
             in
-            ( { model | microphone = MicrophoneOn { input = newInput, encoder = newEncoder, sent = sent + 1 } }
+            ( { model | microphone = MicrophoneOn { on | input = newInput, encoder = newEncoder, sent = on.sent + 1 } }
             , [ Effect.WebSocketSend
                     { id = callSocketId
                     , data =
@@ -1311,7 +1324,7 @@ microphoneSound sound model =
                                 , -- For a video, its codec
                                   Bytes.Encode.unsignedInt8 0
                                 , -- When it was heard, in microseconds
-                                  Bytes.Encode.float64 Bytes.BE (toFloat (sent * 20000))
+                                  Bytes.Encode.float64 Bytes.BE (toFloat (on.sent * 20000))
                                 , Bytes.Encode.bytes opus
                                 ]
                             )
@@ -4813,6 +4826,39 @@ callVideoView size { name, video } =
         ]
 
 
+{-| Which microphone the others hear, and how loud it is now.
+-}
+microphoneLine : Int -> Maybe String -> Microphone -> Ui.Element UiId
+microphoneLine width maybeName input =
+    let
+        levelSize : Coord Units.UiPixels
+        levelSize =
+            Coord.xy 100 10
+
+        rectangle : Color -> Int -> List (Sprite.Triangle Units.UiPixels)
+        rectangle color right =
+            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = levelSize } Coord.origin (Coord.xy right 10)
+    in
+    case maybeName of
+        Just name ->
+            Ui.row
+                gap
+                [ Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill }
+                    (Ui.triangles
+                        { size = levelSize
+                        , triangles =
+                            rectangle Color.black (Coord.xRaw levelSize)
+                                ++ rectangle Color.microphoneLevelColor (round (input.loudness * toFloat (Coord.xRaw levelSize)))
+                        }
+                    )
+                , Ui.colorText Color.dimTextColor
+                    (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui (width - Coord.xRaw levelSize - gap)) name)
+                ]
+
+        Nothing ->
+            Ui.colorText Color.dimTextColor "Starting the microphone..."
+
+
 {-| Who is in the open conversation's call, if one is going on.
 -}
 callLines : Int -> AtChat.LocalState.LocalState -> LoggedInData -> Model -> List (Ui.Element UiId)
@@ -4857,8 +4903,8 @@ callLines width local data model =
                             MicrophoneOff Nothing ->
                                 []
 
-                            MicrophoneOn _ ->
-                                []
+                            MicrophoneOn { name, input } ->
+                                [ microphoneLine width name input ]
                        )
 
         Nothing ->

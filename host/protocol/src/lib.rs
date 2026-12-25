@@ -384,6 +384,9 @@ pub enum Effect {
     VideoData { video: u32, restart: bool, pictures: Vec<VideoPicture> },
     /// Records from the microphone (`ToElm::MicrophoneSound`), or stops.
     Microphone { on: bool },
+    /// Has a laptop's sound go through the older of the kernel's two drivers, which plays but
+    /// has no built-in microphones, or through the newer again. Nothing on other computers.
+    SoundDriver { older: bool },
 }
 
 /// A video on the screen.
@@ -818,6 +821,9 @@ pub enum ToElm {
     /// There is no microphone, or it stopped working: nothing more comes until the next
     /// `Effect::Microphone`.
     MicrophoneFailed { reason: String },
+    /// The microphone that sound comes from, before the first of it and when it becomes
+    /// another.
+    MicrophoneUsed { name: String },
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -1064,6 +1070,7 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::ShowVideos { .. } => "ShowVideos",
         Effect::VideoData { .. } => "VideoData",
         Effect::Microphone { .. } => "Microphone",
+        Effect::SoundDriver { .. } => "SoundDriver",
     }
 }
 
@@ -1151,9 +1158,10 @@ mod tests {
             Effect::ShowVideos { .. } => "showVideos",
             Effect::VideoData { .. } => "videoData",
             Effect::Microphone { .. } => "microphone",
+            Effect::SoundDriver { .. } => "soundDriver",
         }
     }
-    const EFFECT_TAGS: usize = 44;
+    const EFFECT_TAGS: usize = 45;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -1216,9 +1224,10 @@ mod tests {
             ToElm::UdpPacket { .. } => "udpPacket",
             ToElm::MicrophoneSound { .. } => "microphoneSound",
             ToElm::MicrophoneFailed { .. } => "microphoneFailed",
+            ToElm::MicrophoneUsed { .. } => "microphoneUsed",
         }
     }
-    const TO_ELM_TAGS: usize = 59;
+    const TO_ELM_TAGS: usize = 60;
 
     #[test]
     fn reads_the_render_example() {

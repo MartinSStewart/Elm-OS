@@ -232,6 +232,9 @@ KMAKE     = SOURCE_DATE_EPOCH=$(KERNEL_EPOCH) $(MAKE) -C $(KERNEL_SRC) KBUILD_BU
 # panic=10: if /init dies anyway (its panic hook, host/init/src/error_screen.rs, normally
 # shows the message or restarts), the kernel restarts the computer after 10 s rather
 # than freezing.
+# The older sound driver may take every sound chip, so that sound works whatever becomes of
+# the newer one (host/init/src/sound_driver.rs). It can't be set later.
+SOUND_CMDLINE := snd_hda_intel.dmic_detect=0
 USB_CMDLINE ?= console=ttyS0 console=tty0 loglevel=4 panic=10 mac80211_hwsim.radios=0 ELMOS_UPDATES=1
 
 kernel-src: $(KERNEL_SRC)/Makefile
@@ -286,7 +289,7 @@ $(BUILD)/usb.config: FORCE
 	@{ echo 'CONFIG_INITRAMFS_SOURCE="$(abspath $(BUILD)/initramfs-usb.cpio)"'; \
 	  echo 'CONFIG_INITRAMFS_COMPRESSION_NONE=y'; \
 	  echo 'CONFIG_CMDLINE_BOOL=y'; \
-	  echo 'CONFIG_CMDLINE="$(USB_CMDLINE)"'; \
+	  echo 'CONFIG_CMDLINE="$(SOUND_CMDLINE) $(USB_CMDLINE)"'; \
 	  echo 'CONFIG_CMDLINE_OVERRIDE=y'; } > $@.new
 	@cmp -s $@.new $@ && rm $@.new || mv $@.new $@
 
@@ -882,15 +885,28 @@ $(BUILD)/firmware-nvidia/.done: tools/fetch-mesa.py
 	python3 -I tools/fetch-mesa.py $(BUILD)/firmware-nvidia/root linux-firmware-nvidia
 	touch $@
 
-$(BUILD)/firmware.cpio: $(BUILD)/firmware/.done-i915-wifi $(BUILD)/firmware-nvidia/.done $(BUILD)/bzImage tools/pick-wifi-firmware.sh tools/mkcpio.sh $(BUILD)/source-date
+# Sound: Intel's signed SOF firmware for Tiger Lake, which its built-in microphones need
+# (kernel/elmos.config), and what tells it how the sound goes, by the number of
+# microphones: 1.5 MB of the package's 35. The kernel wants them uncompressed or .zst.
+$(BUILD)/firmware-sound/.done: tools/fetch-mesa.py
+	rm -rf $(BUILD)/firmware-sound
+	python3 -I tools/fetch-mesa.py $(BUILD)/firmware-sound/root sof-firmware
+	touch $@
+
+$(BUILD)/firmware.cpio: $(BUILD)/firmware/.done-i915-wifi $(BUILD)/firmware-nvidia/.done $(BUILD)/firmware-sound/.done $(BUILD)/bzImage tools/pick-wifi-firmware.sh tools/mkcpio.sh $(BUILD)/source-date
 	strings $(KOUT)/vmlinux | grep -E '^i915/[A-Za-z0-9_.-]+\.bin$$' | LC_ALL=C sort -u > $(BUILD)/firmware/wanted
 	test -s $(BUILD)/firmware/wanted
 	tools/pick-wifi-firmware.sh $(BUILD)/firmware/root/lib/firmware $(WIFI_FIRMWARE) > $(BUILD)/firmware/wifi
 	rm -rf $(BUILD)/firmware/root/lib/firmware/nvidia
 	cp -a $(BUILD)/firmware-nvidia/root/lib/firmware/nvidia $(BUILD)/firmware/root/lib/firmware/
+	rm -rf $(BUILD)/firmware/root/lib/firmware/intel/sof $(BUILD)/firmware/root/lib/firmware/intel/sof-tplg
+	mkdir -p $(BUILD)/firmware/root/lib/firmware/intel/sof $(BUILD)/firmware/root/lib/firmware/intel/sof-tplg
+	cp -L $(addprefix $(BUILD)/firmware-sound/root/lib/firmware/intel/sof/,sof-tgl.ri sof-tgl-h.ri) $(BUILD)/firmware/root/lib/firmware/intel/sof/
+	cp -L $(BUILD)/firmware-sound/root/lib/firmware/intel/sof-tplg/sof-hda-generic*.tplg $(BUILD)/firmware/root/lib/firmware/intel/sof-tplg/
 	cd $(BUILD)/firmware/root && { echo lib; echo lib/firmware; echo lib/firmware/i915; \
 	  sed 's|^|lib/firmware/|; s|$$|.zst|' ../wanted | while read -r f; do [ ! -e "$$f" ] || echo "$$f"; done; \
 	  sed 's|^|lib/firmware/|' ../wifi; \
+	  echo lib/firmware/intel; find lib/firmware/intel/sof lib/firmware/intel/sof-tplg | LC_ALL=C sort; \
 	  find lib/firmware/nvidia -name 'tegra*' -prune -o -name gk20a -prune -o -name gm20b -prune -o -name gp10b -prune \
 	    -o -name gsp -prune -o -print | LC_ALL=C sort; } \
 	  | $(abspath tools/mkcpio.sh) . $(abspath $@) -

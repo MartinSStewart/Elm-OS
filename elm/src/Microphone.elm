@@ -16,19 +16,28 @@ type alias Microphone =
       gain : Float
     , -- Its last sample, as it came
       last : Float
+    , -- How loud the quietest pieces lately are: the noise of the room and the microphone.
+      noise : Float
+    , -- How loud it is now, made louder: up to 1, and going down slowly enough to see
+      loudness : Float
     }
 
 
 init : Microphone
 init =
-    { gain = 2, last = 0 }
+    { gain = 4, last = 0, noise = 0.01, loudness = 0 }
 
 
-{-| A piece this much below the loudest there is, is quiet: speech is louder, and noise isn't to be made so.
+{-| Speech is at least this much, and this many times the noise. Quieter than that isn't made louder.
 -}
 quiet : Float
 quiet =
-    0.015
+    0.002
+
+
+overNoise : Float
+overNoise =
+    4
 
 
 {-| How loud the loudest of a piece should become.
@@ -40,7 +49,7 @@ target =
 
 most : Float
 most =
-    8
+    30
 
 
 {-| The next 20 ms, 16-bit little-endian at `sampleRate`, as 960 samples from -1 to 1. Too loud becomes softer at once, too
@@ -58,12 +67,16 @@ louder { sampleRate, samples } microphone =
         loudest =
             (Maybe.withDefault 0 (List.maximum heard) - Maybe.withDefault 0 (List.minimum heard)) / 2
 
+        noise : Float
+        noise =
+            clamp 0.0001 0.05 (min loudest (microphone.noise * 1.003))
+
         gain : Float
         gain =
             if loudest * microphone.gain > target then
                 target / loudest
 
-            else if loudest > quiet then
+            else if loudest > max quiet (overNoise * noise) then
                 min most (microphone.gain * 1.02)
 
             else
@@ -78,7 +91,13 @@ louder { sampleRate, samples } microphone =
                 )
                 (at48kHz sampleRate microphone.last heard)
     in
-    ( amplified, { gain = gain, last = List.foldl (\sample _ -> sample) microphone.last heard } )
+    ( amplified
+    , { gain = gain
+      , last = List.foldl (\sample _ -> sample) microphone.last heard
+      , noise = noise
+      , loudness = max (min 1 (loudest * gain)) (microphone.loudness * 0.9)
+      }
+    )
 
 
 decodeSamples : Bytes -> List Float

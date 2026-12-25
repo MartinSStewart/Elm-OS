@@ -598,6 +598,7 @@ impl Host {
                 }
                 Effect::UdpListen { port } => udp::listen(port),
                 Effect::Microphone { on } => microphone::turn(on),
+                Effect::SoundDriver { older } => crate::audio::change_driver(older),
                 Effect::ShowVideos { videos } => {
                     self.videos.show(&videos);
                 }

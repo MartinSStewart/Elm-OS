@@ -34,6 +34,10 @@ Redistributable only unmodified, and only with their license:
   why Elm OS's own code being MIT matters here (the AGPL, which builds are under because of
   elmboy, is approved too).
 
+Intel's sound firmware (Sound Open Firmware, for the microphones built into Tiger Lake
+laptops) is from Alpine's `sof-firmware` instead, unmodified: BSD-3-Clause, with parts under
+MIT, ISC and similar licenses, `firmware-LICENCE.sof`.
+
 ## wpa_supplicant (joins wifi networks)
 
 BSD-3-Clause (`wpa_supplicant-README`), built from the release tarball `HOSTAP_VER` in

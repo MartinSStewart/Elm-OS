@@ -77,6 +77,7 @@ onlyOwnUiIds =
                 [ "RetryJobButton"
                 , "StopJobButton"
                 , "TestSoundButton"
+                , "OlderSoundDriverButton"
                 , "BrightnessDownButton"
                 , "BrightnessUpButton"
                 , "VolumeDownButton"

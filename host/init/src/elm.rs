@@ -163,7 +163,8 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::TlsPeerOpened { .. }
         | ToElm::UdpPacket { .. }
         | ToElm::MicrophoneSound { .. }
-        | ToElm::MicrophoneFailed { .. } => return None,
+        | ToElm::MicrophoneFailed { .. }
+        | ToElm::MicrophoneUsed { .. } => return None,
     })
 }
 

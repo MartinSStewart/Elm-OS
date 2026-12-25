@@ -196,6 +196,9 @@ type Effect
     | VideoData { video : Int, restart : Bool, pictures : List VideoFile.Picture }
       -- Records from the microphone, as HostMessage.MicrophoneSound, or stops.
     | Microphone Bool
+      -- Has a laptop's sound go through the older of the kernel's two drivers (True), which plays but has no built-in
+      -- microphones. Nothing on other computers.
+    | SoundDriver { older : Bool }
 
 
 {-| A video on the screen: `VideoData`'s number for it, the moment it shows, and which numbers its colours are
@@ -610,6 +613,9 @@ encode effect =
 
         Microphone on ->
             Postcard.variant 43 [ encodeBool on ]
+
+        SoundDriver { older } ->
+            Postcard.variant 44 [ encodeBool older ]
 
         MicrophoneCleaned samples ->
             Postcard.variant 45 [ Postcard.bytes samples ]

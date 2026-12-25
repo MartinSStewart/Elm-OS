@@ -54,6 +54,7 @@ mod persist;
 mod programs;
 mod removable;
 mod sleep;
+mod sound_driver;
 mod udp;
 mod update;
 mod video;
