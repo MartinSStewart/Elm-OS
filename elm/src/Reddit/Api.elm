@@ -25,6 +25,8 @@ See <https://www.reddit.com/dev/api>
 -}
 
 import Json.Decode
+import Reddit.CommentId
+import Reddit.PostId
 import WebViewer.Page
 import WebViewer.Types
 
@@ -49,7 +51,7 @@ type Screen
 
 
 type alias Post =
-    { id : String
+    { id : Reddit.PostId.PostId
     , title : String
     , subreddit : String
     , author : String
@@ -77,7 +79,7 @@ type alias Picture =
 
 
 type alias Comment =
-    { id : String
+    { id : Reddit.CommentId.CommentId
     , author : String
     , score : Maybe Int
     , created : Int
@@ -91,7 +93,7 @@ type CommentRow
     = CommentRow Comment
       -- Replies Reddit left out: how many (0 when it doesn't say), and the comment they
       -- are under (its id), at the depth they would be.
-    | MoreReplies { count : Int, parent : String, depth : Int }
+    | MoreReplies { count : Int, parent : Reddit.CommentId.CommentId, depth : Int }
 
 
 type alias Thread =
@@ -357,7 +359,7 @@ decodeReply depth =
                     (if kind == "more" then
                         Json.Decode.map2
                             (\count parent ->
-                                [ MoreReplies { count = count, parent = String.dropLeft 3 parent, depth = depth } ]
+                                [ MoreReplies { count = count, parent = Reddit.CommentId.fromString (String.dropLeft 3 parent), depth = depth } ]
                             )
                             (Json.Decode.field "count" Json.Decode.int)
                             (Json.Decode.field "parent_id" Json.Decode.string)
@@ -388,7 +390,7 @@ decodeComment depth =
             , body = body
             }
         )
-        (Json.Decode.field "id" Json.Decode.string)
+        (Json.Decode.field "id" (Json.Decode.map Reddit.CommentId.fromString Json.Decode.string))
         (Json.Decode.field "author" Json.Decode.string)
         (Json.Decode.map2
             (\hidden score ->
@@ -465,7 +467,7 @@ decodePost =
             }
         )
         (Json.Decode.map3 (\a b c -> ( a, b, c ))
-            (Json.Decode.field "id" Json.Decode.string)
+            (Json.Decode.field "id" (Json.Decode.map Reddit.PostId.fromString Json.Decode.string))
             (Json.Decode.field "title" Json.Decode.string)
             (Json.Decode.field "subreddit" Json.Decode.string)
         )

@@ -21,11 +21,10 @@ type UiId
       -- An author's name in Homebrew Hub's list: which one is found from where the mouse is.
     | AuthorLink
     | GamesViewport
-    | Panel
+    | AppFrame
     | GamesButton
     | PauseButton
     | StartOverButton
-    | SoundButton
     | Slider Slider
     | Link
 
@@ -33,6 +32,5 @@ type UiId
 {-| The sliders over a game.
 -}
 type Slider
-    = Volume
-    | Brightness
+    = Brightness
     | Contrast

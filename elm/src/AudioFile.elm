@@ -37,6 +37,7 @@ A file is decoded in blocks (its frames), each a number of samples of every chan
 
 import Aac
 import Array exposing (Array)
+import Audio.SourceId
 import ByteWords
 import Bytes exposing (Bytes)
 import Bytes.Decode
@@ -58,7 +59,7 @@ import Xm
 -}
 type AudioFile
     = AudioFile
-        { id : Int
+        { id : Audio.SourceId.SourceId
         , bytes : LargeData Bytes
         , format : Format
         }
@@ -156,15 +157,15 @@ fromBytes bytes =
 
     else if Ogg.isOgg (read bytes) then
         Vorbis.info (read bytes)
-            |> Result.map (\info -> AudioFile { id = contentId bytes, bytes = bytes, format = OggFormat info })
+            |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = OggFormat info })
 
     else if Xm.isXm bytes then
         Xm.info bytes
-            |> Result.map (\info -> AudioFile { id = contentId bytes, bytes = bytes, format = XmFormat info })
+            |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = XmFormat info })
 
     else
         Mp3.info (read bytes)
-            |> Result.map (\info -> AudioFile { id = contentId bytes, bytes = bytes, format = Mp3Format info })
+            |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = Mp3Format info })
 
 
 {-| The sound of an MP4 file, which `Mp4.tracks` found in it.
@@ -193,7 +194,7 @@ fromTrack bytes track =
                 else
                     Ok
                         (AudioFile
-                            { id = contentId bytes
+                            { id = Audio.SourceId.fromInt (contentId bytes)
                             , bytes = bytes
                             , format =
                                 AacFormat
@@ -218,7 +219,7 @@ inPieces start =
         |> Result.map
             (\( track, all, info ) ->
                 AudioFile
-                    { id = contentId start
+                    { id = Audio.SourceId.fromInt (contentId start)
                     , bytes = start
                     , format =
                         AacPiecesFormat
@@ -268,7 +269,7 @@ changePieces change (AudioFile file) =
             AudioFile
                 { file
                     | format = AacPiecesFormat { track | have = have }
-                    , id = Dict.foldl (\number _ hash -> modBy 4294967296 (33 * hash + number + 1)) (contentId file.bytes) have
+                    , id = Audio.SourceId.fromInt (Dict.foldl (\number _ hash -> modBy 4294967296 (33 * hash + number + 1)) (contentId file.bytes) have)
                 }
 
         Mp3Format _ ->
@@ -424,7 +425,7 @@ contentId bytes =
     FlatArray.foldl (\word hash -> modBy 4294967296 (33 * hash + word)) (modBy 4294967296 (5381 + width)) (ByteWords.fromBytes parts)
 
 
-id : AudioFile -> Int
+id : AudioFile -> Audio.SourceId.SourceId
 id (AudioFile file) =
     file.id
 
@@ -523,7 +524,7 @@ process reads what it plays from there; without one, the bytes.
 encode : { onDisk : Bool } -> AudioFile -> Bytes.Encode.Encoder
 encode { onDisk } (AudioFile file) =
     Bytes.Encode.sequence
-        [ Postcard.unsigned file.id
+        [ Postcard.unsigned (Audio.SourceId.toInt file.id)
         , encodeLarge onDisk file.bytes
         , case file.format of
             Mp3Format info ->
@@ -611,7 +612,7 @@ decodeLarge =
 decode : Bytes.Decode.Decoder (Maybe AudioFile)
 decode =
     Bytes.Decode.map3
-        (\fileId bytes format -> Maybe.map2 (\foundBytes foundFormat -> AudioFile { id = fileId, bytes = foundBytes, format = foundFormat }) bytes format)
+        (\fileId bytes format -> Maybe.map2 (\foundBytes foundFormat -> AudioFile { id = Audio.SourceId.fromInt fileId, bytes = foundBytes, format = foundFormat }) bytes format)
         Postcard.decodeUnsigned
         decodeLarge
         (Postcard.decodeUnsigned

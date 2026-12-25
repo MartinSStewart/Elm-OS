@@ -16,7 +16,8 @@ type alias Device =
 
 
 type UiId
-    = ClearButton
+    = AppFrame
+    | ClearButton
     | PlayButton
     | ToStartButton
     | SetStartButton

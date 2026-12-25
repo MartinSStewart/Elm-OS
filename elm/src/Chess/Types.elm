@@ -5,11 +5,12 @@ imports them and can't import a module that imports it.
 -}
 
 import Chess.Bot
+import Chess.GameId
 import Chess.Rules
 
 
 type UiId
-    = Panel
+    = AppFrame
     | TokenBox
     | LogIn
     | LogOut
@@ -19,9 +20,9 @@ type UiId
     | ChallengeBox
     | SendChallenge
     | CancelWaiting
-    | AcceptChallenge String
-    | DeclineChallenge String
-    | OpenGame String
+    | AcceptChallenge Chess.GameId.GameId
+    | DeclineChallenge Chess.GameId.GameId
+    | OpenGame Chess.GameId.GameId
       -- A square of the board, 0 (a1) to 63 (h8).
     | Square Int
       -- The same square in the copy of the board on the left (-1) or right (1), where the sides

@@ -8,6 +8,7 @@ import Json.Decode
 import LargeData
 import Music
 import Music.Archive
+import Music.SongId
 import Music.Types
 import SoundOgg
 import Test exposing (Test)
@@ -62,7 +63,7 @@ toneMs =
         |> Result.withDefault 0
 
 
-playingId : Music.Model -> Maybe Int
+playingId : Music.Model -> Maybe Music.SongId.SongId
 playingId model =
     Maybe.map .from model.playback
 
@@ -80,7 +81,7 @@ tests =
                         TestEvent.event
 
                     playing =
-                        library 2 |> click 0 (Music.Types.SongButton 1)
+                        library 2 |> click 0 (Music.Types.SongButton (Music.SongId.fromInt 1))
                 in
                 [ playing, slide 1 playing, slide 1 playing |> slide 1 ]
                     |> List.map playingId
@@ -93,20 +94,20 @@ tests =
         , Test.test "removing an earlier song while a later one plays by itself leaves that one playing"
             (\() ->
                 library 3
-                    |> click 0 (Music.Types.SongButton 1)
+                    |> click 0 (Music.Types.SongButton (Music.SongId.fromInt 1))
                     -- Now well into the second song.
-                    |> click (toneMs + 100) (Music.Types.RemoveButton 1)
-                    |> click (toneMs + 100) (Music.Types.RemoveButton 1)
+                    |> click (toneMs + 100) (Music.Types.RemoveButton (Music.SongId.fromInt 1))
+                    |> click (toneMs + 100) (Music.Types.RemoveButton (Music.SongId.fromInt 1))
                     |> playingId
-                    |> Expect.equal (Just 2)
+                    |> Expect.equal (Just (Music.SongId.fromInt 2))
             )
         , Test.test "next goes to the song after the one heard"
             (\() ->
                 library 3
-                    |> click 0 (Music.Types.SongButton 1)
+                    |> click 0 (Music.Types.SongButton (Music.SongId.fromInt 1))
                     |> click (toneMs + 100) Music.Types.NextButton
                     |> playingId
-                    |> Expect.equal (Just 3)
+                    |> Expect.equal (Just (Music.SongId.fromInt 3))
             )
         , Test.test "licence addresses are named"
             (\() ->

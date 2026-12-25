@@ -2,6 +2,7 @@ module Calculator exposing
     ( Entry(..)
     , Model
     , OutMsg(..)
+    , audio
     , display
     , expression
     , format
@@ -609,13 +610,20 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event Calculator.Types.UiId -> Calculator.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
         Calculator.Types.KeyButton key ->
             ( press key model, NoOutMsg )
 
-        Calculator.Types.Panel ->
+        Calculator.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -725,19 +733,16 @@ focus colour around it.
 -}
 view : Bool -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view focused windowSize model =
-    Ui.elWithId (UiId.Calculator Calculator.Types.Panel)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (App.smallWindow
-            { title = "Calculator", size = windowSize }
-            (\size ->
-                let
-                    number : Ui.Element UiId
-                    number =
-                        displayBox focused (Coord.xRaw size) model
-                in
-                Ui.column gap
-                    (number :: keypad (size |> Coord.minus (Coord.xy 0 (Coord.yRaw (Ui.size number) + gap))) model)
-            )
+    App.smallWindow
+        { id = UiId.Calculator Calculator.Types.AppFrame, title = "Calculator", size = windowSize }
+        (\size ->
+            let
+                number : Ui.Element UiId
+                number =
+                    displayBox focused (Coord.xRaw size) model
+            in
+            Ui.column gap
+                (number :: keypad (size |> Coord.minus (Coord.xy 0 (Coord.yRaw (Ui.size number) + gap))) model)
         )
 
 

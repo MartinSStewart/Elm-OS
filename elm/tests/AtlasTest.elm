@@ -34,10 +34,9 @@ suite =
         , Test.test "the pixel font reads: 25 glyphs of 10 x 18 to a row, 10 rows"
             (\_ ->
                 Atlas.writes ()
-                    |> List.drop 1
                     |> List.head
                     |> Maybe.map (\w -> ( w.left, w.top, ( w.width, Bytes.width w.pixels ) ))
-                    |> Expect.equal (Just ( 0, 0, ( 300, 300 * 200 ) ))
+                    |> Expect.equal (Just ( 0, 0, ( 300, 300 * 200 * 4 ) ))
             )
         , Test.test "a picture's pixels: the dot grid's one dot (as Pillow reads it)"
             (\_ ->
@@ -45,7 +44,7 @@ suite =
                     |> Maybe.map (\image -> ( WebP.pixel 8 8 image, (WebP.pixel 0 0 image).alpha ))
                     |> Expect.equal (Just ( { red = 255, green = 255, blue = 255, alpha = 158 }, 0 ))
             )
-        , Test.test "the writes cover the whole atlas first, then the solid block is covered in the middle"
+        , Test.test "the writes keep out of the rows for glyphs, and the solid block is covered in the middle"
             (\_ ->
                 let
                     writes =
@@ -58,19 +57,19 @@ suite =
                         solid.fill
 
                     at w =
-                        Bytes.Decode.decode (Bytes.Decode.bytes ((y + 4 - w.top) * w.width + (x + 4 - w.left)) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt8)) w.pixels
+                        Bytes.Decode.decode (Bytes.Decode.bytes (((y + 4 - w.top) * w.width + (x + 4 - w.left)) * 4) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt32 Bytes.BE)) w.pixels
 
                     inside w =
                         let
                             rows =
-                                Bytes.width w.pixels // w.width
+                                Bytes.width w.pixels // w.width // 4
                         in
                         x + 4 >= w.left && x + 4 < w.left + w.width && y + 4 >= w.top && y + 4 < w.top + rows
                 in
                 Expect.equal
-                    ( List.head writes |> Maybe.map (\w -> ( w.left, w.top, ( w.width, Bytes.width w.pixels ) ))
+                    ( List.filter (\w -> w.top < Atlas.glyphsBottom && w.top + Bytes.width w.pixels // w.width // 4 > Atlas.glyphsTop) writes
                     , writes |> List.filter inside |> List.reverse |> List.head |> Maybe.andThen at
                     )
-                    ( Just ( 0, 0, ( Atlas.width, Atlas.width * Atlas.height ) ), Just 255 )
+                    ( [], Just 0xFFFFFFFF )
             )
         ]

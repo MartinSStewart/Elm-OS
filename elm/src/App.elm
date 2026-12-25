@@ -1,4 +1,4 @@
-module App exposing (App, Event, Handlers, KeyPress, bodySize, em, heading, headingSize, hotkeyLabel, sans, smallWindow, smallWindow2)
+module App exposing (App, AppAudio(..), Event, Handlers, KeyPress, bodySize, em, heading, headingSize, hotkeyLabel, sans, smallWindow, smallWindow2)
 
 {-| What the OS needs to know about an app to name it, size its window and draw it: the
 same for every app, so Main has one place that builds this for each.
@@ -7,6 +7,7 @@ Each field is fixed per app, except `view`, which is drawn every frame.
 
 -}
 
+import Audio exposing (Audio)
 import Color
 import Coord exposing (Coord)
 import Keyboard
@@ -30,6 +31,15 @@ type alias App =
       -- constant (the app's `windowSizes`): the layout doesn't change as the app does.
       sizes : Nonempty Layout.Size
     }
+
+
+{-| Whether an app makes sound, and what it should be playing now. Every app module has its
+`audio : App.AppAudio Model`. The app list shows a volume slider and a Mute button on the
+windows of the apps with `AppAudio`, and Main plays their sound at that volume.
+-}
+type AppAudio model
+    = NoAppAudio
+    | AppAudio (model -> Audio)
 
 
 {-| What happens in an app, as each app module handles it. Every app module has these
@@ -141,9 +151,10 @@ smallWindowPadding =
 
 {-| `smallWindow` made exactly the target size, with its rows given the room under the title.
 -}
-smallWindow2 : { title : String } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
-smallWindow2 { title } rows =
-    Ui.el2
+smallWindow2 : { id : UiId, title : String } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
+smallWindow2 { id, title } rows =
+    Ui.elWithId2
+        id
         { pad = { left = smallWindowPadding, right = smallWindowPadding, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             4
@@ -157,12 +168,13 @@ smallWindow2 { title } rows =
         )
 
 
-{-| A small app's window: a bordered box with a title above its rows.
+{-| A small app's window: a bordered box with a title above its rows. `id` is the app's
+`AppFrame`, which gets the focus when a click in the window gives it to nothing else.
 -}
-smallWindow : { title : String, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
-smallWindow { title, size } rows =
+smallWindow : { id : UiId, title : String, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
+smallWindow { id, title, size } rows =
     smallWindow2
-        { title = title }
+        { id = id, title = title }
         (\target -> rows (Coord.xy (Maybe.withDefault 0 target.width) (Maybe.withDefault 0 target.height)))
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

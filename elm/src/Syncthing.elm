@@ -15,6 +15,7 @@ module Syncthing exposing
     , Nearby
     , Opening
     , OutMsg(..)
+    , audio
     , certificateMade
     , init
     , onAppClose
@@ -68,6 +69,7 @@ import Layout
 import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
 import Syncthing.DeviceId
+import Syncthing.FolderId
 import Syncthing.Protobuf
 import Syncthing.Protocol
 import Syncthing.Types
@@ -84,10 +86,10 @@ type alias Model =
     { -- What makes this computer the device it is. Made when the app is first opened, and
       -- nothing happens before it is there.
       identity : Maybe Identity
-    , devices : SeqDict String Device
-    , folders : SeqDict String Folder
+    , devices : SeqDict Syncthing.DeviceId.DeviceId Device
+    , folders : SeqDict Syncthing.FolderId.FolderId Folder
     , -- Devices heard on the local network.
-      nearby : SeqDict String Nearby
+      nearby : SeqDict Syncthing.DeviceId.DeviceId Nearby
     , address : String
     , -- A connection to the address typed: which device is there isn't known yet.
       trying : Maybe Opening
@@ -99,13 +101,13 @@ type alias Model =
     , -- The disk is nearly full: nothing is fetched.
       diskLow : Bool
     , -- The folder whose files are listed.
-      listed : Maybe String
+      listed : Maybe Syncthing.FolderId.FolderId
     , error : String
     }
 
 
 type alias Identity =
-    { certificate : Bytes, key : Bytes, id : String }
+    { certificate : Bytes, key : Bytes, id : Syncthing.DeviceId.DeviceId }
 
 
 type alias Address =
@@ -117,7 +119,7 @@ type alias Nearby =
 
 
 type alias Opening =
-    { connection : String, address : Address, since : Int }
+    { connection : Effect.TlsId, address : Address, since : Int }
 
 
 type alias Device =
@@ -132,7 +134,7 @@ type alias Device =
     , -- It has said yes to this device before.
       known : Bool
     , -- The folders it shares with this device, with what it calls them.
-      offers : SeqDict String String
+      offers : SeqDict Syncthing.FolderId.FolderId String
     }
 
 
@@ -143,7 +145,7 @@ type Link
 
 
 type alias Connection =
-    { id : String
+    { id : Effect.TlsId
     , incoming : Syncthing.Protocol.Incoming
     , -- It has said which folders it shares, so it knows this device.
       accepted : Bool
@@ -158,7 +160,7 @@ type alias Folder =
       -- doesn't bring them back.
       files : SeqDict String Entry
     , -- How far in a device's list of files this is, and the list's id.
-      progress : SeqDict String { indexId : Syncthing.Protobuf.Long, sequence : Int }
+      progress : SeqDict Syncthing.DeviceId.DeviceId { indexId : Syncthing.Protobuf.Long, sequence : Int }
     }
 
 
@@ -168,7 +170,7 @@ type alias Entry =
     , size : Int
     , blocks : List Syncthing.Protocol.Block
     , -- The devices that have this version.
-      sources : List String
+      sources : List Syncthing.DeviceId.DeviceId
     , state : FileState
     }
 
@@ -197,12 +199,12 @@ type Kind
 blocks asked for start, by the request's id.
 -}
 type alias Download =
-    { folder : String
+    { folder : Syncthing.FolderId.FolderId
     , path : String
-    , device : String
+    , device : Syncthing.DeviceId.DeviceId
     , version : Syncthing.Protocol.Version
     , left : List Syncthing.Protocol.Block
-    , pending : SeqDict Int Syncthing.Protocol.Block
+    , pending : SeqDict Syncthing.Protocol.RequestId Syncthing.Protocol.Block
     , got : SeqDict Int (LargeData Bytes)
     }
 
@@ -210,7 +212,7 @@ type alias Download =
 {-| `address` tells it apart from every other file.
 -}
 type alias File =
-    { folder : String, path : String, address : String, name : String }
+    { folder : Syncthing.FolderId.FolderId, path : String, address : String, name : String }
 
 
 {-| What Main does for the app.
@@ -349,9 +351,9 @@ textFiles model =
         |> List.map Tuple.second
 
 
-fileOf : String -> String -> File
+fileOf : Syncthing.FolderId.FolderId -> String -> File
 fileOf folder path =
-    { folder = folder, path = path, address = "syncthing/" ++ folder ++ "/" ++ path, name = fileName path }
+    { folder = folder, path = path, address = "syncthing/" ++ Syncthing.FolderId.toString folder ++ "/" ++ path, name = fileName path }
 
 
 type Order
@@ -386,7 +388,7 @@ compareVersions a b =
 
 {-| What a device says about one file.
 -}
-gotFile : String -> String -> Syncthing.Protocol.FileInfo -> SeqDict String Entry -> ( SeqDict String Entry, List Action )
+gotFile : Syncthing.FolderId.FolderId -> Syncthing.DeviceId.DeviceId -> Syncthing.Protocol.FileInfo -> SeqDict String Entry -> ( SeqDict String Entry, List Action )
 gotFile folderId device info files =
     let
         known : Maybe Entry
@@ -429,12 +431,12 @@ gotFile folderId device info files =
                     ( files, [] )
 
 
-withoutSource : String -> Entry -> Entry
+withoutSource : Syncthing.DeviceId.DeviceId -> Entry -> Entry
 withoutSource device entry =
     { entry | sources = List.filter ((/=) device) entry.sources }
 
 
-replaceEntry : String -> String -> Syncthing.Protocol.FileInfo -> Maybe Entry -> SeqDict String Entry -> ( SeqDict String Entry, List Action )
+replaceEntry : Syncthing.FolderId.FolderId -> Syncthing.DeviceId.DeviceId -> Syncthing.Protocol.FileInfo -> Maybe Entry -> SeqDict String Entry -> ( SeqDict String Entry, List Action )
 replaceEntry folderId device info known files =
     let
         insert : FileState -> SeqDict String Entry
@@ -537,19 +539,19 @@ fetchable state =
             True
 
 
-setState : String -> String -> FileState -> Model -> Model
+setState : Syncthing.FolderId.FolderId -> String -> FileState -> Model -> Model
 setState folderId path state model =
     updateFolder folderId
         (\folder -> { folder | files = SeqDict.updateIfExists path (\entry -> { entry | state = state }) folder.files })
         model
 
 
-updateFolder : String -> (Folder -> Folder) -> Model -> Model
+updateFolder : Syncthing.FolderId.FolderId -> (Folder -> Folder) -> Model -> Model
 updateFolder folderId change model =
     { model | folders = SeqDict.updateIfExists folderId change model.folders }
 
 
-updateDevice : String -> (Device -> Device) -> Model -> Model
+updateDevice : Syncthing.DeviceId.DeviceId -> (Device -> Device) -> Model -> Model
 updateDevice deviceId change model =
     { model | devices = SeqDict.updateIfExists deviceId change model.devices }
 
@@ -601,7 +603,7 @@ maxPending =
     { blocks = 8, bytes = 2 * mebibyte }
 
 
-accepts : String -> Model -> Maybe Connection
+accepts : Syncthing.DeviceId.DeviceId -> Model -> Maybe Connection
 accepts deviceId model =
     case SeqDict.get deviceId model.devices |> Maybe.map .link of
         Just (Connected connection) ->
@@ -652,7 +654,7 @@ startNext now model =
                 ( model, [] )
 
 
-nextInFolder : Model -> ( String, Folder ) -> Maybe ( Connection, Download )
+nextInFolder : Model -> ( Syncthing.FolderId.FolderId, Folder ) -> Maybe ( Connection, Download )
 nextInFolder model ( folderId, folder ) =
     firstJust
         (\( path, entry ) ->
@@ -706,9 +708,9 @@ ask now connection download model =
                 pendingBytes =
                     SeqDict.values download.pending |> List.map .size |> List.sum
 
-                requestId : Int
+                requestId : Syncthing.Protocol.RequestId
                 requestId =
-                    model.count
+                    Syncthing.Protocol.RequestId model.count
             in
             if
                 SeqDict.isEmpty download.pending
@@ -720,7 +722,7 @@ ask now connection download model =
                             download.device
                             connection
                             (Syncthing.Protocol.request { id = requestId, folder = download.folder, path = download.path, block = block })
-                            { model | count = requestId + 1 }
+                            { model | count = model.count + 1 }
 
                     ( model3, more ) =
                         ask now connection { download | left = rest, pending = SeqDict.insert requestId block download.pending } model2
@@ -734,7 +736,7 @@ ask now connection download model =
             ( { model | download = Just download }, [] )
 
 
-gotBlock : Int -> Int -> Result String Bytes -> Model -> ( Model, List Action )
+gotBlock : Int -> Syncthing.Protocol.RequestId -> Result String Bytes -> Model -> ( Model, List Action )
 gotBlock now requestId result model =
     case model.download of
         Just download ->
@@ -887,7 +889,7 @@ nearbyMs =
     100000
 
 
-send : Int -> String -> Connection -> Bytes -> Model -> ( Model, List Action )
+send : Int -> Syncthing.DeviceId.DeviceId -> Connection -> Bytes -> Model -> ( Model, List Action )
 send now deviceId connection data model =
     ( updateDevice deviceId
         (\device ->
@@ -909,9 +911,9 @@ send now deviceId connection data model =
 open : Int -> Identity -> Address -> Model -> ( Opening, Model, Action )
 open now identity address model =
     let
-        connection : String
+        connection : Effect.TlsId
         connection =
-            "syncthing-" ++ String.fromInt model.count
+            Effect.TlsId ("syncthing-" ++ String.fromInt model.count)
     in
     ( { connection = connection, address = address, since = now }
     , { model | count = model.count + 1 }
@@ -928,7 +930,7 @@ open now identity address model =
     )
 
 
-connectionId : Device -> Maybe String
+connectionId : Device -> Maybe Effect.TlsId
 connectionId device =
     case device.link of
         NotConnected ->
@@ -943,7 +945,7 @@ connectionId device =
 
 {-| Closes the connection to a device, to be opened again at `retryAt`.
 -}
-disconnect : { retryAt : Int, problem : String } -> String -> Model -> ( Model, List Action )
+disconnect : { retryAt : Int, problem : String } -> Syncthing.DeviceId.DeviceId -> Model -> ( Model, List Action )
 disconnect { retryAt, problem } deviceId model =
     ( updateDevice deviceId (\device -> { device | link = NotConnected, retryAt = retryAt, problem = problem }) (dropDownload deviceId model)
     , case SeqDict.get deviceId model.devices |> Maybe.map .link of
@@ -965,7 +967,7 @@ disconnect { retryAt, problem } deviceId model =
 
 {-| The file being fetched from this device has to start again.
 -}
-dropDownload : String -> Model -> Model
+dropDownload : Syncthing.DeviceId.DeviceId -> Model -> Model
 dropDownload deviceId model =
     if Maybe.map .device model.download == Just deviceId then
         { model | download = Nothing }
@@ -976,7 +978,7 @@ dropDownload deviceId model =
 
 {-| Does this for every device.
 -}
-forDevices : (String -> Model -> ( Model, List Action )) -> Model -> ( Model, List Action )
+forDevices : (Syncthing.DeviceId.DeviceId -> Model -> ( Model, List Action )) -> Model -> ( Model, List Action )
 forDevices change model =
     List.foldl
         (\deviceId ( sofar, actions ) ->
@@ -1056,7 +1058,7 @@ tick { diskLow } now model =
             ( model, [] )
 
 
-tickDevice : Int -> Identity -> String -> Model -> ( Model, List Action )
+tickDevice : Int -> Identity -> Syncthing.DeviceId.DeviceId -> Model -> ( Model, List Action )
 tickDevice now identity deviceId model =
     case SeqDict.get deviceId model.devices of
         Just device ->
@@ -1138,7 +1140,7 @@ udpPacket now { portNumber, from, data } model =
 
 {-| Which device a connection is to.
 -}
-deviceOf : String -> Model -> Maybe ( String, Device )
+deviceOf : Effect.TlsId -> Model -> Maybe ( Syncthing.DeviceId.DeviceId, Device )
 deviceOf connection model =
     SeqDict.toList model.devices |> List.filter (\( _, device ) -> connectionId device == Just connection) |> List.head
 
@@ -1150,10 +1152,10 @@ deviceName =
 
 {-| A connection is open, to the device with this certificate.
 -}
-tlsPeerOpened : Int -> String -> Bytes -> Model -> ( Model, List Action )
+tlsPeerOpened : Int -> Effect.TlsId -> Bytes -> Model -> ( Model, List Action )
 tlsPeerOpened now connection certificate model =
     let
-        found : String
+        found : Syncthing.DeviceId.DeviceId
         found =
             Syncthing.DeviceId.fromCertificate certificate
 
@@ -1207,7 +1209,7 @@ newDevice address =
     { name = "", address = address, link = NotConnected, retryAt = 0, problem = "", known = False, offers = SeqDict.empty }
 
 
-tlsClosed : Int -> String -> String -> Model -> Model
+tlsClosed : Int -> Effect.TlsId -> String -> Model -> Model
 tlsClosed now connection reason model =
     case deviceOf connection model of
         Just ( deviceId, device ) ->
@@ -1259,7 +1261,7 @@ notAccepted =
     "Waiting: open Syncthing on it, and add the new device " ++ deviceName
 
 
-tlsData : Int -> String -> Bytes -> Model -> ( Model, List Action )
+tlsData : Int -> Effect.TlsId -> Bytes -> Model -> ( Model, List Action )
 tlsData now connectionName bytes model =
     case deviceOf connectionName model of
         Just ( deviceId, device ) ->
@@ -1310,10 +1312,10 @@ tlsData now connectionName bytes model =
 
 {-| Folders this device syncs, that the other one shares with it.
 -}
-sharedFolders : String -> Model -> List Syncthing.Protocol.SharedFolder
+sharedFolders : Syncthing.DeviceId.DeviceId -> Model -> List Syncthing.Protocol.SharedFolder
 sharedFolders deviceId model =
     let
-        offers : SeqDict String String
+        offers : SeqDict Syncthing.FolderId.FolderId String
         offers =
             SeqDict.get deviceId model.devices |> Maybe.map .offers |> Maybe.withDefault SeqDict.empty
     in
@@ -1330,7 +1332,7 @@ sharedFolders deviceId model =
             )
 
 
-greeted : Int -> String -> Connection -> Syncthing.Protocol.Hello -> Model -> ( Model, List Action )
+greeted : Int -> Syncthing.DeviceId.DeviceId -> Connection -> Syncthing.Protocol.Hello -> Model -> ( Model, List Action )
 greeted now deviceId connection hello model =
     case model.identity of
         Just identity ->
@@ -1351,7 +1353,7 @@ greeted now deviceId connection hello model =
             ( model, [] )
 
 
-gotMessage : Int -> String -> Connection -> Syncthing.Protocol.Message -> Model -> ( Model, List Action )
+gotMessage : Int -> Syncthing.DeviceId.DeviceId -> Connection -> Syncthing.Protocol.Message -> Model -> ( Model, List Action )
 gotMessage now deviceId connection message model =
     case message of
         Syncthing.Protocol.ClusterConfig offered ->
@@ -1387,20 +1389,20 @@ gotMessage now deviceId connection message model =
 
 {-| The device knows this one, and says which folders it shares with it.
 -}
-gotOffers : Int -> String -> List Syncthing.Protocol.OfferedFolder -> Model -> ( Model, List Action )
+gotOffers : Int -> Syncthing.DeviceId.DeviceId -> List Syncthing.Protocol.OfferedFolder -> Model -> ( Model, List Action )
 gotOffers now deviceId offered model =
     let
         before : List Syncthing.Protocol.SharedFolder
         before =
             sharedFolders deviceId model
 
-        offers : SeqDict String String
+        offers : SeqDict Syncthing.FolderId.FolderId String
         offers =
             List.map
                 (\folder ->
                     ( folder.id
                     , if folder.label == "" then
-                        folder.id
+                        Syncthing.FolderId.toString folder.id
 
                       else
                         folder.label
@@ -1498,7 +1500,7 @@ retried state =
             state
 
 
-gotFiles : Int -> String -> String -> List Syncthing.Protocol.FileInfo -> Model -> ( Model, List Action )
+gotFiles : Int -> Syncthing.DeviceId.DeviceId -> Syncthing.FolderId.FolderId -> List Syncthing.Protocol.FileInfo -> Model -> ( Model, List Action )
 gotFiles now deviceId folderId infos model =
     case SeqDict.get folderId model.folders of
         Just folder ->
@@ -1570,6 +1572,13 @@ onAppClose _ model =
     ( { model | error = "" }, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 {-| One of the app's elements was clicked.
 -}
 onClick : App.Event Syncthing.Types.UiId -> Syncthing.Types.UiId -> Model -> ( Model, OutMsg )
@@ -1622,7 +1631,7 @@ onClick event id model =
             { model
                 | folders =
                     SeqDict.insert folderId
-                        { label = SeqDict.get folderId (offeredFolders model) |> Maybe.withDefault folderId
+                        { label = SeqDict.get folderId (offeredFolders model) |> Maybe.withDefault (Syncthing.FolderId.toString folderId)
                         , files = SeqDict.empty
                         , progress = SeqDict.empty
                         }
@@ -1672,6 +1681,9 @@ onClick event id model =
 
                 Nothing ->
                     ( model, NoOutMsg )
+
+        Syncthing.Types.AppFrame ->
+            ( model, NoOutMsg )
 
 
 connectToTyped : Int -> Model -> ( Model, OutMsg )
@@ -1780,7 +1792,7 @@ dimText =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow2
-        { title = "Syncthing" }
+        { id = UiId.Syncthing Syncthing.Types.AppFrame, title = "Syncthing" }
         (Ui.columnFromTop
             gap
             [ Ui.viewport2
@@ -1794,7 +1806,7 @@ view windowSize model =
 devicesView : Model -> List (Ui.TargetSize -> Ui.Element UiId)
 devicesView model =
     let
-        unknown : List ( String, Nearby )
+        unknown : List ( Syncthing.DeviceId.DeviceId, Nearby )
         unknown =
             SeqDict.toList model.nearby |> List.filter (\( deviceId, _ ) -> not (SeqDict.member deviceId model.devices))
     in
@@ -1840,7 +1852,7 @@ devicesView model =
            )
 
 
-deviceRow : ( String, Device ) -> Ui.TargetSize -> Ui.Element UiId
+deviceRow : ( Syncthing.DeviceId.DeviceId, Device ) -> Ui.TargetSize -> Ui.Element UiId
 deviceRow ( deviceId, device ) =
     Ui.rowFromRight
         gap
@@ -1886,7 +1898,7 @@ deviceStatus device =
                 device.problem
 
 
-nearbyRow : ( String, Nearby ) -> Ui.TargetSize -> Ui.Element UiId
+nearbyRow : ( Syncthing.DeviceId.DeviceId, Nearby ) -> Ui.TargetSize -> Ui.Element UiId
 nearbyRow ( deviceId, nearby ) =
     Ui.rowFromRight
         gap
@@ -1900,7 +1912,7 @@ nearbyRow ( deviceId, nearby ) =
 
 {-| Every folder that some device shares with this one, and what it is called.
 -}
-offeredFolders : Model -> SeqDict String String
+offeredFolders : Model -> SeqDict Syncthing.FolderId.FolderId String
 offeredFolders model =
     SeqDict.values model.devices |> List.foldl (\device sofar -> SeqDict.union sofar device.offers) SeqDict.empty
 
@@ -1908,7 +1920,7 @@ offeredFolders model =
 foldersView : Model -> List (Ui.TargetSize -> Ui.Element UiId)
 foldersView model =
     let
-        offered : List ( String, String )
+        offered : List ( Syncthing.FolderId.FolderId, String )
         offered =
             SeqDict.toList (offeredFolders model) |> List.filter (\( folderId, _ ) -> not (SeqDict.member folderId model.folders))
     in
@@ -1931,7 +1943,7 @@ foldersView model =
                 offered
 
 
-folderRows : Model -> ( String, Folder ) -> List (Ui.TargetSize -> Ui.Element UiId)
+folderRows : Model -> ( Syncthing.FolderId.FolderId, Folder ) -> List (Ui.TargetSize -> Ui.Element UiId)
 folderRows model ( folderId, folder ) =
     let
         files : List ( String, Entry )
@@ -2013,7 +2025,7 @@ isSkipped state =
             False
 
 
-fileRow : Model -> String -> ( String, Entry ) -> Ui.TargetSize -> Ui.Element UiId
+fileRow : Model -> Syncthing.FolderId.FolderId -> ( String, Entry ) -> Ui.TargetSize -> Ui.Element UiId
 fileRow model folderId ( path, entry ) =
     let
         named : String -> Ui.TargetSize -> Ui.Element UiId
@@ -2044,7 +2056,7 @@ fileRow model folderId ( path, entry ) =
             named "Deleted"
 
 
-waitingText : Model -> String -> String -> Entry -> String
+waitingText : Model -> Syncthing.FolderId.FolderId -> String -> Entry -> String
 waitingText model folderId path entry =
     case model.download of
         Just download ->

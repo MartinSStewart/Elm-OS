@@ -7,6 +7,7 @@ module AsciiCollab exposing
     , Press
     , State(..)
     , SubmitStatus(..)
+    , audio
     , gotRandomBytes
     , init
     , middleMouseDown
@@ -207,9 +208,9 @@ startPoint =
     Coord.xy 123 44
 
 
-socketId : String
+socketId : Effect.SocketId
 socketId =
-    "ascii-collab"
+    Effect.SocketId "ascii-collab"
 
 
 url : String
@@ -262,6 +263,13 @@ onAppOpen _ model =
 onAppClose : App.Event AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     close model |> toOutMsg
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| Sends what was typed, closes the connection, and forgets the grid: it is saved with
@@ -352,7 +360,7 @@ retryDelay =
 {-| After a restart: the sockets still open. A program before this one may have had
 the connection, and the host kept it; otherwise it is gone.
 -}
-webSocketsOpen : List String -> Model -> ( Model, List Effect )
+webSocketsOpen : List Effect.SocketId -> Model -> ( Model, List Effect )
 webSocketsOpen ids model =
     if List.member socketId ids then
         ( model, [] )
@@ -1226,6 +1234,9 @@ onClick event uiId model =
         AsciiCollab.Types.CancelButton ->
             ( { model | notifyMe = NotShown }, FocusGrid [] )
 
+        AsciiCollab.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 
 -- EMAIL NOTIFICATIONS
@@ -1564,7 +1575,8 @@ view lazyCache window focused time model =
         ( width, height ) =
             Coord.toTuple canvas
     in
-    Ui.el
+    Ui.elWithId
+        (UiId.AsciiCollab AsciiCollab.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.inFrontClipped canvas
             (case model.state of
@@ -1719,12 +1731,9 @@ contextMenuView isYou userId at =
 toolbarView : Int -> AsciiCollab.LocalGrid.LocalGrid -> Model -> Ui.Element UiId
 toolbarView maxWidth grid model =
     let
-        tool : AsciiCollab.Types.Tool -> Ui.Element UiId -> Ui.Element UiId
+        tool : AsciiCollab.Types.Tool -> Ui.Element UiId -> Ui.RadioOption UiId
         tool id icon =
-            Ui.selectableButton
-                { id = UiId.AsciiCollab (AsciiCollab.Types.ToolButton id), pad = Ui.padXY 7 7 }
-                (model.tool == id)
-                icon
+            { id = UiId.AsciiCollab (AsciiCollab.Types.ToolButton id), isSelected = model.tool == id, label = icon }
 
         action : AsciiCollab.Types.UiId -> Bool -> Sprites.Name -> Ui.Element UiId
         action id isEnabled icon =
@@ -1747,17 +1756,17 @@ toolbarView maxWidth grid model =
     Ui.el
         { pad = Ui.padXY 6 6, style = panelStyle }
         (wrappedRow (maxWidth - 12)
-            [ Ui.row 2
+            [ Ui.radioRow (Ui.padXY 7 7)
                 (List.map
                     (\zoom ->
-                        Ui.selectableButton
-                            { id = UiId.AsciiCollab (AsciiCollab.Types.ZoomButton zoom), pad = Ui.padXY 7 7 }
-                            (model.zoom == zoom)
-                            (Ui.center { size = iconSize } (Ui.text (String.fromInt zoom ++ "x")))
+                        { id = UiId.AsciiCollab (AsciiCollab.Types.ZoomButton zoom)
+                        , isSelected = model.zoom == zoom
+                        , label = Ui.center { size = iconSize } (Ui.text (String.fromInt zoom ++ "x"))
+                        }
                     )
                     [ 1, 2, 3 ]
                 )
-            , Ui.row 2
+            , Ui.radioRow (Ui.padXY 7 7)
                 [ tool AsciiCollab.Types.DragTool (iconView (Sprite.wholeSprite Color.textColor Sprites.IconDrag Coord.origin))
                 , tool AsciiCollab.Types.SelectTool selectIcon
                 , tool AsciiCollab.Types.HighlightTool highlightIcon
@@ -1991,13 +2000,13 @@ notifyMeView canvas model =
                     , isValid = form.status /= EditingWithError || AsciiCollab.EmailAddress.fromString (String.trim form.email) /= Nothing
                     }
               , paragraph Color.textColor "How often do you want to be shown changes people have made?"
-              , Ui.column 4
+              , Ui.radioColumn (Ui.padXY 8 3)
                     (List.map
                         (\frequency ->
-                            Ui.selectableButton
-                                { id = UiId.AsciiCollab (AsciiCollab.Types.FrequencyButton frequency), pad = Ui.padXY 8 3 }
-                                (form.frequency == Just frequency)
-                                (Ui.text (frequencyToString frequency))
+                            { id = UiId.AsciiCollab (AsciiCollab.Types.FrequencyButton frequency)
+                            , isSelected = form.frequency == Just frequency
+                            , label = Ui.text (frequencyToString frequency)
+                            }
                         )
                         [ AsciiCollab.Types.Every3Hours
                         , AsciiCollab.Types.Every12Hours

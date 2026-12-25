@@ -2,6 +2,7 @@ module BlogsTest exposing (suite)
 
 import Blogs
 import Blogs.Address
+import Blogs.PostId
 import Blogs.Rss
 import Blogs.Search
 import Blogs.Substack
@@ -44,7 +45,7 @@ suite =
             (\() ->
                 Blogs.Rss.parse
                     """<rss><channel><title><![CDATA[Stories]]></title><item><title><![CDATA[One & two]]></title><link>https://medium.com/@a/one-1a2b3c4d5e6f?source=rss</link><guid isPermaLink="false">https://medium.com/p/1a2b3c4d5e6f</guid><dc:creator><![CDATA[A]]></dc:creator><pubDate>Thu, 17 Oct 2024 16:00:00 GMT</pubDate><content:encoded><![CDATA[<p>Hi</p>]]></content:encoded></item></channel></rss>"""
-                    |> Maybe.map (\parsed -> ( parsed.title, List.map (\post -> ( post.title, post.id, ( post.date, post.html ) )) parsed.posts ))
+                    |> Maybe.map (\parsed -> ( parsed.title, List.map (\post -> ( post.title, Blogs.PostId.toString post.id, ( post.date, post.html ) )) parsed.posts ))
                     |> Expect.equal (Just ( "Stories", [ ( "One & two", "1a2b3c4d5e6f", ( "17 Oct 2024", "<p>Hi</p>" ) ) ] ))
             )
         , Test.test "Substack's comments, with replies and a deleted one"

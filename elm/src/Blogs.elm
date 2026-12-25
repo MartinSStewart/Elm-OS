@@ -13,6 +13,7 @@ module Blogs exposing
     , RequestId(..)
     , SearchPart(..)
     , SearchState
+    , audio
     , gotHttpRequest
     , gotPicture
     , init
@@ -44,6 +45,7 @@ import Array exposing (Array)
 import Blogs.Address
 import Blogs.Comments
 import Blogs.Medium
+import Blogs.PostId
 import Blogs.Rss
 import Blogs.Search
 import Blogs.Substack
@@ -288,6 +290,13 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event Blogs.Types.UiId -> Blogs.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
@@ -413,6 +422,9 @@ onClick event uiId model =
             ( model, NoOutMsg )
 
         Blogs.Types.PostViewport _ ->
+            ( model, NoOutMsg )
+
+        Blogs.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -865,7 +877,7 @@ openListed source post model =
                     post.slug
 
                 Blogs.Types.Feed _ ->
-                    post.id
+                    Blogs.PostId.toString post.id
 
         postState : BodyState -> CommentsState -> PostState
         postState body comments =
@@ -908,7 +920,7 @@ openListed source post model =
                     ( content, pictures ) =
                         readPost number post
                 in
-                if String.isEmpty post.id then
+                if String.isEmpty (Blogs.PostId.toString post.id) then
                     ( opened
                         (postState (BodyLoaded content) (CommentsUnavailable "Comments aren't shown for this blog, only for Substack and Medium."))
                     , pictures
@@ -1144,7 +1156,7 @@ gotList result blog model =
             in
             case blog.wanted of
                 Just id ->
-                    case List.filter (\post -> post.id == id) list.posts of
+                    case List.filter (\post -> Blogs.PostId.toString post.id == id) list.posts of
                         post :: _ ->
                             openListed blog.source post { model2 | post = Nothing }
 
@@ -1376,7 +1388,8 @@ textInputStyle windowSize =
 
 view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view lazyCache savedPictures windowSize model =
-    Ui.el2
+    Ui.elWithId2
+        (UiId.Blogs Blogs.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.page of
             BlogsPage ->

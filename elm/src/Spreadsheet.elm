@@ -1,6 +1,7 @@
 module Spreadsheet exposing
     ( Model
     , OutMsg(..)
+    , audio
     , init
     , onAppClose
     , onAppOpen
@@ -216,6 +217,13 @@ onAppClose _ model =
     ( { model | editing = Nothing }, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 {-| One of the app's elements was clicked.
 -}
 onClick : App.Event Spreadsheet.Types.UiId -> Spreadsheet.Types.UiId -> Model -> ( Model, OutMsg )
@@ -243,6 +251,9 @@ onClick _ id model =
                 select cell (finishTyping model)
 
         Spreadsheet.Types.Rows ->
+            ( model, NoOutMsg )
+
+        Spreadsheet.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -465,6 +476,9 @@ onTextInput _ id text model =
         Spreadsheet.Types.Rows ->
             ( model, NoOutMsg )
 
+        Spreadsheet.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 
 -- VIEW
@@ -538,7 +552,7 @@ view windowSize model =
             Spreadsheet.Formula.evaluate model.cells
     in
     App.smallWindow
-        { title = "Spreadsheet", size = windowSize }
+        { id = UiId.Spreadsheet Spreadsheet.Types.AppFrame, title = "Spreadsheet", size = windowSize }
         (\_ ->
             Ui.column
                 4

@@ -1,4 +1,4 @@
-module Editor exposing (OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, style, view, windowSizes)
+module Editor exposing (OutMsg(..), audio, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, style, view, windowSizes)
 
 {-| The text editor: a title, the text, and where the cursor is. The
 text stays when the window closes and when Elm OS restarts.
@@ -89,7 +89,7 @@ view windowSize textInput =
                    )
     in
     Ui.elWithId
-        (UiId.Editor Editor.Types.Window)
+        (UiId.Editor Editor.Types.AppFrame)
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             6
@@ -153,13 +153,20 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio ()
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event Editor.Types.UiId -> Editor.Types.UiId -> () -> ( (), OutMsg )
 onClick _ id model =
     case id of
         Editor.Types.Input ->
             ( model, NoOutMsg )
 
-        Editor.Types.Window ->
+        Editor.Types.AppFrame ->
             -- A click on the window around the text still types into it.
             ( model, FocusText )
 

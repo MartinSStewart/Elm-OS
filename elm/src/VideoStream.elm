@@ -2,7 +2,7 @@ module VideoStream exposing (VideoStreams, noStreams, place)
 
 {-| The videos on the screen (`Sprite.video`). Each frame, `place` works out which ones it shows and
 where each is, and sends the host the compressed pictures that are needed next, about a second ahead, so that they are
-decoded in time (host/init/src/video.rs).
+decoded in time (host/init/src/video.rs). Those of a live video are sent as they come.
 
 Like ImageCache, it is never saved (tools/wire saves it as `noStreams`): the host forgets a program's videos when it
 ends, and starting afresh sends each from where it is.
@@ -13,6 +13,7 @@ import Duration exposing (Duration)
 import Effect exposing (Effect)
 import Sprite
 import VideoFile exposing (VideoFile)
+import VideoFile.FileId
 
 
 type VideoStreams
@@ -26,7 +27,7 @@ type VideoStreams
 type alias Stream =
     { -- The host's number for it
       number : Int
-    , file : Int
+    , file : VideoFile.FileId.FileId
     , -- What the last frame showed
       time : Duration
     , -- The number of the picture to send next
@@ -62,7 +63,7 @@ hiccup =
 
 
 type alias Shown =
-    { video : Int, time : Duration }
+    { video : VideoFile.FileId.FileId, time : Duration }
 
 
 {-| The frame's triangles (a list for each display), with those that show a video saying which of the frame's
@@ -228,7 +229,11 @@ stream { file, shown } state =
     in
     case same of
         old :: rest ->
-            if not (isAt old) then
+            if VideoFile.isLive file then
+                -- Its pictures go as they come. Any that are gone by now were before one that decoding can start at.
+                go (rest ++ others) (send old.number False old.next)
+
+            else if not (isAt old) then
                 go (rest ++ others) (send old.number True (VideoFile.startingAt time file))
 
             else if Duration.inMilliseconds old.sent - Duration.inMilliseconds time < Duration.inMilliseconds enough then

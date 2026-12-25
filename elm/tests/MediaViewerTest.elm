@@ -68,7 +68,7 @@ suite =
                     ]
                     [ delete 0, delete 2 ]
             )
-        , Test.test "opens on the newest, and the arrow keys go through the list and the 2 textures after it, no further than its ends"
+        , Test.test "opens on the newest, and the arrow keys go through the list and the texture atlas after it, no further than its ends"
             (\_ ->
                 let
                     press key ( model, _ ) =
@@ -84,7 +84,7 @@ suite =
                 , opened |> press Keyboard.End |> press Keyboard.ArrowDown
                 ]
                     |> List.map (\( model, _ ) -> model.selected)
-                    |> Expect.equal [ Just 0, Just 0, Just 1, Just 4, Just 4 ]
+                    |> Expect.equal [ Just 0, Just 0, Just 1, Just 3, Just 3 ]
             )
         , Test.test "two fingers move the picture both ways, and some of it stays in sight"
             (\_ ->
@@ -102,7 +102,7 @@ suite =
                 ( move ( 5, 7 ), Tuple.mapBoth (\x -> x > -1.0e5) (\y -> y > -1.0e5) kept.offset )
                     |> Expect.equal ( Tuple.mapBoth (\x -> x - 5) (\y -> y - 7) opened.offset, ( True, True ) )
             )
-        , Test.test "with no screenshots it opens on a texture, which Delete leaves alone"
+        , Test.test "with no screenshots it opens on the texture atlas, which Delete leaves alone"
             (\_ ->
                 let
                     opened =

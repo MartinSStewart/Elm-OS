@@ -7,6 +7,8 @@ module VectorEditor exposing
     , NodeId
     , OutMsg(..)
     , Pictures
+    , Screen
+    , audio
     , endPan
     , init
     , mouseDown
@@ -15,6 +17,7 @@ module VectorEditor exposing
     , nameStyle
     , onAppClose
     , onAppOpen
+    , onCanvas
     , onClick
     , onKey
     , onSlide
@@ -46,14 +49,13 @@ drawing are in its own units, "world" coordinates, with y down like the screen.
 -}
 
 import App
-import Bytes
-import Bytes.Decode
+import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Drawing
 import Keyboard
-import LargeData
+import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
 import OneOrGreater
@@ -96,7 +98,16 @@ type alias Model =
     , saved : List Drawing.Saved
     , -- The drawing whose delete button was pressed once: pressing it again deletes it.
       deleting : Maybe String
+
+    -- Load is on: the saved drawings are shown in the canvas' place.
+    , picking : Bool
     }
+
+
+{-| What drawing small pictures takes: last frame's `Ui.lazy` elements, and the display's scale.
+-}
+type alias Screen =
+    { lazyCache : Ui.LazyCache UiId, uiScale : Units.UiScale }
 
 
 type alias EditorState =
@@ -202,6 +213,7 @@ init =
     , iconSize = 32
     , saved = []
     , deleting = Nothing
+    , picking = False
     }
 
 
@@ -371,28 +383,14 @@ nextName n saved =
 -}
 openSaved : String -> Model -> Model
 openSaved name model =
-    let
-        layers : Maybe (List Layer)
-        layers =
-            Drawing.fileNamed Drawing.Vector name model.saved
-                |> Maybe.andThen
-                    (\file ->
-                        let
-                            bytes =
-                                LargeData.get file
-                        in
-                        Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes
-                    )
-                |> Maybe.andThen VectorEditor.Shape.decode
-    in
-    case layers of
+    case Drawing.fileNamed Drawing.Vector name model.saved |> Maybe.andThen Drawing.vectorLayers of
         Just (first :: rest) ->
             addState
                 { layers = List.indexedMap Tuple.pair (first :: rest)
                 , currentLayer = 0
                 , selectedNodes = []
                 }
-                model
+                { model | picking = False }
 
         _ ->
             model
@@ -1143,6 +1141,13 @@ onAppClose _ model =
     ( { model | mouseDownAt = Nothing, placing = Nothing, panning = False }, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 {-| A click on one of the app's elements. Save saves the picture with the name typed in
 the name box, which Ui keeps.
 -}
@@ -1184,7 +1189,8 @@ onClick event id modelBefore =
 
 
 {-| A key: in the name box, Enter saves, and the rest type in it; otherwise Ctrl+Z undoes
-and Ctrl+Y (or Ctrl+Shift+Z) redoes, and Delete deletes what is selected.
+and Ctrl+Y (or Ctrl+Shift+Z) redoes, Delete deletes what is selected, L is Load, and Escape
+goes back to the canvas from the saved drawings.
 -}
 onKey : App.Event VectorEditor.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
@@ -1201,8 +1207,15 @@ onKey event press model =
     else if event.ctrl && (press.key == Keyboard.Character "y" || press.key == Keyboard.Character "Y") then
         ( redo model, NoOutMsg )
 
-    else if press.key == Keyboard.Delete then
+    else if event.ctrl || event.alt then
+        ( model, NoOutMsg )
+
+    else if press.key == Keyboard.Delete && not model.picking then
         ( deleteSelected model, NoOutMsg )
+
+    else if (press.key == Keyboard.Character "l" && not press.repeat) || (press.key == Keyboard.Escape && model.picking) then
+        -- (Held down, L would switch back and forth.)
+        onClick event VectorEditor.Types.LoadButton model
 
     else
         ( model, NoOutMsg )
@@ -1258,6 +1271,9 @@ click id model =
         VectorEditor.Types.SaveButton ->
             -- Main saves, with the name typed in NameInput.
             model
+
+        VectorEditor.Types.LoadButton ->
+            { model | picking = not model.picking, mouseDownAt = Nothing, placing = Nothing, panning = False }
 
         VectorEditor.Types.SavedViewport ->
             model
@@ -1324,6 +1340,9 @@ click id model =
                 Nothing ->
                     model
 
+        VectorEditor.Types.AppFrame ->
+            model
+
 
 
 -- VIEW
@@ -1336,13 +1355,15 @@ nameStyle =
     { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 160, masked = False }
 
 
-title : Int -> Ui.Element UiId
-title width =
+title : Model -> Int -> Ui.Element UiId
+title model width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Vector editor")
         (Ui.row 4
             [ Ui.textInput { id = UiId.VectorEditor VectorEditor.Types.NameInput, style = nameStyle, isValid = True }
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
+            , Ui.checkbox { id = UiId.VectorEditor VectorEditor.Types.LoadButton, pad = Ui.padXY 8 0, isChecked = model.picking }
+                (App.hotkeyLabel "" "L" "oad")
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
             ]
@@ -1356,18 +1377,50 @@ boxSize : Coord Units.UiPixels -> Coord Units.UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
-        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title 1000)) - gap))
+        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title init 1000)) - gap))
 
 
-view : Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Pictures -> Model -> Ui.Element UiId
-view windowSize usages pictures model =
-    Ui.el
+{-| Where the canvas is in the window.
+-}
+canvasTopLeft : Coord Units.UiPixels
+canvasTopLeft =
+    Coord.xy (8 + sidebarWidth + gap) (8 + Coord.yRaw (Ui.size (title init 1000)) + gap)
+
+
+{-| Where on the canvas a place in the window (from its top left corner) is, if it is over it.
+Main could find it as it finds other elements, but that takes building every window's view, and
+it is needed each time the mouse moves.
+-}
+onCanvas : Coord Units.UiPixels -> Model -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels)
+onCanvas windowSize model inWindow =
+    let
+        ( x, y ) =
+            Coord.toTuple (Coord.minus canvasTopLeft inWindow)
+
+        ( width, height ) =
+            Coord.toTuple (boxSize windowSize)
+    in
+    if not model.picking && x >= 0 && y >= 0 && x < width && y < height then
+        Just (Coord.xy x y)
+
+    else
+        Nothing
+
+
+view : Screen -> Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Pictures -> Model -> Ui.Element UiId
+view screen windowSize usages pictures model =
+    Ui.elWithId
+        (UiId.VectorEditor VectorEditor.Types.AppFrame)
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
-            [ title (Coord.xRaw windowSize - 16)
+            [ title model (Coord.xRaw windowSize - 16)
             , Ui.row gap
-                [ sidebar windowSize usages pictures model
-                , canvasView windowSize model
+                [ sidebar screen windowSize usages model
+                , if model.picking then
+                    picker screen (boxSize windowSize) pictures model
+
+                  else
+                    canvasView windowSize model
                 ]
             ]
         )
@@ -1378,8 +1431,8 @@ layersHeight =
     120
 
 
-sidebar : Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Pictures -> Model -> Ui.Element UiId
-sidebar windowSize usages pictures model =
+sidebar : Screen -> Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
+sidebar screen windowSize usages model =
     let
         ( currentId, _ ) =
             getLayer model.state
@@ -1429,16 +1482,10 @@ sidebar windowSize usages pictures model =
              , Ui.text "Colour of the layer"
              ]
                 ++ colorRows
-                ++ [ Ui.text "Preview"
-                   , besideText windowSize model Sprite.Small (Ui.text "Small text")
-                   , besideText windowSize model Sprite.Big (Ui.bigText "Big text")
-                   , Ui.row 4 (Ui.text "Tiled" :: List.map (iconSizeButton model) iconSizes)
-                   , tiled windowSize model
+                ++ [ Ui.lazy3 screen.lazyCache previews screen.uiScale model.iconSize (shownLayers windowSize model)
                    , Ui.button
                         { id = UiId.VectorEditor VectorEditor.Types.MirrorButton, pad = Ui.padXY 8 3 }
                         (Ui.text "Mirror selected points")
-                   , Ui.text "Saved drawings"
-                   , savedList pictures model
                    ]
                 ++ (case usages of
                         Just box ->
@@ -1451,68 +1498,90 @@ sidebar windowSize usages pictures model =
         )
 
 
-savedHeight : Int
-savedHeight =
-    160
-
-
-{-| The pictures to list (Drawing.listed), and whether code uses the one whose delete button
+{-| The pictures to list (Drawing.listed), and whether code uses the one whose Delete button
 was pressed once.
 -}
 type alias Pictures =
     { listed : List Drawing.Listed, deletingUsed : Bool }
 
 
-{-| The saved drawings and those of elm/assets: a click opens one.
+{-| What Load shows in the canvas' place, as big: the saved drawings and those of elm/assets.
+A click opens one.
 -}
-savedList : Pictures -> Model -> Ui.Element UiId
-savedList pictures model =
+picker : Screen -> Coord Units.UiPixels -> Pictures -> Model -> Ui.Element UiId
+picker screen box pictures model =
     let
         row : Drawing.Listed -> Ui.Element UiId
         row picture =
-            Ui.column 2
-                [ Ui.row 4
-                    [ Ui.button { id = UiId.VectorEditor (VectorEditor.Types.SavedButton picture.name), pad = Ui.padXY 8 3 } (Ui.text (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui (sidebarWidth - 60)) picture.name))
-                    , Ui.button { id = UiId.VectorEditor (VectorEditor.Types.DeleteSavedButton picture.name), pad = Ui.padXY 6 3 } (Ui.text "×")
-                    ]
-                , if model.deleting == Just picture.name then
-                    Ui.colorText Color.errorColor
-                        (if pictures.deletingUsed then
-                            "Used in code: × again to delete"
+            Ui.leftAndRight (Units.ui (Coord.xRaw box))
+                (Ui.button
+                    { id = UiId.VectorEditor (VectorEditor.Types.SavedButton picture.name), pad = Ui.padXY 8 3 }
+                    (Ui.row 8
+                        [ Ui.lazy2 screen.lazyCache thumbnail thumbnailSize picture.file
+                        , Ui.column 0
+                            [ Ui.text picture.name
+                            , Ui.colorText Color.dimTextColor (Drawing.statusText picture.status)
+                            ]
+                        ]
+                    )
+                )
+                (Ui.row 8
+                    [ case picture.status of
+                        Drawing.Changed { canRevert } ->
+                            if canRevert then
+                                Ui.button
+                                    { id = UiId.VectorEditor (VectorEditor.Types.RevertButton picture.name), pad = Ui.padXY 8 3 }
+                                    (Ui.text "Revert")
 
-                         else
-                            "× again to delete"
-                        )
+                            else
+                                Ui.empty
 
-                  else
-                    case picture.status of
                         Drawing.Unchanged ->
                             Ui.empty
 
                         Drawing.New ->
-                            Ui.colorText Color.dimTextColor (Drawing.statusText picture.status)
+                            Ui.empty
+                    , Ui.button
+                        { id = UiId.VectorEditor (VectorEditor.Types.DeleteSavedButton picture.name), pad = Ui.padXY 8 3 }
+                        (if model.deleting == Just picture.name then
+                            Ui.colorText Color.errorColor
+                                (if pictures.deletingUsed then
+                                    "Used in code: click again to delete"
 
-                        Drawing.Changed { canRevert } ->
-                            Ui.row 4
-                                [ Ui.colorText Color.dimTextColor (Drawing.statusText picture.status)
-                                , if canRevert then
-                                    Ui.button { id = UiId.VectorEditor (VectorEditor.Types.RevertButton picture.name), pad = Ui.padXY 6 1 } (Ui.text "Revert")
+                                 else
+                                    "Click again to delete"
+                                )
 
-                                  else
-                                    Ui.empty
-                                ]
-                ]
+                         else
+                            Ui.text "Delete"
+                        )
+                    ]
+                )
     in
     Ui.viewport
-        { id = UiId.VectorEditor VectorEditor.Types.SavedViewport, viewportHeight = Units.ui savedHeight }
+        { id = UiId.VectorEditor VectorEditor.Types.SavedViewport, viewportHeight = Units.ui (Coord.yRaw box) }
         (Ui.column 4
-            (if List.isEmpty pictures.listed then
-                [ Ui.colorText Color.dimTextColor "None saved yet" ]
+            (Ui.text "Saved drawings"
+                :: (if List.isEmpty pictures.listed then
+                        [ Ui.colorText Color.dimTextColor "None yet: Save keeps the drawing here, and code can draw it (Assets.Drawings)" ]
 
-             else
-                List.map row pictures.listed
+                    else
+                        List.map row pictures.listed
+                   )
             )
         )
+
+
+{-| How big a small picture is, in UI pixels.
+-}
+thumbnailSize : Coord Units.UiPixels
+thumbnailSize =
+    Coord.xy 60 60
+
+
+thumbnail : Coord Units.UiPixels -> LargeData Bytes -> Ui.Element UiId
+thumbnail box file =
+    Drawing.vectorThumbnail box file
 
 
 iconSizes : List Int
@@ -1520,12 +1589,12 @@ iconSizes =
     [ 16, 32, 64 ]
 
 
-iconSizeButton : Model -> Int -> Ui.Element UiId
-iconSizeButton model size =
-    Ui.selectableButton
-        { id = UiId.VectorEditor (VectorEditor.Types.IconSizeButton size), pad = Ui.padXY 8 3 }
-        (size == model.iconSize)
-        (Ui.text (String.fromInt size))
+iconSizeOption : Int -> Int -> Ui.RadioOption UiId
+iconSizeOption picked size =
+    { id = UiId.VectorEditor (VectorEditor.Types.IconSizeButton size)
+    , isSelected = size == picked
+    , label = Ui.text (String.fromInt size)
+    }
 
 
 {-| The part of the drawing that is the picture, in world coordinates.
@@ -1535,38 +1604,46 @@ iconFrame =
     VectorEditor.Shape.frame
 
 
-{-| The picture as code draws it (Drawing.vector), `size` UI pixels across, with the layers
-as they are now.
+{-| The layers as they are now, with what is being dragged or placed.
 -}
-pictureTriangles : Coord Units.UiPixels -> Model -> Int -> List (Sprite.Triangle Units.UiPixels)
-pictureTriangles windowSize model size =
+shownLayers : Coord Units.UiPixels -> Model -> List Layer
+shownLayers windowSize model =
     let
         ( currentId, _ ) =
             getLayer model.state
-
-        shown ( id, layer ) =
+    in
+    List.map
+        (\( id, layer ) ->
             if id == currentId then
                 { layer | paths = shownPaths windowSize model layer }
 
             else
                 layer
-    in
-    VectorEditor.Shape.triangles (toFloat size / iconFrame.size) (List.map shown model.state.layers)
-        |> List.map (\( color, ( a, b, c ) ) -> Sprite.triangle color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
-        |> Sprite.clipTo { left = 0, top = 0, right = toFloat size, bottom = toFloat size }
+        )
+        model.state.layers
 
 
-{-| The picture as tall as a line of text, in front of some.
+{-| The picture as code draws it (Drawing.smooth): beside text, and repeated in tiles of the
+size picked. Slow to make, so it goes through Ui.lazy3.
 -}
-besideText : Coord Units.UiPixels -> Model -> Sprite.FontSize -> Ui.Element UiId -> Ui.Element UiId
-besideText windowSize model fontSize text =
+previews : Units.UiScale -> Int -> List VectorEditor.Shape.Layer -> Ui.Element UiId
+previews uiScale iconSize layers =
     let
-        size =
-            Quantity.unwrap (Sprite.lineHeight fontSize)
+        picture : Int -> Ui.Element UiId
+        picture width =
+            Drawing.smoothLayers { width = width, tint = Color.white, uiScale = uiScale } layers
+
+        -- As tall as a line of the text.
+        beside : Sprite.FontSize -> Ui.Element UiId -> Ui.Element UiId
+        beside fontSize text =
+            Ui.row 4 [ picture (Quantity.unwrap (Sprite.lineHeight fontSize)), text ]
     in
-    Ui.row 4
-        [ Ui.triangles { size = Coord.xy size size, triangles = pictureTriangles windowSize model size }
-        , text
+    Ui.column gap
+        [ Ui.text "Preview"
+        , beside Sprite.Small (Ui.text "Small text")
+        , beside Sprite.Big (Ui.bigText "Big text")
+        , Ui.row 4 [ Ui.text "Tiled", Ui.radioRow (Ui.padXY 8 3) (List.map (iconSizeOption iconSize) iconSizes) ]
+        , tiled iconSize (picture iconSize)
         ]
 
 
@@ -1575,35 +1652,27 @@ tiledHeight =
     128
 
 
-{-| The picture repeated edge to edge.
+{-| A picture this many UI pixels across, repeated edge to edge.
 -}
-tiled : Coord Units.UiPixels -> Model -> Ui.Element UiId
-tiled windowSize model =
+tiled : Int -> Ui.Element UiId -> Ui.Element UiId
+tiled size picture =
     let
-        size =
-            model.iconSize
-
         columns =
             sidebarWidth // size
 
         rows =
             tiledHeight // size
 
-        tile =
-            pictureTriangles windowSize model size
+        background =
+            Ui.triangles
+                { size = Coord.xy (columns * size) (rows * size)
+                , triangles = rectangle Color.fillColor3 (toFloat (columns * size)) (toFloat (rows * size))
+                }
     in
-    Ui.triangles
-        { size = Coord.xy (columns * size) (rows * size)
-        , triangles =
-            rectangle Color.fillColor3 (toFloat (columns * size)) (toFloat (rows * size))
-                ++ List.concatMap
-                    (\row ->
-                        List.concatMap
-                            (\column -> Sprite.move (Coord.xy (column * size) (row * size)) tile)
-                            (List.range 0 (columns - 1))
-                    )
-                    (List.range 0 (rows - 1))
-        }
+    Ui.inFront
+        [ ( Coord.origin, background )
+        , ( Coord.origin, Ui.column 0 (List.repeat rows (Ui.row 0 (List.repeat columns picture))) )
+        ]
 
 
 canvasView : Coord Units.UiPixels -> Model -> Ui.Element UiId

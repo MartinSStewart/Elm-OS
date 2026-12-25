@@ -6,6 +6,7 @@ module Wikipedia exposing
     , Page
     , PageState(..)
     , RequestId(..)
+    , audio
     , gotHttpRequest
     , gotPicture
     , init
@@ -177,6 +178,13 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event Wikipedia.Types.UiId -> Wikipedia.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
@@ -222,6 +230,9 @@ onClick event uiId model =
             ( model, NoOutMsg )
 
         Wikipedia.Types.PageViewport _ ->
+            ( model, NoOutMsg )
+
+        Wikipedia.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -625,7 +636,8 @@ textInputStyle windowSize =
 
 view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view lazyCache savedPictures windowSize model =
-    Ui.el2
+    Ui.elWithId2
+        (UiId.Wikipedia Wikipedia.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap

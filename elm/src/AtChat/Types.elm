@@ -6,7 +6,8 @@ open (a channel, a DM or a thread).
 
 
 type UiId
-    = EmailInput
+    = AppFrame
+    | EmailInput
     | CodeInput
     | NameInput
     | SubmitButton
@@ -20,14 +21,15 @@ type UiId
     | CancelButton
     | SidebarViewport
     | MessagesViewport
-    | MessageLink
-      -- A message's name and time: shows its buttons.
-    | MessageButton Int
-    | ReplyButton
+      -- A link in the text of the message with this number.
+    | MessageLink Int
+      -- A message: its buttons show while the mouse is over it.
+    | MessageHover Int
+    | ReplyButton Int
     | ThreadButton Int
-    | EditButton
-    | DeleteButton
-    | QuickReaction Int
+    | EditButton Int
+    | DeleteButton Int
+    | QuickReaction Int Int
       -- A message's reaction, by its place in the message's list of them.
     | ReactionButton Int Int
       -- An attached picture, by its message and file number.
@@ -50,3 +52,7 @@ type UiId
     | RemoveAttachmentButton Int
       -- Joins the open conversation's call, or leaves it.
     | CallButton
+      -- Lets the others in the call hear the microphone, or stops that.
+    | MicrophoneButton
+      -- Someone's camera or screen in the call, by its LiveVideo.number: makes it bigger, or small again.
+    | CallVideoButton Int

@@ -26,7 +26,7 @@
 #                   STICK=0 boots without the stick, from that disk. Delete both to start afresh.
 #   make test-install  install Elm OS from the USB image onto a disk with Linux Mint on it, in
 #                   QEMU, and boot that disk without the stick (scripts/test-install.py)
-#   make atlas      build/atlas.png, the texture atlas Elm makes (Noto Sans, pixel font, sprites) to look at
+#   make atlas      build/atlas.png, the texture atlas as Elm makes it at the start (pixel font, sprites) to look at
 #   make format     format every Elm source (tools/format); make format-check fails if one isn't formatted
 #   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx)
 #   make review-tests  run the tests of the custom review rules
@@ -646,7 +646,7 @@ release: check-migration
 # assembly, which cargo compiles with musl-gcc.
 CARGO       ?= cargo
 RUST_TARGET := x86_64-unknown-linux-musl
-HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu host/video -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
+HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu host/video host/rusty_h264-decoder -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
 # Paths to this checkout and to cargo's crate sources end up in panic messages and in
 # ring's C code; map them to fixed names so the output doesn't depend on where they are.
 CARGO_HOME_DIR := $(or $(CARGO_HOME),$(HOME)/.cargo)

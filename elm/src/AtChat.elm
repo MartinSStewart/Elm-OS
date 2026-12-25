@@ -2,11 +2,14 @@ module AtChat exposing
     ( Actions
     , Attachment
     , CallPeers
+    , CallVideoId
+    , CallVideoSource
     , Composing(..)
     , Connection
     , Content
     , LoggedInData
     , LoginStep
+    , MicrophoneState
     , Model
     , OutMsg(..)
     , PictureState(..)
@@ -26,6 +29,8 @@ module AtChat exposing
     , gotShieldedFile
     , gotUploadResponse
     , init
+    , microphoneFailed
+    , microphoneSound
     , onAppClose
     , onAppOpen
     , onClick
@@ -39,6 +44,7 @@ module AtChat exposing
     , socketId
     , textInputStyle
     , tick
+    , videoFiles
     , view
     , webSocketClosed
     , webSocketMessage
@@ -104,11 +110,14 @@ import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
 import Layout
+import LiveVideo exposing (LiveVideo)
+import Microphone exposing (Microphone)
 import Nonempty exposing (Nonempty(..))
 import NonemptyDict
 import NonemptySet exposing (NonemptySet)
 import NonemptyString exposing (NonemptyString)
 import Opus
+import Opus.Encoder
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Sprite
@@ -117,6 +126,7 @@ import Time
 import Ui
 import UiId exposing (UiId)
 import Units
+import VideoFile exposing (VideoFile)
 import WebViewer.Picture
 import WireCodecs
 
@@ -175,7 +185,32 @@ type alias Model =
       callVoices : SeqDict String { decoder : Opus.Decoder, playsUntil : Int }
     , -- What was heard lately, 20 ms a piece, each from when it plays.
       callSound : List { startAt : Int, source : Audio.Source }
+    , -- The cameras and screens the others in the call send.
+      callVideos : SeqDict CallVideoId LiveVideo
+    , -- Counts them: each gets a LiveVideo.number of its own.
+      callVideoCounter : Int
+    , -- The one shown big, by that number.
+      bigCallVideo : Maybe Int
+    , microphone : MicrophoneState
     }
+
+
+{-| What a video in the call shows, and whose it is ("<userId> <clientId>").
+-}
+type alias CallVideoId =
+    { sender : String, source : CallVideoSource }
+
+
+type CallVideoSource
+    = Camera
+    | Screen
+
+
+type MicrophoneState
+    = -- Or why it can't be on.
+      MicrophoneOff (Maybe String)
+      -- How many packets were sent since.
+    | MicrophoneOn { input : Microphone, encoder : Opus.Encoder.Encoder, sent : Int }
 
 
 type PictureState
@@ -215,7 +250,6 @@ type alias LoggedInData =
 
     -- The message whose buttons (reply, react, edit...) show, by its number in the
     -- conversation that is open.
-    , selectedMessage : Maybe Int
     , composing : Composing
     , -- The files that go with the next message (a new one or a reply), by their number in
       -- it: the message's text has [!1] where the first one is.
@@ -272,6 +306,8 @@ type alias Actions =
     , scroll : Scroll
     , -- Puts this in the message box, and focuses it.
       setDraft : Maybe String
+    , -- Empties this box of the login form, and focuses it: a step's box starts empty.
+      emptyInput : Maybe AtChat.Types.UiId
     , openLink : Maybe String
     }
 
@@ -332,6 +368,10 @@ init =
     , lamderaId = Nothing
     , callVoices = SeqDict.empty
     , callSound = []
+    , callVideos = SeqDict.empty
+    , callVideoCounter = 0
+    , bigCallVideo = Nothing
+    , microphone = MicrophoneOff Nothing
     }
 
 
@@ -343,9 +383,9 @@ appVersion =
     428
 
 
-socketId : String
+socketId : Effect.SocketId
 socketId =
-    "at-chat"
+    Effect.SocketId "at-chat"
 
 
 serverUrl : String
@@ -426,36 +466,35 @@ retryDelay =
 {-| After a restart: the sockets still open. A program before this one may have had the
 connection, and the host kept it; otherwise it is gone.
 -}
-webSocketsOpen : List String -> Model -> ( Model, List Effect )
+webSocketsOpen : List Effect.SocketId -> Model -> ( Model, List Effect )
 webSocketsOpen ids modelBefore =
     let
-        model : Model
-        model =
+        ( model, effects ) =
             if List.member callSocketId ids then
-                modelBefore
+                ( modelBefore, [] )
 
             else
                 callClosed modelBefore
     in
     if List.member socketId ids then
-        ( model, [] )
+        ( model, effects )
 
     else
         case model.connection of
             Outdated _ ->
-                ( model, [] )
+                ( model, effects )
 
             Disconnected _ ->
-                ( model, [] )
+                ( model, effects )
 
             WaitingForId ->
-                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
+                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, effects )
 
             Connecting ->
-                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
+                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, effects )
 
             Connected ->
-                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
+                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, effects )
 
 
 webSocketOpened : List ( String, String ) -> Model -> ( Model, OutMsg )
@@ -530,7 +569,8 @@ webSocketClosed reason model =
             ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
 
         Connected ->
-            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+            -- To the server, whoever isn't connected has left the call too.
+            endCall { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }
 
 
 {-| The session cookie in a `set-cookie` header, as `name=value`.
@@ -695,7 +735,14 @@ host effects =
 
 noActions : Actions
 noActions =
-    { effects = [], requests = [], scroll = NoScroll, setDraft = Nothing, openLink = Nothing }
+    { effects = [], requests = [], scroll = NoScroll, setDraft = Nothing, emptyInput = Nothing, openLink = Nothing }
+
+
+{-| `host`, and this box of the login form is emptied and focused.
+-}
+emptyInput : AtChat.Types.UiId -> List Effect -> OutMsg
+emptyInput id effects =
+    Do { noActions | effects = effects, emptyInput = Just id }
 
 
 {-| `host`, and the conversation moves as `scroll` says.
@@ -718,7 +765,8 @@ webSocketMessage data model =
                         ( model, host [ Effect.Log "at-chat: couldn't read a message from the server" ] )
 
             else
-                ( { model | connection = Outdated version }, host [ Effect.WebSocketClose socketId ] )
+                endCall { model | connection = Outdated version }
+                    |> Tuple.mapSecond (\effects -> host (Effect.WebSocketClose socketId :: effects))
 
         Just (Ack seq) ->
             ( { model | unacked = List.filter (\sent -> sent.seq > seq) model.unacked }, NoOutMsg )
@@ -745,7 +793,6 @@ loggedIn loginData selected model =
                         { local = AtChat.Local.init local
                         , selected = Nothing
                         , thread = Nothing
-                        , selectedMessage = Nothing
                         , composing = NewMessage
                         , attachments = SeqDict.empty
                         , calls = SeqDict.map (\_ peers -> NonemptyDict.toSeqDict peers) loginData.voiceChatPeers
@@ -781,10 +828,10 @@ updateFromBackend toFrontend model =
                     ( { model | state = mapLoginError "That code isn't right." model.state }, NoOutMsg )
 
                 AtChat.Protocol.NeedsTwoFactorToken ->
-                    ( { model | state = LoginForm (EnterTwoFactorCode Nothing), code = "" }, NoOutMsg )
+                    ( { model | state = LoginForm (EnterTwoFactorCode Nothing), code = "" }, emptyInput AtChat.Types.CodeInput [] )
 
                 AtChat.Protocol.NeedsAccountSetup ->
-                    ( { model | state = LoginForm (EnterName Nothing) }, NoOutMsg )
+                    ( { model | state = LoginForm (EnterName Nothing), name = "" }, emptyInput AtChat.Types.NameInput [] )
 
                 AtChat.Protocol.RecoveryPasswordInvalid ->
                     ( { model | state = mapLoginError "That password isn't right." model.state }, NoOutMsg )
@@ -799,7 +846,7 @@ updateFromBackend toFrontend model =
             ( { model | state = LoginForm (EnterEmail (Just "at-chat isn't taking new accounts right now.")) }, NoOutMsg )
 
         AtChat.Protocol.LoggedOutSession ->
-            ( { model | state = LoginForm (EnterEmail Nothing) }, NoOutMsg )
+            endCall { model | state = LoginForm (EnterEmail Nothing) } |> Tuple.mapSecond host
 
         AtChat.Protocol.LocalChangeResponse changeId localChange ->
             case model.state of
@@ -841,6 +888,7 @@ updateFromBackend toFrontend model =
                                     | local = AtChat.Local.updateFromBackend AtChat.FrontendExtra.changeUpdate Nothing localMsg data.local
                                     , calls = callsAfter localMsg data.calls
                                 }
+                        , callVideos = callVideosAfter localMsg model.callVideos
                       }
                     , hostAndScroll (FollowNewMessages model) []
                     )
@@ -965,6 +1013,7 @@ combine first second =
                         _ ->
                             b.scroll
                 , setDraft = Maybe.withDefault a.setDraft (Maybe.map Just b.setDraft)
+                , emptyInput = Maybe.withDefault a.emptyInput (Maybe.map Just b.emptyInput)
                 , openLink = Maybe.withDefault a.openLink (Maybe.map Just b.openLink)
                 }
 
@@ -1014,9 +1063,9 @@ changeLocally time change data model =
 
 {-| The socket of the call joined. Joining a call is opening it: the server then tells everyone.
 -}
-callSocketId : String
+callSocketId : Effect.SocketId
 callSocketId =
-    "at-chat-call"
+    Effect.SocketId "at-chat-call"
 
 
 {-| A conversation's call: a channel's, or a direct message's.
@@ -1101,21 +1150,67 @@ callsAfter localMsg calls =
             calls
 
 
-{-| Once in a call, everyone is told this app sends no sound or picture: it only listens.
+{-| The videos without those of someone who left the call or stopped sending them.
+-}
+callVideosAfter : AtChat.Protocol.LocalMsg -> SeqDict CallVideoId LiveVideo -> SeqDict CallVideoId LiveVideo
+callVideosAfter localMsg videos =
+    let
+        keep : AtChat.Call.ConnectionId -> AtChat.Call.RemoteCallData -> SeqDict CallVideoId LiveVideo
+        keep { otherClientId } callData =
+            SeqDict.filter
+                (\{ sender, source } _ -> sender /= senderLabel otherClientId || sendsVideo source callData)
+                videos
+    in
+    case localMsg of
+        AtChat.Protocol.ServerChange (AtChat.Protocol.Server_VoiceChatChange change) ->
+            case change of
+                AtChat.Call.Server_OtherJoined _ connection callData ->
+                    keep connection callData
+
+                AtChat.Call.Server_Left _ connection ->
+                    keep connection { audioInputEnabled = False, videoInputEnabled = False, screenShareEnabled = False }
+
+                AtChat.Call.Server_SetRemoteCallData connection callData ->
+                    keep connection callData
+
+                AtChat.Call.Server_YouJoined _ _ ->
+                    videos
+
+                AtChat.Call.Server_RecordingChanged _ _ ->
+                    videos
+
+        AtChat.Protocol.ServerChange _ ->
+            videos
+
+        AtChat.Protocol.LocalChange _ _ ->
+            videos
+
+
+sendsVideo : CallVideoSource -> AtChat.Call.RemoteCallData -> Bool
+sendsVideo source callData =
+    case source of
+        Camera ->
+            callData.videoInputEnabled
+
+        Screen ->
+            callData.screenShareEnabled
+
+
+{-| What each packet in a call says about who sent it.
+-}
+senderLabel : ( AtChat.Id.Id AtChat.Id.UserId, AtChat.Effect.Lamdera.ClientId ) -> String
+senderLabel ( userId, AtChat.Effect.Lamdera.ClientId clientId ) =
+    AtChat.Id.toString userId ++ " " ++ clientId
+
+
+{-| Once in a call, everyone is told what this app sends: no picture, and sound if the microphone is on.
 -}
 callJoined : AtChat.Protocol.LocalMsg -> Model -> ( Model, OutMsg )
 callJoined localMsg model =
     case model.state of
         LoggedIn data ->
             if isYouJoined localMsg then
-                changeLocally
-                    (Time.millisToPosix model.now)
-                    (AtChat.Protocol.Local_VoiceChatChange
-                        (AtChat.Call.Local_SetRemoteCallData { audioInputEnabled = False, videoInputEnabled = False, screenShareEnabled = False })
-                    )
-                    data
-                    model
-                    |> Tuple.mapSecond host
+                tellWhatIsSent data model |> Tuple.mapSecond host
 
             else
                 ( model, NoOutMsg )
@@ -1125,6 +1220,108 @@ callJoined localMsg model =
 
         LoginForm _ ->
             ( model, NoOutMsg )
+
+
+tellWhatIsSent : LoggedInData -> Model -> ( Model, List Effect )
+tellWhatIsSent data model =
+    changeLocally
+        (Time.millisToPosix model.now)
+        (AtChat.Protocol.Local_VoiceChatChange
+            (AtChat.Call.Local_SetRemoteCallData
+                { audioInputEnabled = microphoneIsOn model, videoInputEnabled = False, screenShareEnabled = False }
+            )
+        )
+        data
+        model
+
+
+microphoneIsOn : Model -> Bool
+microphoneIsOn model =
+    case model.microphone of
+        MicrophoneOn _ ->
+            True
+
+        MicrophoneOff _ ->
+            False
+
+
+{-| In a call, turns the microphone on or off, and tells the others.
+-}
+toggleMicrophone : Model -> ( Model, OutMsg )
+toggleMicrophone model =
+    if microphoneIsOn model then
+        changeMicrophone (MicrophoneOff Nothing) model
+
+    else
+        changeMicrophone (MicrophoneOn { input = Microphone.init, encoder = Opus.Encoder.init, sent = 0 }) model
+
+
+changeMicrophone : MicrophoneState -> Model -> ( Model, OutMsg )
+changeMicrophone microphone model =
+    case ( model.state, model.call ) of
+        ( LoggedIn data, Just _ ) ->
+            let
+                changed : Model
+                changed =
+                    { model | microphone = microphone }
+            in
+            tellWhatIsSent data changed
+                |> Tuple.mapSecond (\effects -> host (Effect.Microphone (microphoneIsOn changed) :: effects))
+
+        _ ->
+            ( model, NoOutMsg )
+
+
+{-| There is no microphone, or it was pulled out.
+-}
+microphoneFailed : String -> Model -> ( Model, OutMsg )
+microphoneFailed reason model =
+    changeMicrophone (MicrophoneOff (Just reason)) model
+
+
+{-| The next 20 ms from the microphone go to the others in the call, as a packet like those `callPacket` reads.
+-}
+microphoneSound : { sampleRate : Int, samples : Bytes } -> Model -> ( Model, List Effect )
+microphoneSound sound model =
+    case ( model.microphone, model.state, Maybe.map2 Tuple.pair model.call model.lamderaId ) of
+        ( MicrophoneOn { input, encoder, sent }, LoggedIn data, Just ( _, lamderaId ) ) ->
+            let
+                ( samples, newInput ) =
+                    Microphone.louder sound input
+
+                ( opus, newEncoder ) =
+                    Opus.Encoder.encode samples encoder
+
+                label : String
+                label =
+                    senderLabel ( (AtChat.Local.model data.local).localUser.session.userId, AtChat.Effect.Lamdera.ClientId lamderaId )
+            in
+            ( { model | microphone = MicrophoneOn { input = newInput, encoder = newEncoder, sent = sent + 1 } }
+            , [ Effect.WebSocketSend
+                    { id = callSocketId
+                    , data =
+                        Bytes.Encode.encode
+                            (Bytes.Encode.sequence
+                                [ Bytes.Encode.unsignedInt8 (Bytes.Encode.getStringWidth label)
+                                , Bytes.Encode.string label
+                                , -- Sound
+                                  Bytes.Encode.unsignedInt8 1
+                                , -- It doesn't need the ones before it
+                                  Bytes.Encode.unsignedInt8 1
+                                , -- For a video, its codec
+                                  Bytes.Encode.unsignedInt8 0
+                                , -- When it was heard, in microseconds
+                                  Bytes.Encode.float64 Bytes.BE (toFloat (sent * 20000))
+                                , Bytes.Encode.bytes opus
+                                ]
+                            )
+                    }
+              ]
+            )
+
+        _ ->
+            -- It was turned off just now, or before this program started.
+            ( model, [ Effect.Microphone False ] )
 
 
 isYouJoined : AtChat.Protocol.LocalMsg -> Bool
@@ -1196,7 +1393,7 @@ leaveCall data model =
                 ( left, effects ) =
                     changeLocally (Time.millisToPosix model.now) (AtChat.Protocol.Local_VoiceChatChange (AtChat.Call.Local_Leave (Time.millisToPosix model.now))) data model
             in
-            ( { left | call = Nothing }, Effect.WebSocketClose callSocketId :: effects )
+            endCall left |> Tuple.mapSecond (\endEffects -> endEffects ++ effects)
 
         Nothing ->
             ( model, [] )
@@ -1204,9 +1401,34 @@ leaveCall data model =
 
 {-| The call's socket closed: by the server, or the network.
 -}
-callClosed : Model -> Model
+callClosed : Model -> ( Model, List Effect )
 callClosed model =
-    { model | call = Nothing, callVoices = SeqDict.empty, callSound = [] }
+    ( { model
+        | call = Nothing
+        , callVoices = SeqDict.empty
+        , callSound = []
+        , callVideos = SeqDict.empty
+        , bigCallVideo = Nothing
+        , microphone = MicrophoneOff Nothing
+      }
+    , if microphoneIsOn model then
+        [ Effect.Microphone False ]
+
+      else
+        []
+    )
+
+
+{-| Closes the call's socket, if there is a call.
+-}
+endCall : Model -> ( Model, List Effect )
+endCall model =
+    case model.call of
+        Just _ ->
+            callClosed model |> Tuple.mapSecond (\effects -> Effect.WebSocketClose callSocketId :: effects)
+
+        Nothing ->
+            ( model, [] )
 
 
 {-| A piece of sound or picture from someone in the call: who sent it (its label's length, then the
@@ -1215,62 +1437,95 @@ label), what it is (0 camera, 1 sound, 2 screen), whether it is a key frame, its
 come late still follow on.
 -}
 callPacket : Bytes -> Model -> ( Model, OutMsg )
-callPacket data model =
+callPacket packet model =
     let
-        header : Bytes.Decode.Decoder ( String, Int, Int )
-        header =
+        decoder : Bytes.Decode.Decoder { sender : String, kind : Int, data : Bytes }
+        decoder =
             Bytes.Decode.unsignedInt8
                 |> Bytes.Decode.andThen
                     (\labelLength ->
-                        Bytes.Decode.map2 (\label kind -> ( label, kind, labelLength ))
+                        Bytes.Decode.map4 (\sender kind _ data -> { sender = sender, kind = kind, data = data })
                             (Bytes.Decode.string labelLength)
                             Bytes.Decode.unsignedInt8
+                            (Bytes.Decode.bytes 10)
+                            (Bytes.Decode.bytes (Bytes.width packet - labelLength - 12))
                     )
     in
-    case Bytes.Decode.decode header data |> Maybe.andThen (\found -> Maybe.map (\_ -> found) model.call) of
-        Just ( sender, 1, labelLength ) ->
-            let
-                skipped : Int
-                skipped =
-                    labelLength + 12
+    case Bytes.Decode.decode decoder packet |> Maybe.andThen (\found -> Maybe.map (\_ -> found) model.call) of
+        Just { sender, kind, data } ->
+            case kind of
+                0 ->
+                    callPicture { sender = sender, source = Camera } data model
 
-                opus : Bytes
-                opus =
-                    Bytes.Decode.decode
-                        (Bytes.Decode.bytes skipped |> Bytes.Decode.andThen (\_ -> Bytes.Decode.bytes (Bytes.width data - skipped)))
-                        data
-                        |> Maybe.withDefault (Bytes.Encode.encode (Bytes.Encode.sequence []))
+                1 ->
+                    ( callVoice sender data model, NoOutMsg )
 
-                voice : { decoder : Opus.Decoder, playsUntil : Int }
-                voice =
-                    SeqDict.get sender model.callVoices |> Maybe.withDefault { decoder = Opus.init, playsUntil = 0 }
+                2 ->
+                    callPicture { sender = sender, source = Screen } data model
 
-                ( samples, decoder ) =
-                    Opus.decode opus voice.decoder
+                _ ->
+                    ( model, NoOutMsg )
 
-                -- Starts again a little ahead when it has fallen behind, or got too far ahead.
-                startAt : Int
-                startAt =
-                    if voice.playsUntil < model.now || voice.playsUntil > model.now + 500 then
-                        model.now + callDelay
-
-                    else
-                        voice.playsUntil
-            in
-            ( { model
-                | callVoices =
-                    SeqDict.insert sender
-                        { decoder = decoder, playsUntil = startAt + List.length samples // 48 }
-                        model.callVoices
-                , callSound =
-                    { startAt = startAt, source = Audio.fromSamples 48000 samples }
-                        :: List.filter (\piece -> piece.startAt > model.now - 1000) model.callSound
-              }
-            , NoOutMsg
-            )
-
-        _ ->
+        Nothing ->
             ( model, NoOutMsg )
+
+
+{-| The next picture of a video in the call.
+-}
+callPicture : CallVideoId -> Bytes -> Model -> ( Model, OutMsg )
+callPicture id data model =
+    let
+        video : LiveVideo
+        video =
+            SeqDict.get id model.callVideos |> Maybe.withDefault (LiveVideo.init model.callVideoCounter)
+
+        newVideo : LiveVideo
+        newVideo =
+            LiveVideo.addPicture data video
+    in
+    ( { model
+        | callVideos = SeqDict.insert id newVideo model.callVideos
+        , callVideoCounter = max model.callVideoCounter (LiveVideo.number newVideo + 1)
+      }
+    , if LiveVideo.size newVideo == LiveVideo.size video then
+        NoOutMsg
+
+      else
+        -- The messages get less room.
+        hostAndScroll (FollowNewMessages model) []
+    )
+
+
+{-| The next 20 ms of what someone in the call says.
+-}
+callVoice : String -> Bytes -> Model -> Model
+callVoice sender opus model =
+    let
+        voice : { decoder : Opus.Decoder, playsUntil : Int }
+        voice =
+            SeqDict.get sender model.callVoices |> Maybe.withDefault { decoder = Opus.init, playsUntil = 0 }
+
+        ( samples, decoder ) =
+            Opus.decode opus voice.decoder
+
+        -- Starts again a little ahead when it has fallen behind, or got too far ahead.
+        startAt : Int
+        startAt =
+            if voice.playsUntil < model.now || voice.playsUntil > model.now + 500 then
+                model.now + callDelay
+
+            else
+                voice.playsUntil
+    in
+    { model
+        | callVoices =
+            SeqDict.insert sender
+                { decoder = decoder, playsUntil = startAt + List.length samples // 48 }
+                model.callVoices
+        , callSound =
+            { startAt = startAt, source = Audio.fromSamples 48000 samples }
+                :: List.filter (\piece -> piece.startAt > model.now - 1000) model.callSound
+    }
 
 
 {-| Milliseconds between a call's sound coming and playing.
@@ -1280,10 +1535,22 @@ callDelay =
     100
 
 
+{-| The call's videos that can be shown, for `Sprite.video`.
+-}
+videoFiles : Model -> List VideoFile
+videoFiles model =
+    SeqDict.values model.callVideos |> List.filter (\video -> LiveVideo.size video /= Nothing) |> List.map VideoFile.live
+
+
 {-| The call's sound.
 -}
-audio : Model -> Audio
-audio model =
+audio : App.AppAudio Model
+audio =
+    App.AppAudio soundNow
+
+
+soundNow : Model -> Audio
+soundNow model =
     Audio.group (List.map (\piece -> Audio.audio piece.source (Time.millisToPosix piece.startAt)) model.callSound)
 
 
@@ -1356,7 +1623,6 @@ select guildOrDmId thread model =
                         { data
                             | selected = Just guildOrDmId
                             , thread = thread
-                            , selectedMessage = Nothing
                             , composing = NewMessage
                             , attachments =
                                 if moved then
@@ -1941,7 +2207,7 @@ startEditing utcOffsetMinutes id model =
             in
             case text of
                 Just text2 ->
-                    ( { model | state = LoggedIn { data | composing = Editing id, selectedMessage = Nothing }, draft = text2 }
+                    ( { model | state = LoggedIn { data | composing = Editing id }, draft = text2 }
                     , Do { noActions | setDraft = Just text2 }
                     )
 
@@ -2046,7 +2312,7 @@ submit model =
             case AtChat.EmailAddress.fromString (String.trim model.email) of
                 Just email ->
                     send (AtChat.Protocol.GetLoginTokenRequest email) { model | state = LoginForm (EnterCode email Nothing), code = "" }
-                        |> Tuple.mapSecond host
+                        |> Tuple.mapSecond (emptyInput AtChat.Types.CodeInput)
 
                 Nothing ->
                     ( { model | state = LoginForm (EnterEmail (Just "That isn't an email address.")) }, NoOutMsg )
@@ -2919,7 +3185,7 @@ attachedFiles message =
 
                                     picture : Maybe String
                                     picture =
-                                        if AtChat.FileStatus.contentTypeType file.contentType == AtChat.FileStatus.Image then
+                                        if isShownPicture file.contentType then
                                             case file.metadata of
                                                 Just (AtChat.FileStatus.FileMetadata_Image { imageSize }) ->
                                                     if AtChat.FileStatus.hasThumbnailImage imageSize then
@@ -2954,7 +3220,7 @@ attachedFiles message =
                                         , name = AtChat.FileName.toString file.fileName
                                         , size = file.fileSize
                                         , pictureUrl =
-                                            if AtChat.FileStatus.contentTypeType file.contentType == AtChat.FileStatus.Image then
+                                            if isShownPicture file.contentType then
                                                 case thumbnail of
                                                     AtChat.FileStatus.HasEncryptedThumbnail ->
                                                         Just ("https://at-chat.app/file/t/" ++ AtChat.FileStatus.fileHashToString file.fileHash)
@@ -2980,6 +3246,15 @@ attachedFiles message =
 
         _ ->
             []
+
+
+{-| Whether an attached file is shown as a picture. SVG isn't: nothing here draws it, so it is
+a file link.
+-}
+isShownPicture : AtChat.FileStatus.ContentType -> Bool
+isShownPicture contentType =
+    (AtChat.FileStatus.contentTypeType contentType == AtChat.FileStatus.Image)
+        && (contentType /= AtChat.FileStatus.contentType "image/svg+xml")
 
 
 wantedPictures : Model -> List ( String, Maybe Bytes )
@@ -3172,7 +3447,12 @@ onAppOpen _ model =
 
 onAppClose : App.Event AtChat.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
-    ( model, NoOutMsg )
+    -- The call goes on, but nobody should be heard without seeing that the microphone is on.
+    if microphoneIsOn model then
+        toggleMicrophone model
+
+    else
+        ( model, NoOutMsg )
 
 
 mapLoggedIn : (LoggedInData -> LoggedInData) -> Model -> Model
@@ -3243,6 +3523,21 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.CallButton ->
             toggleCall model
 
+        AtChat.Types.MicrophoneButton ->
+            toggleMicrophone model
+
+        AtChat.Types.CallVideoButton number ->
+            ( { model
+                | bigCallVideo =
+                    if model.bigCallVideo == Just number then
+                        Nothing
+
+                    else
+                        Just number
+              }
+            , hostAndScroll (FollowNewMessages model) []
+            )
+
         AtChat.Types.AttachButton ->
             case model.state of
                 LoggedIn _ ->
@@ -3290,40 +3585,15 @@ onClick utcOffsetMinutes event id model =
                 LoginForm _ ->
                     ( model, NoOutMsg )
 
-        AtChat.Types.MessageButton number ->
-            ( mapLoggedIn
-                (\data ->
-                    { data
-                        | selectedMessage =
-                            if data.selectedMessage == Just number then
-                                Nothing
+        AtChat.Types.MessageHover _ ->
+            ( model, NoOutMsg )
 
-                            else
-                                Just number
-                        , composing =
-                            case data.composing of
-                                ConfirmingDelete _ ->
-                                    NewMessage
-
-                                _ ->
-                                    data.composing
-                    }
-                )
-                model
-            , NoOutMsg
-            )
-
-        AtChat.Types.ReplyButton ->
+        AtChat.Types.ReplyButton number ->
             case model.state of
                 LoggedIn data ->
-                    case data.selectedMessage of
-                        Just number ->
-                            ( { model | state = LoggedIn { data | composing = ReplyingTo number, selectedMessage = Nothing } }
-                            , Do { noActions | setDraft = Just model.draft }
-                            )
-
-                        Nothing ->
-                            ( model, NoOutMsg )
+                    ( { model | state = LoggedIn { data | composing = ReplyingTo number } }
+                    , Do { noActions | setDraft = Just model.draft }
+                    )
 
                 CheckingLogin ->
                     ( model, NoOutMsg )
@@ -3347,15 +3617,19 @@ onClick utcOffsetMinutes event id model =
                 LoginForm _ ->
                     ( model, NoOutMsg )
 
-        AtChat.Types.EditButton ->
+        AtChat.Types.EditButton number ->
+            startEditing utcOffsetMinutes number model
+
+        AtChat.Types.DeleteButton number ->
             case model.state of
                 LoggedIn data ->
-                    case data.selectedMessage of
-                        Just number ->
-                            startEditing utcOffsetMinutes number model
+                    if data.composing == ConfirmingDelete number then
+                        changeMessage AtChat.Protocol.Local_DeleteMessage
+                            number
+                            (mapLoggedIn (\data2 -> { data2 | composing = NewMessage }) model)
 
-                        Nothing ->
-                            ( model, NoOutMsg )
+                    else
+                        ( mapLoggedIn (\data2 -> { data2 | composing = ConfirmingDelete number }) model, NoOutMsg )
 
                 CheckingLogin ->
                     ( model, NoOutMsg )
@@ -3363,45 +3637,12 @@ onClick utcOffsetMinutes event id model =
                 LoginForm _ ->
                     ( model, NoOutMsg )
 
-        AtChat.Types.DeleteButton ->
-            case model.state of
-                LoggedIn data ->
-                    case ( data.selectedMessage, data.composing ) of
-                        ( Just number, ConfirmingDelete confirming ) ->
-                            if number == confirming then
-                                changeMessage AtChat.Protocol.Local_DeleteMessage
-                                    number
-                                    (mapLoggedIn (\data2 -> { data2 | composing = NewMessage, selectedMessage = Nothing }) model)
+        AtChat.Types.QuickReaction number index ->
+            case List.drop index quickReactions |> List.head of
+                Just emoji ->
+                    toggleReaction number (AtChat.Emoji.EmojiOrCustomEmoji_Emoji (AtChat.Emoji.UnicodeEmoji emoji)) model
 
-                            else
-                                ( mapLoggedIn (\data2 -> { data2 | composing = ConfirmingDelete number }) model, NoOutMsg )
-
-                        ( Just number, _ ) ->
-                            ( mapLoggedIn (\data2 -> { data2 | composing = ConfirmingDelete number }) model, NoOutMsg )
-
-                        ( Nothing, _ ) ->
-                            ( model, NoOutMsg )
-
-                CheckingLogin ->
-                    ( model, NoOutMsg )
-
-                LoginForm _ ->
-                    ( model, NoOutMsg )
-
-        AtChat.Types.QuickReaction index ->
-            case model.state of
-                LoggedIn data ->
-                    case Maybe.map2 Tuple.pair data.selectedMessage (List.drop index quickReactions |> List.head) of
-                        Just ( number, emoji ) ->
-                            toggleReaction number (AtChat.Emoji.EmojiOrCustomEmoji_Emoji (AtChat.Emoji.UnicodeEmoji emoji)) model
-
-                        Nothing ->
-                            ( model, NoOutMsg )
-
-                CheckingLogin ->
-                    ( model, NoOutMsg )
-
-                LoginForm _ ->
+                Nothing ->
                     ( model, NoOutMsg )
 
         AtChat.Types.ReactionButton number index ->
@@ -3514,7 +3755,10 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.MessagesViewport ->
             ( model, NoOutMsg )
 
-        AtChat.Types.MessageLink ->
+        AtChat.Types.MessageLink _ ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -3548,11 +3792,7 @@ onKey utcOffsetMinutes event press model =
             LoggedIn data ->
                 case data.composing of
                     NewMessage ->
-                        if data.selectedMessage /= Nothing then
-                            ( mapLoggedIn (\data2 -> { data2 | selectedMessage = Nothing }) model, NoOutMsg )
-
-                        else
-                            onClick utcOffsetMinutes event AtChat.Types.BackButton model
+                        onClick utcOffsetMinutes event AtChat.Types.BackButton model
 
                     _ ->
                         onClick utcOffsetMinutes event AtChat.Types.CancelButton model
@@ -3635,6 +3875,12 @@ onTextInput event id text model =
         AtChat.Types.CallButton ->
             ( model, NoOutMsg )
 
+        AtChat.Types.MicrophoneButton ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.CallVideoButton _ ->
+            ( model, NoOutMsg )
+
         AtChat.Types.RemoveAttachmentButton _ ->
             ( model, NoOutMsg )
 
@@ -3647,25 +3893,25 @@ onTextInput event id text model =
         AtChat.Types.MessagesViewport ->
             ( model, NoOutMsg )
 
-        AtChat.Types.MessageLink ->
+        AtChat.Types.MessageLink _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.MessageButton _ ->
+        AtChat.Types.MessageHover _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.ReplyButton ->
+        AtChat.Types.ReplyButton _ ->
             ( model, NoOutMsg )
 
         AtChat.Types.ThreadButton _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.EditButton ->
+        AtChat.Types.EditButton _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.DeleteButton ->
+        AtChat.Types.DeleteButton _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.QuickReaction _ ->
+        AtChat.Types.QuickReaction _ _ ->
             ( model, NoOutMsg )
 
         AtChat.Types.ReactionButton _ _ ->
@@ -3678,6 +3924,9 @@ onTextInput event id text model =
             ( model, NoOutMsg )
 
         AtChat.Types.DmThreadListButton _ _ ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -3770,7 +4019,8 @@ conversationWidth windowSize =
 
 view : Coord Units.UiPixels -> Maybe Int -> Model -> Ui.Element UiId
 view windowSize utcOffsetMinutes model =
-    Ui.el2
+    Ui.elWithId2
+        (UiId.AtChat AtChat.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         ((case model.connection of
             Outdated version ->
@@ -3779,7 +4029,7 @@ view windowSize utcOffsetMinutes model =
             _ ->
                 case model.state of
                     CheckingLogin ->
-                        Ui.column gap [ heading "at-chat", connectionStatus model ]
+                        centered windowSize [ heading "at-chat", connectionStatus model ]
 
                     LoginForm step ->
                         loginView windowSize step model
@@ -3860,7 +4110,7 @@ loginView windowSize step model =
     let
         width : Int
         width =
-            innerWidth windowSize
+            min 360 (innerWidth windowSize)
 
         form : String -> AtChat.Types.UiId -> String -> Maybe String -> List (Ui.Element UiId)
         form explanation inputId buttonLabel error =
@@ -3882,8 +4132,7 @@ loginView windowSize step model =
         startOver =
             Ui.button { id = UiId.AtChat AtChat.Types.StartOverButton, pad = Ui.padXY 6 0 } (Ui.text "Use another email")
     in
-    Ui.column
-        gap
+    centered windowSize
         (heading "at-chat"
             :: (case step of
                     EnterEmail error ->
@@ -3911,6 +4160,14 @@ loginView windowSize step model =
                         connectionStatus model
                ]
         )
+
+
+{-| One under the other, in the middle of the window, as at-chat's login page is.
+-}
+centered : Coord Units.UiPixels -> List (Ui.Element id) -> Ui.Element id
+centered windowSize elements =
+    Ui.column gap (List.map (Ui.centerX (Units.ui (innerWidth windowSize))) elements)
+        |> Ui.center { size = Coord.xy (innerWidth windowSize) (innerHeight windowSize) }
 
 
 loggedInView : Coord Units.UiPixels -> AtChat.Effect.Time.Zone -> LoggedInData -> Model -> Ui.Element UiId
@@ -4382,25 +4639,178 @@ userName local userId =
             "Someone"
 
 
-{-| Joins or leaves the open conversation's call.
+{-| Joins or leaves the open conversation's call, and in it, turns the microphone on or off.
 -}
-callButton : LoggedInData -> Model -> Ui.Element UiId
-callButton data model =
+callButtons : LoggedInData -> Model -> List (Ui.Element UiId)
+callButtons data model =
     case data.selected of
         Just guildOrDmId ->
-            Ui.button
-                { id = UiId.AtChat AtChat.Types.CallButton, pad = Ui.padXY 6 0 }
-                (Ui.text
-                    (if model.call == Just (callOf guildOrDmId) then
-                        "Leave call"
+            if model.call == Just (callOf guildOrDmId) then
+                [ callButton AtChat.Types.CallButton "Leave call"
+                , callButton AtChat.Types.MicrophoneButton
+                    (if microphoneIsOn model then
+                        "Mute"
 
                      else
-                        "Join call"
+                        "Unmute"
                     )
-                )
+                ]
+
+            else
+                [ callButton AtChat.Types.CallButton "Join call" ]
 
         Nothing ->
-            Ui.empty
+            []
+
+
+callButton : AtChat.Types.UiId -> String -> Ui.Element UiId
+callButton id text =
+    Ui.button { id = UiId.AtChat id, pad = Ui.padXY 6 0 } (Ui.text text)
+
+
+{-| The cameras and screens in the open conversation's call, in as much of this width and height as they need: all of
+them, or the one that was made big.
+-}
+callVideosView : Coord Units.UiPixels -> AtChat.LocalState.LocalState -> LoggedInData -> Model -> List (Ui.Element UiId)
+callVideosView area local data model =
+    let
+        ofPeer : ( ( AtChat.Id.Id AtChat.Id.UserId, AtChat.Effect.Lamdera.ClientId ), AtChat.Call.RemoteCallData ) -> List { name : String, video : LiveVideo }
+        ofPeer ( peer, callData ) =
+            List.filterMap
+                (\source ->
+                    case SeqDict.get { sender = senderLabel peer, source = source } model.callVideos of
+                        Just video ->
+                            if sendsVideo source callData && LiveVideo.size video /= Nothing then
+                                Just { name = userName local (Tuple.first peer), video = video }
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+                )
+                [ Screen, Camera ]
+
+        all : List { name : String, video : LiveVideo }
+        all =
+            case Maybe.map callOf data.selected of
+                Just callId ->
+                    if model.call == Just callId then
+                        SeqDict.get callId data.calls |> Maybe.withDefault SeqDict.empty |> SeqDict.toList |> List.concatMap ofPeer
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+    in
+    case ( all, List.filter (\{ video } -> Just (LiveVideo.number video) == model.bigCallVideo) all ) of
+        ( [], _ ) ->
+            []
+
+        ( _, big :: _ ) ->
+            [ callVideoView (Coord.xy (Coord.xRaw area) (Coord.yRaw area * 7 // 10)) big ]
+
+        ( _, [] ) ->
+            let
+                height : Int
+                height =
+                    Coord.yRaw area * 35 // 100
+
+                -- As wide as a camera's picture at most, and with room for all of them beside each other or below.
+                tileOf : Int -> Coord Units.UiPixels
+                tileOf columns =
+                    let
+                        rows : Int
+                        rows =
+                            (List.length all + columns - 1) // columns
+
+                        tileHeight : Int
+                        tileHeight =
+                            min
+                                ((height - gap * (rows - 1)) // rows)
+                                ((Coord.xRaw area - gap * (columns - 1)) // columns * 9 // 16)
+                    in
+                    Coord.xy (tileHeight * 16 // 9) tileHeight
+
+                best : { columns : Int, tile : Coord Units.UiPixels }
+                best =
+                    List.range 1 (List.length all)
+                        |> List.map (\columns -> { columns = columns, tile = tileOf columns })
+                        |> List.foldl
+                            (\option found ->
+                                if Coord.yRaw option.tile > Coord.yRaw found.tile then
+                                    option
+
+                                else
+                                    found
+                            )
+                            { columns = 1, tile = tileOf 1 }
+            in
+            List.range 0 ((List.length all - 1) // best.columns)
+                |> List.map
+                    (\row ->
+                        List.drop (row * best.columns) all
+                            |> List.take best.columns
+                            |> List.map (callVideoView best.tile)
+                            |> Ui.row gap
+                    )
+
+
+{-| A video in the middle of a black box this big, with whose it is in the corner.
+-}
+callVideoView : Coord Units.UiPixels -> { name : String, video : LiveVideo } -> Ui.Element UiId
+callVideoView size { name, video } =
+    let
+        file : VideoFile
+        file =
+            VideoFile.live video
+
+        own : { width : Int, height : Int }
+        own =
+            VideoFile.size file
+
+        scale : Float
+        scale =
+            min
+                (toFloat (Coord.xRaw size) / toFloat (max 1 own.width))
+                (toFloat (Coord.yRaw size) / toFloat (max 1 own.height))
+
+        shown : Coord Units.UiPixels
+        shown =
+            Coord.xy (round (toFloat own.width * scale)) (round (toFloat own.height * scale))
+
+        picture : List (Sprite.Triangle Units.UiPixels)
+        picture =
+            Sprite.video file (VideoFile.duration file) shown
+                |> Sprite.scaleAndMove 1
+                    ( toFloat ((Coord.xRaw size - Coord.xRaw shown) // 2)
+                    , toFloat ((Coord.yRaw size - Coord.yRaw shown) // 2)
+                    )
+    in
+    Ui.inFrontClipped size
+        [ ( Coord.origin
+          , Ui.customButton
+                { id = UiId.AtChat (AtChat.Types.CallVideoButton (LiveVideo.number video))
+                , pad = Ui.noPadding
+                , inFront = []
+                , style = Ui.NoBorderOrFill
+                , borderAndFillFocus = Ui.NoBorderOrFill
+                }
+                (Ui.triangles
+                    { size = size
+                    , triangles =
+                        Sprite.rectangle Color.black { topLeft = Coord.origin, bottomRight = size } Coord.origin size ++ picture
+                    }
+                )
+          )
+        , ( Coord.origin
+          , Ui.el { pad = Ui.padXY 4 0, style = Ui.FillOnly Color.black }
+                (Ui.colorText Color.white
+                    (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui (Coord.xRaw size - 8)) name)
+                )
+          )
+        ]
 
 
 {-| Who is in the open conversation's call, if one is going on.
@@ -4424,7 +4834,13 @@ callLines width local data model =
                 names : List String
                 names =
                     if model.call == Just callId then
-                        "you (listening)" :: others
+                        (if microphoneIsOn model then
+                            "you"
+
+                         else
+                            "you (muted)"
+                        )
+                            :: others
 
                     else
                         others
@@ -4433,7 +4849,17 @@ callLines width local data model =
                 []
 
             else
-                [ Ui.text (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui width) ("In the call: " ++ String.join ", " names)) ]
+                Ui.text (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui width) ("In the call: " ++ String.join ", " names))
+                    :: (case model.microphone of
+                            MicrophoneOff (Just reason) ->
+                                [ wrapped width Color.errorColor ("The microphone doesn't work: " ++ reason) ]
+
+                            MicrophoneOff Nothing ->
+                                []
+
+                            MicrophoneOn _ ->
+                                []
+                       )
 
         Nothing ->
             []
@@ -4471,7 +4897,11 @@ conversationView windowSize timeZone narrow data local model =
 
         header : Ui.Element UiId
         header =
-            Ui.column 2 (titleRow :: callLines width local data model)
+            Ui.column 2
+                (titleRow
+                    :: callLines width local data model
+                    ++ callVideosView (Coord.xy width (innerHeight windowSize)) local data model
+                )
 
         titleRow : Ui.Element UiId
         titleRow =
@@ -4483,9 +4913,9 @@ conversationView windowSize timeZone narrow data local model =
                   else
                     []
                  )
-                    ++ [ heading (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 220)) title)
-                       , callButton data model
-                       , case model.connection of
+                    ++ heading (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 270)) title)
+                    :: callButtons data model
+                    ++ [ case model.connection of
                             Connected ->
                                 Ui.empty
 
@@ -4853,7 +5283,8 @@ messagesView context root conversation =
         )
 
 
-{-| A message, its buttons when it is selected, and its thread's size.
+{-| A message and its thread's size. Its buttons show at its top right while the mouse is over
+it, as on at-chat.
 -}
 messageView :
     MessageContext
@@ -4888,29 +5319,32 @@ messageView context number lookUp message =
         smallButton id label =
             Ui.button { id = UiId.AtChat id, pad = Ui.padXY 4 0 } (Ui.text label)
 
-        buttons : List (Ui.Element UiId)
+        buttons : Ui.Element UiId
         buttons =
-            if context.data.selectedMessage == Just number then
-                -- Two rows, so they fit a quarter screen.
-                [ Ui.row 4 (List.indexedMap (\index emoji -> smallButton (AtChat.Types.QuickReaction index) emoji) quickReactions)
-                , Ui.row
-                    4
-                    ((if isText then
-                        [ smallButton AtChat.Types.ReplyButton "Reply" ]
+            Ui.el
+                { pad = Ui.padXY 2 1
+                , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.outlineColor, fillColor = Color.fillColor }
+                }
+                (Ui.row
+                    2
+                    (List.indexedMap (\index emoji -> smallButton (AtChat.Types.QuickReaction number index) emoji) quickReactions
+                        ++ (if isText then
+                                [ smallButton (AtChat.Types.ReplyButton number) "Reply" ]
 
-                      else
-                        []
-                     )
-                        ++ (if context.inThread then
+                            else
+                                []
+                           )
+                        -- With a thread, the button under the message opens it.
+                        ++ (if context.inThread || threadSize /= Nothing then
                                 []
 
                             else
                                 [ smallButton (AtChat.Types.ThreadButton number) "Thread" ]
                            )
                         ++ (if isMine && isText then
-                                [ smallButton AtChat.Types.EditButton "Edit"
+                                [ smallButton (AtChat.Types.EditButton number) "Edit"
                                 , smallButton
-                                    AtChat.Types.DeleteButton
+                                    (AtChat.Types.DeleteButton number)
                                     (if context.data.composing == ConfirmingDelete number then
                                         "Really delete?"
 
@@ -4923,33 +5357,35 @@ messageView context number lookUp message =
                                 []
                            )
                     )
-                ]
-
-            else
-                []
-    in
-    withAuthorIcon context
-        message
-        (\narrow ->
-            Ui.column 2
-                (messageBody narrow (Just number) lookUp message
-                    :: buttons
-                    ++ (case threadSize of
-                            Just size ->
-                                [ smallButton
-                                    (AtChat.Types.ThreadButton number)
-                                    (if size == 1 then
-                                        "1 reply in its thread"
-
-                                     else
-                                        String.fromInt size ++ " replies in its thread"
-                                    )
-                                ]
-
-                            Nothing ->
-                                []
-                       )
                 )
+    in
+    Ui.showOnHover
+        (UiId.AtChat (AtChat.Types.MessageHover number))
+        ( Coord.xy (max 0 (context.width - Coord.xRaw (Ui.size buttons))) 0, buttons )
+        (Ui.left (Units.ui context.width)
+            (withAuthorIcon context
+                message
+                (\narrow ->
+                    Ui.column 2
+                        (messageBody narrow (Just number) lookUp message
+                            :: (case threadSize of
+                                    Just size ->
+                                        [ smallButton
+                                            (AtChat.Types.ThreadButton number)
+                                            (if size == 1 then
+                                                "1 reply in its thread"
+
+                                             else
+                                                String.fromInt size ++ " replies in its thread"
+                                            )
+                                        ]
+
+                                    Nothing ->
+                                        []
+                               )
+                        )
+                )
+            )
         )
 
 
@@ -4971,8 +5407,8 @@ withAuthorIcon context message content =
     Ui.row 8 [ icon, content { context | width = context.width - messageIconSize - 8 } ]
 
 
-{-| Who wrote it and when (a button that shows its buttons, if `number` is given), what it
-replies to, its text, its files and its reactions.
+{-| Who wrote it and when, what it replies to, its text, its files and (if `number` is given)
+its reactions.
 -}
 messageBody :
     MessageContext
@@ -4988,33 +5424,11 @@ messageBody context number lookUp message =
 
         byLine : AtChat.Id.Id AtChat.Id.UserId -> Time.Posix -> Ui.Element UiId
         byLine userId time =
-            let
-                text : Ui.Element UiId
-                text =
-                    Ui.customText
-                        Sprite.Small
-                        [ segment Color.textColor (Sprite.Sans Sprite.Bold) (userName local userId)
-                        , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  " ++ timeToString context.timeZone time)
-                        ]
-            in
-            case number of
-                Just number2 ->
-                    Ui.customButton
-                        { id = UiId.AtChat (AtChat.Types.MessageButton number2)
-                        , pad = Ui.noPadding
-                        , inFront = []
-                        , style =
-                            if context.data.selectedMessage == Just number2 then
-                                Ui.FillOnly Color.gitSelectedRowColor
-
-                            else
-                                Ui.NoBorderOrFill
-                        , borderAndFillFocus = Ui.BorderOnly { borderWidth = 1, borderColor = Color.highlightColor }
-                        }
-                        text
-
-                Nothing ->
-                    text
+            Ui.customText
+                Sprite.Small
+                [ segment Color.textColor (Sprite.Sans Sprite.Bold) (userName local userId)
+                , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  " ++ timeToString context.timeZone time)
+                ]
 
         note : String -> Ui.Element UiId
         note text =
@@ -5109,7 +5523,7 @@ messageBody context number lookUp message =
                                             []
                                    )
                             )
-                            |> Ui.links (UiId.AtChat AtChat.Types.MessageLink)
+                            |> Ui.links (UiId.AtChat (AtChat.Types.MessageLink (Maybe.withDefault -1 number)))
                        ]
                     ++ List.map (fileView context number) (attachedFiles message)
                     ++ reactionsRow
@@ -5168,7 +5582,7 @@ fileView context number file =
                   , link = file.url
                   }
                 ]
-                |> Ui.links (UiId.AtChat AtChat.Types.MessageLink)
+                |> Ui.links (UiId.AtChat (AtChat.Types.MessageLink (Maybe.withDefault -1 number)))
 
         picture : Maybe (Ui.Element UiId)
         picture =

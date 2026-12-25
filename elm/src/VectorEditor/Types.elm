@@ -6,7 +6,8 @@ UiId.elm holds them (see its note).
 
 
 type UiId
-    = Canvas
+    = AppFrame
+    | Canvas
     | UndoButton
     | RedoButton
     | AddLayerButton
@@ -25,6 +26,8 @@ type UiId
       -- Keeps the drawing under the name typed in NameInput.
     | SaveButton
     | NameInput
+      -- Shows the saved drawings in the canvas' place, or the canvas again.
+    | LoadButton
     | SavedViewport
       -- A saved drawing, by its name: opens it.
     | SavedButton String

@@ -1,5 +1,6 @@
 module News exposing
     ( OutMsg(..)
+    , audio
     , decoder
     , lastDays
     , onAppClose
@@ -64,7 +65,8 @@ view lazyCache width height news =
         viewportHeight =
             height |> Quantity.minus (Quantity.plus (Units.ui (10 + 4)) (Sprite.lineHeight Sprite.Small))
     in
-    Ui.el
+    Ui.elWithId
+        (UiId.News News.Types.AppFrame)
         { pad = { top = 10, bottom = 0, left = 0, right = 0 }, style = Ui.windowBorderAndFill }
         (Ui.column
             4
@@ -1162,6 +1164,13 @@ load requestId old event =
 onAppClose : App.Event News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio News.Types.NewsState
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event News.Types.UiId -> News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )

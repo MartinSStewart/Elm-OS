@@ -4,9 +4,12 @@ module Calendar.Types exposing (UiId(..))
 imports them and can't import a module that imports it.
 -}
 
+import Calendar.LinkId
+
 
 type UiId
-    = PreviousMonthButton
+    = AppFrame
+    | PreviousMonthButton
     | NextMonthButton
     | TodayButton
       -- A day of the month shown, by Date.toRataDie.
@@ -18,5 +21,5 @@ type UiId
     | EventsViewport
     | LinkInput
     | AddLinkButton
-    | RemoveLinkButton Int
+    | RemoveLinkButton Calendar.LinkId.LinkId
     | LinksViewport

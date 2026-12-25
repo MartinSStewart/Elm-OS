@@ -23,7 +23,7 @@ type alias Picture =
 
 
 {-| A picture's biggest width and height, in pixels: a bigger one is shrunk to fit, so
-a page's pictures fit in the image texture (Image.elm).
+a page's pictures fit in the texture atlas (Image.elm).
 -}
 maxSize : Int
 maxSize =
@@ -81,7 +81,7 @@ type alias Studied =
 
 
 {-| A saved picture is shown at most this many pixels across and down: up to 2500 chunks of the
-image texture's 4096 (Image.elm), which leaves room for the other windows'.
+texture atlas's 4096 (Image.elm), which leaves room for the other windows'.
 -}
 savedSize : Int
 savedSize =

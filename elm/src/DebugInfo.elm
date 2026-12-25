@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, OutMsg(..), memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
+module DebugInfo exposing (Info, OutMsg(..), audio, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -85,7 +85,7 @@ line label value size2 =
 view : Info a -> Coord Units.UiPixels -> Ui.Element UiId
 view model size =
     App.smallWindow
-        { title = "Elm OS debug", size = size }
+        { id = UiId.DebugInfo DebugInfo.Types.AppFrame, title = "Elm OS debug", size = size }
         (\size2 ->
             let
                 rendererLine =
@@ -612,6 +612,13 @@ onAppOpen _ model =
 onAppClose : App.Event DebugInfo.Types.UiId -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio ()
+audio =
+    App.NoAppAudio
 
 
 onClick : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )

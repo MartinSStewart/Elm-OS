@@ -71,7 +71,6 @@ import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
-import SoundVolume
 import Sprite
 import TextInput
 import Time
@@ -89,8 +88,6 @@ type alias Model =
     , -- The games downloaded, newest first.
       games : List Game
     , playing : Maybe Playing
-    , -- The games' own volume, under the computer's.
-      volume : SoundVolume.Model
     , -- How the games look, 0 to 1, and 0.5 as they are (Color.gameBoyShade).
       brightness : Float
     , contrast : Float
@@ -217,7 +214,6 @@ init =
     { address = ""
     , games = []
     , playing = Nothing
-    , volume = SoundVolume.initAt 1
     , brightness = 0.5
     , contrast = 0.5
     , catalogue = NotLoaded
@@ -265,7 +261,7 @@ onAppClose _ model =
 {-| One of the app's elements was clicked.
 -}
 onClick : App.Event GameBoy.Types.UiId -> GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
-onClick event id before =
+onClick _ id before =
     let
         -- A press anywhere else cancels a removal.
         model : Model
@@ -315,7 +311,7 @@ onClick event id before =
         GameBoy.Types.GamesViewport ->
             ( model, NoOutMsg )
 
-        GameBoy.Types.Panel ->
+        GameBoy.Types.AppFrame ->
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesButton ->
@@ -326,9 +322,6 @@ onClick event id before =
 
         GameBoy.Types.StartOverButton ->
             ( updatePlaying startOver model, TakeFocus )
-
-        GameBoy.Types.SoundButton ->
-            ( { model | volume = SoundVolume.toggleMute event.time model.volume }, TakeFocus )
 
         GameBoy.Types.Slider _ ->
             ( model, NoOutMsg )
@@ -405,11 +398,8 @@ onKeyUp key model =
 {-| A slider was moved: what it sets goes there.
 -}
 onSlide : App.Event GameBoy.Types.UiId -> GameBoy.Types.UiId -> Float -> Model -> ( Model, OutMsg )
-onSlide event id level model =
+onSlide _ id level model =
     case id of
-        GameBoy.Types.Slider GameBoy.Types.Volume ->
-            ( { model | volume = SoundVolume.setLevel event.time level model.volume }, NoOutMsg )
-
         GameBoy.Types.Slider GameBoy.Types.Brightness ->
             ( repaint { model | brightness = snapToMiddle level }, NoOutMsg )
 
@@ -452,7 +442,7 @@ onSlide event id level model =
         GameBoy.Types.GamesViewport ->
             ( model, NoOutMsg )
 
-        GameBoy.Types.Panel ->
+        GameBoy.Types.AppFrame ->
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesButton ->
@@ -462,9 +452,6 @@ onSlide event id level model =
             ( model, NoOutMsg )
 
         GameBoy.Types.StartOverButton ->
-            ( model, NoOutMsg )
-
-        GameBoy.Types.SoundButton ->
             ( model, NoOutMsg )
 
         GameBoy.Types.Link ->
@@ -836,12 +823,16 @@ addChunks startAt samples playing =
             }
 
 
-audio : Model -> Audio
-audio model =
+audio : App.AppAudio Model
+audio =
+    App.AppAudio soundNow
+
+
+soundNow : Model -> Audio
+soundNow model =
     case model.playing of
         Just playing ->
             Audio.group (List.map (\sound -> Audio.audio sound.source sound.startAt) playing.sounds)
-                |> SoundVolume.apply model.volume
 
         Nothing ->
             Audio.silence
@@ -1357,7 +1348,7 @@ searchStyle =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow
-        { title = "Game Boy", size = windowSize }
+        { id = UiId.GameBoy GameBoy.Types.AppFrame, title = "Game Boy", size = windowSize }
         (\size ->
             let
                 target : Ui.TargetSize
@@ -1386,7 +1377,7 @@ playingView model playing size =
         scale =
             min
                 (Coord.xRaw size // GameBoy.Screen.width)
-                ((Coord.yRaw size - 120) // GameBoy.Screen.height)
+                ((Coord.yRaw size - 90) // GameBoy.Screen.height)
                 |> max 1
 
         screenSize : Coord Units.UiPixels
@@ -1408,20 +1399,6 @@ playingView model playing size =
             , appButton GameBoy.Types.StartOverButton (Ui.text "Start over")
             , appButton GameBoy.Types.GamesButton (Ui.text "Games")
             ]
-        , Ui.rowFromLeft
-            gap
-            [ appButton GameBoy.Types.SoundButton
-                (Ui.text
-                    (if model.volume.muted then
-                        "Sound on"
-
-                     else
-                        "Sound off"
-                    )
-                )
-            , Ui.fixed2 (slider GameBoy.Types.Volume 160 (SoundVolume.shownLevel model.volume))
-            , dimText (SoundVolume.percentText model.volume)
-            ]
         , Ui.fixed2
             (Ui.row 6
                 [ Ui.text "Brightness"
@@ -1433,17 +1410,13 @@ playingView model playing size =
         , Ui.fixed2
             (Ui.centerX
                 (Coord.x size)
-                (Ui.elWithId
-                    (UiId.GameBoy GameBoy.Types.Panel)
-                    { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-                    (case playing.screen of
-                        Just { image } ->
-                            Ui.image
-                                { size = screenSize, scale = toFloat scale, image = image, sampling = Sprite.Nearest }
+                (case playing.screen of
+                    Just { image } ->
+                        Ui.image
+                            { size = screenSize, scale = toFloat scale, image = image, sampling = Sprite.Nearest }
 
-                        Nothing ->
-                            Ui.center { size = screenSize } (Ui.text "")
-                    )
+                    Nothing ->
+                        Ui.center { size = screenSize } (Ui.text "")
                 )
             )
         , dimText "Arrow keys, X is A, Z is B, Enter is Start, Backspace is Select"

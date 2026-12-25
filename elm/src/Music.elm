@@ -46,6 +46,7 @@ import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Music.Archive
+import Music.SongId
 import Music.Types
 import Nonempty exposing (Nonempty(..))
 import Quantity
@@ -75,7 +76,7 @@ type alias Model =
       loading : Maybe Int
     , error : String
     , -- The song whose Remove button was just pressed: pressing it again removes it.
-      removing : Maybe Int
+      removing : Maybe Music.SongId.SongId
     }
 
 
@@ -85,7 +86,7 @@ type Screen
 
 
 type alias Song =
-    { id : Int
+    { id : Music.SongId.SongId
     , title : String
     , artist : String
     , -- Empty for a song added by its address.
@@ -99,7 +100,7 @@ type alias Song =
 where it is paused.
 -}
 type alias Playback =
-    { from : Int, position : Duration, since : Maybe Time.Posix }
+    { from : Music.SongId.SongId, position : Duration, since : Maybe Time.Posix }
 
 
 type alias Download =
@@ -301,6 +302,9 @@ onClick event id before =
                 Nothing ->
                     ( model, NoOutMsg )
 
+        Music.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the text box, if that has the focus.
 -}
@@ -399,6 +403,9 @@ onSlide event id level model =
             ( model, NoOutMsg )
 
         Music.Types.AddAllButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -572,8 +579,8 @@ gotHttpRequest now requestId result model =
                             in
                             { rebased
                                 | songs =
-                                    List.sortBy .id
-                                        ({ id = item.number
+                                    List.sortBy (\song -> Music.SongId.toInt song.id)
+                                        ({ id = Music.SongId.fromInt item.number
                                          , title = names.title
                                          , artist = names.artist
                                          , licence = item.licence
@@ -618,7 +625,7 @@ addFile now { url, name } bytes model =
                         orElse fromName (AudioFile.tags file)
                 in
                 { rest
-                    | songs = rest.songs ++ [ { id = rest.requests + 1, title = names.title, artist = names.artist, licence = "", url = url, file = file } ]
+                    | songs = rest.songs ++ [ { id = Music.SongId.fromInt (rest.requests + 1), title = names.title, artist = names.artist, licence = "", url = url, file = file } ]
                     , requests = rest.requests + 1
                 }
             )
@@ -689,7 +696,7 @@ type alias Current =
 
 {-| The songs from the one with this id on.
 -}
-songsFrom : Int -> List Song -> List Song
+songsFrom : Music.SongId.SongId -> List Song -> List Song
 songsFrom id songs =
     case songs of
         song :: rest ->
@@ -754,8 +761,13 @@ advance playing song rest elapsed =
 {-| What the app plays (`Persist.Config`'s `audio`): from where `playback` says, the rest of
 the library, each song when the one before it ends.
 -}
-audio : Model -> Audio
-audio model =
+audio : App.AppAudio Model
+audio =
+    App.AppAudio soundNow
+
+
+soundNow : Model -> Audio
+soundNow model =
     case model.playback of
         Just playback ->
             case playback.since of
@@ -964,7 +976,7 @@ previous now model =
             model
 
 
-remove : Maybe Time.Posix -> Int -> Model -> Model
+remove : Maybe Time.Posix -> Music.SongId.SongId -> Model -> Model
 remove now songId model =
     let
         rebased : Model
@@ -1025,7 +1037,7 @@ gap =
 view : Maybe Time.Posix -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view now windowSize model =
     App.smallWindow2
-        { title = "Music" }
+        { id = UiId.Music Music.Types.AppFrame, title = "Music" }
         (case model.screen of
             LibraryScreen ->
                 libraryView now model
@@ -1038,16 +1050,10 @@ view now windowSize model =
 
 tabs : Model -> Ui.TargetSize -> Ui.Element UiId
 tabs model _ =
-    Ui.row
-        gap
-        [ tab Music.Types.LibraryButton "Library" (model.screen == LibraryScreen)
-        , tab Music.Types.FindButton "Find music" (model.screen == FindScreen)
+    Ui.radioRow (Ui.padXY 8 2)
+        [ { id = UiId.Music Music.Types.LibraryButton, isSelected = model.screen == LibraryScreen, label = Ui.text "Library" }
+        , { id = UiId.Music Music.Types.FindButton, isSelected = model.screen == FindScreen, label = Ui.text "Find music" }
         ]
-
-
-tab : Music.Types.UiId -> String -> Bool -> Ui.Element UiId
-tab id label selected =
-    Ui.selectableButton { id = UiId.Music id, pad = Ui.padXY 8 2 } selected (Ui.text label)
 
 
 button : Music.Types.UiId -> String -> Ui.Element UiId
@@ -1179,7 +1185,7 @@ clock duration =
     String.fromInt (seconds // 60) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 seconds))
 
 
-songRow : Maybe Current -> Maybe Int -> Song -> Ui.TargetSize -> Ui.Element UiId
+songRow : Maybe Current -> Maybe Music.SongId.SongId -> Song -> Ui.TargetSize -> Ui.Element UiId
 songRow found removing song =
     Ui.rowFromRight
         gap

@@ -76,4 +76,5 @@ noSleeps =
 
 
 type UiId
-    = RowsViewport
+    = AppFrame
+    | RowsViewport

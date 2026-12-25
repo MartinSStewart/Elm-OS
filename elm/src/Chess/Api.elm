@@ -19,17 +19,19 @@ module Chess.Api exposing
 app reads.
 -}
 
+import Chess.GameId
+import Chess.UserId
 import Json.Decode
 
 
 type alias Account =
-    { id : String, username : String }
+    { id : Chess.UserId.UserId, username : String }
 
 
 {-| A game being played, as the event stream lists it.
 -}
 type alias GameSummary =
-    { id : String
+    { id : Chess.GameId.GameId
     , opponent : String
     , isMyTurn : Bool
     , -- "bullet", "blitz", "rapid", "classical" or "correspondence".
@@ -38,8 +40,8 @@ type alias GameSummary =
 
 
 type alias Challenge =
-    { id : String
-    , challengerId : String
+    { id : Chess.GameId.GameId
+    , challengerId : Chess.UserId.UserId
     , challenger : String
     , rating : Maybe Int
     , -- "10+0", "3 days" or "unlimited"
@@ -53,19 +55,19 @@ type alias Challenge =
 
 type Event
     = GameStart GameSummary
-    | GameFinish String
+    | GameFinish Chess.GameId.GameId
     | ChallengeCame Challenge
-    | ChallengeCanceled String
-    | ChallengeDeclined { id : String, by : String }
+    | ChallengeCanceled Chess.GameId.GameId
+    | ChallengeDeclined { id : Chess.GameId.GameId, by : String }
     | OtherEvent
 
 
 type alias Player =
-    { id : String, name : String, rating : Maybe Int }
+    { id : Chess.UserId.UserId, name : String, rating : Maybe Int }
 
 
 type alias GameFull =
-    { id : String
+    { id : Chess.GameId.GameId
     , white : Player
     , black : Player
     , variant : String
@@ -104,11 +106,21 @@ type WaitingEvent
     | OtherWaitingEvent
 
 
+gameId : Json.Decode.Decoder Chess.GameId.GameId
+gameId =
+    Json.Decode.map Chess.GameId.fromString Json.Decode.string
+
+
+userId : Json.Decode.Decoder Chess.UserId.UserId
+userId =
+    Json.Decode.map Chess.UserId.fromString Json.Decode.string
+
+
 account : String -> Maybe Account
 account text =
     Json.Decode.decodeString
         (Json.Decode.map2 Account
-            (Json.Decode.field "id" Json.Decode.string)
+            (Json.Decode.field "id" userId)
             (Json.Decode.field "username" Json.Decode.string)
         )
         text
@@ -149,17 +161,17 @@ event line =
                         Json.Decode.map GameStart (Json.Decode.field "game" gameSummary)
 
                     "gameFinish" ->
-                        Json.Decode.map GameFinish (Json.Decode.at [ "game", "gameId" ] Json.Decode.string)
+                        Json.Decode.map GameFinish (Json.Decode.at [ "game", "gameId" ] gameId)
 
                     "challenge" ->
                         Json.Decode.map ChallengeCame challenge
 
                     "challengeCanceled" ->
-                        Json.Decode.map ChallengeCanceled (Json.Decode.at [ "challenge", "id" ] Json.Decode.string)
+                        Json.Decode.map ChallengeCanceled (Json.Decode.at [ "challenge", "id" ] gameId)
 
                     "challengeDeclined" ->
                         Json.Decode.map2 (\id by -> ChallengeDeclined { id = id, by = by })
-                            (Json.Decode.at [ "challenge", "id" ] Json.Decode.string)
+                            (Json.Decode.at [ "challenge", "id" ] gameId)
                             (Json.Decode.field "challenge"
                                 (optional "destUser" (Json.Decode.field "name" Json.Decode.string) "They")
                             )
@@ -175,7 +187,7 @@ event line =
 gameSummary : Json.Decode.Decoder GameSummary
 gameSummary =
     Json.Decode.map4 GameSummary
-        (Json.Decode.field "gameId" Json.Decode.string)
+        (Json.Decode.field "gameId" gameId)
         (optional "opponent" (Json.Decode.field "username" Json.Decode.string) "?")
         (optional "isMyTurn" Json.Decode.bool False)
         (optional "speed" Json.Decode.string "")
@@ -197,8 +209,8 @@ challenge =
                     , board = True
                     }
                 )
-                |> and (Json.Decode.field "id" Json.Decode.string)
-                |> and (Json.Decode.at [ "challenger", "id" ] Json.Decode.string)
+                |> and (Json.Decode.field "id" gameId)
+                |> and (Json.Decode.at [ "challenger", "id" ] userId)
                 |> and (Json.Decode.at [ "challenger", "name" ] Json.Decode.string)
                 |> and (Json.Decode.field "challenger" (Json.Decode.maybe (Json.Decode.field "rating" Json.Decode.int)))
                 |> and (Json.Decode.field "timeControl" timeControl)
@@ -228,7 +240,7 @@ timeControl =
 player : Json.Decode.Decoder Player
 player =
     Json.Decode.map3 Player
-        (optional "id" Json.Decode.string "")
+        (optional "id" userId (Chess.UserId.fromString ""))
         -- The computer (in a game started on the website) has a level and no name.
         (Json.Decode.oneOf
             [ Json.Decode.field "name" Json.Decode.string
@@ -273,7 +285,7 @@ gameEvent line =
                 case kind of
                     "gameFull" ->
                         Json.Decode.map6 GameFull
-                            (Json.Decode.field "id" Json.Decode.string)
+                            (Json.Decode.field "id" gameId)
                             (Json.Decode.field "white" player)
                             (Json.Decode.field "black" player)
                             (Json.Decode.at [ "variant", "key" ] Json.Decode.string)

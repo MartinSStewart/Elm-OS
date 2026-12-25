@@ -22,7 +22,6 @@
 //!   {"t":"boot","initMs":I,"elmMs":E,"frameMs":F}   once, when the first frame is on screen
 
 use common::atlas::{self, Tri};
-use common::images::{self, Texture};
 use common::cursor::Picture;
 use protocol::{Display, FrameTiming, PowerAction, ToElm};
 
@@ -36,6 +35,7 @@ use crate::stats::Stats;
 use crate::sys::{self, now};
 use crate::files::{self, Request};
 use crate::tls_socket;
+use crate::microphone;
 use crate::udp;
 use crate::video::Videos;
 use crate::websocket;
@@ -101,18 +101,16 @@ struct Host {
     first_frame_at: Option<f64>,
     /// The Elm program the effects being run came from (elm::answer).
     program: u64,
-    /// The image texture (common/src/images.rs), as Elm wrote it: the CPU renderer
+    /// The texture atlas (common/src/atlas.rs), as Elm wrote it: the CPU renderer
     /// draws from it, and a GPU renderer that starts gets all of it.
-    images: Vec<u8>,
-    /// The texture atlas (common/src/atlas.rs), the same way.
     atlas: Vec<u8>,
     /// The videos on the screen, and the picture each shows.
     videos: Videos,
     /// The GPU renderer's atlas is the error screen's (atlas::for_error_screen), not
     /// Elm's, since it last drew one.
     gpu_has_error_atlas: bool,
-    /// What was written into either texture that the GPU renderer hasn't been sent yet.
-    texture_writes: Vec<images::Write>,
+    /// What was written into the atlas that the GPU renderer hasn't been sent yet.
+    atlas_writes: Vec<atlas::Write>,
     /// The last few sleeps (`PowerAction::Sleep`), for the Debug app.
     sleeps: std::collections::VecDeque<protocol::SleepReport>,
     /// When to tell Elm again that the lid is still closed, after a sleep that ended
@@ -217,21 +215,20 @@ impl Host {
     /// Draws the scenes, sampling Elm's atlas, or the error screen's.
     fn draw(&mut self, scenes: &Scenes, error_screen: bool) {
         if let Renderer::Gpu(g) = &mut self.renderer {
-            // Its one atlas texture gets all of the other atlas when that one is needed.
+            // Its texture gets all of the other atlas when that one is needed.
             if error_screen != self.gpu_has_error_atlas {
                 let atlas: &[u8] = if error_screen { atlas::for_error_screen() } else { &self.atlas };
-                self.texture_writes.retain(|w| w.texture != Texture::Atlas);
-                self.texture_writes.push(images::Write::everything(Texture::Atlas, atlas));
+                self.atlas_writes = vec![atlas::Write::everything(atlas)];
                 self.gpu_has_error_atlas = error_screen;
             } else if error_screen {
                 // Elm's writes wait in `atlas` until the error screen is gone.
-                self.texture_writes.retain(|w| w.texture != Texture::Atlas);
+                self.atlas_writes.clear();
             }
-            if g.send_frame(&self.texture_writes, self.videos.shown(), scenes) {
-                self.texture_writes.clear();
+            if g.send_frame(&self.atlas_writes, self.videos.shown(), scenes) {
+                self.atlas_writes.clear();
                 return;
             }
-            self.texture_writes.clear();
+            self.atlas_writes.clear();
             log!("host", "GPU renderer stopped; drawing on the CPU");
             self.renderer = Renderer::Nothing; // stops it, so we can take the display
             let before = self.displays.clone();
@@ -246,7 +243,7 @@ impl Host {
         if let Renderer::Cpu(d) = &mut self.renderer {
             let atlas: &[u8] = if error_screen { atlas::for_error_screen() } else { &self.atlas };
             let videos = self.videos.pictures();
-            let textures = raster::Textures { atlas, images: &self.images, videos: &videos };
+            let textures = raster::Textures { atlas, videos: &videos };
             for i in 0..d.outputs.len() {
                 let o = &mut d.outputs[i];
                 o.back.fill(0);
@@ -261,15 +258,12 @@ impl Host {
         }
     }
 
-    /// Keeps what Elm wrote into a texture, and passes it on to the GPU renderer.
-    fn write_texture(&mut self, write: images::Write) {
+    /// Keeps what Elm wrote into the atlas, and passes it on to the GPU renderer.
+    fn write_atlas(&mut self, write: atlas::Write) {
         let Some(write) = write.clipped() else { return };
-        write.apply(match write.texture {
-            Texture::Atlas => &mut self.atlas,
-            Texture::Images => &mut self.images,
-        });
+        write.apply(&mut self.atlas);
         if matches!(self.renderer, Renderer::Gpu(_)) {
-            self.texture_writes.push(write);
+            self.atlas_writes.push(write);
         }
     }
 
@@ -293,14 +287,11 @@ impl Host {
     fn open_renderer(&mut self) {
         self.displays.clear();
         if let Some(g) = Gpu::start(self.software_cursor) {
-            // A new renderer has empty textures: it gets all of ours with its first
+            // A new renderer has an empty atlas: it gets all of ours with its first
             // frame (just what was written, if nothing was before).
-            self.texture_writes.clear();
-            if self.images.iter().any(|&b| b != 0) {
-                self.texture_writes.push(images::Write::everything(Texture::Images, &self.images));
-            }
+            self.atlas_writes.clear();
             if self.atlas.iter().any(|&b| b != 0) {
-                self.texture_writes.push(images::Write::everything(Texture::Atlas, &self.atlas));
+                self.atlas_writes.push(atlas::Write::everything(&self.atlas));
             }
             self.gpu_has_error_atlas = false;
             self.displays = g.displays.clone();
@@ -606,16 +597,13 @@ impl Host {
                     tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
                 }
                 Effect::UdpListen { port } => udp::listen(port),
+                Effect::Microphone { on } => microphone::turn(on),
                 Effect::ShowVideos { videos } => {
                     self.videos.show(&videos);
                 }
                 Effect::VideoData { video, restart, pictures } => self.videos.data(video, restart, pictures),
-                Effect::WriteTexture { texture, left, top, width, pixels } => {
-                    let texture = match texture {
-                        protocol::Texture::Atlas => Texture::Atlas,
-                        protocol::Texture::Images => Texture::Images,
-                    };
-                    self.write_texture(images::Write { texture, left, top, width, pixels });
+                Effect::WriteTexture { left, top, width, pixels } => {
+                    self.write_atlas(atlas::Write { left, top, width, pixels });
                 }
                 Effect::Build { modules, running } => crate::build::request(modules, running),
                 Effect::ListDisks => crate::install::list(),
@@ -764,11 +752,10 @@ pub fn run() -> ! {
         elm_started_at: None,
         first_frame_at: None,
         program: 0,
-        images: Texture::Images.empty(),
         videos: Videos::default(),
-        atlas: Texture::Atlas.empty(),
+        atlas: atlas::empty(),
         gpu_has_error_atlas: false,
-        texture_writes: Vec::new(),
+        atlas_writes: Vec::new(),
         sleeps: std::collections::VecDeque::new(),
         sleep_retry: sleep::Retry::new(),
         sleep_again_at: None,

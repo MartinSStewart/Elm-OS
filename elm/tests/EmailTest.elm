@@ -2,13 +2,14 @@ module EmailTest exposing (suite)
 
 import Bytes exposing (Bytes)
 import Bytes.Encode
-import Dict
 import Effect exposing (Effect)
 import Email
 import Email.Imap
 import Email.Types
+import Email.Uid
 import Expect
 import Keyboard
+import SeqDict
 import Test exposing (Test)
 import TestEvent
 
@@ -55,7 +56,7 @@ feed text ( model, effects ) =
     in
     List.foldl
         (\piece ( model2, effects2 ) ->
-            Email.tlsData "email-1" (bytes piece) model2 |> Tuple.mapSecond (\more -> effects2 ++ more)
+            Email.tlsData (Effect.TlsId "email-1") (bytes piece) model2 |> Tuple.mapSecond (\more -> effects2 ++ more)
         )
         ( model, effects )
         chunks
@@ -95,9 +96,9 @@ serve responses model =
 serveExists : Int -> List String -> Email.Model -> ( Email.Model, List Effect )
 serveExists exists responses model =
     let
-        id : String
+        id : Effect.TlsId
         id =
-            Maybe.map .id model.session |> Maybe.withDefault ""
+            Maybe.map .id model.session |> Maybe.withDefault (Effect.TlsId "")
     in
     List.foldl
         (\text ( model2, effects ) ->
@@ -156,7 +157,7 @@ suite =
                 let
                     ( model, effects ) =
                         Email.link account Email.init
-                            |> (\( m, e ) -> ( Email.tlsOpened "email-1" m, e ))
+                            |> (\( m, e ) -> ( Email.tlsOpened (Effect.TlsId "email-1") m, e ))
                             |> feed (crlf "* OK ready\n")
                             |> feed (crlf "* CAPABILITY IMAP4rev1\na1 OK logged in\n")
                             |> feed (crlf "* 2 EXISTS\na2 OK [READ-ONLY] done\n")
@@ -184,8 +185,8 @@ suite =
                       , "a3 FETCH 1:2 (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING)])"
                       , "a4 LOGOUT"
                       ]
-                    , [ { uid = 12, from = "Björn", subject = "Hello world", date = "19 Nov 2026", seen = False }
-                      , { uid = 11, from = "Ann", subject = "Second line", date = "18 Nov 2026", seen = True }
+                    , [ { uid = Email.Uid.fromInt 12, from = "Björn", subject = "Hello world", date = "19 Nov 2026", seen = False }
+                      , { uid = Email.Uid.fromInt 11, from = "Ann", subject = "Second line", date = "18 Nov 2026", seen = True }
                       ]
                     , Nothing
                     )
@@ -195,7 +196,7 @@ suite =
                 let
                     ( model, _ ) =
                         Email.link account Email.init
-                            |> (\( m, e ) -> ( Email.tlsOpened "email-1" m, e ))
+                            |> (\( m, e ) -> ( Email.tlsOpened (Effect.TlsId "email-1") m, e ))
                             |> feed (crlf "* OK ready\n")
                             |> feed (crlf "a1 NO [AUTHENTICATIONFAILED] Invalid credentials\n")
                 in
@@ -219,34 +220,34 @@ suite =
                         inboxOf [ 11, 12 ]
                             |> Email.onAppOpen TestEvent.event
                             |> Tuple.first
-                            |> press (Email.Types.MessageButton 12)
+                            |> press (Email.Types.MessageButton (Email.Uid.fromInt 12))
                             |> serve [ fetchedMessage 12 "Hello" ]
                 in
-                ( Dict.keys reading.read, Maybe.map .job reading.session, opens effects )
+                ( List.map Email.Uid.toInt (SeqDict.keys reading.read), Maybe.map .job reading.session, opens effects )
                     |> Expect.equal ( [ 12 ], Just Email.ListInbox, 1 )
             )
         , Test.test "looking for new mail doesn't stop a message being fetched"
             (\_ ->
                 inboxOf [ 11, 12 ]
-                    |> press (Email.Types.MessageButton 12)
+                    |> press (Email.Types.MessageButton (Email.Uid.fromInt 12))
                     |> press Email.Types.RefreshButton
                     |> .session
                     |> Maybe.map .job
-                    |> Expect.equal (Just (Email.ReadMessage 12))
+                    |> Expect.equal (Just (Email.ReadMessage (Email.Uid.fromInt 12)))
             )
         , Test.test "a message read before opens without the server"
             (\_ ->
                 let
                     ( model, outMsg ) =
                         inboxOf [ 11, 12 ]
-                            |> press (Email.Types.MessageButton 12)
+                            |> press (Email.Types.MessageButton (Email.Uid.fromInt 12))
                             |> serve [ fetchedMessage 12 "Hello" ]
                             |> Tuple.first
                             |> press Email.Types.BackButton
-                            |> Email.onClick TestEvent.event (Email.Types.MessageButton 12)
+                            |> Email.onClick TestEvent.event (Email.Types.MessageButton (Email.Uid.fromInt 12))
                 in
                 ( model.page, outMsg )
-                    |> Expect.equal ( Email.MessagePage { uid = 12, failed = Nothing }, Email.NoOutMsg )
+                    |> Expect.equal ( Email.MessagePage { uid = Email.Uid.fromInt 12, failed = Nothing }, Email.NoOutMsg )
             )
         , Test.test "the arrows go to the messages beside the one shown"
             (\_ ->
@@ -254,15 +255,15 @@ suite =
                     pageAfter : Keyboard.Key -> Email.Page
                     pageAfter key =
                         inboxOf [ 11, 12, 13 ]
-                            |> press (Email.Types.MessageButton 12)
+                            |> press (Email.Types.MessageButton (Email.Uid.fromInt 12))
                             |> Email.onKey TestEvent.event { key = key, repeat = False }
                             |> Tuple.first
                             |> .page
                 in
                 List.map pageAfter [ Keyboard.ArrowLeft, Keyboard.ArrowRight, Keyboard.Escape ]
                     |> Expect.equal
-                        [ Email.MessagePage { uid = 13, failed = Nothing }
-                        , Email.MessagePage { uid = 11, failed = Nothing }
+                        [ Email.MessagePage { uid = Email.Uid.fromInt 13, failed = Nothing }
+                        , Email.MessagePage { uid = Email.Uid.fromInt 11, failed = Nothing }
                         , Email.InboxPage
                         ]
             )
@@ -275,7 +276,7 @@ suite =
                             -- One came since the list was made.
                             |> serveExists 61 [ fetchedMessage 10 "", fetchedMessage 11 "" ]
                 in
-                ( List.map .uid model.inbox, model.total, List.filter (String.contains "FETCH 10:59 ") (sent effects) |> List.length )
+                ( List.map (\summary -> Email.Uid.toInt summary.uid) model.inbox, model.total, List.filter (String.contains "FETCH 10:59 ") (sent effects) |> List.length )
                     |> Expect.equal ( [ 12, 11, 10 ], 61, 1 )
             )
         , Test.test "the server for an address"

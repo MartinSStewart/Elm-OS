@@ -5,10 +5,12 @@ module Paint exposing
     , Pictures
     , Saved
     , Stroke
+    , audio
     , chooseColor
     , endPan
     , endStroke
     , init
+    , lineTo
     , nameStyle
     , onAppClose
     , onAppOpen
@@ -26,6 +28,7 @@ module Paint exposing
     , startPan
     , startStroke
     , strokeBy
+    , thumbnail
     , undo
     , view
     , wheel
@@ -119,6 +122,9 @@ type alias Model =
     -- While the mouse is down on the canvas.
     , stroke : Maybe Stroke
 
+    -- The canvas pixel drawn at last, which a shift click draws a line from.
+    , lastPoint : Maybe ( Int, Int )
+
     -- Pixels of the box for each pixel of the canvas.
     , zoom : Float
 
@@ -178,6 +184,7 @@ init =
     , deleting = Nothing
     , pixels = Dict.singleton blankChunk.hash blankChunk.pixels
     , stroke = Nothing
+    , lastPoint = Nothing
     , zoom = 1
     , offset = ( 0, 0 )
     , panning = False
@@ -229,7 +236,7 @@ sizes =
     List.concat sizeRows
 
 
-{-| The rows of buttons for the `sizes`, smallest first. The small ones are for sprites.
+{-| The rows of choices for the `sizes`, smallest first. The small ones are for sprites.
 -}
 sizeRows : List (List ( Int, Int ))
 sizeRows =
@@ -406,10 +413,38 @@ startStroke point model0 =
     in
     case model.tool of
         Paint.Types.Pen ->
-            paint [ at ] { model | stroke = Just stroke }
+            paint [ at ] { model | stroke = Just stroke, lastPoint = Just at }
 
         Paint.Types.Fill ->
-            fill [ at ] { model | stroke = Just stroke }
+            fill [ at ] { model | stroke = Just stroke, lastPoint = Just at }
+
+
+{-| The mouse went down on the canvas with shift held: the pen draws a straight line there
+from where it last drew, as the start of a stroke (one thing to undo). The fill tool, and
+a pen that hasn't drawn yet, start a stroke as without shift.
+-}
+lineTo : Coord Units.UiPixels -> Model -> Model
+lineTo point model =
+    let
+        started =
+            startStroke point model
+    in
+    case model.tool of
+        Paint.Types.Pen ->
+            case model.lastPoint of
+                Just from ->
+                    case started.stroke of
+                        Just stroke ->
+                            paint (from :: line from stroke.at model.brush) started
+
+                        Nothing ->
+                            started
+
+                Nothing ->
+                    started
+
+        Paint.Types.Fill ->
+            started
 
 
 {-| How many changes to this canvas can be undone. Each takes only the chunks it changed
@@ -477,7 +512,7 @@ strokeBy ( dx, dy ) model =
                     ( floor (Tuple.first exact), floor (Tuple.second exact) )
 
                 moved =
-                    { model | stroke = Just { stroke | at = to, exact = exact } }
+                    { model | stroke = Just { stroke | at = to, exact = exact }, lastPoint = Just to }
             in
             if to == ( x, y ) then
                 -- Still in the same pixel, but `exact` moves on: when zoomed in, each mouse
@@ -1252,6 +1287,7 @@ openPicture windowSize ( across, down ) width height pixels model =
             , pixels = Array.foldl (\chunk dict -> Dict.insert chunk.hash chunk.pixels dict) remembered.pixels chunks
             , picking = False
             , stroke = Nothing
+            , lastPoint = Nothing
             , panning = False
         }
         |> prune
@@ -1285,6 +1321,13 @@ onAppOpen _ model =
 onAppClose : App.Event Paint.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( { model | stroke = Nothing, panning = False }, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
 
 
 {-| A click on one of the app's elements. Save saves the picture with the name typed in
@@ -1496,6 +1539,9 @@ onSlide _ id level model =
         Paint.Types.FitButton ->
             ( model, NoOutMsg )
 
+        Paint.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 onTextInput : App.Event Paint.Types.UiId -> Paint.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
@@ -1565,6 +1611,7 @@ click windowSize id model =
                 { remembered
                     | canvas = { across = model.canvas.across, chunks = Array.map (\_ -> chunk.hash) model.canvas.chunks }
                     , pixels = Dict.insert chunk.hash chunk.pixels remembered.pixels
+                    , lastPoint = Nothing
                 }
 
         Paint.Types.SizeButton across down ->
@@ -1619,6 +1666,9 @@ click windowSize id model =
 
         Paint.Types.FitButton ->
             fit windowSize model
+
+        Paint.Types.AppFrame ->
+            model
 
 
 {-| Makes this the brush's colour (and what the sliders show), and ends the colour picking.
@@ -1698,7 +1748,8 @@ view lazyCache windowSize mouse usages pictures model =
         box =
             boxSize windowSize
     in
-    Ui.el
+    Ui.elWithId
+        (UiId.Paint Paint.Types.AppFrame)
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title model (Coord.xRaw windowSize - 16)
@@ -1908,20 +1959,21 @@ sidebar usages model =
         (Ui.column gap
             ([ preview model
              , Ui.row 4
-                (List.map (spaceButton model) [ ( Paint.Types.Rgb, "RGB" ), ( Paint.Types.Hsl, "HSL" ), ( Paint.Types.Hsv, "HSV" ), ( Paint.Types.Lab, "Lab" ) ]
-                    ++ [ Ui.checkbox { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3, isChecked = model.pickingColor }
-                            (App.hotkeyLabel "Pic" "k" "")
-                       ]
-                )
+                [ Ui.radioRow (Ui.padXY 6 3)
+                    (List.map (spaceOption model) [ ( Paint.Types.Rgb, "RGB" ), ( Paint.Types.Hsl, "HSL" ), ( Paint.Types.Hsv, "HSV" ), ( Paint.Types.Lab, "Lab" ) ])
+                , Ui.checkbox { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3, isChecked = model.pickingColor }
+                    (App.hotkeyLabel "Pic" "k" "")
+                ]
              ]
                 ++ row3
                 ++ List.map (Ui.row 4)
                     (OneOrGreater.chunksOf (OneOrGreater.atLeastOne 8) (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
                 ++ [ Ui.row
                         4
-                        (List.map (toolButton model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ]
-                            ++ List.map (brushButton model) brushes
-                        )
+                        [ Ui.radioRow (Ui.padXY 6 3)
+                            (List.map (toolOption model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ])
+                        , Ui.radioRow (Ui.padXY 3 3) (List.map (brushOption model) brushes)
+                        ]
                    , Ui.row 4
                         [ zoomButton Paint.Types.ZoomOutButton "-"
                         , zoomButton Paint.Types.ZoomInButton "+"
@@ -1931,8 +1983,8 @@ sidebar usages model =
                             (Ui.text (String.fromInt (round (model.zoom * 100)) ++ "%"))
                         ]
                    , Ui.text "Canvas size"
+                   , Ui.radioRows (Ui.padXY 6 3) (List.map (List.map (sizeOption model)) sizeRows)
                    ]
-                ++ List.map (\inRow -> Ui.row 4 (List.map (sizeButton model) inRow)) sizeRows
                 ++ (case usages of
                         Just box ->
                             [ Ui.text "Used in code", box ]
@@ -2008,11 +2060,9 @@ checkeredRectangle w h =
         (List.range 0 (2 * (w // s) - 1))
 
 
-spaceButton : Model -> ( Paint.Types.Space, String ) -> Ui.Element UiId
-spaceButton model ( space, name ) =
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.SpaceButton space), pad = Ui.padXY 6 3 }
-        (space == model.space)
-        (Ui.text name)
+spaceOption : Model -> ( Paint.Types.Space, String ) -> Ui.RadioOption UiId
+spaceOption model ( space, name ) =
+    { id = UiId.Paint (Paint.Types.SpaceButton space), isSelected = space == model.space, label = Ui.text name }
 
 
 {-| A slider for one channel: its name, a track showing the colours the channel runs
@@ -2244,11 +2294,12 @@ thumbnail box file =
             Ui.center { size = box } (Ui.text "?")
 
 
-sizeButton : Model -> ( Int, Int ) -> Ui.Element UiId
-sizeButton model ( across, down ) =
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.SizeButton across down), pad = Ui.padXY 6 3 }
-        (across == model.canvas.across && down == chunksDown model.canvas)
-        (Ui.text (String.fromInt (across * chunkSize) ++ " × " ++ String.fromInt (down * chunkSize)))
+sizeOption : Model -> ( Int, Int ) -> Ui.RadioOption UiId
+sizeOption model ( across, down ) =
+    { id = UiId.Paint (Paint.Types.SizeButton across down)
+    , isSelected = across == model.canvas.across && down == chunksDown model.canvas
+    , label = Ui.text (String.fromInt (across * chunkSize) ++ " × " ++ String.fromInt (down * chunkSize))
+    }
 
 
 zoomButton : Paint.Types.UiId -> String -> Ui.Element UiId
@@ -2256,11 +2307,9 @@ zoomButton id label =
     Ui.button { id = UiId.Paint id, pad = Ui.padXY 6 3 } (Ui.text label)
 
 
-toolButton : Model -> ( Paint.Types.Tool, Ui.Element UiId ) -> Ui.Element UiId
-toolButton model ( tool, label ) =
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.ToolButton tool), pad = Ui.padXY 6 3 }
-        (tool == model.tool)
-        label
+toolOption : Model -> ( Paint.Types.Tool, Ui.Element UiId ) -> Ui.RadioOption UiId
+toolOption model ( tool, label ) =
+    { id = UiId.Paint (Paint.Types.ToolButton tool), isSelected = tool == model.tool, label = label }
 
 
 swatchSize : Int
@@ -2292,19 +2341,20 @@ transparentButton model =
 
 {-| A brush, shown as a dot its size (up to what fits).
 -}
-brushButton : Model -> Int -> Ui.Element UiId
-brushButton model radius =
+brushOption : Model -> Int -> Ui.RadioOption UiId
+brushOption model radius =
     let
         s =
             toFloat swatchSize
     in
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.BrushButton radius), pad = Ui.padXY 3 3 }
-        (radius == model.brush)
-        (Ui.triangles
+    { id = UiId.Paint (Paint.Types.BrushButton radius)
+    , isSelected = radius == model.brush
+    , label =
+        Ui.triangles
             { size = Coord.xy swatchSize swatchSize
             , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (min (s / 2) (toFloat radius + 1))
             }
-        )
+    }
 
 
 windowSizes : Nonempty Layout.Size

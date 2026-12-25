@@ -4,6 +4,7 @@ module Blogs.Substack exposing (archiveUrl, commentsUrl, decodeArchive, decodeCo
 -}
 
 import Blogs.Comments
+import Blogs.PostId
 import Blogs.Types
 import Json.Decode
 
@@ -37,9 +38,9 @@ postUrl host slug =
     "https://" ++ host ++ "/api/v1/posts/" ++ slug
 
 
-commentsUrl : String -> String -> String
+commentsUrl : String -> Blogs.PostId.PostId -> String
 commentsUrl host postId =
-    "https://" ++ host ++ "/api/v1/post/" ++ postId ++ "/comments?all_comments=true&sort=best_first"
+    "https://" ++ host ++ "/api/v1/post/" ++ Blogs.PostId.toString postId ++ "/comments?all_comments=true&sort=best_first"
 
 
 {-| A page of a blog's posts, newest first, and the cursor of the next one if there is one.
@@ -58,7 +59,7 @@ decodePost =
     Json.Decode.map8
         (\id slug title subtitle author date audience html ->
             \url likes comments ->
-                { id = String.fromInt id
+                { id = Blogs.PostId.fromString (String.fromInt id)
                 , slug = slug
                 , url = url
                 , title = title

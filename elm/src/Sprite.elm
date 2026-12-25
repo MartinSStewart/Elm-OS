@@ -1,13 +1,15 @@
 module Sprite exposing
-    ( ColorPicture(..)
-    , Decoration(..)
+    ( Decoration(..)
+    , Disc
     , Font(..)
     , FontSize(..)
     , Sampling(..)
     , Segment
     , Style(..)
     , Tile
+    , TileEdge(..)
     , Triangle
+    , Unplaced(..)
     , asVideo
     , asciiChar
     , asciiIndex
@@ -16,13 +18,13 @@ module Sprite exposing
     , circle
     , clipTo
     , colorAt
-    , colorPicture
     , customText
     , customTextSize
+    , disc
     , dotGrid
     , ellipsis
     , encoder
-    , fromImageTexture
+    , fromAtlas
     , image
     , imagePart
     , inAtlas
@@ -32,12 +34,14 @@ module Sprite exposing
     , monoCharSize
     , move
     , rectangle
+    , roundedRectangle
     , sampled
     , scaleAndMove
     , text
     , textSize
     , toDevice
     , triangle
+    , unplaced
     , video
     , videoIn
     , wholeSprite
@@ -52,8 +56,9 @@ module Sprite exposing
 
 {-| Turning things into textured triangles for the render port, after town-collab's Sprite.
 
-Every triangle samples the texture atlas (Atlas.elm, 2048 x 4096 pixels, which Elm makes
-and sends to the host) and multiplies the sample by its colour:
+Every triangle samples the texture atlas (Atlas.elm, 2048 x 6144 colour pixels, which Elm makes
+and sends to the host) and multiplies the sample by its colour. Glyphs and sprites are white in it, so they
+show in the triangle's colour; pictures are drawn with white triangles, so they show as they are.
 
   - glyphs of town-collab's 10 x 18 pixel font fill x 0-300, y 0-200, 25 to a row,
     in the order of `asciiChars` below, each at 1, 1 in a 12 x 20 cell
@@ -61,40 +66,42 @@ and sends to the host) and multiplies the sample by its colour:
     such as the solid block for flat colours, the dot grid tile and the cursors, each
     drawn at UI scale 1 and 2. Sprites.elm says where each is. Shapes sample a sprite in its 1x picture's pixels (`InSprite`), which
     `toDevice` turns into the picture for the UI scale.
-  - Noto Sans, in each style at a few sizes, everywhere else, where NotoSans.elm says
+  - Noto Sans's glyphs and the pictures of `image`, everywhere else, each put there the first time it is
+    shown, where ImageCache.elm says
 
 A triangle's corners are in UI pixels or device pixels (see Units). Shapes are made in
 UI pixels and `toDevice` scales them; text is drawn straight in device pixels, so on a
 2x screen it uses the font drawn at twice the size rather than blown up pixels. Noto
 Sans is laid out like a browser lays it out: with the font's own unhinted advances and
 kerning, so text at 2x is twice as wide as at 1x (to 1/64 of a device pixel) and wraps
-in the same places. Glyphs start at fractional pixels across; the atlas has each one
-drawn at four quarter-pixel offsets, and the nearest is drawn (`sansRunWidth`). Down, each
-line's baseline is on a whole pixel, which the light hinting fits the glyphs to.
+in the in the same places. Glyphs start at fractional pixels across; each one is drawn at four
+quarter-pixel offsets, and the nearest is shown (`sansRunWidth`). Down, each
+line's baseline is on a whole pixel, which GlyphDraw.elm fits the glyphs to.
 
-Emoji in text are colour pictures (Emoji.elm), in the image texture like `image`'s, and the
+Emoji in text are colour pictures (Emoji.elm), put in the atlas like `image`'s, and the
 same in every font and colour: a bit bigger than the letters, in Noto Sans as wide as that
 takes, and in the pixel font cut to the characters they are.
 
 -}
 
-import Array exposing (Array)
+import Array
 import Bounds exposing (Bounds)
 import Bytes
 import Bytes.Decode
 import Bytes.Encode
 import Color exposing (Color)
 import Coord exposing (Coord)
-import Dict exposing (Dict)
 import Duration exposing (Duration)
 import Emoji
 import FlatArray exposing (FlatArray)
+import Fonts
 import Image exposing (Image)
-import NotoSans
 import Quantity exposing (Quantity(..))
 import Sprites
+import TrueType
 import Units
 import VideoFile exposing (VideoFile)
+import VideoFile.FileId
 
 
 {-| A corner of a triangle: where it is (in the triangle's units) and where it samples the atlas (atlas pixels).
@@ -124,18 +131,17 @@ picture.
 type UvSpace
     = AtlasPixels
     | InSprite Sprites.Name
-      -- Pixels of the image texture rather than the atlas: 2048 x 2048 colour pixels
-      -- that apps write into (Effect.WriteTexture), such as a paint program's canvas. The
-      -- triangle's colour multiplies the image's (white shows it as it is).
-    | InImage
       -- Pixels of an image chunk (Image.elm), 0 to 32 across and down, before it has a
-      -- place in the image texture: ImageCache.place gives it one (as `InImage`).
+      -- place in the atlas: ImageCache.place gives it one (as `AtlasPixels`).
     | InChunk Image.Chunk
       -- The same, of a chunk of an emoji's picture.
     | InEmoji Emoji.Part
+      -- Pixels of a glyph's box, before the glyph (Fonts.Glyph.key) has a place in the atlas:
+      -- ImageCache.place gives it one (as `AtlasPixels`).
+    | InGlyph Int
       -- The picture of a video (VideoFile.id) at a moment, whatever its size: 0 to 1 across and down.
       -- VideoStream.place has the host decode it, and turns this into which of the frame's videos it is.
-    | InVideo { video : Int, time : Duration }
+    | InVideo { video : VideoFile.FileId.FileId, time : Duration }
     | InPlacedVideo Int
 
 
@@ -148,13 +154,13 @@ inAtlas scale (Triangle t) =
         AtlasPixels ->
             Triangle t
 
-        InImage ->
-            Triangle t
-
         InChunk _ ->
             Triangle t
 
         InEmoji _ ->
+            Triangle t
+
+        InGlyph _ ->
             Triangle t
 
         InVideo _ ->
@@ -189,6 +195,7 @@ inAtlas scale (Triangle t) =
                                 , top = top + tile.top * k
                                 , width = tile.width * k
                                 , height = tile.height * k
+                                , edge = tile.edge
                                 }
                             )
                             t.tile
@@ -207,9 +214,18 @@ fromSprite name =
 past the rectangle, and wrap round into it, so the triangle shows it tiled over and
 over (a pattern, as in `dotGrid`). Each pixel wraps on its own, so even `Linear`
 sampling repeats seamlessly. The width is at most 32767, and the height 8191.
+
+With `Clamp` it shows the rectangle's edge pixels past it instead. A picture's chunks do that, so `Linear`
+never blends in what is next to them in the atlas.
+
 -}
 type alias Tile =
-    { left : Int, top : Int, width : Int, height : Int }
+    { left : Int, top : Int, width : Int, height : Int, edge : TileEdge }
+
+
+type TileEdge
+    = Repeat
+    | Clamp
 
 
 {-| How a triangle reads the atlas between its pixels: the nearest pixel (what text and
@@ -228,8 +244,7 @@ type Sampling
 {-| A triangle as Effect.renderBytes sends it (60 bytes, host/protocol/src/lib.rs
 read\_render): x, y, u, v of each corner as 32-bit floats, then as unsigned 32-bit
 integers the colour (0xRRGGBBAA), the tile's left + top \* 2^16, and its width +
-height \* 2^16 + 2^30 + 2^29 if it samples the image texture (`InImage`, whose u, v clamp
-into the tile rather than wrap round) + 2^31 if `Linear`; all little-endian. No tile is
+height \* 2^16 + 2^29 if it's a `Clamp` one + 2^31 if `Linear`; all little-endian. No tile is
 all 0s. A triangle showing a video has 2^15 in place of the size, and which video as `left`.
 -}
 encoder : Triangle Units.DevicePixels -> Bytes.Encode.Encoder
@@ -241,7 +256,7 @@ encoder (Triangle t) =
             Bytes.Encode.float32 Bytes.LE
 
         tile =
-            Maybe.withDefault { left = 0, top = 0, width = 0, height = 0 } t.tile
+            Maybe.withDefault { left = 0, top = 0, width = 0, height = 0, edge = Repeat } t.tile
     in
     Bytes.Encode.sequence
         [ f t.a.x
@@ -266,14 +281,14 @@ encoder (Triangle t) =
                     -- Never sent: VideoStream.place turns these into InPlacedVideo.
                     0
 
-                InImage ->
-                    tile.left + tile.top * 65536
-
                 InChunk _ ->
                     tile.left + tile.top * 65536
 
                 InEmoji _ ->
                     tile.left + tile.top * 65536
+
+                InGlyph _ ->
+                    0
 
                 AtlasPixels ->
                     tile.left + tile.top * 65536
@@ -292,31 +307,34 @@ encoder (Triangle t) =
                     Linear ->
                         2147483648
                   )
+                + (case tile.edge of
+                    Repeat ->
+                        0
+
+                    Clamp ->
+                        536870912
+                  )
                 + (case t.uvSpace of
-                    InImage ->
-                        -- The image texture, clamped into the tile: each chunk's edge
-                        -- pixels repeat outwards, so Linear never blends in the chunk next
-                        -- to it in the texture.
-                        1073741824 + 536870912
+                    InVideo _ ->
+                        32768
+
+                    InPlacedVideo _ ->
+                        32768
 
                     InChunk _ ->
-                        -- Never sent: ImageCache.place turns these into InImage.
-                        1073741824 + 536870912
+                        0
 
                     InEmoji _ ->
-                        1073741824 + 536870912
+                        0
+
+                    InGlyph _ ->
+                        0
 
                     AtlasPixels ->
                         0
 
                     InSprite _ ->
                         0
-
-                    InVideo _ ->
-                        32768
-
-                    InPlacedVideo _ ->
-                        32768
                   )
             )
         ]
@@ -668,7 +686,7 @@ chunkTriangles across index chunk =
                 Triangle
                     { t
                         | uvSpace = InChunk chunk
-                        , tile = Just { left = 0, top = 0, width = size, height = size }
+                        , tile = Just { left = 0, top = 0, width = size, height = size, edge = Clamp }
                     }
             )
 
@@ -799,10 +817,10 @@ triangleColorAt scale ( x, y ) (Triangle t) =
             InEmoji _ ->
                 Nothing
 
-            InSprite _ ->
+            InGlyph _ ->
                 Nothing
 
-            InImage ->
+            InSprite _ ->
                 Nothing
 
             InVideo _ ->
@@ -812,18 +830,18 @@ triangleColorAt scale ( x, y ) (Triangle t) =
                 Nothing
 
 
-{-| What a triangle can show that needs a place in the image texture.
+{-| What a triangle can show that needs a place in the atlas.
 -}
-type ColorPicture
+type Unplaced
     = ImageChunk Image.Chunk
     | EmojiPart Emoji.Part
+    | GlyphPixels Int
 
 
-{-| The colour picture the triangle shows, if it shows one that has no place in the image
-texture yet.
+{-| What the triangle shows, if it shows something that has no place in the atlas yet.
 -}
-colorPicture : Triangle a -> Maybe ColorPicture
-colorPicture (Triangle t) =
+unplaced : Triangle a -> Maybe Unplaced
+unplaced (Triangle t) =
     case t.uvSpace of
         InChunk chunk ->
             Just (ImageChunk chunk)
@@ -831,13 +849,13 @@ colorPicture (Triangle t) =
         InEmoji part ->
             Just (EmojiPart part)
 
+        InGlyph key ->
+            Just (GlyphPixels key)
+
         AtlasPixels ->
             Nothing
 
         InSprite _ ->
-            Nothing
-
-        InImage ->
             Nothing
 
         InVideo _ ->
@@ -847,22 +865,37 @@ colorPicture (Triangle t) =
             Nothing
 
 
-{-| A triangle showing an image chunk (or an emoji's), showing it from the image texture, where the
-chunk's top left pixel is at the given place.
+{-| A triangle showing what `unplaced` says, showing it from the atlas, where its top left pixel is at the given place.
 -}
-fromImageTexture : ( Int, Int ) -> Triangle a -> Triangle a
-fromImageTexture ( left, top ) (Triangle t) =
+fromAtlas : ( Int, Int ) -> Triangle a -> Triangle a
+fromAtlas ( left, top ) (Triangle t) =
     let
-        f v =
-            { v | u = v.u + toFloat left, v = v.v + toFloat top }
+        dx : Float
+        dx =
+            toFloat left
+
+        dy : Float
+        dy =
+            toFloat top
+
+        { a, b, c } =
+            t
     in
+    -- Without a function for the corners: this runs for every letter on the screen, every frame.
     Triangle
-        { t
-            | a = f t.a
-            , b = f t.b
-            , c = f t.c
-            , tile = Maybe.map (\tile -> { tile | left = tile.left + left, top = tile.top + top }) t.tile
-            , uvSpace = InImage
+        { a = { x = a.x, y = a.y, u = a.u + dx, v = a.v + dy }
+        , b = { x = b.x, y = b.y, u = b.u + dx, v = b.v + dy }
+        , c = { x = c.x, y = c.y, u = c.u + dx, v = c.v + dy }
+        , color = t.color
+        , sampling = t.sampling
+        , tile =
+            case t.tile of
+                Just tile ->
+                    Just { tile | left = tile.left + left, top = tile.top + top }
+
+                Nothing ->
+                    Nothing
+        , uvSpace = AtlasPixels
         }
 
 
@@ -899,7 +932,7 @@ video file time size =
 
 {-| The video a triangle shows, if it has yet to be told which of the frame's videos that is (`asVideo`).
 -}
-videoIn : Triangle a -> Maybe { video : Int, time : Duration }
+videoIn : Triangle a -> Maybe { video : VideoFile.FileId.FileId, time : Duration }
 videoIn (Triangle t) =
     case t.uvSpace of
         InVideo found ->
@@ -914,13 +947,13 @@ videoIn (Triangle t) =
         InEmoji _ ->
             Nothing
 
+        InGlyph _ ->
+            Nothing
+
         AtlasPixels ->
             Nothing
 
         InSprite _ ->
-            Nothing
-
-        InImage ->
             Nothing
 
 
@@ -975,7 +1008,7 @@ dotGridTile =
         { width, height } =
             Sprites.get 1 Sprites.DotGrid
     in
-    { left = 0, top = 0, width = width, height = height }
+    { left = 0, top = 0, width = width, height = height, edge = Repeat }
 
 
 {-| A rectangle (position, size) covered in the dot grid tile (elm/assets/Sprites/dot-grid.\*.webp),
@@ -1126,8 +1159,8 @@ hasGlyph font char =
         Mono ->
             asciiIndex char /= Nothing
 
-        Sans style ->
-            Dict.member char (face (variant style) 0).glyphs
+        Sans _ ->
+            Char.toCode char < Fonts.firstEmojiCode && Fonts.has char
 
 
 monoCharSize : ( Int, Int )
@@ -1261,44 +1294,22 @@ charTexturePosition char =
     )
 
 
-{-| The Noto Sans file for a style.
+{-| The font file for a style.
 -}
-variant : Style -> NotoSans.Variant
-variant style =
+fontFile : Style -> Fonts.File
+fontFile style =
     case style of
         Regular ->
-            NotoSans.regular
+            Fonts.Regular
 
         Bold ->
-            NotoSans.bold
+            Fonts.Bold
 
         Italic ->
-            NotoSans.italic
+            Fonts.Italic
 
         BoldItalic ->
-            NotoSans.boldItalic
-
-
-{-| A Noto Sans face for a size: that size if the atlas has it, otherwise the nearest smaller one.
--}
-face : NotoSans.Variant -> Int -> NotoSans.Face
-face v size =
-    case List.filter (\f -> f.size <= size) v.faces |> List.reverse of
-        f :: _ ->
-            f
-
-        [] ->
-            case v.faces of
-                f :: _ ->
-                    f
-
-                [] ->
-                    { size = size, ascent = size, descent = 0, glyphs = Dict.empty }
-
-
-missingGlyph : NotoSans.Face -> NotoSans.Glyph
-missingGlyph f =
-    Dict.get '?' f.glyphs |> Maybe.withDefault { x = 0, y = 0, w = 0, h = 0, left = 0, top = 0, advance = 0 }
+            Fonts.BoldItalic
 
 
 {-| A distance in font units (1/1000 em) in 1/64 device pixels, for a face of `size`
@@ -1317,14 +1328,11 @@ ascent, Noto Sans's descent).
 lineMetrics : FontSize -> { ascent : Int, descent : Int }
 lineMetrics fontSize =
     let
-        f =
-            face NotoSans.regular (sansSize fontSize)
-
         m =
             monoScale fontSize
     in
-    { ascent = max f.ascent (pixelBaseline * m)
-    , descent = max f.descent ((Tuple.second monoCharSize - pixelBaseline) * m)
+    { ascent = max (Fonts.ascent (sansSize fontSize)) (pixelBaseline * m)
+    , descent = max (Fonts.descent (sansSize fontSize)) ((Tuple.second monoCharSize - pixelBaseline) * m)
     }
 
 
@@ -1395,7 +1403,7 @@ layoutLine fontSize font string =
                 |> (\( end, placed ) -> ( List.reverse placed, end ))
 
         Sans style ->
-            layoutSans style (metrics style) (face (variant style) (sansSize fontSize)).size string
+            layoutSans style (metrics style) (sansSize fontSize) string
 
 
 {-| Where each of a line's Noto Sans characters starts (1/64 device pixels), kerned, for a face
@@ -1414,18 +1422,9 @@ layoutSans style m size string =
 
                 at : Int
                 at =
-                    case FlatArray.get previous m.kerning of
-                        Just after ->
-                            if Dict.isEmpty after then
-                                pen
-
-                            else
-                                pen + (Dict.get code after |> Maybe.withDefault 0)
-
-                        Nothing ->
-                            pen
+                    pen + kernAfter m previous code
             in
-            ( at + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance)
+            ( at + advanceOf m code
             , code
             , ( unitsTo64 size at, OneChar char ) :: acc
             )
@@ -1693,8 +1692,8 @@ customText uiScale fontSize clip segments position =
                         List.reverse spansRev
                 in
                 List.concat (List.reverse glyphsRev)
-                    ++ decorationRun s fontSize deviceClip baseline Underline NotoSans.regular.underline spans
-                    ++ decorationRun s fontSize deviceClip baseline Strikethrough NotoSans.regular.strikethrough spans
+                    ++ decorationRun s fontSize deviceClip baseline Underline Fonts.underline spans
+                    ++ decorationRun s fontSize deviceClip baseline Strikethrough Fonts.strikethrough spans
         )
         (segmentLines (linesBetween firstLine lastLine segments))
         |> List.concat
@@ -1778,7 +1777,7 @@ decorationRun :
     -> { left : Int, right : Int, top : Int, bottom : Int }
     -> Int
     -> Decoration
-    -> NotoSans.Line
+    -> TrueType.Line
     -> List { left64 : Int, right64 : Int, segment : Segment }
     -> List (Triangle Units.DevicePixels)
 decorationRun s fontSize deviceClip baseline decoration line spans =
@@ -1859,6 +1858,10 @@ monoRun s fontSize deviceClip color ( left, top ) string =
                             , if char == ' ' then
                                 acc
 
+                              else if asciiIndex char == Nothing && Fonts.has char then
+                                monoOther color deviceClip (sansSize fontSize * s) ( x, top + pixelBaseline * m ) (charW * m) char
+                                    :: acc
+
                               else
                                 clippedSprite color
                                     deviceClip
@@ -1898,6 +1901,46 @@ monoRun s fontSize deviceClip color ( left, top ) string =
         |> Tuple.second
         |> List.reverse
         |> List.concat
+
+
+{-| A character that the pixel font doesn't have but the others do, in the middle of a pixel font character's
+place, whose left end and baseline are given: at most `size`, and smaller if it wouldn't fit.
+-}
+monoOther :
+    Color
+    -> { left : Int, right : Int, top : Int, bottom : Int }
+    -> Int
+    -> ( Int, Int )
+    -> Int
+    -> Char
+    -> List (Triangle Units.DevicePixels)
+monoOther color deviceClip size ( left, baseline ) width char =
+    let
+        code : Int
+        code =
+            Char.toCode char
+
+        advance : Int
+        advance =
+            (Fonts.glyph (Fonts.sized Fonts.Regular size) code).advance
+
+        fitting : Int
+        fitting =
+            min size (width * 1000 // max 1 advance)
+
+        glyph : Fonts.Glyph
+        glyph =
+            Fonts.glyph (Fonts.sized Fonts.Regular fitting) code
+    in
+    if glyph.width == 0 then
+        []
+
+    else
+        glyphPicture color
+            deviceClip
+            glyph
+            0
+            ( left + (width - advance * fitting // 1000) // 2, baseline )
 
 
 {-| An emoji's picture, `size` device pixels across and down, with its top left corner at a
@@ -1946,7 +1989,7 @@ emojiPicture color deviceClip number size ( left, top ) =
                             Triangle
                                 { t
                                     | uvSpace = InEmoji { emoji = number, size = size, chunk = chunk }
-                                    , tile = Just { left = 0, top = 0, width = chunkSize, height = chunkSize }
+                                    , tile = Just { left = 0, top = 0, width = chunkSize, height = chunkSize, edge = Clamp }
                                 }
                         )
             )
@@ -1956,7 +1999,7 @@ emojiPicture color deviceClip number size ( left, top ) =
 1/64 device pixels, down in device pixels), drawn with the face for the device size, and
 how wide it is (1/64 UI pixels, as `layoutLine` measures it): it's laid out once, for both.
 Each glyph goes on the whole pixel left of where its pen is, in the atlas copy shifted
-right by the nearest number of 1/`NotoSans.subpixels` pixels to the rest, so its shape is
+right by the nearest number of 1/`Fonts.Glyph.copies` pixels to the rest, so its shape is
 never resampled. Advances and kerning are in font units and the same for every face.
 -}
 sansRunWidth :
@@ -1974,9 +2017,9 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
         m =
             metrics style
 
-        table : FaceTable
-        table =
-            faceTable style (sansSize fontSize * s)
+        font : Fonts.Sized
+        font =
+            Fonts.sized (fontFile style) (sansSize fontSize * s)
 
         step : Char -> ( Int, Int, List (List (Triangle Units.DevicePixels)) ) -> ( Int, Int, List (List (Triangle Units.DevicePixels)) )
         step char ( pen, previous, acc ) =
@@ -1987,47 +2030,33 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
 
                 at : Int
                 at =
-                    case FlatArray.get previous m.kerning of
-                        Just after ->
-                            if Dict.isEmpty after then
-                                pen
+                    pen + kernAfter m previous code
 
-                            else
-                                pen + (Dict.get code after |> Maybe.withDefault 0)
-
-                        Nothing ->
-                            pen
-
-                glyph : NotoSans.Glyph
+                glyph : Fonts.Glyph
                 glyph =
-                    FlatArray.get code table.glyphs |> Maybe.withDefault table.missing
+                    Fonts.glyph font code
             in
             ( at + glyph.advance
             , code
-            , if glyph.w == 0 then
+            , if glyph.width == 0 then
                 acc
 
               else
                 let
-                    -- where the pen is, in 1/subpixels device pixels
+                    -- Where the pen is, in 1/copies device pixels.
                     steps : Int
                     steps =
-                        round (toFloat ((left64 + unitsTo64 table.size at) * NotoSans.subpixels) / 64)
+                        round (toFloat ((left64 + unitsTo64 font.size at) * glyph.copies) / 64)
 
                     copy : Int
                     copy =
-                        modBy NotoSans.subpixels steps
-
-                    penX : Int
-                    penX =
-                        (steps - copy) // NotoSans.subpixels
+                        modBy glyph.copies steps
                 in
-                clippedSprite color
+                glyphPicture color
                     deviceClip
-                    ( penX + glyph.left, baseline + glyph.top )
-                    ( glyph.w, glyph.h )
-                    ( glyph.x + copy * (glyph.w + NotoSans.gap), glyph.y )
-                    ( glyph.w, glyph.h )
+                    glyph
+                    copy
+                    ( (steps - copy) // glyph.copies, baseline )
                     :: acc
             )
 
@@ -2051,7 +2080,7 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
                                 pictureLeft : Int
                                 pictureLeft =
                                     round
-                                        (toFloat (left64 + unitsTo64 table.size pen + unitsTo64 table.size emojiAdvance // 2)
+                                        (toFloat (left64 + unitsTo64 font.size pen + unitsTo64 font.size emojiAdvance // 2)
                                             / 64
                                             - toFloat size
                                             / 2
@@ -2066,95 +2095,26 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
                 ( 0, Char.toCode ' ', [] )
                 (Emoji.pieces (hasGlyph (Sans style)) string)
     in
-    ( List.concat (List.reverse drawn), unitsTo64 (faceTable style (sansSize fontSize)).size end )
+    ( List.concat (List.reverse drawn), unitsTo64 (sansSize fontSize) end )
 
 
-{-| A face's glyphs in a FlatArray by character code (quicker to look up than its Dict,
-or an Array), with the one drawn for characters it doesn't have.
+{-| One of a glyph's copies, with the pen on a whole pixel on the baseline.
 -}
-type alias FaceTable =
-    { size : Int, glyphs : FlatArray NotoSans.Glyph, missing : NotoSans.Glyph }
-
-
-makeFaceTable : NotoSans.Face -> FaceTable
-makeFaceTable f =
-    let
-        missing : NotoSans.Glyph
-        missing =
-            missingGlyph f
-    in
-    { size = f.size
-    , glyphs =
-        Dict.foldl
-            (\char glyph array -> Array.set (Char.toCode char) glyph array)
-            (Array.repeat (Dict.foldl (\char _ high -> max (Char.toCode char) high) 0 f.glyphs + 1) missing)
-            f.glyphs
-            |> FlatArray.fromArray
-    , missing = missing
-    }
-
-
-{-| `face`, as a `FaceTable`.
--}
-faceTable : Style -> Int -> FaceTable
-faceTable style size =
-    let
-        tables : List FaceTable
-        tables =
-            faceTables style
-    in
-    case List.filter (\t -> t.size <= size) tables |> List.reverse of
-        t :: _ ->
-            t
-
-        [] ->
-            case tables of
-                t :: _ ->
-                    t
-
-                [] ->
-                    { size = size
-                    , glyphs = FlatArray.empty
-                    , missing = { x = 0, y = 0, w = 0, h = 0, left = 0, top = 0, advance = 0 }
-                    }
-
-
-{-| Every face of a style as a `FaceTable`, made once.
--}
-faceTables : Style -> List FaceTable
-faceTables style =
-    case style of
-        Regular ->
-            regularFaceTables
-
-        Bold ->
-            boldFaceTables
-
-        Italic ->
-            italicFaceTables
-
-        BoldItalic ->
-            boldItalicFaceTables
-
-
-regularFaceTables : List FaceTable
-regularFaceTables =
-    List.map makeFaceTable NotoSans.regular.faces
-
-
-boldFaceTables : List FaceTable
-boldFaceTables =
-    List.map makeFaceTable NotoSans.bold.faces
-
-
-italicFaceTables : List FaceTable
-italicFaceTables =
-    List.map makeFaceTable NotoSans.italic.faces
-
-
-boldItalicFaceTables : List FaceTable
-boldItalicFaceTables =
-    List.map makeFaceTable NotoSans.boldItalic.faces
+glyphPicture :
+    Color
+    -> { left : Int, right : Int, top : Int, bottom : Int }
+    -> Fonts.Glyph
+    -> Int
+    -> ( Int, Int )
+    -> List (Triangle Units.DevicePixels)
+glyphPicture color deviceClip glyph copy ( penX, baseline ) =
+    clippedSprite color
+        deviceClip
+        ( penX + glyph.left, baseline + glyph.top )
+        ( glyph.width, glyph.height )
+        ( 0, 0 )
+        ( glyph.width, glyph.height )
+        |> List.map (\(Triangle t) -> Triangle { t | uvSpace = InGlyph (glyph.key + copy) })
 
 
 clippedSprite :
@@ -2904,7 +2864,7 @@ pushSegment segment line =
 
 {-| How far text moves the pen (1/64 UI pixels): `layoutLine`'s end, without making
 a list of where each character goes. Word wrap measures every word with this, so it
-looks glyphs up in `Metrics` rather than NotoSans's Dicts.
+looks glyphs up in `Metrics` rather than in the fonts.
 -}
 width64 : FontSize -> Font -> String -> Int
 width64 fontSize font string =
@@ -2951,21 +2911,7 @@ advanceAfter m previous code =
         FlatArray.get (previous * 128 + code) m.asciiPairs |> Maybe.withDefault 0
 
     else
-        let
-            kern : Int
-            kern =
-                case FlatArray.get previous m.kerning of
-                    Just after ->
-                        if Dict.isEmpty after then
-                            0
-
-                        else
-                            Dict.get code after |> Maybe.withDefault 0
-
-                    Nothing ->
-                        0
-        in
-        kern + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance)
+        advanceOf m code
 
 
 {-| Where the rows of one line of Noto Sans start and end when it wraps to `limit` UI pixels:
@@ -3075,74 +3021,57 @@ type alias WordWrap =
 
 
 {-| A Noto Sans style's advances and kerning (font units, the same at every size), in
-FlatArrays indexed by character code: a FlatArray.get is a good deal quicker than a Dict.get
-with a Char, let alone a pair of them. `kerning` has, for each character, how much
-closer or further the characters after it go. `asciiPairs` has, for two ASCII characters
-(at first \* 128 + second), the kerning between them plus the second's advance: one
-look-up for most characters.
+FlatArrays, which are quick to look things up in. `advances` has the characters below 2^16, by their
+code. The others are for two ASCII characters, at first \* 128 + second: `kerning` is how much
+closer or further apart they go, and `asciiPairs` that plus the second's advance, so one look-up for
+most characters.
 -}
 type alias Metrics =
-    { advances : FlatArray Int, missingAdvance : Int, kerning : FlatArray (Dict Int Int), asciiPairs : FlatArray Int }
+    { font : Fonts.Sized, advances : FlatArray Int, kerning : FlatArray Int, asciiPairs : FlatArray Int }
+
+
+advanceOf : Metrics -> Int -> Int
+advanceOf m code =
+    case FlatArray.get code m.advances of
+        Just advance ->
+            advance
+
+        Nothing ->
+            (Fonts.glyph m.font code).advance
 
 
 makeMetrics : Style -> Metrics
 makeMetrics style =
     let
-        v : NotoSans.Variant
-        v =
-            variant style
+        font : Fonts.Sized
+        font =
+            Fonts.sized (fontFile style) (sansSize Small)
 
-        f : NotoSans.Face
-        f =
-            face v 0
-
-        missing : Int
-        missing =
-            (missingGlyph f).advance
-
-        glyphs : List ( Int, Int )
-        glyphs =
-            Dict.toList f.glyphs |> List.map (\( char, glyph ) -> ( Char.toCode char, glyph.advance ))
-
-        kerning : Dict Int (Dict Int Int)
+        kerning : FlatArray Int
         kerning =
-            Dict.foldl
-                (\( first, second ) k acc ->
-                    Dict.update
-                        (Char.toCode first)
-                        (\after -> Just (Dict.insert (Char.toCode second) k (Maybe.withDefault Dict.empty after)))
-                        acc
-                )
-                Dict.empty
-                v.kerning
+            Fonts.asciiKerning (fontFile style)
 
-        advances : Array Int
+        advances : FlatArray Int
         advances =
-            List.foldl
-                (\( code, advance ) array -> Array.set code advance array)
-                (Array.repeat (List.foldl (\( code, _ ) high -> max code high) 0 glyphs + 1) missing)
-                glyphs
+            Fonts.advances (fontFile style)
     in
-    { advances = FlatArray.fromArray advances
-    , missingAdvance = missing
-    , kerning =
-        Dict.foldl
-            (\code after array -> Array.set code after array)
-            (Array.repeat (Dict.foldl (\code _ high -> max code high) 0 kerning + 1) Dict.empty)
-            kerning
-            |> FlatArray.fromArray
+    { font = font
+    , advances = advances
+    , kerning = kerning
     , asciiPairs =
-        FlatArray.initialize (128 * 128)
-            (\i ->
-                let
-                    code : Int
-                    code =
-                        modBy 128 i
-                in
-                (Dict.get (i // 128) kerning |> Maybe.andThen (Dict.get code) |> Maybe.withDefault 0)
-                    + (Array.get code advances |> Maybe.withDefault missing)
-            )
+        FlatArray.indexedMap (\i kern -> kern + (FlatArray.get (modBy 128 i) advances |> Maybe.withDefault 0)) kerning
     }
+
+
+{-| How much closer (negative) or further from the character before it one goes.
+-}
+kernAfter : Metrics -> Int -> Int -> Int
+kernAfter m previous code =
+    if previous < 128 && code < 128 then
+        FlatArray.get (previous * 128 + code) m.kerning |> Maybe.withDefault 0
+
+    else
+        0
 
 
 {-| The metrics for a style, made once.
@@ -3201,3 +3130,105 @@ circle color s ( cx, cy ) r =
                     ( (cx + r * cos startAngle) * s, (cy + r * sin startAngle) * s )
                     ( (cx + r * cos endAngle) * s, (cy + r * sin endAngle) * s )
             )
+
+
+{-| A disc for the corners of `roundedRectangle`: a picture of it, as slanted edges of triangles
+aren't smoothed. It has two pixels to a UI pixel, which is right on a 2x screen, and blended
+together on a 1x one.
+-}
+type Disc
+    = Disc { radius : Int, chunk : Image.Chunk }
+
+
+{-| `radius` is in UI pixels, 8 at most. It is slow to make, so keep it as a top level value.
+-}
+disc : Int -> Disc
+disc radius =
+    let
+        middle : Float
+        middle =
+            2 * toFloat radius
+
+        pixel : Int -> Color
+        pixel index =
+            let
+                x : Float
+                x =
+                    toFloat (modBy Image.chunkSize index) + 0.5 - middle
+
+                y : Float
+                y =
+                    toFloat (index // Image.chunkSize) + 0.5 - middle
+            in
+            Color.whiteWithAlpha (clamp 0 1 (middle + 0.5 - sqrt (x * x + y * y)))
+    in
+    Disc
+        { radius = radius
+        , chunk =
+            Image.chunkFromPixels
+                (Array.initialize (Image.chunkSize * Image.chunkSize) (\index -> Color.toInt (pixel index)))
+        }
+
+
+{-| A rectangle with some of its corners rounded, by as much as the disc's radius. It must be at
+least twice that wide and tall.
+-}
+roundedRectangle :
+    Color
+    -> Disc
+    -> { topLeft : Bool, topRight : Bool, bottomLeft : Bool, bottomRight : Bool }
+    -> Coord Units.UiPixels
+    -> Coord Units.UiPixels
+    -> List (Triangle Units.UiPixels)
+roundedRectangle color (Disc { radius, chunk }) rounded position size =
+    let
+        ( left, top ) =
+            Coord.toTuple position
+
+        ( width, height ) =
+            Coord.toTuple size
+
+        right : Int
+        right =
+            left + width
+
+        bottom : Int
+        bottom =
+            top + height
+
+        part : Int -> Int -> Int -> Int -> List (Triangle Units.UiPixels)
+        part x1 y1 x2 y2 =
+            rectangle
+                color
+                { topLeft = position, bottomRight = Coord.xy right bottom }
+                (Coord.xy x1 y1)
+                (Coord.xy (x2 - x1) (y2 - y1))
+
+        -- How far a corner takes from the straight edge beside it.
+        inset : Bool -> Int
+        inset isRounded =
+            if isRounded then
+                radius
+
+            else
+                0
+
+        -- A quarter of the disc, whose own top left corner is at `discLeft`, `discTop`.
+        corner : Bool -> Int -> Int -> Int -> Int -> List (Triangle Units.UiPixels)
+        corner isRounded x y discLeft discTop =
+            if isRounded then
+                chunkTriangles 1 0 chunk
+                    |> scaleAndMove 0.5 ( toFloat discLeft, toFloat discTop )
+                    |> clipTo { left = toFloat x, top = toFloat y, right = toFloat (x + radius), bottom = toFloat (y + radius) }
+                    |> List.map (\(Triangle t) -> Triangle { t | color = color, sampling = Linear })
+
+            else
+                []
+    in
+    part (left + inset rounded.topLeft) top (right - inset rounded.topRight) (top + radius)
+        ++ part left (top + radius) right (bottom - radius)
+        ++ part (left + inset rounded.bottomLeft) (bottom - radius) (right - inset rounded.bottomRight) bottom
+        ++ corner rounded.topLeft left top left top
+        ++ corner rounded.topRight (right - radius) top (right - 2 * radius) top
+        ++ corner rounded.bottomLeft left (bottom - radius) left (bottom - 2 * radius)
+        ++ corner rounded.bottomRight (right - radius) (bottom - radius) (right - 2 * radius) (bottom - 2 * radius)

@@ -22,9 +22,9 @@ module Image exposing
 
 {-| Pictures in colour, such as the paint program's canvas: a grid of 32 x 32 pixel
 chunks. Each chunk is its pixels as `Bytes`, row by row, 4 bytes a pixel (red, green,
-blue, alpha: what Effect.WriteTexture takes for the image texture), with a hash of them.
+blue, alpha: what Effect.WriteTexture takes), with a hash of them.
 
-Sprite.image draws one. Its chunks go to the image texture when they are on screen
+Sprite.image draws one. Its chunks go to the texture atlas when they are on screen
 (ImageCache.elm), found there by their hashes: a chunk that changes gets a new hash and
 goes again, and the same pixels anywhere, in another picture or a screenshot, share a
 place. So drawing an image never sends anything that the texture has already.

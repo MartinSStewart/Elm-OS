@@ -8,8 +8,8 @@ StopWatch.Types, and it shows a text box and a button. The wiring is in two modu
 
   - UiId: a variant for its elements' ids in `UiId`, and one for the app in `App`.
   - Main: a field in `Model` and `init`, its `AppWiring` (`stopWatchApp`), and a line or
-    branch in `allApps`, `click`, `elementChanged`, `appOf`, `dragSelect`, `signalApp` and
-    `appConfig`.
+    branch in `allApps`, `click`, `elementChanged`, `appOf`, `dragSelect`, `signalApp`,
+    `appAudio` and `appConfig`.
 
 The new code goes after what the last app has in each place. The modules are changed line
 by line, which counts on them being formatted (Formatter), and the rest of their text stays
@@ -345,6 +345,12 @@ wireMain names uiIdVariants appVariants lines =
                 ]
             )
         |> Result.andThen
+            (onApp "appAudio"
+                [ "        " ++ app ++ " ->"
+                , "            wiringAudio (" ++ names.wiring ++ " model)"
+                ]
+            )
+        |> Result.andThen
             (onApp "appConfig"
                 [ "        " ++ app ++ " ->"
                 , "            { name = \"" ++ names.title ++ "\""
@@ -383,6 +389,7 @@ wiring names =
             """@fieldApp : Model -> AppWiring @Module.Model @Module.Types.UiId @Module.OutMsg
 @fieldApp _ =
     { app = UiId.@ModuleApp
+    , frame = UiId.@Module @Module.Types.AppFrame
     , ownId =
         \\uiId ->
             case uiId of
@@ -393,6 +400,7 @@ wiring names =
                     Nothing
     , get = .@field
     , set = \\@field model -> { model | @field = @field }
+    , audio = @Module.audio
     , noOutMsg = @Module.NoOutMsg
     , perform =
         \\outMsg model ->
@@ -436,7 +444,9 @@ imports them and can't import a module that imports it.
 
 
 type UiId
-    = TextInput
+    = -- The whole window: it gets the focus when a click in it gives it to nothing else.
+      AppFrame
+    | TextInput
     | Button
 """
 
@@ -447,6 +457,7 @@ appModule names =
         """module @Module exposing
     ( Model
     , OutMsg(..)
+    , audio
     , init
     , onAppClose
     , onAppOpen
@@ -525,6 +536,9 @@ onClick _ id model =
         @Module.Types.Button ->
             ( { model | shown = model.typed }, NoOutMsg )
 
+        @Module.Types.AppFrame ->
+            ( model, NoOutMsg )
+
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the text box, if that has the focus.
 -}
@@ -551,6 +565,21 @@ onTextInput _ id text model =
         @Module.Types.Button ->
             ( model, NoOutMsg )
 
+        @Module.Types.AppFrame ->
+            ( model, NoOutMsg )
+
+
+
+-- SOUND
+
+
+{-| What the app plays: nothing so far. `App.AppAudio (\\model -> ...)` plays something, and gives the
+app a volume slider in the app list.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
 
 
 -- VIEW
@@ -573,7 +602,7 @@ textInputStyle =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow
-        { title = "@title", size = windowSize }
+        { id = UiId.@Module @Module.Types.AppFrame, title = "@title", size = windowSize }
         (\\size ->
             Ui.column
                 8

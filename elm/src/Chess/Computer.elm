@@ -1,6 +1,7 @@
 module Chess.Computer exposing
     ( Clock
     , Game
+    , JobId
     , Model
     , Outcome
     , Thinking
@@ -11,6 +12,8 @@ module Chess.Computer exposing
     , history
     , init
     , isShown
+    , jobId
+    , jobIdToString
     , numberStyle
     , onClick
     , onTextInput
@@ -34,6 +37,7 @@ import App
 import Async
 import Chess.Board
 import Chess.Bot
+import Chess.GameId
 import Chess.History
 import Chess.Rules
 import Chess.Sounds
@@ -88,10 +92,26 @@ type alias Game =
     }
 
 
+{-| Which worker's job: it ends the job's Async id.
+-}
+type JobId
+    = JobId String
+
+
+jobId : String -> JobId
+jobId =
+    JobId
+
+
+jobIdToString : JobId -> String
+jobIdToString (JobId id) =
+    id
+
+
 {-| The computer's move being looked for, by a worker's job with this id.
 -}
 type alias Thinking =
-    { id : String
+    { id : JobId
     , -- The first tick since it was asked for (ms).
       since : Maybe Int
     , -- Found, and waiting for `thinkingMs` to pass.
@@ -136,9 +156,9 @@ init =
     }
 
 
-gameId : Game -> String
+gameId : Game -> Chess.GameId.GameId
 gameId game =
-    "computer " ++ String.fromInt game.seed
+    Chess.GameId.fromString ("computer " ++ String.fromInt game.seed)
 
 
 {-| The moves of the game, for going back through them.
@@ -240,7 +260,7 @@ computerToMove model =
                     id =
                         "chess_" ++ String.fromInt model.jobCount
                 in
-                ( { model | jobCount = model.jobCount + 1, game = Just { game | thinking = Just { id = id, since = Nothing, found = Nothing } } }
+                ( { model | jobCount = model.jobCount + 1, game = Just { game | thinking = Just { id = JobId id, since = Nothing, found = Nothing } } }
                 , [ Async.run ("async_" ++ id)
                         (Workers.WorkOutChessMove
                             { level = levelInTime game, seed = game.seed, moves = List.reverse game.moves, wraps = game.position.wraps }
@@ -291,7 +311,7 @@ addTime side ms clock =
 
 {-| The computer's move, if it is the one being waited for. `tick` plays it.
 -}
-answered : String -> Maybe Chess.Rules.Move -> Model -> Model
+answered : JobId -> Maybe Chess.Rules.Move -> Model -> Model
 answered id move model =
     case Maybe.andThen .thinking model.game of
         Just thinking ->
@@ -756,8 +776,9 @@ view screen browsed model =
 setupView : Model -> Ui.Element UiId
 setupView model =
     let
+        choice : Chess.Types.ComputerId -> Bool -> String -> Ui.RadioOption UiId
         choice id isChosen label =
-            Ui.selectableButton { id = UiId.Chess (Chess.Types.Computer id), pad = Ui.padXY 6 3 } isChosen (Ui.text label)
+            { id = UiId.Chess (Chess.Types.Computer id), isSelected = isChosen, label = Ui.text label }
 
         level value =
             choice (Chess.Types.ChooseLevel value) (model.level == value) (levelName value)
@@ -770,10 +791,12 @@ setupView model =
     in
     Ui.column 6
         [ Ui.text "Play the computer"
-        , Ui.row 4 (List.map level [ Chess.Bot.Beginner, Chess.Bot.Easy ])
-        , Ui.row 4 (List.map level [ Chess.Bot.Medium, Chess.Bot.Hard ])
+        , Ui.radioRows (Ui.padXY 6 3)
+            [ List.map level [ Chess.Bot.Beginner, Chess.Bot.Easy ]
+            , List.map level [ Chess.Bot.Medium, Chess.Bot.Hard ]
+            ]
         , Chess.Board.paragraph Color.dimTextColor "You play"
-        , Ui.row 4
+        , Ui.radioRow (Ui.padXY 6 3)
             [ side Nothing "Either"
             , side (Just Chess.Rules.White) "White"
             , side (Just Chess.Rules.Black) "Black"

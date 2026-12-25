@@ -19,6 +19,8 @@ type UiId
     = TabButton Tab
       -- A file, by FilePicker.File's `id`.
     | ChooseButton String
+      -- A Vector editor drawing as SVG rather than the WebP picture ChooseButton makes of it.
+    | ChooseSvgButton String
     | CancelButton
     | Viewport
       -- What the picker covers the window with.

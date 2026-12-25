@@ -30,6 +30,7 @@ import Bytes.Encode
 import Code.Types
 import Duration
 import Effect
+import Git.CommitHash
 import Json.Decode
 import Json.Encode
 import LargeData exposing (LargeData)
@@ -58,11 +59,11 @@ containsCheckId =
 {-| A request for how the `deployed` branch stands against `commit` (the compare API): its
 "status" says "ahead" or "identical" when deployed has that commit.
 -}
-containsCheck : String -> String -> Effect.HttpRequest
+containsCheck : String -> Git.CommitHash.CommitHash -> Effect.HttpRequest
 containsCheck token commit =
     { id = containsCheckId
     , method = "GET"
-    , url = "https://api.github.com/repos/" ++ repository ++ "/compare/" ++ commit ++ "...deployed"
+    , url = "https://api.github.com/repos/" ++ repository ++ "/compare/" ++ Git.CommitHash.toString commit ++ "...deployed"
     , headers =
         ( "Accept", "application/vnd.github+json" )
             :: (if token == "" then
@@ -88,32 +89,31 @@ requestId n =
 contents) with this message and token, on top of the commit `base` on `branch`: the first
 request. Nothing if there's no commit to start from.
 -}
-start : { token : String, message : String, base : String, branch : String, modules : SeqDict String String, removed : List String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
+start : { token : String, message : String, base : Git.CommitHash.CommitHash, branch : String, modules : SeqDict String String, removed : List String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
 start { token, message, base, branch, modules, removed, files } git =
-    case base of
-        "" ->
-            Nothing
+    if base == Git.CommitHash.none then
+        Nothing
 
-        _ ->
-            let
-                work : Code.Types.GitWork
-                work =
-                    { request = git.requests + 1
-                    , step = Code.Types.GettingBase
-                    , token = token
-                    , message = message
-                    , base = base
-                    , branch = branch
-                    , modules = modules
-                    , removed = removed
-                    , files = files
-                    , blobs = []
-                    }
-            in
-            Just
-                ( { git | status = Code.Types.GitWorking work, requests = work.request }
-                , request work "GET" ("/git/commits/" ++ base) Nothing
-                )
+    else
+        let
+            work : Code.Types.GitWork
+            work =
+                { request = git.requests + 1
+                , step = Code.Types.GettingBase
+                , token = token
+                , message = message
+                , base = base
+                , branch = branch
+                , modules = modules
+                , removed = removed
+                , files = files
+                , blobs = []
+                }
+        in
+        Just
+            ( { git | status = Code.Types.GitWorking work, requests = work.request }
+            , request work "GET" ("/git/commits/" ++ Git.CommitHash.toString base) Nothing
+            )
 
 
 {-| What happens after an answer.
@@ -188,22 +188,22 @@ answer work response git =
             else
                 failed (httpFailure response)
 
-        pushed : String -> String -> Answer
+        pushed : Git.CommitHash.CommitHash -> String -> Answer
         pushed commit branch =
             Finished { git | status = Code.Types.GitPushed commit branch }
 
-        newBranch : String -> Answer
+        newBranch : Git.CommitHash.CommitHash -> Answer
         newBranch commit =
             let
                 name : String
                 name =
-                    "elmos-edits-" ++ String.left 12 commit
+                    "elmos-edits-" ++ String.left 12 (Git.CommitHash.toString commit)
             in
             next
                 (Code.Types.MakingBranch commit name)
                 "POST"
                 "/git/refs"
-                (Just (Json.Encode.object [ ( "ref", Json.Encode.string ("refs/heads/" ++ name) ), ( "sha", Json.Encode.string commit ) ]))
+                (Just (Json.Encode.object [ ( "ref", Json.Encode.string ("refs/heads/" ++ name) ), ( "sha", Json.Encode.string (Git.CommitHash.toString commit) ) ]))
 
         -- The next file to send, or the tree once all are.
         sendNext : String -> List ( String, String ) -> Answer
@@ -261,14 +261,14 @@ answer work response git =
                             (Json.Encode.object
                                 [ ( "message", Json.Encode.string work.message )
                                 , ( "tree", Json.Encode.string tree )
-                                , ( "parents", Json.Encode.list Json.Encode.string [ work.base ] )
+                                , ( "parents", Json.Encode.list Json.Encode.string [ Git.CommitHash.toString work.base ] )
                                 ]
                             )
                         )
                 )
 
         Code.Types.MakingCommit ->
-            decoded sha
+            decoded (Json.Decode.map Git.CommitHash.fromString sha)
                 (\commit ->
                     if work.branch == "" then
                         newBranch commit
@@ -277,7 +277,7 @@ answer work response git =
                         next (Code.Types.Pushing commit)
                             "PATCH"
                             ("/git/refs/heads/" ++ work.branch)
-                            (Just (Json.Encode.object [ ( "sha", Json.Encode.string commit ), ( "force", Json.Encode.bool False ) ]))
+                            (Just (Json.Encode.object [ ( "sha", Json.Encode.string (Git.CommitHash.toString commit) ), ( "force", Json.Encode.bool False ) ]))
                 )
 
         Code.Types.Pushing commit ->

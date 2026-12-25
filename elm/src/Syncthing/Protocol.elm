@@ -5,6 +5,7 @@ module Syncthing.Protocol exposing
     , Incoming
     , Message(..)
     , OfferedFolder
+    , RequestId(..)
     , SharedFolder
     , Version
     , announcement
@@ -36,6 +37,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Syncthing.DeviceId
+import Syncthing.FolderId
 import Syncthing.Lz4
 import Syncthing.Protobuf
 
@@ -49,6 +51,12 @@ another for every device is as new or newer.
 -}
 type alias Version =
     List ( Syncthing.Protobuf.Long, Int )
+
+
+{-| A block asked for, by the number the answer comes with.
+-}
+type RequestId
+    = RequestId Int
 
 
 type alias Block =
@@ -74,27 +82,27 @@ type alias FileInfo =
 each one's list of files.
 -}
 type alias OfferedFolder =
-    { id : String, label : String, devices : List ( String, Syncthing.Protobuf.Long ) }
+    { id : Syncthing.FolderId.FolderId, label : String, devices : List ( Syncthing.DeviceId.DeviceId, Syncthing.Protobuf.Long ) }
 
 
 {-| A folder in ours. `indexId` and `sequence` say how far into the other device's list of
 files this one has got, so that it only sends what changed since.
 -}
 type alias SharedFolder =
-    { id : String, label : String, indexId : Syncthing.Protobuf.Long, sequence : Int }
+    { id : Syncthing.FolderId.FolderId, label : String, indexId : Syncthing.Protobuf.Long, sequence : Int }
 
 
 type Message
     = ClusterConfig (List OfferedFolder)
       -- All of a folder's files.
-    | Index String (List FileInfo)
+    | Index Syncthing.FolderId.FolderId (List FileInfo)
       -- Those that changed.
-    | IndexUpdate String (List FileInfo)
+    | IndexUpdate Syncthing.FolderId.FolderId (List FileInfo)
       -- The request's id, and the bytes unless something is wrong.
-    | Response Int (Result String Bytes)
+    | Response RequestId (Result String Bytes)
     | Close String
       -- A request for a file, by its id.
-    | Asked Int
+    | Asked RequestId
       -- Nothing to do about: a ping, or how far the other device's downloads are.
     | Other
 
@@ -265,16 +273,16 @@ toMessage kind fields =
             ClusterConfig (submessages offeredFolder 1 fields)
 
         1 ->
-            Index (Syncthing.Protobuf.getString 1 fields) (submessages fileInfo 2 fields)
+            Index (folderIn 1 fields) (submessages fileInfo 2 fields)
 
         2 ->
-            IndexUpdate (Syncthing.Protobuf.getString 1 fields) (submessages fileInfo 2 fields)
+            IndexUpdate (folderIn 1 fields) (submessages fileInfo 2 fields)
 
         3 ->
-            Asked (Syncthing.Protobuf.getInt 1 fields)
+            Asked (RequestId (Syncthing.Protobuf.getInt 1 fields))
 
         4 ->
-            Response (Syncthing.Protobuf.getInt 1 fields)
+            Response (RequestId (Syncthing.Protobuf.getInt 1 fields))
                 (case Syncthing.Protobuf.getInt 3 fields of
                     0 ->
                         Ok (Syncthing.Protobuf.getBytes 2 fields)
@@ -301,9 +309,14 @@ submessages convert field fields =
     Syncthing.Protobuf.getMany field fields |> List.filterMap (\bytes -> Maybe.map convert (Syncthing.Protobuf.decode bytes))
 
 
+folderIn : Int -> List ( Int, Syncthing.Protobuf.Value ) -> Syncthing.FolderId.FolderId
+folderIn field fields =
+    Syncthing.FolderId.fromString (Syncthing.Protobuf.getString field fields)
+
+
 offeredFolder : List ( Int, Syncthing.Protobuf.Value ) -> OfferedFolder
 offeredFolder fields =
-    { id = Syncthing.Protobuf.getString 1 fields
+    { id = folderIn 1 fields
     , label = Syncthing.Protobuf.getString 2 fields
     , devices =
         submessages
@@ -384,13 +397,13 @@ framed kind fields =
 {-| The first message after the Hello: the folders this device (`us`) shares with that one
 (`them`).
 -}
-clusterConfig : { us : String, them : String } -> List SharedFolder -> Bytes
+clusterConfig : { us : Syncthing.DeviceId.DeviceId, them : Syncthing.DeviceId.DeviceId } -> List SharedFolder -> Bytes
 clusterConfig { us, them } folders =
     framed 0
         (List.map
             (\folder ->
                 Syncthing.Protobuf.message 1
-                    [ Syncthing.Protobuf.string 1 folder.id
+                    [ Syncthing.Protobuf.string 1 (Syncthing.FolderId.toString folder.id)
                     , Syncthing.Protobuf.string 2 folder.label
                     , Syncthing.Protobuf.message 16
                         [ Syncthing.Protobuf.bytesField 1 (Syncthing.DeviceId.toBytes us) ]
@@ -408,18 +421,22 @@ clusterConfig { us, them } folders =
 {-| Our files in a folder: none, as far as the other devices are told. They don't ask for any
 then, and have nothing to take over.
 -}
-emptyIndex : String -> Bytes
+emptyIndex : Syncthing.FolderId.FolderId -> Bytes
 emptyIndex folderId =
-    framed 1 [ Syncthing.Protobuf.string 1 folderId ]
+    framed 1 [ Syncthing.Protobuf.string 1 (Syncthing.FolderId.toString folderId) ]
 
 
 {-| Asks for a block. The other device checks that it still has this hash.
 -}
-request : { id : Int, folder : String, path : String, block : Block } -> Bytes
+request : { id : RequestId, folder : Syncthing.FolderId.FolderId, path : String, block : Block } -> Bytes
 request { id, folder, path, block } =
+    let
+        (RequestId number) =
+            id
+    in
     framed 3
-        [ Syncthing.Protobuf.int 1 id
-        , Syncthing.Protobuf.string 2 folder
+        [ Syncthing.Protobuf.int 1 number
+        , Syncthing.Protobuf.string 2 (Syncthing.FolderId.toString folder)
         , Syncthing.Protobuf.string 3 path
         , Syncthing.Protobuf.int 4 block.offset
         , Syncthing.Protobuf.int 5 block.size
@@ -429,8 +446,8 @@ request { id, folder, path, block } =
 
 {-| The answer to `Asked`: there is no such file here.
 -}
-refuse : Int -> Bytes
-refuse id =
+refuse : RequestId -> Bytes
+refuse (RequestId id) =
     framed 4 [ Syncthing.Protobuf.int 1 id, Syncthing.Protobuf.int 3 2 ]
 
 
@@ -458,7 +475,7 @@ discoveryPort =
 {-| An announcement: the device's id, and the port it takes connections on. The addresses in it
 are mostly 0.0.0.0, which stands for the one the announcement came from.
 -}
-announcement : Bytes -> Maybe { id : String, portNumber : Int }
+announcement : Bytes -> Maybe { id : Syncthing.DeviceId.DeviceId, portNumber : Int }
 announcement bytes =
     if at 0 (Bytes.Decode.unsignedInt32 Bytes.BE) bytes == Just magic then
         Syncthing.Protobuf.decode (part 4 (Bytes.width bytes - 4) bytes)

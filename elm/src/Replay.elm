@@ -1,6 +1,7 @@
 module Replay exposing
     ( Model
     , OutMsg(..)
+    , audio
     , findCalls
     , frame
     , init
@@ -142,6 +143,13 @@ onAppClose _ model =
     ( recordAgain False model, SetRecording True )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 recordAgain : Bool -> Model -> Model
 recordAgain shown model =
     { init | isShown = shown, showRoutine = model.showRoutine }
@@ -224,6 +232,9 @@ onClick history event id model =
 
         Replay.Types.ValueButton path ->
             ( { model | expanded = toggled path model.expanded }, NoOutMsg )
+
+        Replay.Types.AppFrame ->
+            ( model, NoOutMsg )
 
 
 backToEditing : Model -> ( Model, OutMsg )
@@ -433,12 +444,17 @@ gap =
     6
 
 
-{-| The buttons that switch between the Code app's list of modules and the msgs.
+{-| What switches between the Code app's list of modules and the msgs: `both`, or where only the
+modules need no way to them, `msgs`.
 -}
-tabs : Model -> { modules : Ui.Element UiId, msgs : Ui.Element UiId }
+tabs : Model -> { both : Ui.Element UiId, msgs : Ui.Element UiId }
 tabs model =
-    { modules = Ui.selectableButton { id = UiId.Replay Replay.Types.ModulesTab, pad = small } (not model.isShown) (Ui.text "Modules")
-    , msgs = Ui.selectableButton { id = UiId.Replay Replay.Types.MsgsTab, pad = small } model.isShown (Ui.text "Msgs")
+    { both =
+        Ui.radioRow small
+            [ { id = UiId.Replay Replay.Types.ModulesTab, isSelected = not model.isShown, label = Ui.text "Modules" }
+            , { id = UiId.Replay Replay.Types.MsgsTab, isSelected = model.isShown, label = Ui.text "Msgs" }
+            ]
+    , msgs = button Replay.Types.MsgsTab "Msgs"
     }
 
 
@@ -497,14 +513,10 @@ view { size, versionHere } history model =
                 ( _, Nothing ) ->
                     "Msgs"
 
-        tab : { modules : Ui.Element UiId, msgs : Ui.Element UiId }
-        tab =
-            tabs model
-
         header : Ui.Element UiId
         header =
             Ui.leftAndRight (Units.ui (Coord.xRaw size - 16))
-                (Ui.row 6 [ Ui.row 2 [ tab.modules, tab.msgs ], App.heading title ])
+                (Ui.row 6 [ (tabs model).both, App.heading title ])
                 (Ui.row 6
                     ((if version == Code.NoVersion then
                         []
@@ -539,7 +551,9 @@ view { size, versionHere } history model =
                 FoundCalls _ ->
                     scrolling Replay.Types.FoundCallsViewport (\width -> foundCalls (Replay.Stepper.foundCalls model.stepper) width (newestTime history) model)
     in
-    Ui.el2 { pad = { top = 8, bottom = 8, left = 8, right = 8 }, style = Ui.windowBorderAndFill }
+    Ui.elWithId2
+        (UiId.Replay Replay.Types.AppFrame)
+        { pad = { top = 8, bottom = 8, left = 8, right = 8 }, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop 6
             [ Ui.fixed2 header
             , if not (Code.narrow size) then

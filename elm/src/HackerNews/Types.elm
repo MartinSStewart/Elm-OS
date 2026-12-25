@@ -52,7 +52,8 @@ type Comment
 
 
 type UiId
-    = PostButton PostId
+    = AppFrame
+    | PostButton PostId
     | PostsViewport
     | CommentsViewport PostId
     | BackButton

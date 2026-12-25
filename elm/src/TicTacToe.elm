@@ -3,6 +3,7 @@ module TicTacToe exposing
     , Model
     , OutMsg(..)
     , Status(..)
+    , audio
     , init
     , onAppClose
     , onAppOpen
@@ -194,6 +195,13 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event TicTacToe.Types.UiId -> TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
@@ -203,7 +211,7 @@ onClick _ id model =
         TicTacToe.Types.Square i ->
             ( press i model, NoOutMsg )
 
-        TicTacToe.Types.Panel ->
+        TicTacToe.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -258,39 +266,35 @@ onTextInput _ _ _ model =
 -}
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
-    Ui.elWithId
-        (UiId.TicTacToe TicTacToe.Types.Panel)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (App.smallWindow
-            { title = "Tic Tac Toe", size = windowSize }
-            (\size ->
-                let
-                    newGame : Ui.Element UiId
-                    newGame =
-                        Ui.button
-                            { id = UiId.TicTacToe TicTacToe.Types.NewGameButton, pad = Ui.padXY 8 3 }
-                            (Ui.text "New game")
+    App.smallWindow
+        { id = UiId.TicTacToe TicTacToe.Types.AppFrame, title = "Tic Tac Toe", size = windowSize }
+        (\size ->
+            let
+                newGame : Ui.Element UiId
+                newGame =
+                    Ui.button
+                        { id = UiId.TicTacToe TicTacToe.Types.NewGameButton, pad = Ui.padXY 8 3 }
+                        (Ui.text "New game")
 
-                    text : Ui.Element UiId
-                    text =
-                        Ui.text (message model)
+                text : Ui.Element UiId
+                text =
+                    Ui.text (message model)
 
-                    -- The board is square, and as big as there is room for.
-                    squareSize : Int
-                    squareSize =
-                        (min
-                            (Coord.xRaw size)
-                            (Coord.yRaw size - Coord.yRaw (Ui.size text) - Coord.yRaw (Ui.size newGame) - 2 * gap)
-                            - (2 * gap)
-                        )
-                            // 3
-                in
-                Ui.column gap
-                    [ text
-                    , Ui.column gap (List.map (boardRow squareSize model) [ [ 0, 1, 2 ], [ 3, 4, 5 ], [ 6, 7, 8 ] ])
-                    , newGame
-                    ]
-            )
+                -- The board is square, and as big as there is room for.
+                squareSize : Int
+                squareSize =
+                    (min
+                        (Coord.xRaw size)
+                        (Coord.yRaw size - Coord.yRaw (Ui.size text) - Coord.yRaw (Ui.size newGame) - 2 * gap)
+                        - (2 * gap)
+                    )
+                        // 3
+            in
+            Ui.column gap
+                [ text
+                , Ui.column gap (List.map (boardRow squareSize model) [ [ 0, 1, 2 ], [ 3, 4, 5 ], [ 6, 7, 8 ] ])
+                , newGame
+                ]
         )
 
 

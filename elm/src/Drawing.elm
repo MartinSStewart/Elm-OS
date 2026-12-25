@@ -21,12 +21,15 @@ module Drawing exposing
     , painting
     , save
     , smooth
+    , smoothLayers
     , statusText
     , uncommitted
     , unsavedAssets
     , usagesList
     , vector
     , vectorFile
+    , vectorLayers
+    , vectorThumbnail
     , withSaved
     , without
     )
@@ -51,7 +54,7 @@ import Bytes.Decode
 import Bytes.Encode
 import Code.Index
 import Color exposing (Color)
-import Coord
+import Coord exposing (Coord)
 import Image exposing (Image)
 import LargeData exposing (LargeData)
 import SeqDict
@@ -352,7 +355,14 @@ colours: its white parts are drawn in `tint`, its black ones stay black. It is q
 draw, but slow to make (a few milliseconds), so use it inside a `Ui.lazy`.
 -}
 smooth : { width : Int, tint : Color, uiScale : Units.UiScale } -> LargeData (List VectorEditor.Shape.Layer) -> Ui.Element id
-smooth { width, tint, uiScale } file =
+smooth config file =
+    smoothLayers config (LargeData.get file)
+
+
+{-| `smooth` for a drawing that isn't in a file, such as the one being edited.
+-}
+smoothLayers : { width : Int, tint : Color, uiScale : Units.UiScale } -> List VectorEditor.Shape.Layer -> Ui.Element id
+smoothLayers { width, tint, uiScale } layers =
     let
         pixels =
             width * Units.scaleInt uiScale
@@ -361,13 +371,57 @@ smooth { width, tint, uiScale } file =
         { size = Coord.xy width width
         , scale = 1 / toFloat (Units.scaleInt uiScale)
         , image =
-            LargeData.get file
-                |> List.map (\layer -> { layer | color = Color.multiply tint layer.color })
+            List.map (\layer -> { layer | color = Color.multiply tint layer.color }) layers
                 |> VectorEditor.Shape.pixels pixels
                 |> Image.fromArray pixels pixels
                 |> Image.fromPixels
         , sampling = Sprite.Nearest
         }
+
+
+{-| A square drawing as tall as the box, over the grey that shows what is see-through. Made
+at twice the size it is shown at, so that its edges are smooth on either scale of screen.
+Slow to make, so it goes through a `Ui.lazy`.
+-}
+vectorThumbnail : Coord Units.UiPixels -> LargeData Bytes -> Ui.Element id
+vectorThumbnail box text =
+    case vectorLayers text of
+        Just layers ->
+            let
+                side : Int
+                side =
+                    Coord.yRaw box
+
+                square : Coord Units.UiPixels
+                square =
+                    Coord.xy side side
+            in
+            Ui.center { size = box }
+                (Ui.inFront
+                    [ ( Coord.origin
+                      , Ui.triangles { size = square, triangles = Sprite.rectangle (Color.checkerColor True) { topLeft = Coord.origin, bottomRight = square } Coord.origin square }
+                      )
+                    , ( Coord.origin
+                      , Ui.image
+                            { size = square
+                            , scale = 0.5
+                            , image = Image.fromPixels (Image.fromArray (2 * side) (2 * side) (VectorEditor.Shape.pixels (2 * side) layers))
+                            , sampling = Sprite.Linear
+                            }
+                      )
+                    ]
+                )
+
+        Nothing ->
+            Ui.center { size = box } (Ui.text "?")
+
+
+{-| What a Vector editor file holds.
+-}
+vectorLayers : LargeData Bytes -> Maybe (List VectorEditor.Shape.Layer)
+vectorLayers text =
+    LargeData.decodeBytes (Bytes.Decode.string (LargeData.width text)) text
+        |> Maybe.andThen VectorEditor.Shape.decode
 
 
 decodePainting : Wire.Decoder Painting

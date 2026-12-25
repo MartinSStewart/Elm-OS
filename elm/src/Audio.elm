@@ -42,13 +42,14 @@ doesn't make the sound stutter.
 
 -}
 
+import Audio.SourceId
 import AudioFile exposing (AudioFile)
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Dict exposing (Dict)
 import Duration exposing (Duration)
+import SeqDict exposing (SeqDict)
 import Time
 
 
@@ -79,7 +80,7 @@ type SourceContents
 worked out from them, by which the description refers to it (`Voice`).
 -}
 type alias SourceData =
-    { id : Int, sampleRate : Int, channels : Int, samples : Bytes }
+    { id : Audio.SourceId.SourceId, sampleRate : Int, channels : Int, samples : Bytes }
 
 
 {-| Where to start in the source, and whether to loop.
@@ -354,7 +355,7 @@ fromSamples sampleRate samples =
 
 makeSource : Int -> Int -> Bytes -> Source
 makeSource sampleRate channels samples =
-    Source (Samples { id = sourceId sampleRate channels samples, sampleRate = sampleRate, channels = channels, samples = samples })
+    Source (Samples { id = Audio.SourceId.fromInt (sourceId sampleRate channels samples), sampleRate = sampleRate, channels = channels, samples = samples })
 
 
 {-| An id for a source, from its sample rate, channels, length, and up to about 4,000
@@ -415,7 +416,7 @@ sourceContents (Source contents) =
     contents
 
 
-contentsId : Source -> Int
+contentsId : Source -> Audio.SourceId.SourceId
 contentsId (Source contents) =
     case contents of
         Samples source ->
@@ -430,7 +431,7 @@ are wall-clock milliseconds (`Time.posixToMillis`), the others milliseconds into
 source.
 -}
 type alias Voice =
-    { source : Int
+    { source : Audio.SourceId.SourceId
     , startTime : Float
     , startAt : Float
     , volume : Float
@@ -443,10 +444,10 @@ type alias Voice =
 
 {-| The sounds playing, and their sources by id.
 -}
-voices : Audio -> ( List Voice, Dict Int Source )
+voices : Audio -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
 voices audio_ =
     let
-        go : Audio -> ( List Voice, Dict Int Source ) -> ( List Voice, Dict Int Source )
+        go : Audio -> ( List Voice, SeqDict Audio.SourceId.SourceId Source ) -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
         go a ( acc, sources ) =
             case a of
                 Group list ->
@@ -454,7 +455,7 @@ voices audio_ =
 
                 Basic basic ->
                     let
-                        id : Int
+                        id : Audio.SourceId.SourceId
                         id =
                             contentsId basic.source
                     in
@@ -469,7 +470,7 @@ voices audio_ =
                                 |> Maybe.map (\loop -> { loopStart = Duration.inMilliseconds loop.loopStart, loopEnd = Duration.inMilliseconds loop.loopEnd })
                       }
                         :: acc
-                    , Dict.insert id basic.source sources
+                    , SeqDict.insert id basic.source sources
                     )
 
                 ScaleVolume by inner ->
@@ -508,7 +509,7 @@ voices audio_ =
                         inner
                         ( acc, sources )
 
-        under : (Voice -> Voice) -> Audio -> ( List Voice, Dict Int Source ) -> ( List Voice, Dict Int Source )
+        under : (Voice -> Voice) -> Audio -> ( List Voice, SeqDict Audio.SourceId.SourceId Source ) -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
         under f inner ( acc, sources ) =
             let
                 ( innerVoices, innerSources ) =
@@ -516,4 +517,4 @@ voices audio_ =
             in
             ( List.map f innerVoices ++ acc, innerSources )
     in
-    go audio_ ( [], Dict.empty ) |> Tuple.mapFirst List.reverse
+    go audio_ ( [], SeqDict.empty ) |> Tuple.mapFirst List.reverse

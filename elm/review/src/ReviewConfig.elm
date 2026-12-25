@@ -109,7 +109,7 @@ rules =
     -- rewritten in Elm OS's style. Opus.elm keeps libopus's names (x1 and x2, t0 and t1, ...),
     -- so that it can be checked against the C.
     [ ExposeAllRecordFields.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Elmboy.elm" ]
-    , NoStaleReferences.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Elmboy.elm", "src/Opus.elm" ]
+    , NoStaleReferences.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Elmboy.elm", "src/Opus.elm", "src/Opus/Encoder.elm" ]
 
     -- Sprite's font styles (Bold, Italic, BoldItalic) are kept for when the UI uses them.
     -- AsciiCollab/Types.elm copies ascii-collab's types whole: a custom type's tags in

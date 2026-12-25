@@ -9,6 +9,7 @@ module Ui exposing
     , Model
     , NodeId
     , Padding
+    , RadioOption
     , RowColumn
     , ScreenRecording
     , Screenshot
@@ -48,6 +49,7 @@ module Ui exposing
     , el
     , el2
     , elWithId
+    , elWithId2
     , elWithSize
     , elementToScreenshot
     , ellipsisText2
@@ -86,6 +88,9 @@ module Ui exposing
     , onMouseUp
     , onWheel
     , padXY
+    , radioColumn
+    , radioRow
+    , radioRows
     , recordingLength
     , right
     , row
@@ -1833,6 +1838,9 @@ customButton data child =
         child
 
 
+{-| A button that is lighter while it is selected, for the rows of a list, colour swatches and
+the like. For something on or off use `checkbox`, and for a few choices `radioRow` or `radioColumn`.
+-}
 selectableButton : { id : id, pad : Padding } -> Bool -> Element id -> Element id
 selectableButton data isSelected child =
     let
@@ -1855,7 +1863,7 @@ selectableButton data isSelected child =
 
 {-| A `button` that turns something on or off, with a box to the left of its content that is
 ticked while it is on. The app flips it in its `onClick`. For picking one of several choices, use
-`selectableButton`.
+`radioRow` or `radioColumn`.
 -}
 checkbox : { id : id, pad : Padding, isChecked : Bool } -> Element id -> Element id
 checkbox { id, pad, isChecked } child =
@@ -1906,6 +1914,173 @@ checkboxBox isChecked =
             else
                 square Color.outlineColor 0 ++ square Color.fillColor3 2
         }
+
+
+{-| One of the choices of a radio button. Clicks on it arrive in the app's `onClick`, as a
+button's do.
+-}
+type alias RadioOption id =
+    { id : id, isSelected : Bool, label : Element id }
+
+
+{-| Choices of which one is selected, side by side with no gap between them, and rounded at both
+ends of the row. The padding is around each label.
+-}
+radioRow : Padding -> List (RadioOption id) -> Element id
+radioRow pad options =
+    radioRows pad [ options ]
+
+
+{-| `radioRow` with the choices under each other, all as wide as the widest.
+-}
+radioColumn : Padding -> List (RadioOption id) -> Element id
+radioColumn pad options =
+    radioRows pad (List.map List.singleton options)
+
+
+{-| `radioRow` for more choices than fit in one row. Together the rows are one rectangle, and the
+choices in a row are equally wide.
+-}
+radioRows : Padding -> List (List (RadioOption id)) -> Element id
+radioRows pad rows =
+    let
+        shownRows : List (List (RadioOption id))
+        shownRows =
+            List.filter (\options -> not (List.isEmpty options)) rows
+
+        naturalSize : RadioOption id -> Coord Units.UiPixels
+        naturalSize option =
+            paddedSize pad option.label
+
+        widest : List (RadioOption id) -> Int
+        widest options =
+            List.map (\option -> Coord.xRaw (naturalSize option)) options |> List.maximum |> Maybe.withDefault 0
+
+        width : Int
+        width =
+            List.map (\options -> widest options * List.length options) shownRows |> List.maximum |> Maybe.withDefault 0
+
+        rowView : Int -> List (RadioOption id) -> Element id
+        rowView rowIndex options =
+            let
+                count : Int
+                count =
+                    List.length options
+
+                height : Int
+                height =
+                    List.map (\option -> Coord.yRaw (naturalSize option)) options |> List.maximum |> Maybe.withDefault 0
+
+                -- A lone row has nothing to line up with, so there each choice is as wide as it is.
+                optionWidth : Int -> RadioOption id -> Int
+                optionWidth index option =
+                    if List.length shownRows == 1 then
+                        Coord.xRaw (naturalSize option)
+
+                    else
+                        -- Rounded so that they add up to `width`.
+                        width * (index + 1) // count - width * index // count
+
+                optionView : Int -> RadioOption id -> Element id
+                optionView index option =
+                    radioOption
+                        { isLeft = index == 0
+                        , isRight = index == count - 1
+                        , isTop = rowIndex == 0
+                        , isBottom = rowIndex == List.length shownRows - 1
+                        }
+                        (Coord.xy (optionWidth index option) height)
+                        option
+            in
+            row 0 (List.indexedMap optionView options)
+    in
+    column 0 (List.indexedMap rowView shownRows)
+
+
+{-| `edges` says which edges of the whole radio button the option is at. The line between two
+options belongs to the one on the right or below.
+-}
+radioOption :
+    { isLeft : Bool, isRight : Bool, isTop : Bool, isBottom : Bool }
+    -> Coord Units.UiPixels
+    -> RadioOption id
+    -> Element id
+radioOption edges optionSize { id, isSelected, label } =
+    let
+        rounded : { topLeft : Bool, topRight : Bool, bottomLeft : Bool, bottomRight : Bool }
+        rounded =
+            { topLeft = edges.isTop && edges.isLeft
+            , topRight = edges.isTop && edges.isRight
+            , bottomLeft = edges.isBottom && edges.isLeft
+            , bottomRight = edges.isBottom && edges.isRight
+            }
+
+        borderAt : Bool -> Int
+        borderAt isEdge =
+            if isEdge then
+                radioBorder
+
+            else
+                0
+
+        shape : Color -> Element id
+        shape color =
+            Quads
+                { size = optionSize
+                , triangles =
+                    Sprite.roundedRectangle Color.outlineColor radioOutsideDisc rounded Coord.origin optionSize
+                        ++ Sprite.roundedRectangle
+                            color
+                            radioInsideDisc
+                            rounded
+                            (Coord.xy radioBorder radioBorder)
+                            (optionSize
+                                |> Coord.minus
+                                    (Coord.xy
+                                        (radioBorder + borderAt edges.isRight)
+                                        (radioBorder + borderAt edges.isBottom)
+                                    )
+                            )
+                }
+    in
+    inFront
+        [ ( Coord.origin
+          , if isSelected then
+                shape Color.radioSelectedColor
+
+            else
+                showOnHover id ( Coord.origin, shape Color.fillColor3 ) (shape Color.fillColor2)
+          )
+
+        -- Its own border and fill would be over the rounded corners, so it has none.
+        , ( Coord.origin
+          , Button
+                { id = id
+                , pad = noPadding
+                , inFront = []
+                , style = NoBorderOrFill
+                , borderAndFillFocus = NoBorderOrFill
+                , borderAndFillHover = NoBorderOrFill
+                , cachedSize = optionSize
+                }
+                (center { size = optionSize } label)
+          )
+        ]
+
+
+radioBorder : Int
+radioBorder =
+    2
+
+
+radioOutsideDisc : Sprite.Disc
+radioOutsideDisc =
+    Sprite.disc 6
+
+
+radioInsideDisc : Sprite.Disc
+radioInsideDisc =
+    Sprite.disc (6 - radioBorder)
 
 
 
@@ -1977,9 +2152,9 @@ elWithId id data child =
 
 
 {-| `child`, with `shown` in front of it at this place (from its top left corner) while the mouse
-is over it, such as a button on a picture. `shown` is cut off at the child's edges. The id is the
-child's: with the mouse over the child but not over a button, `hover` finds it, and a click on it
-does nothing.
+is over it, such as a button on a picture. `shown` can only be pressed where it is inside the
+child. The id is the child's: with the mouse over the child but not over a button, `hover` finds
+it, and a click on it does nothing.
 -}
 showOnHover : id -> ( Coord Units.UiPixels, Element id ) -> Element id -> Element id
 showOnHover id ( position, shown ) child =
@@ -2787,6 +2962,13 @@ styleWithBorderColor color style =
 el2 : { pad : Padding, style : Style } -> (TargetSize -> Element id) -> TargetSize -> Element id
 el2 data child target =
     el data (child (insidePadding data.pad target)) |> fitTo target
+
+
+{-| `elWithId` whose child is given the target less the padding.
+-}
+elWithId2 : id -> { pad : Padding, style : Style } -> (TargetSize -> Element id) -> TargetSize -> Element id
+elWithId2 id data child target =
+    elWithId id data (child (insidePadding data.pad target)) |> fitTo target
 
 
 {-| `button` whose child is given the target less the padding.
@@ -3926,8 +4108,12 @@ findElement id element =
         InFront _ children ->
             findFirst (\( _, child ) -> findElement id child) children
 
-        Text _ ->
-            Nothing
+        Text data ->
+            if data.linkId == Just id then
+                Just element
+
+            else
+                Nothing
 
         Quads _ ->
             Nothing
@@ -4288,7 +4474,9 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                         isShown =
                             case maybeHover of
                                 Just hoverId ->
-                                    hoverId == data.id || findElement hoverId data.shown /= Nothing
+                                    (hoverId == data.id)
+                                        || (findElement hoverId child /= Nothing)
+                                        || (findElement hoverId data.shown /= Nothing)
 
                                 Nothing ->
                                     False

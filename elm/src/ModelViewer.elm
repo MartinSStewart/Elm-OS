@@ -1,6 +1,7 @@
 module ModelViewer exposing
     ( Model
     , OutMsg(..)
+    , audio
     , init
     , onAppClose
     , onAppOpen
@@ -180,6 +181,13 @@ onAppClose _ model =
     ( { model | editing = Nothing }, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 {-| A click in the viewer. Takes the whole Model, as a tree, to show and edit.
 -}
 onClick : ModelTree.Node root -> App.Event ModelViewer.Types.UiId -> ModelViewer.Types.UiId -> Model -> ( Model, OutMsg root )
@@ -214,6 +222,9 @@ onClick root event id model =
             ( { model | expanded = Set.empty }, NoOutMsg )
 
         ModelViewer.Types.ListViewport ->
+            ( model, NoOutMsg )
+
+        ModelViewer.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -266,7 +277,7 @@ editId =
 view : ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 view root model size =
     App.smallWindow2
-        { title = "Model" }
+        { id = UiId.ModelViewer ModelViewer.Types.AppFrame, title = "Model" }
         (\target ->
             Ui.columnFromBottom 8
                 [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children (Coord.xRaw size - 40) model 0 [] root)))

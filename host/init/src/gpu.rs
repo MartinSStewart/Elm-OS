@@ -2,9 +2,8 @@
 //! binary, and Mesa's drivers are shared libraries that can't be loaded into it, so
 //! the renderer is its own dynamically linked program that owns the display.
 //!
-//!   its stdin  <- frames: u32 number of writes into the textures, each u32 texture
-//!                 (0 the atlas, 1 the image texture: images::Texture::id), left,
-//!                 top, width, height and its pixels (common/src/images.rs);
+//!   its stdin  <- frames: u32 number of writes into the texture atlas, each u32 left,
+//!                 top, width, height and its pixels (common/src/atlas.rs);
 //!                 then u32 number of videos and the picture each shows
 //!                 (common/src/video.rs, Shown); then u32 number of scenes, and for each the display's connector
 //!                 id, a u32 count and that many Tri (common/src/atlas.rs)
@@ -15,9 +14,8 @@
 //!                 (and on no other), "c RGBA W H HX HY PIXELS" redraws it: fill colour
 //!                 and the picture (common::cursor::Picture::line)
 
-use common::atlas::Tri;
+use common::atlas::{self, Tri};
 use common::cursor::Picture;
-use common::images;
 use common::video::Shown;
 use protocol::Display;
 use std::fs::File;
@@ -200,12 +198,12 @@ impl Gpu {
         self.acks.as_ref().map_or(-1, |f| f.as_raw_fd())
     }
 
-    /// Hands a frame over: the writes into the textures since the last one (each
+    /// Hands a frame over: the writes into the atlas since the last one (each
     /// `clipped`), the videos' pictures, then each display's triangles. False if the renderer is gone.
-    pub fn send_frame(&mut self, writes: &[images::Write], videos: &[Shown], scenes: &[(u32, Vec<Tri>)]) -> bool {
+    pub fn send_frame(&mut self, writes: &[atlas::Write], videos: &[Shown], scenes: &[(u32, Vec<Tri>)]) -> bool {
         let mut head = (writes.len() as u32).to_ne_bytes().to_vec();
         for w in writes {
-            for n in [w.texture.id(), w.left, w.top, w.width, w.height()] {
+            for n in [w.left, w.top, w.width, w.height()] {
                 head.extend_from_slice(&n.to_ne_bytes());
             }
             if self.frames.write_all(&head).is_err() || self.frames.write_all(&w.pixels).is_err() {

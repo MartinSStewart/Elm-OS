@@ -56,6 +56,7 @@ import Bytes.Encode
 import Chess.Api
 import Chess.Board
 import Chess.Computer
+import Chess.GameId
 import Chess.History
 import Chess.Rules
 import Chess.Sounds
@@ -79,7 +80,7 @@ import Units
 {-| A streamed request.
 -}
 type alias Connection =
-    { id : String
+    { id : Effect.TlsId
     , -- Sent once the connection is open.
       request : String
     , response : Chess.Stream.Stream
@@ -95,7 +96,7 @@ type alias Waiting =
 
 
 type alias Game =
-    { id : String
+    { id : Chess.GameId.GameId
     , connection : Maybe Connection
     , full : Maybe Chess.Api.GameFull
     , state : Maybe Chess.Api.GameState
@@ -240,7 +241,7 @@ connect : Int -> { method : String, path : String, body : Maybe String } -> Mode
 connect now { method, path, body } model =
     let
         id =
-            "chess-" ++ String.fromInt now ++ "-" ++ String.fromInt model.connectionCount
+            Effect.TlsId ("chess-" ++ String.fromInt now ++ "-" ++ String.fromInt model.connectionCount)
     in
     ( { id = id
       , request = Chess.Stream.request { method = method, path = path, token = model.token, body = body }
@@ -268,7 +269,7 @@ connectGame now model =
         Just game ->
             let
                 ( connection, model2, effect ) =
-                    connect now { method = "GET", path = "/api/board/game/stream/" ++ game.id, body = Nothing } model
+                    connect now { method = "GET", path = "/api/board/game/stream/" ++ Chess.GameId.toString game.id, body = Nothing } model
             in
             ( { model2 | game = Just { game | connection = Just connection } }, [ effect ] )
 
@@ -300,7 +301,7 @@ closeAll model =
     )
 
 
-waitingId : Model -> Maybe String
+waitingId : Model -> Maybe Effect.TlsId
 waitingId model =
     Maybe.map (\waiting -> waiting.connection.id) model.waiting
 
@@ -383,8 +384,13 @@ playComputer appOpen now model =
 
 {-| What should be playing while the window is open.
 -}
-audio : Model -> Audio
-audio model =
+audio : App.AppAudio Model
+audio =
+    App.AppAudio soundNow
+
+
+soundNow : Model -> Audio
+soundNow model =
     case ( model.game, model.computer.game ) of
         ( Just game, _ ) ->
             Chess.Sounds.audio game.sounds
@@ -481,7 +487,7 @@ send connection =
     Effect.TlsSend { id = connection.id, data = Bytes.Encode.encode (Bytes.Encode.string connection.request) }
 
 
-tlsOpened : String -> Model -> ( Model, List Effect )
+tlsOpened : Effect.TlsId -> Model -> ( Model, List Effect )
 tlsOpened id model =
     let
         opened =
@@ -496,7 +502,7 @@ tlsOpened id model =
     ( model, List.map send opened )
 
 
-tlsData : Int -> String -> Bytes -> Model -> ( Model, List Effect )
+tlsData : Int -> Effect.TlsId -> Bytes -> Model -> ( Model, List Effect )
 tlsData now id bytes model =
     let
         receive : Connection -> ( Connection, List String )
@@ -575,7 +581,7 @@ andThen f line ( model, effects ) =
     ( model2, effects ++ more )
 
 
-tlsClosed : Int -> String -> String -> Model -> ( Model, List Effect )
+tlsClosed : Int -> Effect.TlsId -> String -> Model -> ( Model, List Effect )
 tlsClosed now id reason model =
     if Maybe.map .id model.events == Just id then
         case Maybe.andThen (\connection -> connection.response.status) model.events of
@@ -639,7 +645,7 @@ tlsClosed now id reason model =
 -- WHAT LICHESS SAYS
 
 
-newGame : String -> Game
+newGame : Chess.GameId.GameId -> Game
 newGame id =
     { id = id
     , connection = Nothing
@@ -658,7 +664,7 @@ newGame id =
     }
 
 
-openGame : Int -> String -> Model -> ( Model, List Effect )
+openGame : Int -> Chess.GameId.GameId -> Model -> ( Model, List Effect )
 openGame now id model =
     let
         old =
@@ -1024,7 +1030,7 @@ gameAction : String -> Model -> ( Model, List Effect )
 gameAction action model =
     case model.game of
         Just game ->
-            post ("/api/board/game/" ++ game.id ++ "/" ++ action) model
+            post ("/api/board/game/" ++ Chess.GameId.toString game.id ++ "/" ++ action) model
 
         Nothing ->
             ( model, [] )
@@ -1175,7 +1181,7 @@ playMove now move game model =
         | game = Just { game | pending = Just uci, sounds = Chess.Sounds.play now sound game.sounds }
         , error = Nothing
       }
-    , [ httpRequest "move" "POST" ("/api/board/game/" ++ game.id ++ "/move/" ++ uci) Nothing model.token ]
+    , [ httpRequest "move" "POST" ("/api/board/game/" ++ Chess.GameId.toString game.id ++ "/move/" ++ uci) Nothing model.token ]
     )
 
 
@@ -1413,7 +1419,7 @@ mouseUp now model =
 
 {-| The computer's move, from the worker that looked for it (Workers.WorkOutChessMove).
 -}
-computerMoved : String -> Maybe Chess.Rules.Move -> Model -> Model
+computerMoved : Chess.Computer.JobId -> Maybe Chess.Rules.Move -> Model -> Model
 computerMoved job move model =
     { model | computer = Chess.Computer.answered job move model.computer }
 
@@ -1465,7 +1471,7 @@ onClick event id model =
         Chess.Types.MovesViewport ->
             ( model, NoOutMsg )
 
-        Chess.Types.Panel ->
+        Chess.Types.AppFrame ->
             ( model, NoOutMsg )
 
         Chess.Types.TokenBox ->
@@ -1504,7 +1510,7 @@ onClick event id model =
 
         Chess.Types.AcceptChallenge challengeId ->
             host
-                (post ("/api/challenge/" ++ challengeId ++ "/accept")
+                (post ("/api/challenge/" ++ Chess.GameId.toString challengeId ++ "/accept")
                     { model
                         | expecting = True
                         , challenges = List.filter (\c -> c.id /= challengeId) model.challenges
@@ -1513,7 +1519,7 @@ onClick event id model =
 
         Chess.Types.DeclineChallenge challengeId ->
             host
-                (post ("/api/challenge/" ++ challengeId ++ "/decline")
+                (post ("/api/challenge/" ++ Chess.GameId.toString challengeId ++ "/decline")
                     { model | challenges = List.filter (\c -> c.id /= challengeId) model.challenges }
                 )
 
@@ -1683,16 +1689,13 @@ challengeStyle =
 
 view : Chess.Board.Screen -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
 view screen windowSize time model =
-    Ui.elWithId (UiId.Chess Chess.Types.Panel)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (App.smallWindow
-            { title = "Chess", size = windowSize }
-            (\_ ->
-                Ui.row Chess.Board.panelGap
-                    [ boardView screen (boardLayout windowSize model) model
-                    , panelView screen windowSize (millis time) model
-                    ]
-            )
+    App.smallWindow
+        { id = UiId.Chess Chess.Types.AppFrame, title = "Chess", size = windowSize }
+        (\_ ->
+            Ui.row Chess.Board.panelGap
+                [ boardView screen (boardLayout windowSize model) model
+                , panelView screen windowSize (millis time) model
+                ]
         )
 
 
@@ -1751,7 +1754,7 @@ aboutView screen now model =
 {-| Which move of which game is shown: when it changes, Main scrolls the list to it
 (`shownMoveSpan`).
 -}
-shownMove : Model -> Maybe { id : String, moves : Int }
+shownMove : Model -> Maybe { id : Chess.GameId.GameId, moves : Int }
 shownMove model =
     Maybe.map
         (\played ->
@@ -1818,18 +1821,20 @@ playComputerButton =
 lobbyView : Chess.Api.Account -> Model -> Ui.Element UiId
 lobbyView account model =
     let
-        timeButton index time =
-            Ui.selectableButton { id = UiId.Chess (Chess.Types.ChooseTime index), pad = Ui.padXY 6 3 }
-                (index == model.timeControl)
-                (Ui.text (timeText time))
+        timeOption : Int -> TimeControl -> Ui.RadioOption UiId
+        timeOption index time =
+            { id = UiId.Chess (Chess.Types.ChooseTime index)
+            , isSelected = index == model.timeControl
+            , label = Ui.text (timeText time)
+            }
 
+        times : List (Ui.RadioOption UiId)
         times =
-            List.indexedMap timeButton timeControls
+            List.indexedMap timeOption timeControls
     in
     Ui.column 6
         [ Ui.leftAndRight (Units.ui Chess.Board.panelWidth) (Ui.text account.username) (Chess.Board.button Chess.Types.LogOut "Log out")
-        , Ui.row 4 (List.take 4 times)
-        , Ui.row 4 (List.drop 4 times)
+        , Ui.radioRows (Ui.padXY 6 3) [ List.take 4 times, List.drop 4 times ]
         , Ui.checkbox { id = UiId.Chess Chess.Types.ToggleRated, pad = Ui.padXY 8 3, isChecked = model.rated } (Ui.text "Rated game")
         , case model.waiting of
             Just waiting ->

@@ -13,6 +13,7 @@ An app can only make its own ids: the elm-review rule OnlyOwnUiIds checks that.
 
 -}
 
+import About.Types
 import AsciiCollab.Types
 import AtChat.Types
 import Blogs.Types
@@ -51,6 +52,7 @@ import YouTube.Types
 
 type UiId
     = DebugInfo DebugInfo.Types.UiId
+    | About About.Types.UiId
     | Editor Editor.Types.UiId
     | Weather Weather.Types.UiId
     | PowerOffButton
@@ -112,6 +114,12 @@ type UiId
     | Lazy LazyKey
     | AppListOverlay
     | AppListStart App
+      -- The parts of the app list that aren't buttons: a click there doesn't close the list.
+    | AppListPanel
+      -- The controls on an open app's window while the app list is shown.
+    | WindowCloseButton App
+    | WindowMuteButton App
+    | WindowVolumeSlider App
     | AppListChooseKey
       -- What is typed in the app list, to find an app: nothing to click, only its text's place.
     | AppListText

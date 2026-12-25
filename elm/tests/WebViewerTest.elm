@@ -292,7 +292,7 @@ slideAt ms level model =
 -}
 playingFrom : WebViewer.Model -> List ( Int, Int )
 playingFrom model =
-    WebViewer.audio model
+    TestEvent.soundOf WebViewer.audio model
         |> Audio.voices
         |> Tuple.first
         |> List.map (\voice -> ( round voice.startTime, round voice.startAt ))

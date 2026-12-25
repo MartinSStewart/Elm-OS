@@ -7,6 +7,7 @@ module Reddit exposing
     , RequestId(..)
     , Visit
     , Waiting
+    , audio
     , cookieFilesId
     , cookieStyle
     , gotFiles
@@ -49,6 +50,8 @@ import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
 import Reddit.Api
+import Reddit.CommentId
+import Reddit.PostId
 import Reddit.Types
 import SavedPictures
 import SeqDict exposing (SeqDict)
@@ -84,7 +87,7 @@ type alias Model =
     , counter : Int
 
     -- Posts (by id) whose pictures are shown though marked NSFW or spoiler.
-    , revealed : SeqSet String
+    , revealed : SeqSet Reddit.PostId.PostId
 
     -- Waiting for the cookie from a USB stick.
     , readingUsb : Bool
@@ -105,7 +108,7 @@ type alias Visit =
     , comments : List Reddit.Api.CommentRow
 
     -- Comments (by id) whose text and replies are folded away.
-    , folded : SeqSet String
+    , folded : SeqSet Reddit.CommentId.CommentId
     , after : Maybe String
     , waiting : Waiting
     , error : Maybe String
@@ -263,6 +266,13 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event Reddit.Types.UiId -> Reddit.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     click event uiId model |> toOutMsg
@@ -338,7 +348,7 @@ click event uiId model =
                         visit =
                             model.visit
 
-                        folded : SeqSet String
+                        folded : SeqSet Reddit.CommentId.CommentId
                         folded =
                             if SeqSet.member comment.id visit.folded then
                                 SeqSet.remove comment.id visit.folded
@@ -359,13 +369,16 @@ click event uiId model =
         Reddit.Types.RepliesButton index ->
             case ( Array.get index (Array.fromList model.visit.comments), model.visit.posts ) of
                 ( Just (Reddit.Api.MoreReplies more), post :: _ ) ->
-                    open (Reddit.Api.ThreadScreen (post.permalink ++ more.parent ++ "/")) model
+                    open (Reddit.Api.ThreadScreen (post.permalink ++ Reddit.CommentId.toString more.parent ++ "/")) model
 
                 _ ->
                     ( model, [] )
 
         Reddit.Types.PostLink ->
             -- Main finds the link under the mouse and gives it to `openLink`.
+            ( model, [] )
+
+        Reddit.Types.AppFrame ->
             ( model, [] )
 
 
@@ -748,7 +761,7 @@ gotPosts number result visit =
         case decodeBody Reddit.Api.decodeListing result of
             Ok { posts, after } ->
                 let
-                    have : SeqSet String
+                    have : SeqSet Reddit.PostId.PostId
                     have =
                         SeqSet.fromList (List.map .id visit.posts)
                 in
@@ -923,7 +936,8 @@ view savedPictures windowSize time model =
                   }
                 ]
     in
-    Ui.el2
+    Ui.elWithId2
+        (UiId.Reddit Reddit.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap
@@ -991,13 +1005,9 @@ readerView savedPictures time model =
         button id label color =
             Ui.button2 { id = UiId.Reddit id, pad = Ui.padXY 6 0 } (Ui.colorText2 color label)
 
-        chosen : Bool -> Color
-        chosen isChosen =
-            if isChosen then
-                Color.linkColor
-
-            else
-                Color.textColor
+        sortOption : Reddit.Types.UiId -> String -> Bool -> Ui.RadioOption UiId
+        sortOption id label isSelected =
+            { id = UiId.Reddit id, isSelected = isSelected, label = Ui.text label }
 
         ( title, sortButtons ) =
             case visit.screen of
@@ -1011,9 +1021,12 @@ readerView savedPictures time model =
 
                         Reddit.Api.Subreddit name ->
                             "r/" ++ name
-                    , [ button Reddit.Types.HotButton "Hot" (chosen (sort == Reddit.Api.Hot))
-                      , button Reddit.Types.NewButton "New" (chosen (sort == Reddit.Api.New))
-                      , button Reddit.Types.TopButton "Top this week" (chosen (sort == Reddit.Api.Top))
+                    , [ Ui.radioRow (Ui.padXY 6 0)
+                            [ sortOption Reddit.Types.HotButton "Hot" (sort == Reddit.Api.Hot)
+                            , sortOption Reddit.Types.NewButton "New" (sort == Reddit.Api.New)
+                            , sortOption Reddit.Types.TopButton "Top this week" (sort == Reddit.Api.Top)
+                            ]
+                            |> Ui.fixed2
                       ]
                     )
 

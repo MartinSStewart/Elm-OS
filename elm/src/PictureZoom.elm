@@ -24,7 +24,7 @@ module PictureZoom exposing
 
 {-| A web picture over an app's window, the page behind it dimmed: opened by a click on the
 picture (SavedPictures.saveable). One at a time, as a big
-picture takes much of the image texture.
+picture takes much of the texture atlas.
 
 It is moved and zoomed as the Media viewer's pictures are (PanZoom.elm). A press beside it or
 Escape closes it, and so does moving it off the window: when the edge it trails comes close to
@@ -107,7 +107,7 @@ init =
 
 
 {-| The most pixels across and down a picture is decoded to, so that the usual 1920 wide one is
-whole. A square one then takes 3600 of the image texture's 4096 chunks (Image.elm), which leaves
+whole. A square one then takes 3600 of the texture atlas's 4096 chunks (Image.elm), which leaves
 few for the other windows' pictures while it is zoomed.
 -}
 maxSize : Int

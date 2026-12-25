@@ -6,6 +6,7 @@ board was. The game itself goes on meanwhile.
 
 import Array
 import Chess.Board
+import Chess.GameId
 import Chess.Rules
 import Chess.Types
 import Color
@@ -25,13 +26,13 @@ type alias Play =
 {-| `plays` has the first move first.
 -}
 type alias History =
-    { id : String, start : Chess.Rules.Position, plays : List Play }
+    { id : Chess.GameId.GameId, start : Chess.Rules.Position, plays : List Play }
 
 
 {-| The board is shown as it was after this many moves of the game with this id.
 -}
 type alias Browsing =
-    { id : String, moves : Int }
+    { id : Chess.GameId.GameId, moves : Int }
 
 
 {-| The moves (UCI) of a game from a position.

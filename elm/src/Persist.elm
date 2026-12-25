@@ -83,19 +83,20 @@ replaced.
 
 import Array exposing (Array)
 import Audio exposing (Audio)
+import Audio.SourceId
 import AudioFile exposing (AudioFile)
 import AudioMix
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Dict
 import Eco.GC
 import Effect exposing (Effect)
 import HostMessage
 import Pieces
 import Process
-import Set exposing (Set)
+import SeqDict
+import SeqSet exposing (SeqSet)
 import Task
 import Time
 import Wire
@@ -138,7 +139,7 @@ type alias Config model msg =
 
     -- The WebSockets open now (by id), once the Model is restored: any other the
     -- Model thinks is open was closed by a restart or a power cut.
-    , webSocketsOpen : List String -> msg
+    , webSocketsOpen : List Effect.SocketId -> msg
 
     -- Called after `update` with each message that isn't being replayed from the log:
     -- draws a frame if the message asks for one. Drawing here, rather than in `update`,
@@ -320,12 +321,12 @@ type alias Process model msg =
 {-| The voices last sent to the audio process, and the sources they play, which it has.
 -}
 type alias Sent =
-    { voices : List Audio.Voice, sources : Set Int }
+    { voices : List Audio.Voice, sources : SeqSet Audio.SourceId.SourceId }
 
 
 nothingSent : Sent
 nothingSent =
-    { voices = [], sources = Set.empty }
+    { voices = [], sources = SeqSet.empty }
 
 
 processUpdate : Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, List Effect )
@@ -405,8 +406,8 @@ sendAudio config process effects =
                     new : List Audio.SourceContents
                     new =
                         sources
-                            |> Dict.filter (\id _ -> not (Set.member id process.sent.sources))
-                            |> Dict.values
+                            |> SeqDict.filter (\id _ -> not (SeqSet.member id process.sent.sources))
+                            |> SeqDict.values
                             |> List.map Audio.sourceContents
 
                     samples : List Audio.SourceData
@@ -435,7 +436,7 @@ sendAudio config process effects =
                             )
                             new
                 in
-                ( { process | sent = { voices = voices, sources = Set.fromList (Dict.keys sources) } }
+                ( { process | sent = { voices = voices, sources = SeqSet.fromList (SeqDict.keys sources) } }
                 , effects ++ [ Effect.Audio { graph = AudioMix.encodeGraph { onDisk = hasDisk process.persist } { voices = voices, files = files }, sources = samples } ]
                 )
 
@@ -455,7 +456,7 @@ type Model model msg
 
 
 type alias Disk =
-    { dir : String, httpInFlight : List String, webSocketsOpen : List String }
+    { dir : String, httpInFlight : List String, webSocketsOpen : List Effect.SocketId }
 
 
 {-| A message from the host for the program: its number in the host's log (if the host
@@ -492,7 +493,7 @@ type Msg msg
     = -- The disk, if there is one, and the ids of the HTTP requests an earlier run of
       -- this program made that the host is still answering: those weren't cut off.
       -- And the ids of the WebSockets open now.
-      DataDisk (Maybe String) (List String) (List String)
+      DataDisk (Maybe String) (List String) (List Effect.SocketId)
     | -- What the last snapshot written holds, which the host checked against its
       -- checksums; or Nothing, `damaged` when the file is there but it is cut short, isn't its
       -- checksum or lacks a piece (the host keeps it as snapshot-unreadable).

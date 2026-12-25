@@ -119,7 +119,7 @@ browse steps =
 -}
 sounds : Int -> MidiViewer.Model -> Int
 sounds now model =
-    MidiViewer.audio (at now) model |> Audio.voices |> Tuple.first |> List.length
+    TestEvent.soundOf (MidiViewer.audio (at now)) model |> Audio.voices |> Tuple.first |> List.length
 
 
 suite : Test

@@ -2,6 +2,7 @@ module Calendar exposing
     ( Link
     , Model
     , OutMsg(..)
+    , audio
     , eventInputStyle
     , httpResponse
     , init
@@ -25,6 +26,7 @@ event that has a time of day.
 
 import App
 import Calendar.ICal
+import Calendar.LinkId
 import Calendar.Types
 import Calendar.Zone
 import Clock
@@ -72,7 +74,7 @@ type alias Model =
 {-| An online calendar.
 -}
 type alias Link =
-    { id : Int
+    { id : Calendar.LinkId.LinkId
     , url : String
     , -- The last copy that came, kept for when there is no network.
       calendar : Maybe Calendar.ICal.Calendar
@@ -86,9 +88,9 @@ type OutMsg
     = NoOutMsg
     | ClearTextBox Calendar.Types.UiId
       -- Addresses to fetch, each with its link's id.
-    | Fetch (List ( Int, String ))
+    | Fetch (List ( Calendar.LinkId.LinkId, String ))
       -- The address of the link just added: clear its box and fetch it.
-    | LinkAdded Int String
+    | LinkAdded Calendar.LinkId.LinkId String
 
 
 init : Model
@@ -131,6 +133,13 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 {-| One of the app's elements was clicked. The offset from UTC (in minutes) says which day
 today is.
 -}
@@ -171,6 +180,9 @@ onClick utcOffsetMinutes event id model =
             ( model, NoOutMsg )
 
         Calendar.Types.LinksViewport ->
+            ( model, NoOutMsg )
+
+        Calendar.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -265,6 +277,9 @@ onTextInput _ id text model =
             ( model, NoOutMsg )
 
         Calendar.Types.LinksViewport ->
+            ( model, NoOutMsg )
+
+        Calendar.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -395,7 +410,7 @@ addLink time model =
         ( { model
             | typedLink = ""
             , linkProblem = Nothing
-            , links = model.links ++ [ { id = model.nextLinkId, url = url, calendar = Nothing, problem = Nothing } ]
+            , links = model.links ++ [ { id = Calendar.LinkId.fromInt model.nextLinkId, url = url, calendar = Nothing, problem = Nothing } ]
             , nextLinkId = model.nextLinkId + 1
             , fetched =
                 case model.fetched of
@@ -405,7 +420,7 @@ addLink time model =
                     Nothing ->
                         time
           }
-        , LinkAdded model.nextLinkId url
+        , LinkAdded (Calendar.LinkId.fromInt model.nextLinkId) url
         )
 
 
@@ -420,7 +435,7 @@ fetchAll time model =
 
 {-| The answer for the link with this id. Without a calendar in it, the last copy stays.
 -}
-httpResponse : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
+httpResponse : Calendar.LinkId.LinkId -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
 httpResponse linkId result model =
     let
         parsed : Result String Calendar.ICal.Calendar
@@ -763,7 +778,7 @@ dayGap =
 view : Maybe Time.Posix -> Maybe Int -> Maybe String -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view time utcOffsetMinutes timeZone windowSize model =
     App.smallWindow
-        { title = "Calendar", size = windowSize }
+        { id = UiId.Calendar Calendar.Types.AppFrame, title = "Calendar", size = windowSize }
         (\size ->
             case time of
                 Just time2 ->

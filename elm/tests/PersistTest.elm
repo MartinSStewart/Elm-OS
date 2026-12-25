@@ -11,6 +11,7 @@ import Effect exposing (Effect)
 import ElmOs
 import Expect
 import HostMessage
+import ImageCache
 import Main
 import MsgHistory
 import Network
@@ -213,11 +214,12 @@ bootWith httpInFlight early later host =
 
 
 {-| The Model, without what it noted about the snapshots written (Main.lastSnapshot) and the msgs
-kept for the Code app's Msgs tab, which differ between a run with restarts and one without.
+kept for the Code app's Msgs tab, which differ between a run with restarts and one without, and where
+pictures and letters are in the textures, which the frames drawn note (Main.draw).
 -}
 appModel : Persist.Model Main.Model Main.Msg -> Maybe Main.Model
 appModel state =
-    Persist.appModel state |> Maybe.map (\model -> { model | lastSnapshot = Nothing, msgHistory = MsgHistory.empty })
+    Persist.appModel state |> Maybe.map (\model -> { model | lastSnapshot = Nothing, msgHistory = MsgHistory.empty, imageCache = ImageCache.empty })
 
 
 boot : Host -> List HostIn -> ( Maybe Main.Model, Host )

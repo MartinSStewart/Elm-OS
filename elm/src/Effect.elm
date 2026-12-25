@@ -5,7 +5,8 @@ port module Effect exposing
     , HttpResponse
     , PowerAction(..)
     , ShownVideo
-    , Texture(..)
+    , SocketId(..)
+    , TlsId(..)
     , badBody
     , bodyToString
     , encode
@@ -117,21 +118,21 @@ type Effect
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
       -- webSocketMessage for each message, and last webSocketClosed, with the same id.
       -- A socket belongs to the host, so it stays open from one program to the next.
-    | WebSocketOpen { id : String, url : String, headers : List ( String, String ) }
-    | WebSocketSend { id : String, data : Bytes }
-    | WebSocketClose String
+    | WebSocketOpen { id : SocketId, url : String, headers : List ( String, String ) }
+    | WebSocketSend { id : SocketId, data : Bytes }
+    | WebSocketClose SocketId
       -- A TLS connection to a host and port (host/init/src/tls_socket.rs), for protocols
       -- that aren't HTTP (IMAP, for the email app). Answered on `fromHost` with
       -- tlsOpened, a tlsData for each chunk the server sends, and last tlsClosed, with
       -- the same id. The host only moves bytes.
-    | TlsOpen { id : String, host : String, portNumber : Int }
-    | TlsSend { id : String, data : Bytes }
-    | TlsClose String
-      -- Pixels into one of the textures (see Texture), `width` to a row, as many rows
-      -- as `pixels` holds, with the top left one at left, top. What falls outside it
-      -- is dropped. The textures are empty when a program starts; the host keeps what
-      -- it is sent.
-    | WriteTexture { texture : Texture, left : Int, top : Int, width : Int, pixels : Bytes }
+    | TlsOpen { id : TlsId, host : String, portNumber : Int }
+    | TlsSend { id : TlsId, data : Bytes }
+    | TlsClose TlsId
+      -- Pixels into the texture atlas that triangles sample (Atlas.elm), `width` to a row, as many
+      -- rows as `pixels` holds, with the top left one at left, top. Each is 4 bytes: red, green,
+      -- blue, alpha, not premultiplied. What falls outside the atlas is dropped. It is empty
+      -- when the computer starts; the host keeps what it is sent.
+    | WriteTexture { left : Int, top : Int, width : Int, pixels : Bytes }
       -- Builds Elm OS again from these modules (each its path under elm/src and its
       -- text) and switches to the new build (host/init/src/build.rs), which carries
       -- the Model over. `running` is the running build's (SourceCode.sourceCode): when
@@ -179,7 +180,7 @@ type Effect
     | MakeCertificate String
       -- Like TlsOpen, to a peer known by its certificate (host/init/src/tls_socket.rs),
       -- which HostMessage.TlsPeerOpened brings: check it before sending anything.
-    | TlsOpenPeer { id : String, host : String, portNumber : Int, certificate : Bytes, key : Bytes, protocol : String }
+    | TlsOpenPeer { id : TlsId, host : String, portNumber : Int, certificate : Bytes, key : Bytes, protocol : String }
       -- The UDP packets to this port, broadcasts too, come as HostMessage.UdpPacket until
       -- the computer restarts. Asking again changes nothing.
     | UdpListen Int
@@ -190,6 +191,8 @@ type Effect
       -- The next pictures of a video, in the order they are decoded in, some time before they are shown. With
       -- `restart`, they aren't the ones after those sent before, but start with one that can be decoded on its own.
     | VideoData { video : Int, restart : Bool, pictures : List VideoFile.Picture }
+      -- Records from the microphone, as HostMessage.MicrophoneSound, or stops.
+    | Microphone Bool
 
 
 {-| A video on the screen: `VideoData`'s number for it, the moment it shows, and which numbers its colours are
@@ -199,17 +202,26 @@ type alias ShownVideo =
     { video : Int, time : Duration, bt709 : Bool, fullRange : Bool }
 
 
-{-| The textures triangles sample (Sprite.elm), which Elm fills with WriteTexture.
-
-  - AtlasTexture: 2048 x 4096, coverage, one byte a pixel (0 to 255). Main writes all
-    of it as each program starts (Atlas.elm); glyphs and sprites come from it.
-  - ImageTexture: 2048 x 2048, RGBA, 4 bytes a pixel (red first, not premultiplied).
-    ImageCache.elm decides what goes where (apps draw images with Sprite.image).
-
+{-| Which WebSocket: the same text in what Elm asks and what the host answers.
 -}
-type Texture
-    = AtlasTexture
-    | ImageTexture
+type SocketId
+    = SocketId String
+
+
+{-| Which TLS connection (TlsOpen, TlsOpenPeer).
+-}
+type TlsId
+    = TlsId String
+
+
+socketIdText : SocketId -> String
+socketIdText (SocketId id) =
+    id
+
+
+tlsIdText : TlsId -> String
+tlsIdText (TlsId id) =
+    id
 
 
 type PowerAction
@@ -450,7 +462,7 @@ encode effect =
 
         WebSocketOpen { id, url, headers } ->
             Postcard.variant 19
-                [ Postcard.string id
+                [ Postcard.string (socketIdText id)
                 , Postcard.string url
                 , Postcard.list
                     (\( name, value ) -> Bytes.Encode.sequence [ Postcard.string name, Postcard.string value ])
@@ -458,24 +470,24 @@ encode effect =
                 ]
 
         WebSocketSend { id, data } ->
-            Postcard.variant 20 [ Postcard.string id, Postcard.bytes data ]
+            Postcard.variant 20 [ Postcard.string (socketIdText id), Postcard.bytes data ]
 
         WebSocketClose id ->
-            Postcard.variant 21 [ Postcard.string id ]
+            Postcard.variant 21 [ Postcard.string (socketIdText id) ]
 
         TlsOpen { id, host, portNumber } ->
-            Postcard.variant 22 [ Postcard.string id, Postcard.string host, Postcard.unsigned portNumber ]
+            Postcard.variant 22 [ Postcard.string (tlsIdText id), Postcard.string host, Postcard.unsigned portNumber ]
 
         TlsSend { id, data } ->
-            Postcard.variant 23 [ Postcard.string id, Postcard.bytes data ]
+            Postcard.variant 23 [ Postcard.string (tlsIdText id), Postcard.bytes data ]
 
         TlsClose id ->
-            Postcard.variant 24 [ Postcard.string id ]
+            Postcard.variant 24 [ Postcard.string (tlsIdText id) ]
 
-        WriteTexture { texture, left, top, width, pixels } ->
+        WriteTexture { left, top, width, pixels } ->
             Postcard.variant
                 25
-                [ encodeTexture texture, Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]
+                [ Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]
 
         Build { modules, running } ->
             let
@@ -559,7 +571,7 @@ encode effect =
 
         TlsOpenPeer { id, host, portNumber, certificate, key, protocol } ->
             Postcard.variant 39
-                [ Postcard.string id
+                [ Postcard.string (tlsIdText id)
                 , Postcard.string host
                 , Postcard.unsigned portNumber
                 , Postcard.bytes certificate
@@ -593,6 +605,9 @@ encode effect =
                     pictures
                 ]
 
+        Microphone on ->
+            Postcard.variant 43 [ encodeBool on ]
+
 
 encodeBool : Bool -> Bytes.Encode.Encoder
 encodeBool bool =
@@ -603,16 +618,6 @@ encodeBool bool =
          else
             0
         )
-
-
-encodeTexture : Texture -> Bytes.Encode.Encoder
-encodeTexture texture =
-    case texture of
-        AtlasTexture ->
-            Postcard.variant 0 []
-
-        ImageTexture ->
-            Postcard.variant 1 []
 
 
 encodePiece : Pieces.Piece -> Bytes.Encode.Encoder

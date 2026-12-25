@@ -7,6 +7,7 @@ module VectorEditor.Shape exposing
     , flattenPath
     , frame
     , pixels
+    , svg
     , triangles
     )
 
@@ -164,6 +165,96 @@ outlines scale layer =
             { x = (point.x - frame.left) * scale, y = (point.y - frame.top) * scale }
     in
     List.map (\path -> flattenPath (scale * 4) path |> List.map toPixels) layer.paths
+
+
+
+-- SVG
+
+
+{-| The picture (what is in the frame) as an SVG file, `size` pixels across and down, with
+the curves as curves.
+-}
+svg : Int -> List Layer -> String
+svg size layers =
+    let
+        side =
+            String.fromInt size
+
+        viewBox =
+            String.join " " (List.map String.fromFloat [ frame.left, frame.top, frame.size, frame.size ])
+    in
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\""
+        ++ side
+        ++ "\" height=\""
+        ++ side
+        ++ "\" viewBox=\""
+        ++ viewBox
+        ++ "\">\n"
+        ++ String.concat (List.map svgPath layers)
+        ++ "</svg>\n"
+
+
+{-| A layer as one path, filled even-odd as `VectorEditor.Fill` does it.
+-}
+svgPath : Layer -> String
+svgPath layer =
+    let
+        rgba =
+            Color.toInt layer.color
+
+        outlinesData =
+            String.join " " (List.filterMap svgOutline layer.paths)
+
+        opacity =
+            if modBy 256 rgba == 255 then
+                ""
+
+            else
+                " fill-opacity=\"" ++ String.fromFloat (toFloat (modBy 256 rgba) / 255) ++ "\""
+    in
+    if String.isEmpty outlinesData then
+        ""
+
+    else
+        "<path fill=\"#"
+            ++ String.padLeft 6 '0' (Hex.toString (rgba // 256))
+            ++ "\""
+            ++ opacity
+            ++ " fill-rule=\"evenodd\" d=\""
+            ++ outlinesData
+            ++ "\"/>\n"
+
+
+svgOutline : List Node -> Maybe String
+svgOutline nodes =
+    case nodes of
+        first :: rest ->
+            let
+                point p =
+                    String.fromFloat p.x ++ " " ++ String.fromFloat p.y
+
+                segment a b =
+                    if a.handleNext == { x = 0, y = 0 } && b.handlePrevious == { x = 0, y = 0 } then
+                        "L " ++ point b.position
+
+                    else
+                        "C "
+                            ++ point (add a.position a.handleNext)
+                            ++ " "
+                            ++ point (add b.position b.handlePrevious)
+                            ++ " "
+                            ++ point b.position
+            in
+            Just
+                ("M "
+                    ++ point first.position
+                    ++ " "
+                    ++ String.join " " (List.map2 segment nodes (rest ++ [ first ]))
+                    ++ " Z"
+                )
+
+        [] ->
+            Nothing
 
 
 

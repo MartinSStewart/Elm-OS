@@ -4,6 +4,7 @@ module Weather exposing
     , OutMsg(..)
     , Place
     , WeatherState(..)
+    , audio
     , decodeForecast
     , decodePlace
     , defaultGeoUrl
@@ -61,7 +62,7 @@ windowSizes =
 view : Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
 view online weather size =
     App.smallWindow
-        { title = "Weather", size = size }
+        { id = UiId.Weather Weather.Types.AppFrame, title = "Weather", size = size }
         (rows online weather)
 
 
@@ -530,11 +531,21 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio WeatherState
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event Weather.Types.UiId -> Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )
 onClick _ id model =
     case id of
         Weather.Types.RefreshButton ->
             ( model, Refresh )
+
+        Weather.Types.AppFrame ->
+            ( model, NoOutMsg )
 
 
 onKey : App.Event Weather.Types.UiId -> App.KeyPress -> WeatherState -> ( WeatherState, OutMsg )

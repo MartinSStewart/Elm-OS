@@ -1,10 +1,11 @@
-module TestEvent exposing (event, sized)
+module TestEvent exposing (event, sized, soundOf)
 
 {-| What an app's event handlers (App.Handlers) are told, for the tests: no modifier keys
 held, no clock, nothing focused or typed.
 -}
 
 import App
+import Audio exposing (Audio)
 import Coord exposing (Coord)
 import Ui
 import Units
@@ -27,3 +28,15 @@ sized size =
     , focus = Nothing
     , uiState = Ui.init.uiState
     }
+
+
+{-| What an app plays (its `audio`).
+-}
+soundOf : App.AppAudio model -> model -> Audio
+soundOf appAudio model =
+    case appAudio of
+        App.AppAudio soundNow ->
+            soundNow model
+
+        App.NoAppAudio ->
+            Audio.silence

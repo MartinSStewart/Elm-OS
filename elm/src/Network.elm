@@ -8,6 +8,7 @@ module Network exposing
     , WifiStatus
     , WiredLink
     , WiredState(..)
+    , audio
     , gotDevice
     , gotScan
     , gotStatus
@@ -400,6 +401,13 @@ onAppClose _ model =
     ( model, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Network
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event Network.Types.UiId -> Network.Types.UiId -> Network -> ( Network, OutMsg )
 onClick event id model =
     case id of
@@ -448,6 +456,9 @@ onClick event id model =
 
                 Nothing ->
                     ( model, NoOutMsg )
+
+        Network.Types.AppFrame ->
+            ( model, NoOutMsg )
 
 
 {-| Whether this is the network wifi is on, or joining.
@@ -529,7 +540,7 @@ most 63 characters).
 view : Bool -> Network -> Coord Units.UiPixels -> Ui.Element UiId
 view passwordValid network size =
     App.smallWindow2
-        { title = "Network" }
+        { id = UiId.Network Network.Types.AppFrame, title = "Network" }
         (rows passwordValid network)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

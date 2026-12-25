@@ -1,6 +1,7 @@
 module BlueskyTest exposing (tests)
 
 import Bluesky.Api
+import Bluesky.PostUri
 import Expect
 import Json.Decode
 import Test exposing (Test)
@@ -36,7 +37,7 @@ tests =
                         [ Just (Bluesky.Api.ProfileScreen "alice.bsky.social")
                         , Just (Bluesky.Api.ProfileScreen "bob.example.com")
                         , Just (Bluesky.Api.ProfileScreen "did:plc:xyz")
-                        , Just (Bluesky.Api.ThreadScreen "at://c.test/app.bsky.feed.post/3k")
+                        , Just (Bluesky.Api.ThreadScreen (Bluesky.PostUri.fromString "at://c.test/app.bsky.feed.post/3k"))
                         , Nothing
                         , Nothing
                         ]
@@ -73,7 +74,7 @@ tests =
                         ++ post "at://deeper" "e" 0
                         ++ "}]}]}}"
                     )
-                    |> Result.map (List.map (\entry -> ( entry.post.uri, entry.depth )))
+                    |> Result.map (List.map (\entry -> ( Bluesky.PostUri.toString entry.post.uri, entry.depth )))
                     |> Expect.equal (Ok [ ( "at://top", 0 ), ( "at://middle", 0 ), ( "at://many", 1 ), ( "at://deeper", 2 ), ( "at://few", 1 ) ])
             )
         ]

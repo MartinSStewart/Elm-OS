@@ -11,7 +11,8 @@
 //! What /init writes to elmos-video's stdin (little-endian):
 //!   1 (u8), epoch (u32)                    forget everything before: other pictures follow
 //!   2 (u8), time (f64), length (u32), data the next compressed picture (an H.264 access
-//!                                          unit, with start codes), and when it is shown
+//!                                          unit, with start codes, or a VP8 frame), and
+//!                                          when it is shown
 //!   3 (u8), time (f64)                     what is shown now: earlier pictures can be skipped
 //!   4 (u8), slot (u32)                     this place is free again
 //! and what elmos-video writes to its stdout:

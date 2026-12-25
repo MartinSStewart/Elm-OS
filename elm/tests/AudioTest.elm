@@ -1,13 +1,14 @@
 module AudioTest exposing (suite)
 
 import Audio exposing (Audio)
+import Audio.SourceId
 import AudioMix
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Dict
 import Duration
 import Expect
+import SeqDict
 import Test exposing (Test)
 import Time
 
@@ -41,7 +42,7 @@ play audio startMs frames =
             Audio.voices audio
     in
     AudioMix.init
-        |> AudioMix.setGraph { voices = voices, files = [] } (List.map sourceData (Dict.values sources))
+        |> AudioMix.setGraph { voices = voices, files = [] } (List.map sourceData (SeqDict.values sources))
         |> AudioMix.mix { startMs = startMs, frames = frames, sampleRate = 1000 }
         |> Tuple.first
         |> left frames
@@ -54,7 +55,7 @@ sourceData source =
             data
 
         Audio.File _ ->
-            { id = 0, sampleRate = 0, channels = 0, samples = Bytes.Encode.encode (Bytes.Encode.sequence []) }
+            { id = Audio.SourceId.fromInt 0, sampleRate = 0, channels = 0, samples = Bytes.Encode.encode (Bytes.Encode.sequence []) }
 
 
 left : Int -> Bytes -> List Int
@@ -191,7 +192,7 @@ suite =
                 AudioMix.init
                     |> AudioMix.setGraph { voices = [], files = [] } [ sourceData half ]
                     |> .sources
-                    |> Dict.size
+                    |> SeqDict.size
                     |> Expect.equal 0
             )
         , Test.test "a WAV file's samples"

@@ -13,7 +13,8 @@ module FilePicker exposing
 {-| Picking one of the files Elm OS has, for an app to send somewhere (at-chat's attachments).
 Elm OS has no folders of files, so the picker lists what the apps keep: pictures saved in the Media
 viewer (those from Syncthing too), Paint and Vector editor pictures, songs in Music, videos, and
-the text files Syncthing brought.
+the text files Syncthing brought. Pictures and drawings show a small preview, and a Vector editor
+drawing can go as a WebP picture or as SVG.
 
 It goes over the window of the app that asked, and only the file picked goes to that app: the
 app never sees the others.
@@ -23,7 +24,7 @@ app never sees the others.
 import App
 import AudioFile
 import Bytes exposing (Bytes)
-import Bytes.Decode
+import Bytes.Encode
 import Color
 import Coord exposing (Coord)
 import Drawing
@@ -33,7 +34,10 @@ import LargeData exposing (LargeData)
 import MediaViewer
 import MediaViewer.Videos
 import Music
+import Music.SongId
+import Paint
 import PictureInfo
+import Sprite
 import Syncthing
 import Ui
 import UiId exposing (UiId)
@@ -41,6 +45,7 @@ import Units
 import VectorEditor.Shape
 import VideoFile
 import WebPEncode
+import WebViewer.Picture
 
 
 {-| Which app it picks a file for, and the kind of file it lists; Nothing when it isn't open.
@@ -63,7 +68,19 @@ type alias Sources =
 {-| A file the picker lists. `id` tells it apart from the others of its tab.
 -}
 type alias File =
-    { id : String, name : String, detail : String, contents : Contents }
+    { id : String, name : String, detail : String, preview : Preview, contents : Contents }
+
+
+{-| The small picture beside a file in the list. Each kind is made from something else.
+-}
+type Preview
+    = NoPreview
+      -- The Media viewer's own small copy of a saved picture.
+    | SavedPreview (LargeData WebViewer.Picture.Picture)
+      -- Paint's WebP file.
+    | PaintPreview (LargeData Bytes)
+      -- The Vector editor's file.
+    | VectorPreview (LargeData Bytes)
 
 
 type Contents
@@ -71,6 +88,11 @@ type Contents
       -- A Vector editor drawing (its file, VectorEditor.Shape's text): drawn into a WebP picture
       -- when it is picked.
     | VectorDrawing (LargeData Bytes)
+
+
+type VectorFormat
+    = AsWebP
+    | AsSvg
 
 
 {-| The file picked: its name, its MIME type, the file itself and, for a picture, its size in
@@ -134,12 +156,10 @@ click id sources model =
                     ( Just { picking | tab = tab }, Nothing )
 
                 FilePicker.Types.ChooseButton fileId ->
-                    case List.filter (\file -> file.id == fileId) (files picking.tab sources) of
-                        file :: _ ->
-                            ( Nothing, Maybe.map (Tuple.pair picking.for) (chosen file) )
+                    choose AsWebP fileId sources picking
 
-                        [] ->
-                            ( model, Nothing )
+                FilePicker.Types.ChooseSvgButton fileId ->
+                    choose AsSvg fileId sources picking
 
                 FilePicker.Types.CancelButton ->
                     ( Nothing, Nothing )
@@ -154,22 +174,47 @@ click id sources model =
             ( model, Nothing )
 
 
-chosen : File -> Maybe Chosen
-chosen file =
+choose :
+    VectorFormat
+    -> String
+    -> Sources
+    -> { for : UiId.App, tab : FilePicker.Types.Tab }
+    -> ( Model, Maybe ( UiId.App, Chosen ) )
+choose format fileId sources picking =
+    case List.filter (\file -> file.id == fileId) (files picking.tab sources) of
+        file :: _ ->
+            ( Nothing, Maybe.map (Tuple.pair picking.for) (chosen format file) )
+
+        [] ->
+            ( Just picking, Nothing )
+
+
+{-| `format` only matters for a Vector editor drawing: every other file goes as it is.
+-}
+chosen : VectorFormat -> File -> Maybe Chosen
+chosen format file =
     case file.contents of
         Ready ready ->
             Just { name = file.name, mimeType = ready.mimeType, bytes = ready.bytes, imageSize = ready.imageSize }
 
         VectorDrawing text ->
-            LargeData.decodeBytes (Bytes.Decode.string (LargeData.width text)) text
-                |> Maybe.andThen VectorEditor.Shape.decode
+            Drawing.vectorLayers text
                 |> Maybe.map
                     (\layers ->
-                        { name = file.name
-                        , mimeType = "image/webp"
-                        , bytes = LargeData.set (WebPEncode.encode (Image.fromArray vectorPixels vectorPixels (VectorEditor.Shape.pixels vectorPixels layers)))
-                        , imageSize = Just ( vectorPixels, vectorPixels )
-                        }
+                        case format of
+                            AsWebP ->
+                                { name = file.name ++ ".webp"
+                                , mimeType = "image/webp"
+                                , bytes = LargeData.set (WebPEncode.encode (Image.fromArray vectorPixels vectorPixels (VectorEditor.Shape.pixels vectorPixels layers)))
+                                , imageSize = Just ( vectorPixels, vectorPixels )
+                                }
+
+                            AsSvg ->
+                                { name = file.name ++ ".svg"
+                                , mimeType = "image/svg+xml"
+                                , bytes = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string (VectorEditor.Shape.svg vectorPixels layers)))
+                                , imageSize = Just ( vectorPixels, vectorPixels )
+                                }
                     )
 
 
@@ -204,6 +249,7 @@ files tab sources =
                                 { id = saved.shownAt
                                 , name = withExtension extension saved.name
                                 , detail = String.fromInt saved.info.width ++ " x " ++ String.fromInt saved.info.height ++ ", " ++ size saved.fileSize
+                                , preview = SavedPreview saved.preview
                                 , contents = Ready { mimeType = mimeType, bytes = saved.file, imageSize = Just ( saved.info.width, saved.info.height ) }
                                 }
 
@@ -221,6 +267,7 @@ files tab sources =
                     { id = "paint/" ++ saved.name
                     , name = saved.name ++ ".webp"
                     , detail = "Paint, " ++ String.fromInt saved.width ++ " x " ++ String.fromInt saved.height
+                    , preview = PaintPreview saved.file
                     , contents = Ready { mimeType = "image/webp", bytes = saved.file, imageSize = Just ( saved.width, saved.height ) }
                     }
                 )
@@ -228,8 +275,9 @@ files tab sources =
                 ++ List.map
                     (\saved ->
                         { id = "vector/" ++ saved.name
-                        , name = saved.name ++ ".webp"
+                        , name = saved.name
                         , detail = "Vector editor, made " ++ String.fromInt vectorPixels ++ " x " ++ String.fromInt vectorPixels
+                        , preview = VectorPreview saved.file
                         , contents = VectorDrawing saved.file
                         }
                     )
@@ -258,7 +306,7 @@ files tab sources =
                                 _ ->
                                     ".m4a"
                     in
-                    { id = String.fromInt song.id
+                    { id = String.fromInt (Music.SongId.toInt song.id)
                     , name =
                         withExtension
                             extension
@@ -269,6 +317,7 @@ files tab sources =
                                 song.artist ++ " - " ++ song.title
                             )
                     , detail = size (LargeData.width file.bytes)
+                    , preview = NoPreview
                     , contents = Ready { mimeType = file.mimeType, bytes = file.bytes, imageSize = Nothing }
                     }
                 )
@@ -295,6 +344,7 @@ files tab sources =
                     { id = text.file.address
                     , name = text.file.name
                     , detail = "From Syncthing, " ++ size text.size
+                    , preview = NoPreview
                     , contents = Ready { mimeType = textMimeType text.file.name, bytes = text.bytes, imageSize = Nothing }
                     }
                 )
@@ -313,6 +363,7 @@ videoFile video =
                 { id = video.url
                 , name = withExtension ".mp4" video.title
                 , detail = String.fromInt width ++ " x " ++ String.fromInt height ++ ", " ++ size (LargeData.width bytes)
+                , preview = NoPreview
                 , contents = Ready { mimeType = "video/mp4", bytes = bytes, imageSize = Nothing }
                 }
             )
@@ -363,19 +414,29 @@ gap =
     6
 
 
-view : Coord Units.UiPixels -> Sources -> { for : UiId.App, tab : FilePicker.Types.Tab } -> Ui.Element UiId
-view window sources picking =
+view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Sources -> { for : UiId.App, tab : FilePicker.Types.Tab } -> Ui.Element UiId
+view lazyCache window sources picking =
     let
         listed : List File
         listed =
             files picking.tab sources
     in
     App.smallWindow2
-        { title = "Attach a file" }
+        { id = UiId.FilePicker FilePicker.Types.Overlay, title = "Attach a file" }
         (Ui.columnFromTop
             gap
             [ Ui.rowFromRight gap
-                [ Ui.row2 gap (List.map (tabView picking.tab) [ FilePicker.Types.Pictures, FilePicker.Types.Drawings, FilePicker.Types.Songs, FilePicker.Types.Videos, FilePicker.Types.TextFiles ])
+                [ Ui.radioRow (Ui.padXY 8 2)
+                    (List.map
+                        (\tab ->
+                            { id = UiId.FilePicker (FilePicker.Types.TabButton tab)
+                            , isSelected = tab == picking.tab
+                            , label = Ui.text (tabName tab)
+                            }
+                        )
+                        [ FilePicker.Types.Pictures, FilePicker.Types.Drawings, FilePicker.Types.Songs, FilePicker.Types.Videos, FilePicker.Types.TextFiles ]
+                    )
+                    |> Ui.fixed2
                 , button FilePicker.Types.CancelButton "Cancel"
                 ]
             , Ui.viewport2
@@ -386,22 +447,12 @@ view window sources picking =
                         [ Ui.colorText2 Color.dimTextColor (emptyText picking.tab) ]
 
                      else
-                        List.map fileView listed
+                        List.map (fileView lazyCache) listed
                     )
                 )
             ]
         )
         { width = Just (Coord.xRaw window), height = Just (Coord.yRaw window) }
-        |> Ui.elWithId (UiId.FilePicker FilePicker.Types.Overlay) { pad = Ui.padXY 0 0, style = Ui.NoBorderOrFill }
-
-
-tabView : FilePicker.Types.Tab -> FilePicker.Types.Tab -> Ui.TargetSize -> Ui.Element UiId
-tabView selected tab =
-    if tab == selected then
-        Ui.fixed2 (Ui.el { pad = Ui.padXY 8 2, style = Ui.FillOnly Color.highlightColor } (Ui.text (tabName tab)))
-
-    else
-        button (FilePicker.Types.TabButton tab) (tabName tab)
 
 
 tabName : FilePicker.Types.Tab -> String
@@ -442,13 +493,85 @@ emptyText tab =
             "No text files yet. Text files come with Syncthing."
 
 
-fileView : File -> Ui.TargetSize -> Ui.Element UiId
-fileView file =
-    Ui.rowFromRight
-        gap
-        [ Ui.column2 0 [ Ui.text2 file.name, Ui.colorText2 Color.dimTextColor file.detail ]
-        , button (FilePicker.Types.ChooseButton file.id) "Attach"
-        ]
+fileView : Ui.LazyCache UiId -> File -> Ui.TargetSize -> Ui.Element UiId
+fileView lazyCache file =
+    let
+        nameAndDetail : Ui.TargetSize -> Ui.Element UiId
+        nameAndDetail =
+            Ui.column2 0 [ Ui.text2 file.name, Ui.colorText2 Color.dimTextColor file.detail ]
+
+        attach : List (Ui.TargetSize -> Ui.Element UiId)
+        attach =
+            case file.contents of
+                Ready _ ->
+                    [ button (FilePicker.Types.ChooseButton file.id) "Attach" ]
+
+                VectorDrawing _ ->
+                    [ button (FilePicker.Types.ChooseButton file.id) "Attach WebP"
+                    , button (FilePicker.Types.ChooseSvgButton file.id) "Attach SVG"
+                    ]
+
+        withPreview : Ui.Element UiId -> Ui.TargetSize -> Ui.Element UiId
+        withPreview small =
+            Ui.rowFromLeft gap [ Ui.fixed2 small, nameAndDetail ]
+
+        left : Ui.TargetSize -> Ui.Element UiId
+        left =
+            case file.preview of
+                NoPreview ->
+                    nameAndDetail
+
+                SavedPreview picture ->
+                    withPreview (Ui.lazy2 lazyCache savedThumbnail thumbnailSize picture)
+
+                PaintPreview bytes ->
+                    withPreview (Ui.lazy2 lazyCache paintThumbnail thumbnailSize bytes)
+
+                VectorPreview text ->
+                    withPreview (Ui.lazy2 lazyCache vectorThumbnail thumbnailSize text)
+    in
+    Ui.rowFromRight gap (left :: attach)
+
+
+{-| How big the biggest preview is, in UI pixels.
+-}
+thumbnailSize : Coord Units.UiPixels
+thumbnailSize =
+    Coord.xy 96 60
+
+
+savedThumbnail : Coord Units.UiPixels -> LargeData WebViewer.Picture.Picture -> Ui.Element UiId
+savedThumbnail box file =
+    let
+        picture : WebViewer.Picture.Picture
+        picture =
+            LargeData.get file
+
+        ( maxWidth, maxHeight ) =
+            Coord.toTuple box
+
+        scale : Float
+        scale =
+            min (toFloat maxWidth / toFloat (max 1 picture.width)) (toFloat maxHeight / toFloat (max 1 picture.height))
+    in
+    Ui.center { size = box }
+        (Ui.image
+            { size = Coord.xy (round (toFloat picture.width * scale)) (round (toFloat picture.height * scale))
+            , scale = scale
+            , image = picture.image
+            , sampling = Sprite.Linear
+            }
+        )
+
+
+paintThumbnail : Coord Units.UiPixels -> LargeData Bytes -> Ui.Element UiId
+paintThumbnail box file =
+    Paint.thumbnail box file
+
+
+vectorThumbnail : Coord Units.UiPixels -> LargeData Bytes -> Ui.Element UiId
+vectorThumbnail box text =
+    Drawing.vectorThumbnail box text
 
 
 button : FilePicker.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId

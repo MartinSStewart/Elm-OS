@@ -8,6 +8,7 @@ module WorldMap exposing
     , Tile
     , TileId
     , TileState(..)
+    , audio
     , dragBy
     , endDrag
     , fetchTiles
@@ -368,6 +369,13 @@ onAppClose _ model =
     ( { model | dragging = False }, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event WorldMap.Types.UiId -> WorldMap.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
@@ -408,6 +416,9 @@ onClick _ id model =
 
         WorldMap.Types.ResultsCloseButton ->
             ( { model | search = NoSearch }, NoOutMsg )
+
+        WorldMap.Types.AppFrame ->
+            ( model, NoOutMsg )
 
 
 onKey : App.Event WorldMap.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
@@ -487,6 +498,9 @@ onTextInput _ id text model =
             ( model, NoOutMsg )
 
         WorldMap.Types.ResultsCloseButton ->
+            ( model, NoOutMsg )
+
+        WorldMap.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -913,7 +927,8 @@ view windowSize model =
         status =
             Ui.ellipsisText2 { color = Color.textColor, font = App.sans } (statusText model)
     in
-    Ui.el2
+    Ui.elWithId2
+        (UiId.WorldMap WorldMap.Types.AppFrame)
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap

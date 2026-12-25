@@ -4,6 +4,7 @@ module Blogs.Types exposing (Comment(..), Found, Post, Site(..), Source(..), UiI
 in Blogs.elm, as UiId.elm can't import a module that imports it.
 -}
 
+import Blogs.PostId
 import WebViewer.Types
 
 
@@ -31,7 +32,7 @@ for other feeds. `html` is the post's text, which feeds give with the list and S
 doesn't. `isPaid` is whether only part of it is there without paying.
 -}
 type alias Post =
-    { id : String
+    { id : Blogs.PostId.PostId
     , slug : String
     , url : String
     , title : String
@@ -64,7 +65,8 @@ type Comment
 
 
 type UiId
-    = AddressInput
+    = AppFrame
+    | AddressInput
     | GoButton
     | BlogsButton
     | PostsButton

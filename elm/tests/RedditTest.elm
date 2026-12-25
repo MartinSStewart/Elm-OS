@@ -3,6 +3,7 @@ module RedditTest exposing (tests)
 import Expect
 import Json.Decode
 import Reddit.Api
+import Reddit.CommentId
 import Test exposing (Test)
 
 
@@ -27,10 +28,10 @@ rows : Reddit.Api.CommentRow -> ( String, Int )
 rows row =
     case row of
         Reddit.Api.CommentRow data ->
-            ( data.id, data.depth )
+            ( Reddit.CommentId.toString data.id, data.depth )
 
         Reddit.Api.MoreReplies more ->
-            ( "more under " ++ more.parent ++ ": " ++ String.fromInt more.count, more.depth )
+            ( "more under " ++ Reddit.CommentId.toString more.parent ++ ": " ++ String.fromInt more.count, more.depth )
 
 
 tests : Test

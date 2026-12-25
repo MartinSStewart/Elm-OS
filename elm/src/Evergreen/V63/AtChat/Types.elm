@@ -1,0 +1,53 @@
+module Evergreen.V63.AtChat.Types exposing (..)
+
+{-| The at-chat app's elements. Messages are named by their number in the conversation that is
+open (a channel, a DM or a thread).
+-}
+
+
+type UiId
+    = EmailInput
+    | CodeInput
+    | NameInput
+    | SubmitButton
+    | StartOverButton
+    | ChannelButton Int Int
+    | DmButton Int
+    | BackButton
+    | OlderMessagesButton
+    | MessageInput
+    | SendButton
+    | CancelButton
+    | SidebarViewport
+    | MessagesViewport
+      -- A link in the text of the message with this number.
+    | MessageLink Int
+      -- A message: its buttons show while the mouse is over it.
+    | MessageHover Int
+    | ReplyButton Int
+    | ThreadButton Int
+    | EditButton Int
+    | DeleteButton Int
+    | QuickReaction Int Int
+      -- A message's reaction, by its place in the message's list of them.
+    | ReactionButton Int Int
+      -- An attached picture, by its message and file number.
+    | PictureButton Int Int
+    | SearchInput
+      -- A thread in the list: its server, channel and first message.
+    | ThreadListButton Int Int Int
+      -- A thread in a direct message: the other person and its first message.
+    | DmThreadListButton Int Int
+      -- Where the private key of an encrypted direct message is typed, and its button.
+    | PrivateKeyInput
+    | PrivateKeyButton
+      -- An encryption request's buttons: accept or decline the other person's, cancel one's own.
+    | AcceptE2eeButton
+    | DeclineE2eeButton
+    | CancelE2eeButton
+    | RequestE2eeButton
+      -- Picks a file to go with the message being written, and takes one off again by its number.
+    | AttachButton
+    | RemoveAttachmentButton Int
+      -- Joins the open conversation's call, or leaves it.
+    | CallButton

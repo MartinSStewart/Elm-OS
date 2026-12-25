@@ -2,20 +2,26 @@ module GitTest exposing (suite)
 
 import Expect
 import Git
+import Git.CommitHash
 import Git.Graph
 import Git.Types
 import SeqDict exposing (SeqDict)
 import Test exposing (Test)
 
 
+hash : String -> Git.CommitHash.CommitHash
+hash =
+    Git.CommitHash.fromString
+
+
 commit : String -> List String -> Int -> Git.Types.Commit
 commit sha parents time =
-    { sha = sha, parents = parents, subject = sha, description = "", author = "", time = time }
+    { sha = hash sha, parents = List.map hash parents, subject = sha, description = "", author = "", time = time }
 
 
 rowOf : String -> List Git.Graph.Row -> Maybe Git.Graph.Row
 rowOf sha rows =
-    List.filter (\row -> row.commit.sha == sha) rows |> List.head
+    List.filter (\row -> row.commit.sha == hash sha) rows |> List.head
 
 
 suite : Test
@@ -24,7 +30,7 @@ suite =
         [ Test.test "a straight line stays in one lane"
             (\_ ->
                 Git.Graph.layout [ commit "c" [ "b" ] 3, commit "a" [] 1, commit "b" [ "a" ] 2 ]
-                    |> List.map (\row -> ( row.commit.sha, row.lane ))
+                    |> List.map (\row -> ( Git.CommitHash.toString row.commit.sha, row.lane ))
                     |> Expect.equal [ ( "c", 0 ), ( "b", 0 ), ( "a", 0 ) ]
             )
         , Test.test "a merge branches off, and the branch joins back at its parent"
@@ -40,7 +46,7 @@ suite =
                             ]
                 in
                 Expect.equal
-                    ( List.map (\row -> ( row.commit.sha, row.lane )) rows
+                    ( List.map (\row -> ( Git.CommitHash.toString row.commit.sha, row.lane )) rows
                     , Maybe.map (\row -> row.outgoing) (rowOf "m" rows)
                     , Maybe.map (\row -> row.outgoing) (rowOf "b1" rows)
                     )
@@ -52,7 +58,7 @@ suite =
         , Test.test "parents come after their children even when their times are newer"
             (\_ ->
                 Git.Graph.order [ commit "a" [] 9, commit "b" [ "a" ] 1 ]
-                    |> List.map .sha
+                    |> List.map (\ordered -> Git.CommitHash.toString ordered.sha)
                     |> Expect.equal [ "b", "a" ]
             )
         , Test.test "a commit listed twice is drawn once"
@@ -82,7 +88,7 @@ suite =
         , Test.test "standing says how the running version compares with a branch, or that it can't tell"
             (\_ ->
                 let
-                    commits : SeqDict String Git.Types.Commit
+                    commits : SeqDict Git.CommitHash.CommitHash Git.Types.Commit
                     commits =
                         [ commit "new" [ "mid" ] 9
                         , commit "mid" [ "gone" ] 8
@@ -95,7 +101,7 @@ suite =
 
                     standing : String -> String -> String
                     standing running head =
-                        Git.standing commits running { name = "main", sha = head }
+                        Git.standing commits (hash running) { name = "main", sha = hash head }
                 in
                 Expect.equal
                     [ "main: this is the newest"

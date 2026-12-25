@@ -4,9 +4,12 @@ module Bluesky.Types exposing (UiId(..))
 imports them and can't import a module that imports it.
 -}
 
+import Bluesky.Did
+
 
 type UiId
-    = HandleInput
+    = AppFrame
+    | HandleInput
     | GoButton
     | BackButton
     | ForwardButton
@@ -32,7 +35,7 @@ type UiId
     | ProfileAllowAdultButton
     | ProfileShowButton
       -- Take an account (by its DID) off one of those lists again.
-    | RemoveAdultButton String
-    | RemoveShownButton String
+    | RemoveAdultButton Bluesky.Did.Did
+    | RemoveShownButton Bluesky.Did.Did
       -- A link in a text: which one is found from where the mouse is (Ui.linkAt).
     | PostLink

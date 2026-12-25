@@ -20,7 +20,39 @@ import Wire
 suite : Test
 suite =
     Test.describe "Paint fill"
-        [ Test.test "the biggest canvas (9 MB), drawn on ten times, is under 1 MB in a snapshot, and undoes"
+        [ Test.test "shift click draws a line from where the pen last was, as one thing to undo"
+            (\_ ->
+                let
+                    black model x =
+                        Paint.pixelAt ( x, 100 ) model == Just (Color.toInt Color.black)
+
+                    start =
+                        Paint.init
+
+                    atOrigin =
+                        { start | zoom = 1, offset = ( 0, 0 ) }
+
+                    drawn =
+                        atOrigin
+                            |> Paint.startStroke (Coord.xy 100 100)
+                            |> Paint.strokeBy (Coord.xy 20 0)
+                            |> Paint.endStroke
+                            |> Paint.lineTo (Coord.xy 300 100)
+                            |> Paint.endStroke
+
+                    first =
+                        atOrigin
+                            |> Paint.lineTo (Coord.xy 300 100)
+                            |> Paint.endStroke
+                in
+                Expect.equal
+                    { line = ( True, True, True ), undone = ( True, False, False ), nothingBefore = ( False, True ) }
+                    { line = ( black drawn 100, black drawn 200, black drawn 300 )
+                    , undone = Paint.undo drawn |> (\m -> ( black m 120, black m 200, black m 300 ))
+                    , nothingBefore = ( black first 200, black first 300 )
+                    }
+            )
+        , Test.test "the biggest canvas (9 MB), drawn on ten times, is under 1 MB in a snapshot, and undoes"
             (\_ ->
                 let
                     zoomedToFit =

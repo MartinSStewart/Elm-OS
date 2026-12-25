@@ -1,5 +1,6 @@
 module VideoFile exposing
     ( VideoFile, fromBytes, isVideoAddress, duration, size, audio, contents
+    , live, isLive
     , inPieces, pieces, withPiece, withoutPieces, hasPiece
     , id, turns, colors, startingAt, picturesUntil, readyUntil, Picture
     )
@@ -11,6 +12,11 @@ and play its sound with `Audio.fromFile`.
 LargeData, so they stay on the disk.
 
 @docs VideoFile, fromBytes, isVideoAddress, duration, size, audio, contents
+
+
+# Live
+
+@docs live, isLive
 
 
 # For Streamed.elm
@@ -32,12 +38,14 @@ import Bytes.Encode
 import Dict exposing (Dict)
 import Duration exposing (Duration)
 import LargeData exposing (LargeData)
+import LiveVideo exposing (LiveVideo)
 import Mp4
+import VideoFile.FileId
 
 
 type VideoFile
     = VideoFile
-        { id : Int
+        { id : VideoFile.FileId.FileId
         , bytes : LargeData Bytes
         , track : Mp4.VideoTrack
         , audio : Maybe AudioFile
@@ -45,12 +53,14 @@ type VideoFile
       -- One that is played while it is downloaded (Streamed.elm), a piece of some seconds at a time. Its sound is a file of
       -- its own.
     | InPieces
-        { id : Int
+        { id : VideoFile.FileId.FileId
         , track : Mp4.VideoTrack
         , pieces : Mp4.Pieces
         , -- Those that are there, by their number
           have : Dict Int Piece
         }
+      -- One that is being filmed. Show it at its `duration`, which is its newest picture.
+    | Live LiveVideo
 
 
 type alias Piece =
@@ -69,7 +79,7 @@ fromBytes bytes =
                     Just (Ok track) ->
                         Ok
                             (VideoFile
-                                { id = AudioFile.contentId bytes
+                                { id = VideoFile.FileId.fromInt (AudioFile.contentId bytes)
                                 , bytes = bytes
                                 , track = track
                                 , audio =
@@ -101,17 +111,57 @@ isVideoAddress url =
 
 duration : VideoFile -> Duration
 duration file =
-    (trackOf file).duration
+    (looks file).duration
 
 
-trackOf : VideoFile -> Mp4.VideoTrack
-trackOf videoFile =
+{-| What a video looks like, from its track in the MP4 file if it is from one.
+-}
+looks : VideoFile -> { duration : Duration, width : Int, height : Int, turns : Int, bt709 : Bool, fullRange : Bool }
+looks videoFile =
+    let
+        ofTrack : Mp4.VideoTrack -> { duration : Duration, width : Int, height : Int, turns : Int, bt709 : Bool, fullRange : Bool }
+        ofTrack track =
+            { duration = track.duration, width = track.width, height = track.height, turns = track.turns, bt709 = track.bt709, fullRange = track.fullRange }
+    in
     case videoFile of
         VideoFile file ->
-            file.track
+            ofTrack file.track
 
         InPieces file ->
-            file.track
+            ofTrack file.track
+
+        Live video ->
+            let
+                own : { width : Int, height : Int }
+                own =
+                    LiveVideo.size video |> Maybe.withDefault { width = 0, height = 0 }
+            in
+            { duration = livePictureTime (LiveVideo.latest video), width = own.width, height = own.height, turns = 0, bt709 = False, fullRange = False }
+
+
+livePictureTime : Int -> Duration
+livePictureTime number =
+    Duration.milliseconds (toFloat number)
+
+
+live : LiveVideo -> VideoFile
+live =
+    Live
+
+
+{-| Whether it is being filmed: more pictures come all the time, to be shown at once.
+-}
+isLive : VideoFile -> Bool
+isLive videoFile =
+    case videoFile of
+        VideoFile _ ->
+            False
+
+        InPieces _ ->
+            False
+
+        Live _ ->
+            True
 
 
 {-| Its width and height, the way up it is to be shown.
@@ -119,15 +169,14 @@ trackOf videoFile =
 size : VideoFile -> { width : Int, height : Int }
 size file =
     let
-        track : Mp4.VideoTrack
-        track =
-            trackOf file
+        { width, height } =
+            looks file
     in
-    if modBy 2 track.turns == 1 then
-        { width = track.height, height = track.width }
+    if modBy 2 (turns file) == 1 then
+        { width = height, height = width }
 
     else
-        { width = track.width, height = track.height }
+        { width = width, height = height }
 
 
 {-| Its sound, if it has any.
@@ -141,10 +190,13 @@ audio videoFile =
         InPieces _ ->
             Nothing
 
+        Live _ ->
+            Nothing
+
 
 {-| A number worked out from the file, by which it is told apart from others.
 -}
-id : VideoFile -> Int
+id : VideoFile -> VideoFile.FileId.FileId
 id videoFile =
     case videoFile of
         VideoFile file ->
@@ -152,6 +204,9 @@ id videoFile =
 
         InPieces file ->
             file.id
+
+        Live video ->
+            VideoFile.FileId.fromLive (LiveVideo.number video)
 
 
 {-| The MP4 file itself, to send it somewhere: Nothing for one that is played while it is downloaded.
@@ -165,19 +220,22 @@ contents videoFile =
         InPieces _ ->
             Nothing
 
+        Live _ ->
+            Nothing
+
 
 {-| How many quarter turns clockwise its pictures are to be shown with.
 -}
 turns : VideoFile -> Int
 turns file =
-    (trackOf file).turns
+    (looks file).turns
 
 
 {-| Which numbers its colours are, as protocol::ShownVideo has it.
 -}
 colors : VideoFile -> { bt709 : Bool, fullRange : Bool }
 colors file =
-    { bt709 = (trackOf file).bt709, fullRange = (trackOf file).fullRange }
+    { bt709 = (looks file).bt709, fullRange = (looks file).fullRange }
 
 
 
@@ -189,7 +247,7 @@ colors file =
 inPieces : LargeData Bytes -> Result String VideoFile
 inPieces start =
     Mp4.videoInPieces start
-        |> Result.map (\( track, all ) -> InPieces { id = AudioFile.contentId start, track = { track | duration = Mp4.lengthOf all }, pieces = all, have = Dict.empty })
+        |> Result.map (\( track, all ) -> InPieces { id = VideoFile.FileId.fromInt (AudioFile.contentId start), track = { track | duration = Mp4.lengthOf all }, pieces = all, have = Dict.empty })
 
 
 {-| Where the pieces of the file are, by their number.
@@ -203,6 +261,9 @@ pieces videoFile =
         InPieces file ->
             file.pieces.all
 
+        Live _ ->
+            Array.empty
+
 
 withPiece : Int -> LargeData Bytes -> VideoFile -> VideoFile
 withPiece number bytes videoFile =
@@ -212,6 +273,9 @@ withPiece number bytes videoFile =
 
         InPieces file ->
             InPieces { file | have = Dict.insert number { bytes = bytes, pictures = Mp4.picturesIn file.pieces (LargeData.get bytes) } file.have }
+
+        Live _ ->
+            videoFile
 
 
 {-| Without the pieces this says True for.
@@ -225,6 +289,9 @@ withoutPieces isGone videoFile =
         InPieces file ->
             InPieces { file | have = Dict.filter (\number _ -> not (isGone number)) file.have }
 
+        Live _ ->
+            videoFile
+
 
 hasPiece : Int -> VideoFile -> Bool
 hasPiece number videoFile =
@@ -234,6 +301,9 @@ hasPiece number videoFile =
 
         InPieces file ->
             Dict.member number file.have
+
+        Live _ ->
+            True
 
 
 {-| The numbers of the pictures in a piece start at its own number times this.
@@ -253,6 +323,9 @@ readyUntil time videoFile =
 
         InPieces file ->
             Just (Mp4.readyUntil time file.pieces (\number -> Dict.member number file.have))
+
+        Live _ ->
+            Nothing
 
 
 {-| A compressed picture, for the decoder.
@@ -290,23 +363,22 @@ startingAt time videoFile =
             in
             number * picturesPerPiece + (Dict.get number file.have |> Maybe.map (\piece -> key piece.pictures) |> Maybe.withDefault 0)
 
+        Live video ->
+            LiveVideo.start video
+
 
 {-| The pictures from this number on up to a moment, in the order they are to be decoded in, and the number of the
-one after them. Of a video in pieces, only those before the first piece that isn't there.
+one after them. Of a video in pieces, only those before the first piece that isn't there. Of a live one, all that have come.
 -}
 picturesUntil : Duration -> Int -> VideoFile -> ( Int, List Picture )
 picturesUntil until first videoFile =
     let
-        track : Mp4.VideoTrack
-        track =
-            trackOf videoFile
-
         isUntil : Mp4.Picture -> Bool
         isUntil found =
             Duration.inMilliseconds found.time <= Duration.inMilliseconds until
 
-        picture : Bool -> LargeData Bytes -> Mp4.Picture -> Picture
-        picture isKey bytes found =
+        picture : Mp4.VideoTrack -> Bool -> LargeData Bytes -> Mp4.Picture -> Picture
+        picture track isKey bytes found =
             { time = found.time, data = withStartCodes track isKey (LargeData.slice found.offset (found.offset + found.size) bytes) }
     in
     case videoFile of
@@ -314,10 +386,10 @@ picturesUntil until first videoFile =
             let
                 go : Int -> List Picture -> ( Int, List Picture )
                 go index done =
-                    case Mp4.pictureAt index track.table of
+                    case Mp4.pictureAt index file.track.table of
                         Just found ->
-                            if index < track.pictureCount && isUntil found then
-                                go (index + 1) (picture (found.key == index) file.bytes found :: done)
+                            if index < file.track.pictureCount && isUntil found then
+                                go (index + 1) (picture file.track (found.key == index) file.bytes found :: done)
 
                             else
                                 ( index, List.reverse done )
@@ -340,7 +412,7 @@ picturesUntil until first videoFile =
                                 case Array.get (modBy picturesPerPiece index) piece.pictures of
                                     Just found ->
                                         if isUntil found then
-                                            go (stepsLeft - 1) (index + 1) (picture (found.key == modBy picturesPerPiece index) piece.bytes found :: done)
+                                            go (stepsLeft - 1) (index + 1) (picture file.track (found.key == modBy picturesPerPiece index) piece.bytes found :: done)
 
                                         else
                                             ( index, List.reverse done )
@@ -352,6 +424,12 @@ picturesUntil until first videoFile =
                                 ( index, List.reverse done )
             in
             go (picturesPerPiece * Dict.size file.have + 1) first []
+
+        Live video ->
+            ( LiveVideo.latest video + 1
+            , LiveVideo.picturesFrom first video
+                |> List.map (\{ number, data } -> { time = livePictureTime number, data = data })
+            )
 
 
 {-| A picture's parts have their lengths in front of them in the file, and the decoder wants start codes there.

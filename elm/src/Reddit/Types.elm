@@ -6,7 +6,8 @@ imports them and can't import a module that imports it.
 
 
 type UiId
-    = CookieInput
+    = AppFrame
+    | CookieInput
     | LoginButton
     | UsbButton
     | LogoutButton

@@ -2,6 +2,7 @@ module Install exposing
     ( Choice(..)
     , Model
     , OutMsg(..)
+    , audio
     , disksListed
     , fromUsbStick
     , init
@@ -103,6 +104,13 @@ onAppClose _ model =
     ( { model | confirming = False }, NoOutMsg )
 
 
+{-| It makes no sound.
+-}
+audio : App.AppAudio Model
+audio =
+    App.NoAppAudio
+
+
 onClick : App.Event Install.Types.UiId -> Install.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case click id model of
@@ -175,6 +183,9 @@ click id model =
             ( { model | status = Nothing, chosen = Nothing }, [ Effect.ListDisks ] )
 
         Install.Types.ListViewport ->
+            ( model, [] )
+
+        Install.Types.AppFrame ->
             ( model, [] )
 
 
@@ -316,7 +327,7 @@ windowSizes =
 view : Model -> Coord Units.UiPixels -> Ui.Element UiId
 view model size =
     App.smallWindow2
-        { title = "Install Elm OS" }
+        { id = UiId.Install Install.Types.AppFrame, title = "Install Elm OS" }
         (body model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

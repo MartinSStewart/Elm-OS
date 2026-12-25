@@ -7,6 +7,7 @@ import Code.GitHub
 import Code.Types
 import Effect
 import Expect
+import Git.CommitHash
 import Json.Decode
 import LargeData
 import SeqDict exposing (SeqDict)
@@ -32,7 +33,7 @@ suite =
             )
         , Test.test "without a commit to build on, it doesn't start"
             (\_ ->
-                Code.GitHub.start { token = "secret", message = "m", base = "", branch = "dev", modules = modules, removed = [], files = [] } git
+                Code.GitHub.start { token = "secret", message = "m", base = Git.CommitHash.fromString "", branch = "dev", modules = modules, removed = [], files = [] } git
                     |> Maybe.map Tuple.second
                     |> Expect.equal Nothing
             )
@@ -56,7 +57,7 @@ suite =
                         Code.GitHub.start
                             { token = "secret"
                             , message = "Change it"
-                            , base = "base1"
+                            , base = Git.CommitHash.fromString "base1"
                             , branch = "dev"
                             , modules = modules
                             , removed = [ "elm/assets/Drawings/sprite_b.json" ]
@@ -122,7 +123,7 @@ suite =
             (\_ ->
                 case answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""", ok "{}" ] of
                     ( git2, Nothing ) ->
-                        Expect.equal git2.status (Code.Types.GitPushed "commit2" "dev")
+                        Expect.equal git2.status (Code.Types.GitPushed (Git.CommitHash.fromString "commit2") "dev")
 
                     _ ->
                         Expect.fail "another request"
@@ -142,7 +143,7 @@ suite =
                 answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""", answer 422 "{}", answer 201 "{}" ]
                     |> Tuple.first
                     |> .status
-                    |> Expect.equal (Code.Types.GitPushed "commit2" "elmos-edits-commit2")
+                    |> Expect.equal (Code.Types.GitPushed (Git.CommitHash.fromString "commit2") "elmos-edits-commit2")
             )
         , Test.test "a refusal says why"
             (\_ ->
@@ -192,7 +193,7 @@ git =
 
 started : Maybe ( Code.Types.Git, Effect.HttpRequest )
 started =
-    Code.GitHub.start { token = "secret", message = "Change it", base = "base1", branch = "dev", modules = modules, removed = [], files = [] } git
+    Code.GitHub.start { token = "secret", message = "Change it", base = Git.CommitHash.fromString "base1", branch = "dev", modules = modules, removed = [], files = [] } git
 
 
 ok : String -> { status : Int, body : String }
