@@ -2470,7 +2470,7 @@ choose_AtChat_Types_UiId put i =
         19 ->
             ModelTree.apply put AtChat.Types.AttachButton
 
-        24 ->
+        20 ->
             ModelTree.apply put AtChat.Types.CallButton
 
         _ ->
