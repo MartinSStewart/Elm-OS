@@ -48,6 +48,7 @@ module Color exposing
     , highlightColor
     , lineNumberColor
     , linkColor
+    , microphoneLevelColor
     , midiChannelColor
     , midiKeyColor
     , midiKeyNameColor
@@ -197,6 +198,11 @@ dimTextColor =
 linkColor : Color
 linkColor =
     rgb255 120 170 255
+
+
+microphoneLevelColor : Color
+microphoneLevelColor =
+    rgb255 90 190 100
 
 
 errorColor : Color

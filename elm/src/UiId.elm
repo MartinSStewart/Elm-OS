@@ -70,6 +70,7 @@ type UiId
     | VolumeUpButton
     | MuteButton
     | TestSoundButton
+    | OlderSoundDriverButton
     | Network Network.Types.UiId
     | Calculator Calculator.Types.UiId
     | TicTacToe TicTacToe.Types.UiId

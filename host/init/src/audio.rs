@@ -33,8 +33,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use protocol::{link, AudioSource, Effect, ToElm};
 
-use crate::alsa::Pcm;
+use crate::alsa::{Pcm, CARDS_FOUND_BY};
 use crate::programs::Build;
+use crate::sound_driver;
 
 const MAX_CRASHES: usize = 5;
 
@@ -61,6 +62,8 @@ struct State {
     woken: bool,
     /// The process ended by itself: the program needs telling.
     crashed: bool,
+    /// The sound card is open, with nothing to play.
+    idle: bool,
     crashes: VecDeque<Instant>,
     /// Too many crashes: no sound until a program of another build starts.
     gave_up: bool,
@@ -225,20 +228,88 @@ fn wall_clock_ms() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
-/// Keeps the sound card's buffer topped up with the audio process's samples.
+/// On a thread, as it may take a second: `play` goes on with the card that comes.
+pub fn change_driver(older: bool) {
+    let started = std::thread::Builder::new().name("sound driver".into()).spawn(move || {
+        if !older {
+            // Changing it stops what is playing, such as the sound at power on, just after this
+            // was asked for. The other way there may be nothing to hear anyway.
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_secs(1));
+                let s = state();
+                if s.idle || s.no_sound_card {
+                    break;
+                }
+            }
+        }
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let changed = std::thread::scope(|scope| {
+            // It waits for `play` to close the card, which only finds out that it is gone when it plays.
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    state().woken = true;
+                    shared().wake.notify_all();
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+            let changed = sound_driver::use_older(older);
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            changed
+        });
+        if changed {
+            // If no card worked before, this one may.
+            let mut s = state();
+            if s.no_sound_card {
+                s.no_sound_card = false;
+                s.playing_thread = false;
+            }
+        }
+    });
+    if let Err(e) = started {
+        log!("audio", "couldn't start a thread to change the sound driver: {e}");
+    }
+}
+
+/// How many times in a row SOF's sound card may fail before the older driver gets it.
+const SOF_FAILURES: u32 = 3;
+
+/// Keeps the sound card's buffer topped up with the audio process's samples. When the card fails
+/// or goes away (its driver is changed), it opens one again; and if SOF's (sound_driver.rs) can't
+/// be used, it has the older driver take over.
 fn play(answers: Receiver<(f64, Vec<u8>, bool)>) {
     // SAFETY: setpriority on this thread (a tid is a pid to it), with no pointers.
     unsafe { libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, -15) };
-    let pcm = match Pcm::open() {
-        Ok(pcm) => pcm,
-        Err(e) => {
-            log!("audio", "no sound: {e}");
-            let mut s = state();
-            s.no_sound_card = true;
-            stop(&mut s);
-            return;
+    let mut cards_found_by = CARDS_FOUND_BY;
+    let mut failures = 0;
+    let mut can_change = true;
+    loop {
+        let opened = Pcm::open(cards_found_by);
+        let works = failures < SOF_FAILURES && opened.as_ref().is_ok_and(|pcm| !pcm.is_hdmi());
+        if !works && can_change && sound_driver::can_use_older() {
+            log!("audio", "sound doesn't work with SOF: {}", opened.err().map_or("no speakers, or they stopped".into(), |e| e.to_string()));
+            // `opened` is closed by now, which the driver waits for.
+            can_change = sound_driver::use_older(true);
+            failures = 0;
+        } else {
+            match opened {
+                Ok(pcm) => failures = if play_on(pcm, &answers) { 1 } else { failures + 1 },
+                Err(e) => {
+                    log!("audio", "no sound: {e}");
+                    let mut s = state();
+                    s.no_sound_card = true;
+                    stop(&mut s);
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100 * failures.min(20) as u64));
         }
-    };
+        // A driver that was just given the card needs a moment.
+        cards_found_by = crate::sys::now() + CARDS_FOUND_BY;
+    }
+}
+
+/// Plays until the card fails: whether it played anything before that.
+fn play_on(pcm: Pcm, answers: &Receiver<(f64, Vec<u8>, bool)>) -> bool {
     log!("audio", "playing on {} at {} Hz, {} frames a period, {} in the buffer", pcm.name, pcm.rate, pcm.period, pcm.buffer);
     if let Err(e) = crate::alsa::unmute(pcm.card) {
         log!("audio", "couldn't turn the sound card's volume up: {e}");
@@ -246,13 +317,16 @@ fn play(answers: Receiver<(f64, Vec<u8>, bool)>) {
     let period = pcm.period as usize;
     let ms_per_frame = 1000.0 / pcm.rate as f64;
     let silence = vec![0u8; period * 4];
+    let mut played = false;
     loop {
         // Wait for something to play.
         {
             let mut s = state();
             while !s.woken && !s.crashed {
+                s.idle = true;
                 s = shared().wake.wait(s).unwrap_or_else(|e| e.into_inner());
             }
+            s.idle = false;
             s.woken = false;
         }
         while answers.try_recv().is_ok() {}
@@ -313,6 +387,8 @@ fn play(answers: Receiver<(f64, Vec<u8>, bool)>) {
                 Ok(slipped) => {
                     next_ms += period as f64 * ms_per_frame;
                     periods += 1;
+                    // More than its buffer holds, so it does play.
+                    played = played || periods > 20;
                     // Now and then, and after an underrun: is the card's clock where
                     // ours says? If not by more than 20 ms (it drifts, the wall clock
                     // was set, the computer slept), carry on from where it is.
@@ -328,7 +404,9 @@ fn play(answers: Receiver<(f64, Vec<u8>, bool)>) {
                 }
                 Err(e) => {
                     log!("audio", "couldn't write to the sound card: {e}");
-                    std::thread::sleep(Duration::from_millis(100));
+                    // What it was playing goes on with the next card.
+                    state().woken = true;
+                    return played;
                 }
             }
             if !more {

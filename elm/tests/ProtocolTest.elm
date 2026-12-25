@@ -103,6 +103,7 @@ effects =
         ]
     , Effect.ShowVideos []
     , Effect.Microphone True
+    , Effect.SoundDriver { older = True }
     , Effect.VideoData
         { video = 7
         , restart = True

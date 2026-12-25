@@ -39,6 +39,7 @@ type alias Info a =
         , bootInfo : BootInfo.Model
         , brightness : Brightness.Model
         , volume : SoundVolume.Model
+        , olderSoundDriver : Bool
         , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
         , time : Maybe Time.Posix
         , utcOffsetMinutes : Maybe Int
@@ -230,6 +231,9 @@ view model size =
                                     , Ui.button
                                         { id = UiId.TestSoundButton, pad = Ui.padXY 6 0 }
                                         (Ui.monoText "Play a test sound")
+                                    , Ui.checkbox
+                                        { id = UiId.OlderSoundDriverButton, pad = Ui.padXY 6 0, isChecked = model.olderSoundDriver }
+                                        (Ui.monoText "Older driver (no built-in microphones)")
                                     ]
                                 :: List.map
                                     (\( label, text ) -> line label text size2)

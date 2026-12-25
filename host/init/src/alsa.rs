@@ -6,8 +6,8 @@
 //! stereo, 48 kHz where it can, with a short buffer: ALSA's own `start_threshold` (the
 //! first frame written starts it) and `stop_threshold` (an empty buffer is an underrun)
 //! are left as they are. `unmute` turns the card's playback switches on and its
-//! playback volumes up, as nothing else (alsactl) does at boot. `Microphone` is the same
-//! for recording.
+//! playback volumes up, as nothing else (alsactl) does at boot. `inputs` and `Microphone` are the
+//! same for recording.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -40,6 +40,7 @@ const BUFFER_SIZE: usize = 17 - 8;
 const ACCESS_RW_INTERLEAVED: u32 = 3;
 const FORMAT_S16_LE: u32 = 2;
 const FORMAT_S32_LE: u32 = 10;
+const FORMAT_S24_3LE: u32 = 32;
 const SUBFORMAT_STD: u32 = 0;
 const INTERVAL_INTEGER: u32 = 4;
 
@@ -134,6 +135,7 @@ const _: () = assert!(std::mem::size_of::<ElemValue>() == 1224);
 
 const ELEM_TYPE_BOOLEAN: i32 = 1;
 const ELEM_TYPE_INTEGER: i32 = 2;
+const ELEM_TYPE_ENUMERATED: i32 = 3;
 
 fn ioctl<T>(file: &File, request: u64, arg: *mut T) -> io::Result<()> {
     // SAFETY: `arg` points to the struct `request` reads and writes, of its size.
@@ -191,9 +193,8 @@ pub struct Pcm {
     pub card: u32,
 }
 
-/// How long after it starts the kernel has to find the speakers' sound card, in seconds:
-/// until then, `Pcm::open` waits for one.
-const CARDS_FOUND_BY: f64 = 10.0;
+/// How long after it starts the kernel has to find the speakers' sound card, in seconds.
+pub const CARDS_FOUND_BY: f64 = 10.0;
 
 fn is_hdmi(name: &str) -> bool {
     name.contains("HDMI") || name.contains("DP")
@@ -222,11 +223,12 @@ fn devices(what: &str) -> Vec<(u32, u32, String)> {
 }
 
 impl Pcm {
-    pub fn open() -> io::Result<Pcm> {
+    /// Waits for the speakers' card until then (`sys::now`), before it settles for HDMI's.
+    pub fn open(cards_found_by: f64) -> io::Result<Pcm> {
         let mut devices = playback_devices();
         // The startup sound comes as soon as the first frame is on screen, when the
         // kernel may still be finding the sound cards, or have only the graphics card's.
-        while crate::sys::now() < CARDS_FOUND_BY && !devices.iter().any(|(_, _, name)| !is_hdmi(name)) {
+        while crate::sys::now() < cards_found_by && !devices.iter().any(|(_, _, name)| !is_hdmi(name)) {
             std::thread::sleep(Duration::from_millis(50));
             devices = playback_devices();
         }
@@ -282,6 +284,10 @@ impl Pcm {
             }
         }
         Err(last.unwrap_or_else(|| io::Error::other("no hardware parameters")))
+    }
+
+    pub fn is_hdmi(&self) -> bool {
+        is_hdmi(&self.name)
     }
 
     pub fn prepare(&self) -> io::Result<()> {
@@ -378,18 +384,23 @@ fn set_control(file: &File, info: &ElemInfo, name: &str, to: i64) {
 }
 
 /// How loud a microphone is set, in hundredths of a decibel over its own level: speech is
-/// quiet without it.
+/// quiet without it. A headset's has a control of its own for the first part (`Boost`).
 const MICROPHONE_GAIN: i64 = 1200;
+const MICROPHONE_BOOST: i64 = 2000;
 
-/// Turns the capture switches of `card` on and its capture volumes to `MICROPHONE_GAIN`, or
-/// for one that doesn't say how loud its steps are, to two thirds.
+/// Turns the capture switches of `card` on, its capture volumes to `MICROPHONE_GAIN` and its
+/// microphones' boosts to `MICROPHONE_BOOST`, or for one that doesn't say how loud its steps
+/// are, to two thirds.
 fn turn_on_microphone(card: u32) -> io::Result<()> {
     let (file, controls) = controls(card)?;
     for (id, name) in controls {
         let switch = name.ends_with("Capture Switch");
-        if !switch && !name.ends_with("Capture Volume") {
-            continue;
-        }
+        let gain = match () {
+            _ if name.ends_with("Capture Volume") => MICROPHONE_GAIN,
+            _ if name.contains("Mic") && name.ends_with("Boost Volume") => MICROPHONE_BOOST,
+            _ if switch => 0,
+            _ => continue,
+        };
         let mut info = ElemInfo { id, kind: 0, access: 0, count: 0, owner: 0, value: [0; 16], reserved: [0; 64] };
         if ioctl(&file, CTL_ELEM_INFO, &mut info).is_err() {
             continue;
@@ -398,7 +409,7 @@ fn turn_on_microphone(card: u32) -> io::Result<()> {
         let to = match (info.kind, switch) {
             (ELEM_TYPE_BOOLEAN, true) => 1,
             (ELEM_TYPE_INTEGER, false) => match decibels(&file, &info) {
-                Some((lowest, step)) if step > 0 => (min + (MICROPHONE_GAIN - lowest) / step).clamp(min, max),
+                Some((lowest, step)) if step > 0 => (min + (gain - lowest) / step).clamp(min, max),
                 _ => min + (max - min) * 2 / 3,
             },
             _ => continue,
@@ -409,9 +420,9 @@ fn turn_on_microphone(card: u32) -> io::Result<()> {
 }
 
 /// What a volume control's lowest value means, and each step up from it, in hundredths of a
-/// decibel, if it has steps of the same size (SNDRV_CTL_TLVT_DB_SCALE).
+/// decibel, if it says so: with steps (SNDRV_CTL_TLVT_DB_SCALE, HD Audio's), or by its lowest and
+/// highest (SNDRV_CTL_TLVT_DB_MINMAX, or with its lowest being silence; USB's).
 fn decibels(file: &File, info: &ElemInfo) -> Option<(i64, i64)> {
-    const DB_SCALE: u32 = 1;
     #[repr(C)]
     struct Tlv {
         numid: u32,
@@ -420,16 +431,61 @@ fn decibels(file: &File, info: &ElemInfo) -> Option<(i64, i64)> {
     }
     let mut tlv = Tlv { numid: info.id.numid, length: 256, tlv: [0; 64] };
     ioctl(file, CTL_TLV_READ, &mut tlv).ok()?;
-    (tlv.tlv[0] == DB_SCALE).then(|| (tlv.tlv[2] as i32 as i64, (tlv.tlv[3] & 0xffff) as i64))
+    let lowest = tlv.tlv[2] as i32 as i64;
+    match tlv.tlv[0] {
+        1 => Some((lowest, (tlv.tlv[3] & 0xffff) as i64)),
+        4 | 5 => Some((lowest, (tlv.tlv[3] as i32 as i64 - lowest) / (info.value[1] - info.value[0]).max(1))),
+        _ => None,
+    }
 }
 
-/// Whether a headset's microphone is plugged into the card's jack.
-fn headset_plugged_in(card: u32) -> bool {
-    let Ok((file, controls)) = controls(card) else { return false };
-    controls.into_iter().any(|(id, name)| {
-        let mut value = ElemValue { id, indirect: 0, value: [0; 128], reserved: [0; 128] };
-        name.contains("Mic") && name.ends_with("Jack") && ioctl(&file, CTL_ELEM_READ, &mut value).is_ok() && value.value[0] & 1 == 1
-    })
+/// Whether a microphone is in one of the card's jacks: Nothing if it has none that can tell
+/// (a "Phantom Jack" can't).
+fn microphone_plugged_in(card: u32) -> Option<bool> {
+    let (file, controls) = controls(card).ok()?;
+    jacks(&file, &controls).into_iter().map(|(_, plugged_in)| plugged_in).reduce(|a, b| a || b)
+}
+
+/// The card's microphone jacks that can tell whether something is plugged in, without " Jack".
+fn jacks(file: &File, controls: &[(ElemId, String)]) -> Vec<(String, bool)> {
+    let jack = |(id, name): &(ElemId, String)| {
+        let jack = name.strip_suffix(" Jack").filter(|jack| jack.contains("Mic") && !jack.ends_with("Phantom"))?;
+        let mut value = ElemValue { id: *id, indirect: 0, value: [0; 128], reserved: [0; 128] };
+        ioctl(file, CTL_ELEM_READ, &mut value).ok()?;
+        Some((jack.to_owned(), value.value[0] & 1 == 1))
+    };
+    controls.iter().filter_map(jack).collect()
+}
+
+/// Has an HD Audio card with several inputs record from the jack that has something in it, or if
+/// none can tell, from a headset's: it stays at the first otherwise, unless the driver switches by
+/// itself, and then there is no such control.
+fn choose_input(card: u32) -> io::Result<()> {
+    let (file, controls) = controls(card)?;
+    let jacks = jacks(&file, &controls);
+    for (id, name) in controls.iter().filter(|(_, name)| ["Input Source", "Capture Source"].contains(&name.as_str())) {
+        let item = |n: u32| {
+            // For a list: how many items it has and which one this is about, then that one's name.
+            let mut info = ElemInfo { id: *id, kind: 0, access: 0, count: 0, owner: 0, value: [0; 16], reserved: [0; 64] };
+            info.value[0] = (n as i64) << 32;
+            ioctl(&file, CTL_ELEM_INFO, &mut info).ok()?;
+            let text: Vec<u8> = info.value[1..9].iter().flat_map(|v| v.to_le_bytes()).take_while(|&b| b != 0).collect();
+            (info.kind == ELEM_TYPE_ENUMERATED).then(|| (info.value[0] as u32, String::from_utf8_lossy(&text).into_owned(), info))
+        };
+        let Some((count, _, info)) = item(0) else { continue };
+        let names: Vec<String> = (0..count.min(32)).filter_map(|n| item(n).map(|(_, name, _)| name)).collect();
+        if let Some(n) = input_to_use(&names, &jacks) {
+            log!("audio", "{name}: {}", names[n]);
+            // Each channel's is 32 bits of the 64.
+            set_control(&file, &info, name, n as i64 | (n as i64) << 32);
+        }
+    }
+    Ok(())
+}
+
+fn input_to_use(inputs: &[String], jacks: &[(String, bool)]) -> Option<usize> {
+    let plugged_in = |input: &String| jacks.iter().any(|(jack, plugged_in)| *plugged_in && jack == input);
+    inputs.iter().position(plugged_in).or_else(|| inputs.iter().position(|input| input.contains("Headset Mic")))
 }
 
 /// How much to rather record from a device than from others, less being better: a USB one was
@@ -445,30 +501,59 @@ fn microphone_order(name: &str, headset: bool) -> u32 {
     }
 }
 
+/// A device to record from.
+#[derive(Clone, PartialEq)]
+pub struct Input {
+    card: u32,
+    device: u32,
+    name: String,
+    /// It is the jack of a headset or microphone that is plugged in.
+    headset: bool,
+}
+
+/// What there is to record from, the best first. This changes when something is plugged in or out:
+/// a sound card whose microphone jacks all say they are empty isn't there, as it would record
+/// silence.
+pub fn inputs() -> Vec<Input> {
+    let input = |(card, device, name): (u32, u32, String)| {
+        let built_in_or_usb = name.contains("USB") || name.contains("DMIC");
+        let plugged_in = if built_in_or_usb { None } else { microphone_plugged_in(card) };
+        (plugged_in != Some(false)).then_some(Input { card, device, name, headset: plugged_in == Some(true) })
+    };
+    let mut inputs: Vec<Input> = devices("capture").into_iter().filter_map(input).collect();
+    inputs.sort_by_key(|i| (microphone_order(&i.name, i.headset), i.card, i.device));
+    inputs
+}
+
+/// How samples are written: in 2, 3 or 4 bytes, the last two of which are its highest 16 bits.
+const SAMPLE_FORMATS: [(u32, usize); 3] = [(FORMAT_S16_LE, 2), (FORMAT_S32_LE, 4), (FORMAT_S24_3LE, 3)];
+
 /// A recording stream.
 pub struct Microphone {
     file: File,
     pub name: String,
     pub rate: u32,
     channels: usize,
-    /// 32-bit samples rather than 16-bit.
-    wide: bool,
+    sample_bytes: usize,
+    /// The channel used (`loudest_channel`).
+    channel: usize,
 }
 
 impl Microphone {
-    pub fn open() -> io::Result<Microphone> {
-        let mut devices = devices("capture");
-        devices.sort_by_cached_key(|(card, device, name)| (microphone_order(name, headset_plugged_in(*card)), *card, *device));
-        let mut last = io::Error::new(io::ErrorKind::NotFound, "no microphone");
-        for (card, device, name) in devices {
+    /// The first of these that can be recorded from.
+    pub fn open(inputs: &[Input]) -> io::Result<Microphone> {
+        let mut last = io::Error::new(io::ErrorKind::NotFound, "none is plugged in, and Elm OS found none built into this computer");
+        for Input { card, device, name, headset } in inputs {
             let path = format!("/dev/snd/pcmC{card}D{device}c");
             // Not waiting for one that another program has (on the dev runner).
             let opened = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(&path);
-            match opened.and_then(|file| Microphone::set_up(file, format!("{name} ({path})"))) {
+            match opened.and_then(|file| Microphone::set_up(file, what_to_call_it(*card, name, *headset))) {
                 Ok(microphone) => {
-                    if let Err(e) = turn_on_microphone(card) {
+                    if let Err(e) = turn_on_microphone(*card).and_then(|()| choose_input(*card)) {
                         log!("audio", "couldn't turn the microphone up: {e}");
                     }
+                    log!("audio", "recording from {path} ({name}), {} Hz, {} channels, {} bytes a sample, headset: {headset}",
+                        microphone.rate, microphone.channels, microphone.sample_bytes);
                     return Ok(microphone);
                 }
                 Err(e) => {
@@ -484,13 +569,13 @@ impl Microphone {
         // SAFETY: a system call on our descriptor: from here on, reads wait.
         unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFL, 0) };
         let mut last = None;
-        for rate in [48000, 44100, 32000, 16000] {
-            for wide in [false, true] {
+        for rate in [48000, 44100, 96000, 32000, 24000, 16000, 8000] {
+            for (format, sample_bytes) in SAMPLE_FORMATS {
                 let mut p = HwParams::any();
                 p.mask(ACCESS, ACCESS_RW_INTERLEAVED);
-                p.mask(FORMAT, if wide { FORMAT_S32_LE } else { FORMAT_S16_LE });
+                p.mask(FORMAT, format);
                 p.mask(SUBFORMAT, SUBFORMAT_STD);
-                p.range(CHANNELS, 1, 8);
+                p.range(CHANNELS, 1, 32);
                 p.range(RATE, rate, rate);
                 p.range(PERIOD_SIZE, rate / 200, rate / 50);
                 p.range(BUFFER_SIZE, rate / 20, rate / 2);
@@ -498,7 +583,8 @@ impl Microphone {
                 match ioctl(&file, HW_PARAMS, &mut p) {
                     Ok(()) => {
                         ioctl::<u8>(&file, PREPARE, std::ptr::null_mut())?;
-                        return Ok(Microphone { file, name, rate, channels: p.intervals[CHANNELS].min as usize, wide });
+                        let channels = p.intervals[CHANNELS].min as usize;
+                        return Ok(Microphone { file, name, rate, channels, sample_bytes, channel: 0 });
                     }
                     Err(e) => last = Some(e),
                 }
@@ -507,9 +593,9 @@ impl Microphone {
         Err(last.unwrap_or_else(|| io::Error::other("no hardware parameters")))
     }
 
-    /// Waits for the next `frames` samples: all the channels as one, 16-bit.
-    pub fn read(&self, frames: usize) -> io::Result<Vec<i16>> {
-        let frame_bytes = self.channels * if self.wide { 4 } else { 2 };
+    /// Waits for the next `frames` samples, 16-bit, of one channel.
+    pub fn read(&mut self, frames: usize) -> io::Result<Vec<i16>> {
+        let frame_bytes = self.channels * self.sample_bytes;
         let mut buffer = vec![0u8; frames * frame_bytes];
         let mut at = 0;
         while at < buffer.len() {
@@ -524,15 +610,40 @@ impl Microphone {
                 Err(e) => return Err(e),
             }
         }
-        Ok(mix(&buffer, self.channels, self.wide))
+        let channels = split(&buffer, self.channels, self.sample_bytes);
+        self.channel = loudest_channel(&channels, self.channel);
+        Ok(channels.into_iter().nth(self.channel).unwrap_or_default())
     }
 }
 
-/// The mean of each frame's channels, as 16-bit.
-fn mix(buffer: &[u8], channels: usize, wide: bool) -> Vec<i16> {
-    let sample = |b: &[u8]| if wide { i16::from_le_bytes([b[2], b[3]]) } else { i16::from_le_bytes([b[0], b[1]]) } as i32;
-    let bytes = if wide { 4 } else { 2 };
-    buffer.chunks_exact(channels * bytes).map(|frame| (frame.chunks_exact(bytes).map(sample).sum::<i32>() / channels as i32) as i16).collect()
+fn what_to_call_it(card: u32, name: &str, headset: bool) -> String {
+    match name {
+        _ if name.contains("DMIC") => "Built-in microphone".to_owned(),
+        _ if headset => "Headset microphone".to_owned(),
+        _ => card_name(card).unwrap_or(name.to_owned()),
+    }
+}
+
+/// What the sound card is called, such as "Blue Yeti", from /proc/asound/cards:
+/// ` 1 [Microphone     ]: USB-Audio - Blue Yeti`.
+fn card_name(card: u32) -> Option<String> {
+    let cards = std::fs::read_to_string("/proc/asound/cards").ok()?;
+    let line = cards.lines().find(|line| line.split_once('[').is_some_and(|(number, _)| number.trim() == card.to_string()))?;
+    line.split_once(" - ").map(|(_, name)| name.trim().to_owned())
+}
+
+/// Each channel's samples, as 16-bit.
+fn split(buffer: &[u8], channels: usize, sample_bytes: usize) -> Vec<Vec<i16>> {
+    let sample = |b: &[u8]| i16::from_le_bytes([b[sample_bytes - 2], b[sample_bytes - 1]]);
+    (0..channels).map(|channel| buffer.chunks_exact(sample_bytes).skip(channel).step_by(channels).map(sample).collect()).collect()
+}
+
+/// The channel used before, unless another is a lot louder: a microphone may be on only one of
+/// them, or on two with one upside down, which add up to silence.
+fn loudest_channel(channels: &[Vec<i16>], before: usize) -> usize {
+    let height = |channel: usize| channels[channel].iter().max().map_or(0, |&m| m as i32) - channels[channel].iter().min().map_or(0, |&m| m as i32);
+    let loudest = (0..channels.len()).max_by_key(|&channel| height(channel)).unwrap_or(before);
+    if height(loudest) > 4 * height(before) + 100 { loudest } else { before }
 }
 
 /// Whether a "... Playback Switch" or "... Playback Volume" control is one of an
@@ -551,7 +662,7 @@ fn is_output(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_output, microphone_order, mix};
+    use super::{input_to_use, is_output, loudest_channel, microphone_order, split};
 
     #[test]
     fn microphones() {
@@ -562,9 +673,27 @@ mod tests {
     }
 
     #[test]
-    fn mixes_channels() {
-        assert_eq!(mix(&[1, 0, 3, 0, 255, 255, 253, 255], 2, false), [2, -2]);
-        assert_eq!(mix(&[9, 9, 5, 0, 9, 9, 254, 255], 1, true), [5, -2]);
+    fn splits_channels() {
+        assert_eq!(split(&[1, 0, 3, 0, 255, 255, 253, 255], 2, 2), [[1, -1], [3, -3]]);
+        assert_eq!(split(&[9, 9, 5, 0, 9, 9, 254, 255], 1, 4), [[5, -2]]);
+        assert_eq!(split(&[9, 5, 0, 9, 254, 255], 1, 3), [[5, -2]]);
+    }
+
+    #[test]
+    fn picks_a_channel() {
+        let (quiet, loud) = (vec![5, -5], vec![900, -900]);
+        assert_eq!(loudest_channel(&[quiet.clone(), loud.clone()], 0), 1);
+        assert_eq!(loudest_channel(&[loud.clone(), quiet], 0), 0);
+        assert_eq!(loudest_channel(&[loud, vec![1000, -1000]], 0), 0);
+    }
+
+    #[test]
+    fn picks_an_input() {
+        let names = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let desktop = names(&["Front Mic", "Rear Mic", "Line"]);
+        assert_eq!(input_to_use(&desktop, &[("Front Mic".into(), false), ("Rear Mic".into(), true)]), Some(1));
+        assert_eq!(input_to_use(&desktop, &[("Front Mic".into(), false)]), None);
+        assert_eq!(input_to_use(&names(&["Headphone Mic", "Headset Mic"]), &[]), Some(1));
     }
 
     #[test]

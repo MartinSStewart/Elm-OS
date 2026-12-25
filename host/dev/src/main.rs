@@ -508,6 +508,7 @@ impl Runner {
             }
             Effect::UdpListen { port } => udp::listen(port),
             Effect::Microphone { on } => microphone::turn(on),
+            Effect::SoundDriver { .. } => {}
             Effect::ShowVideos { videos } => {
                 // The scene after this one can have the same triangles.
                 if self.videos.show(&videos) {
