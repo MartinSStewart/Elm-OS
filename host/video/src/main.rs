@@ -249,4 +249,22 @@ mod tests {
         assert_eq!(to_skip(&units, 1000.0), 3);
         assert_eq!(to_skip(&units.into_iter().skip(1).take(2).collect(), 1000.0), 0);
     }
+
+    /// Pictures that no other refers to, with the `frame_num` of the reference picture before them,
+    /// as bilibili's videos have (../../rusty_h264-decoder/README.md). The film is ffmpeg's testsrc2
+    /// (64x64, x264 with bframes=3:b-pyramid=normal) with those numbers, and
+    /// gaps_in_frame_num_allowed_flag, changed; the sums are of the brightness of ffmpeg's pictures.
+    #[test]
+    fn repeated_frame_number_is_no_gap() {
+        let film = include_bytes!("../tests-data/repeated-frame-number.h264");
+        let sums: Vec<u32> = rusty_h264_decoder::split_access_units(film)
+            .into_iter()
+            .scan(Decoder::new(), |decoder, unit| Some(decoder.decode(unit).unwrap().unwrap()))
+            .map(|picture| picture.y.iter().map(|&y| y as u32).sum())
+            .collect();
+        assert_eq!(
+            sums,
+            [344317, 343259, 345064, 346100, 343906, 340470, 342740, 341916, 339884, 338716, 338855, 339554]
+        );
+    }
 }

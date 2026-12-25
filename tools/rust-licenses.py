@@ -32,7 +32,7 @@ while todo:
             todo.append(d["pkg"])
 
 lines, texts = [], {}
-for p in sorted((pkgs[i] for i in seen if pkgs[i]["source"]
+for p in sorted((pkgs[i] for i in seen if i not in meta["workspace_members"]
                  and not any("proc-macro" in t["kind"] for t in pkgs[i]["targets"])),
                 key=lambda p: (p["name"], p["version"])):
     src = os.path.dirname(p["manifest_path"])
