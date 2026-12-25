@@ -1962,8 +1962,16 @@ step event unnoted =
                         ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
 
                     ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
+                        let
+                            press =
+                                if model.shift then
+                                    Paint.lineTo
+
+                                else
+                                    Paint.startStroke
+                        in
                         ( { model
-                            | paint = Paint.startStroke (Coord.minus relativePositionToUi cursor) model.paint
+                            | paint = press (Coord.minus relativePositionToUi cursor) model.paint
                             , uiState = Ui.setFocus Nothing model.uiState
                           }
                         , []

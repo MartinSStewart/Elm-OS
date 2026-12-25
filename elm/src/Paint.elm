@@ -9,6 +9,7 @@ module Paint exposing
     , endPan
     , endStroke
     , init
+    , lineTo
     , nameStyle
     , onAppClose
     , onAppOpen
@@ -119,6 +120,9 @@ type alias Model =
     -- While the mouse is down on the canvas.
     , stroke : Maybe Stroke
 
+    -- The canvas pixel drawn at last, which a shift click draws a line from.
+    , lastPoint : Maybe ( Int, Int )
+
     -- Pixels of the box for each pixel of the canvas.
     , zoom : Float
 
@@ -178,6 +182,7 @@ init =
     , deleting = Nothing
     , pixels = Dict.singleton blankChunk.hash blankChunk.pixels
     , stroke = Nothing
+    , lastPoint = Nothing
     , zoom = 1
     , offset = ( 0, 0 )
     , panning = False
@@ -406,10 +411,38 @@ startStroke point model0 =
     in
     case model.tool of
         Paint.Types.Pen ->
-            paint [ at ] { model | stroke = Just stroke }
+            paint [ at ] { model | stroke = Just stroke, lastPoint = Just at }
 
         Paint.Types.Fill ->
-            fill [ at ] { model | stroke = Just stroke }
+            fill [ at ] { model | stroke = Just stroke, lastPoint = Just at }
+
+
+{-| The mouse went down on the canvas with shift held: the pen draws a straight line there
+from where it last drew, as the start of a stroke (one thing to undo). The fill tool, and
+a pen that hasn't drawn yet, start a stroke as without shift.
+-}
+lineTo : Coord Units.UiPixels -> Model -> Model
+lineTo point model =
+    let
+        started =
+            startStroke point model
+    in
+    case model.tool of
+        Paint.Types.Pen ->
+            case model.lastPoint of
+                Just from ->
+                    case started.stroke of
+                        Just stroke ->
+                            paint (from :: line from stroke.at model.brush) started
+
+                        Nothing ->
+                            started
+
+                Nothing ->
+                    started
+
+        Paint.Types.Fill ->
+            started
 
 
 {-| How many changes to this canvas can be undone. Each takes only the chunks it changed
@@ -477,7 +510,7 @@ strokeBy ( dx, dy ) model =
                     ( floor (Tuple.first exact), floor (Tuple.second exact) )
 
                 moved =
-                    { model | stroke = Just { stroke | at = to, exact = exact } }
+                    { model | stroke = Just { stroke | at = to, exact = exact }, lastPoint = Just to }
             in
             if to == ( x, y ) then
                 -- Still in the same pixel, but `exact` moves on: when zoomed in, each mouse
@@ -1252,6 +1285,7 @@ openPicture windowSize ( across, down ) width height pixels model =
             , pixels = Array.foldl (\chunk dict -> Dict.insert chunk.hash chunk.pixels dict) remembered.pixels chunks
             , picking = False
             , stroke = Nothing
+            , lastPoint = Nothing
             , panning = False
         }
         |> prune
@@ -1565,6 +1599,7 @@ click windowSize id model =
                 { remembered
                     | canvas = { across = model.canvas.across, chunks = Array.map (\_ -> chunk.hash) model.canvas.chunks }
                     , pixels = Dict.insert chunk.hash chunk.pixels remembered.pixels
+                    , lastPoint = Nothing
                 }
 
         Paint.Types.SizeButton across down ->
