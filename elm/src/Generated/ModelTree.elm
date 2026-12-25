@@ -3968,7 +3968,7 @@ tree_Calendar_Link put value =
 field_Calendar_Link put value i =
     case i of
         0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Calendar.LinkId.LinkId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
@@ -4199,7 +4199,7 @@ args_Calendar_Types_UiId put value i =
             ModelTree.noChild i
 
         Calendar.Types.RemoveLinkButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Calendar.Types.RemoveLinkButton new))) a0
+            ModelTree.opaqueTree "Calendar.LinkId.LinkId" (ModelTree.Put (\new -> ModelTree.apply put (Calendar.Types.RemoveLinkButton new))) a0
 
         Calendar.Types.LinksViewport ->
             ModelTree.noChild i
@@ -4311,7 +4311,7 @@ tree_Chess_Game put value =
 field_Chess_Game put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Chess.GameId.GameId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.maybe tree_Chess_Connection (ModelTree.Put (\x -> ModelTree.apply put { value | connection = x })) value.connection
@@ -4437,7 +4437,7 @@ tree_Chess_Api_Account put value =
 field_Chess_Api_Account put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Chess.UserId.UserId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | username = x })) value.username
@@ -4450,10 +4450,10 @@ tree_Chess_Api_Challenge put value =
 field_Chess_Api_Challenge put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Chess.GameId.GameId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | challengerId = x })) value.challengerId
+            ModelTree.opaqueTree "Chess.UserId.UserId" (ModelTree.Put (\x -> ModelTree.apply put { value | challengerId = x })) value.challengerId
 
         2 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | challenger = x })) value.challenger
@@ -4481,7 +4481,7 @@ tree_Chess_Api_GameFull put value =
 field_Chess_Api_GameFull put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Chess.GameId.GameId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             tree_Chess_Api_Player (ModelTree.Put (\x -> ModelTree.apply put { value | white = x })) value.white
@@ -4540,7 +4540,7 @@ tree_Chess_Api_GameSummary put value =
 field_Chess_Api_GameSummary put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Chess.GameId.GameId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | opponent = x })) value.opponent
@@ -4559,7 +4559,7 @@ tree_Chess_Api_Player put value =
 field_Chess_Api_Player put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Chess.UserId.UserId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
@@ -4785,7 +4785,7 @@ tree_Chess_Computer_Thinking put value =
 field_Chess_Computer_Thinking put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Chess.Computer.JobId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | since = x })) value.since
@@ -4801,7 +4801,7 @@ tree_Chess_History_Browsing put value =
 field_Chess_History_Browsing put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Chess.GameId.GameId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
@@ -5285,13 +5285,13 @@ args_Chess_Types_UiId put value i =
             ModelTree.noChild i
 
         Chess.Types.AcceptChallenge a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Chess.Types.AcceptChallenge new))) a0
+            ModelTree.opaqueTree "Chess.GameId.GameId" (ModelTree.Put (\new -> ModelTree.apply put (Chess.Types.AcceptChallenge new))) a0
 
         Chess.Types.DeclineChallenge a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Chess.Types.DeclineChallenge new))) a0
+            ModelTree.opaqueTree "Chess.GameId.GameId" (ModelTree.Put (\new -> ModelTree.apply put (Chess.Types.DeclineChallenge new))) a0
 
         Chess.Types.OpenGame a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Chess.Types.OpenGame new))) a0
+            ModelTree.opaqueTree "Chess.GameId.GameId" (ModelTree.Put (\new -> ModelTree.apply put (Chess.Types.OpenGame new))) a0
 
         Chess.Types.Square a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Chess.Types.Square new))) a0
@@ -7476,7 +7476,7 @@ args_Email_Job put value i =
             ModelTree.noChild i
 
         Email.ReadMessage a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Email.ReadMessage new))) a0
+            ModelTree.opaqueTree "Email.Uid.Uid" (ModelTree.Put (\new -> ModelTree.apply put (Email.ReadMessage new))) a0
 
 
 names_Email_Job =
@@ -7526,7 +7526,7 @@ field_Email_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | total = x })) value.total
 
         3 ->
-            ModelTree.dict ModelTree.int tree_Email_Message (ModelTree.Put (\x -> ModelTree.apply put { value | read = x })) value.read
+            ModelTree.seqDict (ModelTree.opaqueTree "Email.Uid.Uid") tree_Email_Message (ModelTree.Put (\x -> ModelTree.apply put { value | read = x })) value.read
 
         4 ->
             tree_Email_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
@@ -7559,7 +7559,7 @@ args_Email_Page put value i =
             ModelTree.noChild i
 
         Email.MessagePage a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "uid", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uid = x1 })) value1.uid ), ( "failed", \() -> ModelTree.maybe ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | failed = x1 })) value1.failed ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Email.MessagePage new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "uid", \() -> ModelTree.opaqueTree "Email.Uid.Uid" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uid = x1 })) value1.uid ), ( "failed", \() -> ModelTree.maybe ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | failed = x1 })) value1.failed ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Email.MessagePage new))) a0
 
 
 names_Email_Page =
@@ -7651,7 +7651,7 @@ tree_Email_Summary put value =
 field_Email_Summary put value i =
     case i of
         0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uid = x })) value.uid
+            ModelTree.opaqueTree "Email.Uid.Uid" (ModelTree.Put (\x -> ModelTree.apply put { value | uid = x })) value.uid
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
@@ -7673,7 +7673,7 @@ tree_Email_Imap_Fetched put value =
 field_Email_Imap_Fetched put value i =
     case i of
         0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uid = x })) value.uid
+            ModelTree.opaqueTree "Email.Uid.Uid" (ModelTree.Put (\x -> ModelTree.apply put { value | uid = x })) value.uid
 
         1 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | seen = x })) value.seen
@@ -7773,7 +7773,7 @@ args_Email_Types_UiId put value i =
             ModelTree.noChild i
 
         Email.Types.MessageButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Email.Types.MessageButton new))) a0
+            ModelTree.opaqueTree "Email.Uid.Uid" (ModelTree.Put (\new -> ModelTree.apply put (Email.Types.MessageButton new))) a0
 
         Email.Types.OlderMessagesButton ->
             ModelTree.noChild i
@@ -7788,7 +7788,7 @@ args_Email_Types_UiId put value i =
             ModelTree.noChild i
 
         Email.Types.MessageViewport a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Email.Types.MessageViewport new))) a0
+            ModelTree.opaqueTree "Email.Uid.Uid" (ModelTree.Put (\new -> ModelTree.apply put (Email.Types.MessageViewport new))) a0
 
         Email.Types.MessageLink ->
             ModelTree.noChild i

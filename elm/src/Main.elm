@@ -36,6 +36,7 @@ import Bytes.Encode
 import Calculator
 import Calculator.Types
 import Calendar
+import Calendar.LinkId
 import Calendar.Types
 import Chess
 import Chess.Board
@@ -3946,7 +3947,7 @@ type AsyncRequestId
       -- A game's picture in the Game Boy app, to decode.
     | GameBoyJob GameBoy.RequestId
       -- The computer's move in the Chess app (Chess.Computer's id for it).
-    | ChessJob String
+    | ChessJob Chess.Computer.JobId
       -- A picture in a blog post, to decode.
     | BlogsJob Blogs.RequestId
     | WikipediaJob Wikipedia.RequestId
@@ -3992,7 +3993,7 @@ asyncRequestIdToString request =
             "async_gameboy_" ++ GameBoy.requestIdToString picture
 
         ChessJob job ->
-            "async_" ++ job
+            "async_" ++ Chess.Computer.jobIdToString job
 
         BlogsJob picture ->
             "async_blogs_" ++ Blogs.requestIdToString picture
@@ -4562,7 +4563,7 @@ stringToAsyncRequestId string =
             GameBoy.stringToRequestId rest |> Maybe.map GameBoyJob
 
         [ "async", "chess", n ] ->
-            Just (ChessJob ("chess_" ++ n))
+            Just (ChessJob (Chess.Computer.jobId ("chess_" ++ n)))
 
         [ "async", "savepicture", number ] ->
             String.toInt number |> Maybe.map SavePictureJob
@@ -4649,7 +4650,7 @@ type HttpRequestId
       -- The Chess app's (Chess.httpResponse), by its tag.
     | ChessRequest String
       -- One of the Calendar app's online calendars, by its link's id.
-    | CalendarRequest Int
+    | CalendarRequest Calendar.LinkId.LinkId
 
 
 httpRequestIdToString : HttpRequestId -> String
@@ -4734,7 +4735,7 @@ httpRequestIdToString request =
             "chess_" ++ tag
 
         CalendarRequest linkId ->
-            "calendar_" ++ String.fromInt linkId
+            "calendar_" ++ String.fromInt (Calendar.LinkId.toInt linkId)
 
 
 stringToHttpRequestId : String -> Maybe HttpRequestId
@@ -4789,7 +4790,7 @@ stringToHttpRequestId string =
             String.toInt number |> Maybe.map VideoRequest
 
         [ "calendar", number ] ->
-            String.toInt number |> Maybe.map CalendarRequest
+            String.toInt number |> Maybe.map (Calendar.LinkId.fromInt >> CalendarRequest)
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest

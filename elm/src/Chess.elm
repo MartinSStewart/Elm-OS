@@ -56,6 +56,7 @@ import Bytes.Encode
 import Chess.Api
 import Chess.Board
 import Chess.Computer
+import Chess.GameId
 import Chess.History
 import Chess.Rules
 import Chess.Sounds
@@ -95,7 +96,7 @@ type alias Waiting =
 
 
 type alias Game =
-    { id : String
+    { id : Chess.GameId.GameId
     , connection : Maybe Connection
     , full : Maybe Chess.Api.GameFull
     , state : Maybe Chess.Api.GameState
@@ -268,7 +269,7 @@ connectGame now model =
         Just game ->
             let
                 ( connection, model2, effect ) =
-                    connect now { method = "GET", path = "/api/board/game/stream/" ++ game.id, body = Nothing } model
+                    connect now { method = "GET", path = "/api/board/game/stream/" ++ Chess.GameId.toString game.id, body = Nothing } model
             in
             ( { model2 | game = Just { game | connection = Just connection } }, [ effect ] )
 
@@ -639,7 +640,7 @@ tlsClosed now id reason model =
 -- WHAT LICHESS SAYS
 
 
-newGame : String -> Game
+newGame : Chess.GameId.GameId -> Game
 newGame id =
     { id = id
     , connection = Nothing
@@ -658,7 +659,7 @@ newGame id =
     }
 
 
-openGame : Int -> String -> Model -> ( Model, List Effect )
+openGame : Int -> Chess.GameId.GameId -> Model -> ( Model, List Effect )
 openGame now id model =
     let
         old =
@@ -1024,7 +1025,7 @@ gameAction : String -> Model -> ( Model, List Effect )
 gameAction action model =
     case model.game of
         Just game ->
-            post ("/api/board/game/" ++ game.id ++ "/" ++ action) model
+            post ("/api/board/game/" ++ Chess.GameId.toString game.id ++ "/" ++ action) model
 
         Nothing ->
             ( model, [] )
@@ -1175,7 +1176,7 @@ playMove now move game model =
         | game = Just { game | pending = Just uci, sounds = Chess.Sounds.play now sound game.sounds }
         , error = Nothing
       }
-    , [ httpRequest "move" "POST" ("/api/board/game/" ++ game.id ++ "/move/" ++ uci) Nothing model.token ]
+    , [ httpRequest "move" "POST" ("/api/board/game/" ++ Chess.GameId.toString game.id ++ "/move/" ++ uci) Nothing model.token ]
     )
 
 
@@ -1413,7 +1414,7 @@ mouseUp now model =
 
 {-| The computer's move, from the worker that looked for it (Workers.WorkOutChessMove).
 -}
-computerMoved : String -> Maybe Chess.Rules.Move -> Model -> Model
+computerMoved : Chess.Computer.JobId -> Maybe Chess.Rules.Move -> Model -> Model
 computerMoved job move model =
     { model | computer = Chess.Computer.answered job move model.computer }
 
@@ -1504,7 +1505,7 @@ onClick event id model =
 
         Chess.Types.AcceptChallenge challengeId ->
             host
-                (post ("/api/challenge/" ++ challengeId ++ "/accept")
+                (post ("/api/challenge/" ++ Chess.GameId.toString challengeId ++ "/accept")
                     { model
                         | expecting = True
                         , challenges = List.filter (\c -> c.id /= challengeId) model.challenges
@@ -1513,7 +1514,7 @@ onClick event id model =
 
         Chess.Types.DeclineChallenge challengeId ->
             host
-                (post ("/api/challenge/" ++ challengeId ++ "/decline")
+                (post ("/api/challenge/" ++ Chess.GameId.toString challengeId ++ "/decline")
                     { model | challenges = List.filter (\c -> c.id /= challengeId) model.challenges }
                 )
 
@@ -1751,7 +1752,7 @@ aboutView screen now model =
 {-| Which move of which game is shown: when it changes, Main scrolls the list to it
 (`shownMoveSpan`).
 -}
-shownMove : Model -> Maybe { id : String, moves : Int }
+shownMove : Model -> Maybe { id : Chess.GameId.GameId, moves : Int }
 shownMove model =
     Maybe.map
         (\played ->

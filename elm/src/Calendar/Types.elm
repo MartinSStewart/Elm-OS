@@ -4,6 +4,8 @@ module Calendar.Types exposing (UiId(..))
 imports them and can't import a module that imports it.
 -}
 
+import Calendar.LinkId
+
 
 type UiId
     = PreviousMonthButton
@@ -18,5 +20,5 @@ type UiId
     | EventsViewport
     | LinkInput
     | AddLinkButton
-    | RemoveLinkButton Int
+    | RemoveLinkButton Calendar.LinkId.LinkId
     | LinksViewport

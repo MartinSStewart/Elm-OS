@@ -50,10 +50,12 @@ import Dict exposing (Dict)
 import Effect exposing (Effect)
 import Email.Imap
 import Email.Types
+import Email.Uid
 import Keyboard
 import Layout
 import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
+import SeqDict exposing (SeqDict)
 import Sprite
 import TextInput
 import Ui
@@ -73,7 +75,7 @@ type alias Model =
     , total : Int
 
     -- The messages read, by UID, so that they open at once. Those that leave `inbox` go.
-    , read : Dict Int Message
+    , read : SeqDict Email.Uid.Uid Message
     , page : Page
     , session : Maybe Session
     , sessionCount : Int
@@ -92,7 +94,7 @@ type alias Account =
 
 
 type alias Summary =
-    { uid : Int
+    { uid : Email.Uid.Uid
     , from : String
     , subject : String
     , date : String
@@ -105,7 +107,7 @@ why it couldn't be.
 -}
 type Page
     = InboxPage
-    | MessagePage { uid : Int, failed : Maybe String }
+    | MessagePage { uid : Email.Uid.Uid, failed : Maybe String }
 
 
 {-| A message's text, as the website viewer shows a page, and the names of the files with
@@ -135,7 +137,7 @@ type alias Session =
 type Job
     = ListInbox
     | ListOlder
-    | ReadMessage Int
+    | ReadMessage Email.Uid.Uid
 
 
 type Stage
@@ -151,7 +153,7 @@ init =
     { account = Nothing
     , inbox = []
     , total = 0
-    , read = Dict.empty
+    , read = SeqDict.empty
     , page = InboxPage
     , session = Nothing
     , sessionCount = 0
@@ -242,7 +244,7 @@ serverFor address =
 -}
 link : Account -> Model -> ( Model, List Effect )
 link account model =
-    startSession ListInbox { model | account = Just account, inbox = [], total = 0, read = Dict.empty, page = InboxPage }
+    startSession ListInbox { model | account = Just account, inbox = [], total = 0, read = SeqDict.empty, page = InboxPage }
 
 
 {-| What the email app asks of the OS.
@@ -429,7 +431,7 @@ click uiId model =
                 ( model2, effects ) =
                     closeSession model
             in
-            ( { model2 | account = Nothing, inbox = [], total = 0, read = Dict.empty, page = InboxPage, listDue = False, error = Nothing }, effects )
+            ( { model2 | account = Nothing, inbox = [], total = 0, read = SeqDict.empty, page = InboxPage, listDue = False, error = Nothing }, effects )
 
         Email.Types.BackButton ->
             ( { model | page = InboxPage }, [] )
@@ -489,21 +491,21 @@ listInbox model =
 
 {-| Shows a message, fetching it if it wasn't read before.
 -}
-openMessage : Int -> Model -> ( Model, List Effect )
+openMessage : Email.Uid.Uid -> Model -> ( Model, List Effect )
 openMessage uid model =
     let
         opened : Model
         opened =
             { model | page = MessagePage { uid = uid, failed = Nothing } }
     in
-    if Dict.member uid model.read then
+    if SeqDict.member uid model.read then
         ( opened, [] )
 
     else
         startSession (ReadMessage uid) opened
 
 
-openNeighbour : ({ newer : Maybe Int, older : Maybe Int } -> Maybe Int) -> Model -> ( Model, List Effect )
+openNeighbour : ({ newer : Maybe Email.Uid.Uid, older : Maybe Email.Uid.Uid } -> Maybe Email.Uid.Uid) -> Model -> ( Model, List Effect )
 openNeighbour which model =
     case model.page of
         MessagePage { uid } ->
@@ -520,7 +522,7 @@ openNeighbour which model =
 
 {-| The messages above and below this one in the list.
 -}
-neighbours : Int -> List Summary -> { newer : Maybe Int, older : Maybe Int }
+neighbours : Email.Uid.Uid -> List Summary -> { newer : Maybe Email.Uid.Uid, older : Maybe Email.Uid.Uid }
 neighbours uid inbox =
     case inbox of
         first :: second :: rest ->
@@ -852,7 +854,7 @@ startFetch session model =
             ( { model | session = Just { session | stage = Fetching } }
             , [ command session
                     ("a3 UID FETCH "
-                        ++ String.fromInt uid
+                        ++ String.fromInt (Email.Uid.toInt uid)
                         ++ " (UID FLAGS "
                         ++ headerFields
                         ++ " BODY.PEEK[TEXT]<0."
@@ -888,7 +890,7 @@ finish session model =
                 | session = Nothing
                 , inbox = inbox
                 , total = session.exists
-                , read = Dict.filter (\uid _ -> List.any (\s -> s.uid == uid) inbox || isOpen uid model) model.read
+                , read = SeqDict.filter (\uid _ -> List.any (\s -> s.uid == uid) inbox || isOpen uid model) model.read
               }
             , leave
             )
@@ -925,7 +927,7 @@ finish session model =
                 fetched :: _ ->
                     ( { next
                         | read =
-                            Dict.insert
+                            SeqDict.insert
                                 uid
                                 (Email.Imap.decodeBody (Email.Imap.parseHeaders fetched.header) fetched.text |> toMessage)
                                 next.read
@@ -945,10 +947,10 @@ finish session model =
 
 newestFirst : List Summary -> List Summary
 newestFirst summaries =
-    List.sortBy (\s -> -s.uid) summaries
+    List.sortBy (\s -> -(Email.Uid.toInt s.uid)) summaries
 
 
-isOpen : Int -> Model -> Bool
+isOpen : Email.Uid.Uid -> Model -> Bool
 isOpen uid model =
     case model.page of
         MessagePage page ->
@@ -1157,7 +1159,7 @@ inboxView windowSize width account model =
            else
             Ui.column
                 0
-                (List.map (\s -> summaryView width (s.seen || Dict.member s.uid model.read) s) model.inbox
+                (List.map (\s -> summaryView width (s.seen || SeqDict.member s.uid model.read) s) model.inbox
                     ++ (if model.total > List.length model.inbox then
                             [ olderMessages model ]
 
@@ -1267,7 +1269,7 @@ summaryView width isRead summary2 =
             }
 
 
-messageView : Coord Units.UiPixels -> Int -> Model -> { uid : Int, failed : Maybe String } -> Ui.Element UiId
+messageView : Coord Units.UiPixels -> Int -> Model -> { uid : Email.Uid.Uid, failed : Maybe String } -> Ui.Element UiId
 messageView windowSize width model page =
     let
         summary2 : Maybe Summary
@@ -1316,7 +1318,7 @@ messageView windowSize width model page =
     Ui.column
         gap
         [ header
-        , (case ( Dict.get page.uid model.read, page.failed ) of
+        , (case ( SeqDict.get page.uid model.read, page.failed ) of
             ( Just message, _ ) ->
                 messageBody message { width = Just width, height = Nothing }
 

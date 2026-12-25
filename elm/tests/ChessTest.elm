@@ -10,10 +10,12 @@ import Chess.Api
 import Chess.Board
 import Chess.Bot
 import Chess.Computer
+import Chess.GameId
 import Chess.Rules
 import Chess.Sounds
 import Chess.Stream
 import Chess.Types
+import Chess.UserId
 import Coord
 import Effect exposing (Effect)
 import Expect
@@ -401,7 +403,7 @@ api =
                 Expect.equal
                     (Just
                         (Chess.Api.GameStart
-                            { id = "iCy8DD3K", opponent = "Aaron", isMyTurn = False, speed = "rapid" }
+                            { id = Chess.GameId.fromString "iCy8DD3K", opponent = "Aaron", isMyTurn = False, speed = "rapid" }
                         )
                     )
                     (Chess.Api.event gameStartLine)
@@ -411,8 +413,8 @@ api =
                 Expect.equal
                     (Just
                         (Chess.Api.ChallengeCame
-                            { id = "cMB4MrbB"
-                            , challengerId = "adriana"
+                            { id = Chess.GameId.fromString "cMB4MrbB"
+                            , challengerId = Chess.UserId.fromString "adriana"
                             , challenger = "Adriana"
                             , rating = Just 737
                             , time = "5+3"
@@ -495,7 +497,7 @@ loggedIn =
         init =
             Chess.init
     in
-    { init | token = "abc", account = Just { id = "me", username = "Me" } }
+    { init | token = "abc", account = Just { id = Chess.UserId.fromString "me", username = "Me" } }
 
 
 squareId : String -> Chess.Types.UiId
@@ -765,7 +767,7 @@ answerWithEffects ( model, effects ) =
                 Effect.Async { id, job } ->
                     case Workers.run job of
                         Workers.ChessMoved move ->
-                            ( Chess.computerMoved (String.replace "async_" "" id) move (Tuple.first soFar), [] )
+                            ( Chess.computerMoved (Chess.Computer.jobId (String.replace "async_" "" id)) move (Tuple.first soFar), [] )
 
                         _ ->
                             soFar
@@ -870,7 +872,7 @@ computer =
                             (\effect model ->
                                 case effect of
                                     Effect.Async { id } ->
-                                        Chess.computerMoved (String.replace "async_" "" id)
+                                        Chess.computerMoved (Chess.Computer.jobId (String.replace "async_" "" id))
                                             (Just { from = 52, to = 36, promotion = Nothing })
                                             model
 

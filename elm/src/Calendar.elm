@@ -25,6 +25,7 @@ event that has a time of day.
 
 import App
 import Calendar.ICal
+import Calendar.LinkId
 import Calendar.Types
 import Calendar.Zone
 import Clock
@@ -72,7 +73,7 @@ type alias Model =
 {-| An online calendar.
 -}
 type alias Link =
-    { id : Int
+    { id : Calendar.LinkId.LinkId
     , url : String
     , -- The last copy that came, kept for when there is no network.
       calendar : Maybe Calendar.ICal.Calendar
@@ -86,9 +87,9 @@ type OutMsg
     = NoOutMsg
     | ClearTextBox Calendar.Types.UiId
       -- Addresses to fetch, each with its link's id.
-    | Fetch (List ( Int, String ))
+    | Fetch (List ( Calendar.LinkId.LinkId, String ))
       -- The address of the link just added: clear its box and fetch it.
-    | LinkAdded Int String
+    | LinkAdded Calendar.LinkId.LinkId String
 
 
 init : Model
@@ -395,7 +396,7 @@ addLink time model =
         ( { model
             | typedLink = ""
             , linkProblem = Nothing
-            , links = model.links ++ [ { id = model.nextLinkId, url = url, calendar = Nothing, problem = Nothing } ]
+            , links = model.links ++ [ { id = Calendar.LinkId.fromInt model.nextLinkId, url = url, calendar = Nothing, problem = Nothing } ]
             , nextLinkId = model.nextLinkId + 1
             , fetched =
                 case model.fetched of
@@ -405,7 +406,7 @@ addLink time model =
                     Nothing ->
                         time
           }
-        , LinkAdded model.nextLinkId url
+        , LinkAdded (Calendar.LinkId.fromInt model.nextLinkId) url
         )
 
 
@@ -420,7 +421,7 @@ fetchAll time model =
 
 {-| The answer for the link with this id. Without a calendar in it, the last copy stays.
 -}
-httpResponse : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
+httpResponse : Calendar.LinkId.LinkId -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
 httpResponse linkId result model =
     let
         parsed : Result String Calendar.ICal.Calendar

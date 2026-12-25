@@ -31,6 +31,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Char
+import Email.Uid
 
 
 
@@ -164,7 +165,7 @@ toResponse pieces =
 and so on) says.
 -}
 type alias Fetched =
-    { uid : Int
+    { uid : Email.Uid.Uid
     , seen : Bool
     , header : String
     , text : String
@@ -180,7 +181,7 @@ fetched pieces =
                     if String.toUpper fetchWord == "FETCH" then
                         case uidIn first of
                             Just uid ->
-                                Just (fetchedHelp uid pieces)
+                                Just (fetchedHelp (Email.Uid.fromInt uid) pieces)
 
                             Nothing ->
                                 Nothing
@@ -195,7 +196,7 @@ fetched pieces =
             Nothing
 
 
-fetchedHelp : Int -> List Piece -> Fetched
+fetchedHelp : Email.Uid.Uid -> List Piece -> Fetched
 fetchedHelp uid pieces =
     let
         step : Piece -> ( Maybe String, Fetched ) -> ( Maybe String, Fetched )

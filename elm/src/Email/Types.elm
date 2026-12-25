@@ -4,6 +4,8 @@ module Email.Types exposing (Field(..), UiId(..))
 can't import a module that imports it.
 -}
 
+import Email.Uid
+
 
 {-| The boxes in the form that links an account.
 -}
@@ -20,7 +22,7 @@ type UiId
     | SignOutButton
     | BackButton
       -- A message in the list, by its IMAP UID.
-    | MessageButton Int
+    | MessageButton Email.Uid.Uid
       -- Under the last message in the list.
     | OlderMessagesButton
       -- In a message: to the one above it in the list, and the one below.
@@ -28,6 +30,6 @@ type UiId
     | OlderButton
     | ListViewport
       -- By the message's UID, so that each starts at its top.
-    | MessageViewport Int
+    | MessageViewport Email.Uid.Uid
       -- A link in a message: which one is found from where the mouse is (Ui.linkAt).
     | MessageLink
