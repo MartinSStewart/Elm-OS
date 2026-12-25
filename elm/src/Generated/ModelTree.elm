@@ -9907,7 +9907,7 @@ field_MediaViewer_Model put value i =
             ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
 
         8 ->
-            ModelTree.seqDict ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | leftOff = x })) value.leftOff
+            ModelTree.seqDict (ModelTree.opaqueTree "VideoFile.FileId.FileId") ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | leftOff = x })) value.leftOff
 
         _ ->
             tree_MediaViewer_Videos_Model (ModelTree.Put (\x -> ModelTree.apply put { value | videos = x })) value.videos
@@ -10767,7 +10767,7 @@ field_Music_Model put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
 
         _ ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | removing = x })) value.removing
+            ModelTree.maybe (ModelTree.opaqueTree "Music.SongId.SongId") (ModelTree.Put (\x -> ModelTree.apply put { value | removing = x })) value.removing
 
 
 tree_Music_Playback put value =
@@ -10777,7 +10777,7 @@ tree_Music_Playback put value =
 field_Music_Playback put value i =
     case i of
         0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
+            ModelTree.opaqueTree "Music.SongId.SongId" (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
 
         1 ->
             ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
@@ -10793,7 +10793,7 @@ tree_Music_Song put value =
 field_Music_Song put value i =
     case i of
         0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            ModelTree.opaqueTree "Music.SongId.SongId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
@@ -10933,10 +10933,10 @@ args_Music_Types_UiId put value i =
             ModelTree.noChild i
 
         Music.Types.SongButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.SongButton new))) a0
+            ModelTree.opaqueTree "Music.SongId.SongId" (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.SongButton new))) a0
 
         Music.Types.RemoveButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.RemoveButton new))) a0
+            ModelTree.opaqueTree "Music.SongId.SongId" (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.RemoveButton new))) a0
 
         Music.Types.SearchInput ->
             ModelTree.noChild i

@@ -33,6 +33,7 @@ import LargeData exposing (LargeData)
 import MediaViewer
 import MediaViewer.Videos
 import Music
+import Music.SongId
 import PictureInfo
 import Syncthing
 import Ui
@@ -258,7 +259,7 @@ files tab sources =
                                 _ ->
                                     ".m4a"
                     in
-                    { id = String.fromInt song.id
+                    { id = String.fromInt (Music.SongId.toInt song.id)
                     , name =
                         withExtension
                             extension

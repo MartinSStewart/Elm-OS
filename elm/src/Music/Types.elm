@@ -4,6 +4,8 @@ module Music.Types exposing (UiId(..))
 imports them and can't import a module that imports it.
 -}
 
+import Music.SongId
+
 
 type UiId
     = LibraryButton
@@ -16,8 +18,8 @@ type UiId
     | SeekBar
     | LibraryViewport
       -- By the song's id.
-    | SongButton Int
-    | RemoveButton Int
+    | SongButton Music.SongId.SongId
+    | RemoveButton Music.SongId.SongId
     | SearchInput
     | SearchButton
     | BackButton

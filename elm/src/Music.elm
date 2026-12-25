@@ -46,6 +46,7 @@ import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Music.Archive
+import Music.SongId
 import Music.Types
 import Nonempty exposing (Nonempty(..))
 import Quantity
@@ -75,7 +76,7 @@ type alias Model =
       loading : Maybe Int
     , error : String
     , -- The song whose Remove button was just pressed: pressing it again removes it.
-      removing : Maybe Int
+      removing : Maybe Music.SongId.SongId
     }
 
 
@@ -85,7 +86,7 @@ type Screen
 
 
 type alias Song =
-    { id : Int
+    { id : Music.SongId.SongId
     , title : String
     , artist : String
     , -- Empty for a song added by its address.
@@ -99,7 +100,7 @@ type alias Song =
 where it is paused.
 -}
 type alias Playback =
-    { from : Int, position : Duration, since : Maybe Time.Posix }
+    { from : Music.SongId.SongId, position : Duration, since : Maybe Time.Posix }
 
 
 type alias Download =
@@ -572,8 +573,8 @@ gotHttpRequest now requestId result model =
                             in
                             { rebased
                                 | songs =
-                                    List.sortBy .id
-                                        ({ id = item.number
+                                    List.sortBy (\song -> Music.SongId.toInt song.id)
+                                        ({ id = Music.SongId.fromInt item.number
                                          , title = names.title
                                          , artist = names.artist
                                          , licence = item.licence
@@ -618,7 +619,7 @@ addFile now { url, name } bytes model =
                         orElse fromName (AudioFile.tags file)
                 in
                 { rest
-                    | songs = rest.songs ++ [ { id = rest.requests + 1, title = names.title, artist = names.artist, licence = "", url = url, file = file } ]
+                    | songs = rest.songs ++ [ { id = Music.SongId.fromInt (rest.requests + 1), title = names.title, artist = names.artist, licence = "", url = url, file = file } ]
                     , requests = rest.requests + 1
                 }
             )
@@ -689,7 +690,7 @@ type alias Current =
 
 {-| The songs from the one with this id on.
 -}
-songsFrom : Int -> List Song -> List Song
+songsFrom : Music.SongId.SongId -> List Song -> List Song
 songsFrom id songs =
     case songs of
         song :: rest ->
@@ -969,7 +970,7 @@ previous now model =
             model
 
 
-remove : Maybe Time.Posix -> Int -> Model -> Model
+remove : Maybe Time.Posix -> Music.SongId.SongId -> Model -> Model
 remove now songId model =
     let
         rebased : Model
@@ -1184,7 +1185,7 @@ clock duration =
     String.fromInt (seconds // 60) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 seconds))
 
 
-songRow : Maybe Current -> Maybe Int -> Song -> Ui.TargetSize -> Ui.Element UiId
+songRow : Maybe Current -> Maybe Music.SongId.SongId -> Song -> Ui.TargetSize -> Ui.Element UiId
 songRow found removing song =
     Ui.rowFromRight
         gap

@@ -76,6 +76,7 @@ import Ui
 import UiId exposing (UiId)
 import Units
 import VideoFile exposing (VideoFile)
+import VideoFile.FileId
 import WebViewer.Picture
 
 
@@ -104,7 +105,7 @@ type alias Model =
     , playingSince : Maybe Time.Posix
 
     -- Where each video was left (milliseconds), by its file's id.
-    , leftOff : SeqDict Int Int
+    , leftOff : SeqDict VideoFile.FileId.FileId Int
     , videos : MediaViewer.Videos.Model
     }
 

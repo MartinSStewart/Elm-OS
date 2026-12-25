@@ -33,11 +33,12 @@ import Dict exposing (Dict)
 import Duration exposing (Duration)
 import LargeData exposing (LargeData)
 import Mp4
+import VideoFile.FileId
 
 
 type VideoFile
     = VideoFile
-        { id : Int
+        { id : VideoFile.FileId.FileId
         , bytes : LargeData Bytes
         , track : Mp4.VideoTrack
         , audio : Maybe AudioFile
@@ -45,7 +46,7 @@ type VideoFile
       -- One that is played while it is downloaded (Streamed.elm), a piece of some seconds at a time. Its sound is a file of
       -- its own.
     | InPieces
-        { id : Int
+        { id : VideoFile.FileId.FileId
         , track : Mp4.VideoTrack
         , pieces : Mp4.Pieces
         , -- Those that are there, by their number
@@ -69,7 +70,7 @@ fromBytes bytes =
                     Just (Ok track) ->
                         Ok
                             (VideoFile
-                                { id = AudioFile.contentId bytes
+                                { id = VideoFile.FileId.fromInt (AudioFile.contentId bytes)
                                 , bytes = bytes
                                 , track = track
                                 , audio =
@@ -144,7 +145,7 @@ audio videoFile =
 
 {-| A number worked out from the file, by which it is told apart from others.
 -}
-id : VideoFile -> Int
+id : VideoFile -> VideoFile.FileId.FileId
 id videoFile =
     case videoFile of
         VideoFile file ->
@@ -189,7 +190,7 @@ colors file =
 inPieces : LargeData Bytes -> Result String VideoFile
 inPieces start =
     Mp4.videoInPieces start
-        |> Result.map (\( track, all ) -> InPieces { id = AudioFile.contentId start, track = { track | duration = Mp4.lengthOf all }, pieces = all, have = Dict.empty })
+        |> Result.map (\( track, all ) -> InPieces { id = VideoFile.FileId.fromInt (AudioFile.contentId start), track = { track | duration = Mp4.lengthOf all }, pieces = all, have = Dict.empty })
 
 
 {-| Where the pieces of the file are, by their number.

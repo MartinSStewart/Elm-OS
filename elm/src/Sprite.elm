@@ -95,6 +95,7 @@ import Quantity exposing (Quantity(..))
 import Sprites
 import Units
 import VideoFile exposing (VideoFile)
+import VideoFile.FileId
 
 
 {-| A corner of a triangle: where it is (in the triangle's units) and where it samples the atlas (atlas pixels).
@@ -135,7 +136,7 @@ type UvSpace
     | InEmoji Emoji.Part
       -- The picture of a video (VideoFile.id) at a moment, whatever its size: 0 to 1 across and down.
       -- VideoStream.place has the host decode it, and turns this into which of the frame's videos it is.
-    | InVideo { video : Int, time : Duration }
+    | InVideo { video : VideoFile.FileId.FileId, time : Duration }
     | InPlacedVideo Int
 
 
@@ -899,7 +900,7 @@ video file time size =
 
 {-| The video a triangle shows, if it has yet to be told which of the frame's videos that is (`asVideo`).
 -}
-videoIn : Triangle a -> Maybe { video : Int, time : Duration }
+videoIn : Triangle a -> Maybe { video : VideoFile.FileId.FileId, time : Duration }
 videoIn (Triangle t) =
     case t.uvSpace of
         InVideo found ->

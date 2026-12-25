@@ -13,6 +13,7 @@ import Duration exposing (Duration)
 import Effect exposing (Effect)
 import Sprite
 import VideoFile exposing (VideoFile)
+import VideoFile.FileId
 
 
 type VideoStreams
@@ -26,7 +27,7 @@ type VideoStreams
 type alias Stream =
     { -- The host's number for it
       number : Int
-    , file : Int
+    , file : VideoFile.FileId.FileId
     , -- What the last frame showed
       time : Duration
     , -- The number of the picture to send next
@@ -62,7 +63,7 @@ hiccup =
 
 
 type alias Shown =
-    { video : Int, time : Duration }
+    { video : VideoFile.FileId.FileId, time : Duration }
 
 
 {-| The frame's triangles (a list for each display), with those that show a video saying which of the frame's

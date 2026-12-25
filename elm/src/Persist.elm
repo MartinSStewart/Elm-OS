@@ -83,19 +83,20 @@ replaced.
 
 import Array exposing (Array)
 import Audio exposing (Audio)
+import Audio.SourceId
 import AudioFile exposing (AudioFile)
 import AudioMix
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Dict
 import Eco.GC
 import Effect exposing (Effect)
 import HostMessage
 import Pieces
 import Process
-import Set exposing (Set)
+import SeqDict
+import SeqSet exposing (SeqSet)
 import Task
 import Time
 import Wire
@@ -320,12 +321,12 @@ type alias Process model msg =
 {-| The voices last sent to the audio process, and the sources they play, which it has.
 -}
 type alias Sent =
-    { voices : List Audio.Voice, sources : Set Int }
+    { voices : List Audio.Voice, sources : SeqSet Audio.SourceId.SourceId }
 
 
 nothingSent : Sent
 nothingSent =
-    { voices = [], sources = Set.empty }
+    { voices = [], sources = SeqSet.empty }
 
 
 processUpdate : Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, List Effect )
@@ -405,8 +406,8 @@ sendAudio config process effects =
                     new : List Audio.SourceContents
                     new =
                         sources
-                            |> Dict.filter (\id _ -> not (Set.member id process.sent.sources))
-                            |> Dict.values
+                            |> SeqDict.filter (\id _ -> not (SeqSet.member id process.sent.sources))
+                            |> SeqDict.values
                             |> List.map Audio.sourceContents
 
                     samples : List Audio.SourceData
@@ -435,7 +436,7 @@ sendAudio config process effects =
                             )
                             new
                 in
-                ( { process | sent = { voices = voices, sources = Set.fromList (Dict.keys sources) } }
+                ( { process | sent = { voices = voices, sources = SeqSet.fromList (SeqDict.keys sources) } }
                 , effects ++ [ Effect.Audio { graph = AudioMix.encodeGraph { onDisk = hasDisk process.persist } { voices = voices, files = files }, sources = samples } ]
                 )
 

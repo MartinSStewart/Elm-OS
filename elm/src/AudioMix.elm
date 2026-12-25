@@ -20,21 +20,23 @@ heap is small, so its own pauses are short.
 -}
 
 import Audio
+import Audio.SourceId
 import AudioFile exposing (AudioFile)
 import AudioStream
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Dict exposing (Dict)
 import FlatArray exposing (FlatArray)
 import Postcard
+import SeqDict exposing (SeqDict)
+import SeqSet exposing (SeqSet)
 import Set exposing (Set)
 
 
 {-| The voices playing, and the sources they play, by id.
 -}
 type alias Mixer =
-    { sources : Dict Int Source, voices : List Audio.Voice }
+    { sources : SeqDict Audio.SourceId.SourceId Source, voices : List Audio.Voice }
 
 
 {-| What a voice plays: samples, or a file and what is decoded of it.
@@ -53,7 +55,7 @@ type alias Graph =
 
 init : Mixer
 init =
-    { sources = Dict.empty, voices = [] }
+    { sources = SeqDict.empty, voices = [] }
 
 
 {-| A new description: the voices, and the sources they play that weren't in the last
@@ -63,19 +65,19 @@ plays any more are dropped.
 setGraph : Graph -> List Audio.SourceData -> Mixer -> Mixer
 setGraph graph newSources mixer =
     let
-        used : Set Int
+        used : SeqSet Audio.SourceId.SourceId
         used =
-            Set.fromList (List.map .source graph.voices)
+            SeqSet.fromList (List.map .source graph.voices)
 
-        withSamples : Dict Int Source
+        withSamples : SeqDict Audio.SourceId.SourceId Source
         withSamples =
-            List.foldl (\source -> Dict.insert source.id (Samples source)) mixer.sources newSources
+            List.foldl (\source -> SeqDict.insert source.id (Samples source)) mixer.sources newSources
 
-        sources : Dict Int Source
+        sources : SeqDict Audio.SourceId.SourceId Source
         sources =
-            List.foldl (\file -> Dict.insert (AudioFile.id file) (File (AudioStream.open file))) withSamples graph.files
+            List.foldl (\file -> SeqDict.insert (AudioFile.id file) (File (AudioStream.open file))) withSamples graph.files
     in
-    { sources = Dict.filter (\id _ -> Set.member id used) sources, voices = graph.voices }
+    { sources = SeqDict.filter (\id _ -> SeqSet.member id used) sources, voices = graph.voices }
 
 
 {-| What a voice needs to know of its source: `frames` samples of each of its channels.
@@ -114,7 +116,7 @@ mix request mixer =
         ( playing, sources ) =
             List.foldl
                 (\voice ( done, before ) ->
-                    case Dict.get voice.source before of
+                    case SeqDict.get voice.source before of
                         Just source ->
                             if playsDuring request voice (format source) then
                                 case voiceSamples request voice source of
@@ -125,7 +127,7 @@ mix request mixer =
                                                 before
 
                                             File _ ->
-                                                Dict.insert voice.source after before
+                                                SeqDict.insert voice.source after before
                                         )
 
                                     Nothing ->
@@ -169,7 +171,7 @@ playsFiles mixer =
                 File _ ->
                     True
         )
-        (Dict.values mixer.sources)
+        (SeqDict.values mixer.sources)
 
 
 {-| Decodes the first part of a file that will be heard from wall-clock time `fromMs` on and
@@ -181,14 +183,14 @@ decodeAhead : Float -> Mixer -> Mixer
 decodeAhead fromMs mixer =
     let
         -- The parts each voice will play, the soonest first.
-        needed : List ( Int, Int )
+        needed : List ( Audio.SourceId.SourceId, Int )
         needed =
             List.range 0 (aheadMs // aheadStepMs)
                 |> List.concatMap
                     (\step ->
                         List.filterMap
                             (\voice ->
-                                case Dict.get voice.source mixer.sources of
+                                case SeqDict.get voice.source mixer.sources of
                                     Just (File stream) ->
                                         neededBlock voice stream (fromMs + toFloat (step * aheadStepMs))
                                             |> Maybe.map (Tuple.pair voice.source)
@@ -202,9 +204,9 @@ decodeAhead fromMs mixer =
                             mixer.voices
                     )
 
-        isMissing : ( Int, Int ) -> Bool
+        isMissing : ( Audio.SourceId.SourceId, Int ) -> Bool
         isMissing ( id, block ) =
-            case Dict.get id mixer.sources of
+            case SeqDict.get id mixer.sources of
                 Just (File stream) ->
                     not (AudioStream.isReady block stream)
 
@@ -214,17 +216,17 @@ decodeAhead fromMs mixer =
                 Nothing ->
                     False
 
-        missing : Maybe ( Int, Int )
+        missing : Maybe ( Audio.SourceId.SourceId, Int )
         missing =
             List.filter isMissing needed |> List.head
 
-        blocksOf : Int -> Set Int
+        blocksOf : Audio.SourceId.SourceId -> Set Int
         blocksOf id =
             List.filter (\( source, _ ) -> source == id) needed |> List.map Tuple.second |> Set.fromList
     in
     { mixer
         | sources =
-            Dict.map
+            SeqDict.map
                 (\id source ->
                     case source of
                         Samples _ ->
@@ -282,7 +284,7 @@ playsAfter : Float -> Mixer -> Bool
 playsAfter t mixer =
     List.any
         (\voice ->
-            case Dict.get voice.source mixer.sources of
+            case SeqDict.get voice.source mixer.sources of
                 Just source ->
                     case voice.loop of
                         Just _ ->
@@ -753,7 +755,7 @@ encodeGraph place graph =
 encodeVoice : Audio.Voice -> Bytes.Encode.Encoder
 encodeVoice voice =
     Bytes.Encode.sequence
-        [ Postcard.unsigned voice.source
+        [ Postcard.unsigned (Audio.SourceId.toInt voice.source)
         , Postcard.float64 voice.startTime
         , Postcard.float64 voice.startAt
         , Postcard.float64 voice.volume
@@ -775,7 +777,7 @@ decodeGraph =
 decodeVoice : Bytes.Decode.Decoder Audio.Voice
 decodeVoice =
     Bytes.Decode.map5 (\( source, startTime ) startAt volume ( timelines, rates ) loop -> Audio.Voice source startTime startAt volume timelines rates loop)
-        (Postcard.decodeTuple Postcard.decodeUnsigned Postcard.decodeFloat64)
+        (Postcard.decodeTuple (Bytes.Decode.map Audio.SourceId.fromInt Postcard.decodeUnsigned) Postcard.decodeFloat64)
         Postcard.decodeFloat64
         Postcard.decodeFloat64
         (Postcard.decodeTuple decodeLines decodeLines)
@@ -792,7 +794,7 @@ decodeLines =
 encodeSource : Audio.SourceData -> Bytes.Encode.Encoder
 encodeSource source =
     Bytes.Encode.sequence
-        [ Postcard.unsigned source.id
+        [ Postcard.unsigned (Audio.SourceId.toInt source.id)
         , Postcard.unsigned source.sampleRate
         , Postcard.unsigned source.channels
         , Postcard.bytes source.samples
@@ -801,4 +803,4 @@ encodeSource source =
 
 decodeSource : Bytes.Decode.Decoder Audio.SourceData
 decodeSource =
-    Bytes.Decode.map4 Audio.SourceData Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeBytes
+    Bytes.Decode.map4 Audio.SourceData (Bytes.Decode.map Audio.SourceId.fromInt Postcard.decodeUnsigned) Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeBytes
