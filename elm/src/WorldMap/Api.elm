@@ -1,4 +1,4 @@
-module WorldMap.Api exposing (Place, decodePlaces, placeName, searchUrl, tileUrl, userAgent)
+module WorldMap.Api exposing (Place, decodePlaces, placeName, userAgent)
 
 {-| The two free servers the World map app asks, neither of which needs a key.
 
@@ -12,70 +12,12 @@ there for occasional searches: one is only sent when Enter or Search is pressed.
 
 -}
 
-import Bytes exposing (Bytes)
-import Bytes.Decode
-import Bytes.Encode
-import Hex
 import Json.Decode
 
 
 userAgent : String
 userAgent =
     "ElmOS-Map/1.0 (Elm OS map app)"
-
-
-tileUrl : Int -> Int -> Int -> String
-tileUrl zoom x y =
-    "https://tile.openstreetmap.org/" ++ String.fromInt zoom ++ "/" ++ String.fromInt x ++ "/" ++ String.fromInt y ++ ".png"
-
-
-{-| A search for places, the ones near `lat`, `lon` first.
--}
-searchUrl : { lat : Float, lon : Float } -> String -> String
-searchUrl { lat, lon } query =
-    "https://photon.komoot.io/api/?limit=8&q="
-        ++ encodePercent query
-        ++ "&lat="
-        ++ String.fromFloat lat
-        ++ "&lon="
-        ++ String.fromFloat lon
-
-
-{-| Text as part of an address: all but letters, digits and `-_.~` as %XX of its UTF-8.
--}
-encodePercent : String -> String
-encodePercent text =
-    let
-        bytes : Bytes
-        bytes =
-            Bytes.Encode.encode (Bytes.Encode.string text)
-
-        encodeByte : Int -> String
-        encodeByte byte =
-            let
-                char =
-                    Char.fromCode byte
-            in
-            if byte < 128 && (Char.isAlphaNum char || String.contains (String.fromChar char) "-_.~") then
-                String.fromChar char
-
-            else
-                "%" ++ String.toUpper (String.padLeft 2 '0' (Hex.toString byte))
-    in
-    Bytes.Decode.decode
-        (Bytes.Decode.loop ( Bytes.width bytes, [] )
-            (\( left, encoded ) ->
-                if left <= 0 then
-                    Bytes.Decode.succeed (Bytes.Decode.Done (String.concat (List.reverse encoded)))
-
-                else
-                    Bytes.Decode.map
-                        (\byte -> Bytes.Decode.Loop ( left - 1, encodeByte byte :: encoded ))
-                        Bytes.Decode.unsignedInt8
-            )
-        )
-        bytes
-        |> Maybe.withDefault ""
 
 
 {-| A place found. `area` is the rectangle it covers, if it is more than a point.

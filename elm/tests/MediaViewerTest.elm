@@ -4,10 +4,12 @@ import App
 import ClipMp4
 import Coord
 import Expect
+import HttpUrl
 import Keyboard
 import LargeData
 import MediaViewer
 import MediaViewer.Types
+import MediaViewer.Url
 import MediaViewer.Videos
 import Quantity
 import Test exposing (Test)
@@ -195,7 +197,7 @@ suite =
                 withVideo
                     (\video ->
                         let
-                            asked : List MediaViewer.Item -> String -> MediaViewer.Model -> ( MediaViewer.Model, MediaViewer.OutMsg )
+                            asked : List MediaViewer.Item -> MediaViewer.Url.Url -> MediaViewer.Model -> ( MediaViewer.Model, MediaViewer.OutMsg )
                             asked =
                                 MediaViewer.openVideo scale (Coord.xy 1000 800) Nothing
 
@@ -204,22 +206,22 @@ suite =
                                 screenshots ()
 
                             ( waiting, first ) =
-                                MediaViewer.onAppOpen scale items TestEvent.event MediaViewer.init |> Tuple.first |> asked items clipUrl
+                                MediaViewer.onAppOpen scale items TestEvent.event MediaViewer.init |> Tuple.first |> asked items clip
 
                             shown : MediaViewer.Model
                             shown =
                                 MediaViewer.itemAdded { isOpen = True, scale = scale, window = Coord.xy 1000 800 } (video :: items) waiting
                         in
                         Expect.equal
-                            [ ( ( True, Just 0 ), MediaViewer.Download 1 clipUrl )
+                            [ ( ( True, Just 0 ), MediaViewer.Download 1 clip )
                             , ( ( True, Just 0 ), MediaViewer.NoOutMsg )
                             , ( ( False, Just 0 ), MediaViewer.NoOutMsg )
                             , ( ( False, Just 0 ), MediaViewer.NoOutMsg )
                             ]
                             ([ ( waiting, first )
-                             , asked items clipUrl waiting
+                             , asked items clip waiting
                              , ( shown, MediaViewer.NoOutMsg )
-                             , asked (video :: items) clipUrl shown
+                             , asked (video :: items) clip shown
                              ]
                                 |> List.map (Tuple.mapFirst (\model -> ( model.videos.isOpen, model.selected )))
                             )
@@ -247,6 +249,11 @@ suite =
                 Expect.equal ( True, False ) ( smaller fitted, smaller zoomed )
             )
         ]
+
+
+clip : MediaViewer.Url.Url
+clip =
+    MediaViewer.Url.LinkedVideo (HttpUrl.anywhere clipUrl)
 
 
 clipUrl : String

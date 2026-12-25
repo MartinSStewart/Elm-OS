@@ -8,6 +8,7 @@ import Code.Types
 import Effect
 import Expect
 import Git.CommitHash
+import HttpUrl
 import Json.Decode
 import LargeData
 import SeqDict exposing (SeqDict)
@@ -25,7 +26,7 @@ suite =
                 case started of
                     Just ( _, request ) ->
                         Expect.equal
-                            ( request.method, request.url, List.member ( "Authorization", "Bearer secret" ) request.headers )
+                            ( request.method, HttpUrl.toString request.url, List.member ( "Authorization", "Bearer secret" ) request.headers )
                             ( "GET", api ++ "/git/commits/base1", True )
 
                     Nothing ->
@@ -41,7 +42,7 @@ suite =
             (\_ ->
                 case answers [ ok """{"sha":"base1","tree":{"sha":"tree1"}}""" ] of
                     ( _, Just request ) ->
-                        Expect.equal ( request.method, request.url, bodyOf request )
+                        Expect.equal ( request.method, HttpUrl.toString request.url, bodyOf request )
                             ( "POST"
                             , api ++ "/git/trees"
                             , Just """{"base_tree":"tree1","tree":[{"path":"elm/src/Code/Types.elm","mode":"100644","type":"blob","content":"module Code.Types\\n"}]}"""
@@ -83,8 +84,8 @@ suite =
                         blob |> go (ok """{"sha":"blob1"}""")
                 in
                 Expect.equal
-                    ( Maybe.map (\( _, request ) -> ( request.url, bodyOf request )) blob
-                    , Maybe.map (\( _, request ) -> ( request.url, bodyOf request )) tree
+                    ( Maybe.map (\( _, request ) -> ( HttpUrl.toString request.url, bodyOf request )) blob
+                    , Maybe.map (\( _, request ) -> ( HttpUrl.toString request.url, bodyOf request )) tree
                     )
                     ( Just ( api ++ "/git/blobs", Just """{"content":"TWFu","encoding":"base64"}""" )
                     , Just
@@ -103,7 +104,7 @@ suite =
             (\_ ->
                 case answers [ ok baseAnswer, ok """{"sha":"tree2"}""" ] of
                     ( _, Just request ) ->
-                        Expect.equal ( request.method, request.url, bodyOf request )
+                        Expect.equal ( request.method, HttpUrl.toString request.url, bodyOf request )
                             ( "POST", api ++ "/git/commits", Just """{"message":"Change it","tree":"tree2","parents":["base1"]}""" )
 
                     _ ->
@@ -113,7 +114,7 @@ suite =
             (\_ ->
                 case answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""" ] of
                     ( _, Just request ) ->
-                        Expect.equal ( request.method, request.url, bodyOf request )
+                        Expect.equal ( request.method, HttpUrl.toString request.url, bodyOf request )
                             ( "PATCH", api ++ "/git/refs/heads/dev", Just """{"sha":"commit2","force":false}""" )
 
                     _ ->
@@ -132,7 +133,7 @@ suite =
             (\_ ->
                 case answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""", answer 422 """{"message":"Update is not a fast forward"}""" ] of
                     ( _, Just request ) ->
-                        Expect.equal ( request.method, request.url, bodyOf request )
+                        Expect.equal ( request.method, HttpUrl.toString request.url, bodyOf request )
                             ( "POST", api ++ "/git/refs", Just """{"ref":"refs/heads/elmos-edits-commit2","sha":"commit2"}""" )
 
                     _ ->

@@ -64,6 +64,7 @@ import Units
 import WebViewer.Picture
 import WorldMap.Api
 import WorldMap.Types
+import WorldMap.Url
 
 
 {-| What the app remembers, also after a restart.
@@ -134,7 +135,7 @@ type RequestId
 decode a tile in a worker.
 -}
 type Effect
-    = Fetch RequestId String
+    = Fetch RequestId WorldMap.Url.Url
     | Decode RequestId (LargeData Bytes)
 
 
@@ -518,7 +519,7 @@ search model =
         ask : ( Model, OutMsg )
         ask =
             ( { model | search = Searching model.searches query, searches = model.searches + 1 }
-            , Requests [ Fetch (SearchRequest model.searches) (WorldMap.Api.searchUrl (unproject model.x model.y) query) ]
+            , Requests [ Fetch (SearchRequest model.searches) (WorldMap.Url.Search (unproject model.x model.y) query) ]
             )
     in
     if query == "" then
@@ -811,7 +812,7 @@ fetchTiles now windowSize model =
                         ask
                         |> dropOldTiles visible
               }
-            , List.map (\id -> Fetch (TileRequest id.zoom id.x id.y) (WorldMap.Api.tileUrl id.zoom id.x id.y)) ask
+            , List.map (\id -> Fetch (TileRequest id.zoom id.x id.y) (WorldMap.Url.Tile { zoom = id.zoom, x = id.x, y = id.y })) ask
             )
 
 

@@ -1,4 +1,4 @@
-module Blogs.Substack exposing (archiveUrl, commentsUrl, decodeArchive, decodeComments, decodePost, postUrl)
+module Blogs.Substack exposing (decodeArchive, decodeComments, decodePost)
 
 {-| Substack's own API, which every blog on it answers on its host, custom domain or not.
 -}
@@ -7,40 +7,6 @@ import Blogs.Comments
 import Blogs.PostId
 import Blogs.Types
 import Json.Decode
-
-
-archiveUrl : String -> Maybe String -> String
-archiveUrl host cursor =
-    "https://"
-        ++ host
-        ++ "/api/v1/archive?sort=new&limit=20"
-        ++ (case cursor of
-                Just text ->
-                    "&cursor=" ++ encode text
-
-                Nothing ->
-                    ""
-           )
-
-
-{-| A cursor is base64: the characters of it that mean something else in an address.
--}
-encode : String -> String
-encode cursor =
-    cursor
-        |> String.replace "+" "%2B"
-        |> String.replace "/" "%2F"
-        |> String.replace "=" "%3D"
-
-
-postUrl : String -> String -> String
-postUrl host slug =
-    "https://" ++ host ++ "/api/v1/posts/" ++ slug
-
-
-commentsUrl : String -> Blogs.PostId.PostId -> String
-commentsUrl host postId =
-    "https://" ++ host ++ "/api/v1/post/" ++ Blogs.PostId.toString postId ++ "/comments?all_comments=true&sort=best_first"
 
 
 {-| A page of a blog's posts, newest first, and the cursor of the next one if there is one.

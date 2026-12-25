@@ -74,6 +74,7 @@ import YouTube.ChannelId
 import YouTube.Player
 import YouTube.Subtitles
 import YouTube.Types
+import YouTube.Url
 import YouTube.VideoId
 import YouTube.Vimeo
 
@@ -1748,7 +1749,7 @@ fetchPictures model =
                   }
                 , Fetch
                     (PictureRequest model2.counter)
-                    { url = url, headers = [], body = Nothing }
+                    { url = YouTube.Url.Media url, headers = [], body = Nothing }
                     :: fetches
                 )
     in

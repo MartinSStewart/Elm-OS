@@ -122,6 +122,7 @@ module Ui exposing
     , topRight
     , triangles
     , typeKey
+    , typedUrl
     , updateElement
     , view
     , viewport
@@ -157,6 +158,7 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Cursor exposing (Cursor)
 import Duration exposing (Duration)
+import HttpUrl
 import Image exposing (Image)
 import Interned
 import Keyboard
@@ -925,6 +927,14 @@ getTextInput id model =
 
         _ ->
             TextInput.init
+
+
+{-| The address typed in one of its text boxes, for an app that fetches what the person points it to
+(HttpUrl.fromTyped).
+-}
+typedUrl : id -> { a | uiState : UiState id } -> Maybe HttpUrl.Typed
+typedUrl id model =
+    HttpUrl.typed (getTextInput id model).current.text
 
 
 getTextInputMultiline : id -> { a | uiState : UiState id } -> TextInputMultiline.Model

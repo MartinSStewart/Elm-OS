@@ -6,6 +6,7 @@ import Date exposing (Date)
 import Duration
 import Effect
 import Expect
+import HttpUrl
 import Json.Decode
 import News
 import News.Types
@@ -128,7 +129,7 @@ suite =
                     Effect.Http request ->
                         { id = request.id
                         , method = request.method
-                        , url = request.url
+                        , url = HttpUrl.toString request.url
                         , headers = request.headers
                         , bodyWidth = Bytes.width request.body
                         , timeoutMs = request.timeoutMs

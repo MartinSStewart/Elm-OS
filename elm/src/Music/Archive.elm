@@ -1,4 +1,4 @@
-module Music.Archive exposing (Album, Track, albumUrl, decodeSearch, decodeTracks, fileName, licenceName, searchUrl)
+module Music.Archive exposing (Album, Track, decodeSearch, decodeTracks, fileName, licenceName)
 
 {-| Music from the Internet Archive's netlabels collection, whose labels publish under
 Creative Commons licences: searching it, and listing an album's songs.
@@ -6,10 +6,8 @@ Creative Commons licences: searching it, and listing an album's songs.
 -}
 
 import AudioFile
-import Bytes exposing (Bytes)
-import Bytes.Decode
-import Bytes.Encode
 import Dict
+import HttpUrl
 import Json.Decode
 
 
@@ -26,47 +24,6 @@ type alias Track =
 maxSize : Int
 maxSize =
     16 * 1024 * 1024
-
-
-{-| Albums with these words in them, the most downloaded first. With no words, all of them.
--}
-searchUrl : String -> String
-searchUrl words =
-    let
-        -- Only letters, digits and spaces, so that what is typed can't change the query.
-        cleaned : String
-        cleaned =
-            String.map
-                (\char ->
-                    if Char.isAlphaNum char || Char.toCode char > 127 then
-                        char
-
-                    else
-                        ' '
-                )
-                words
-                |> String.words
-                |> List.filter (\word -> word /= "AND" && word /= "OR" && word /= "NOT")
-                |> String.join " "
-
-        query : String
-        query =
-            "mediatype:audio AND collection:netlabels AND licenseurl:*creativecommons*"
-                ++ (if String.isEmpty cleaned then
-                        ""
-
-                    else
-                        " AND (" ++ cleaned ++ ")"
-                   )
-    in
-    "https://archive.org/advancedsearch.php?q="
-        ++ encodePercent query
-        ++ "&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=licenseurl&sort%5B%5D=downloads+desc&rows=40&output=json"
-
-
-albumUrl : String -> String
-albumUrl identifier =
-    "https://archive.org/metadata/" ++ encodePercent identifier
 
 
 {-| A field that is a string, or a list of them when there are several.
@@ -188,9 +145,9 @@ toTrack album file =
             file.artist
     , url =
         "https://archive.org/download/"
-            ++ encodePercent album.identifier
+            ++ HttpUrl.encode album.identifier
             ++ "/"
-            ++ (String.split "/" file.name |> List.map encodePercent |> String.join "/")
+            ++ (String.split "/" file.name |> List.map HttpUrl.encode |> String.join "/")
     }
 
 
@@ -227,43 +184,3 @@ licenceName url =
 
         _ ->
             url
-
-
-{-| Every byte of the text's UTF-8 but letters, digits and "-_.~" as %XX. (elm/url has this
-too, but isn't among the program's dependencies.)
--}
-encodePercent : String -> String
-encodePercent string =
-    let
-        bytes : Bytes
-        bytes =
-            Bytes.Encode.encode (Bytes.Encode.string string)
-
-        step : ( Int, String ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, String ) String)
-        step ( left, encoded ) =
-            if left <= 0 then
-                Bytes.Decode.succeed (Bytes.Decode.Done encoded)
-
-            else
-                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, encoded ++ encodeByte byte )) Bytes.Decode.unsignedInt8
-    in
-    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, "" ) step) bytes
-        |> Maybe.withDefault ""
-
-
-encodeByte : Int -> String
-encodeByte byte =
-    let
-        char : Char
-        char =
-            Char.fromCode byte
-
-        hex : Int -> String
-        hex digit =
-            String.slice digit (digit + 1) "0123456789ABCDEF"
-    in
-    if (byte < 128 && Char.isAlphaNum char) || String.contains (String.fromChar char) "-_.~" then
-        String.fromChar char
-
-    else
-        "%" ++ hex (byte // 16) ++ hex (modBy 16 byte)

@@ -41,6 +41,7 @@ import Color
 import Coord exposing (Coord)
 import Duration exposing (Duration)
 import Effect
+import HttpUrl
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
@@ -48,6 +49,7 @@ import Layout
 import Music.Archive
 import Music.SongId
 import Music.Types
+import Music.Url
 import Nonempty exposing (Nonempty(..))
 import Quantity
 import Sprite
@@ -65,7 +67,6 @@ type alias Model =
       songs : List Song
     , playback : Maybe Playback
     , screen : Screen
-    , address : String
     , search : String
     , albums : List Music.Archive.Album
     , album : Maybe { album : Music.Archive.Album, tracks : List Music.Archive.Track }
@@ -146,8 +147,8 @@ stringToRequestId string =
 -}
 type OutMsg
     = NoOutMsg
-    | HttpGet RequestId String
-    | HttpGetAll (List ( RequestId, String ))
+    | HttpGet RequestId Music.Url.Url
+    | HttpGetAll (List ( RequestId, Music.Url.Url ))
 
 
 init : Model
@@ -155,7 +156,6 @@ init =
     { songs = []
     , playback = Nothing
     , screen = LibraryScreen
-    , address = ""
     , search = ""
     , albums = []
     , album = Nothing
@@ -210,7 +210,7 @@ onClick event id before =
             ( model, NoOutMsg )
 
         Music.Types.AddButton ->
-            addAddress model
+            addAddress event model
 
         Music.Types.PreviousButton ->
             ( previous event.time model, NoOutMsg )
@@ -258,7 +258,7 @@ onClick event id before =
                         , loading = Just (model.requests + 1)
                         , error = ""
                       }
-                    , HttpGet (AlbumRequest (model.requests + 1)) (Music.Archive.albumUrl album.identifier)
+                    , HttpGet (AlbumRequest (model.requests + 1)) (Music.Url.Album album.identifier)
                     )
 
                 [] ->
@@ -271,7 +271,7 @@ onClick event id before =
                         ( added, requests ) =
                             List.foldl
                                 (\track ( sofar, gets ) ->
-                                    case download { title = track.title, artist = track.artist, licence = album.licence, url = track.url } sofar of
+                                    case download { title = track.title, artist = track.artist, licence = album.licence, url = Music.Url.Song track.url } sofar of
                                         ( downloading, HttpGet request url ) ->
                                             ( downloading, ( request, url ) :: gets )
 
@@ -294,7 +294,7 @@ onClick event id before =
                 Just { album, tracks } ->
                     case List.drop index tracks of
                         track :: _ ->
-                            download { title = track.title, artist = track.artist, licence = album.licence, url = track.url } model
+                            download { title = track.title, artist = track.artist, licence = album.licence, url = Music.Url.Song track.url } model
 
                         [] ->
                             ( model, NoOutMsg )
@@ -312,7 +312,7 @@ onKey : App.Event Music.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     if event.focus == Just Music.Types.AddressInput then
         if press.key == Keyboard.Enter then
-            addAddress model
+            addAddress event model
 
         else
             ( model, NoOutMsg )
@@ -413,10 +413,7 @@ onSlide event id level model =
 -}
 onTextInput : App.Event Music.Types.UiId -> Music.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
-    if id == Music.Types.AddressInput then
-        ( { model | address = text }, NoOutMsg )
-
-    else if id == Music.Types.SearchInput then
+    if id == Music.Types.SearchInput then
         ( { model | search = text }, NoOutMsg )
 
     else
@@ -446,36 +443,30 @@ searchFor model =
         , loading = Just (model.requests + 1)
         , error = ""
       }
-    , HttpGet (SearchRequest (model.requests + 1)) (Music.Archive.searchUrl model.search)
+    , HttpGet (SearchRequest (model.requests + 1)) (Music.Url.Search model.search)
     )
 
 
-addAddress : Model -> ( Model, OutMsg )
-addAddress model =
-    let
-        typed : String
-        typed =
-            String.trim model.address
-    in
-    if String.isEmpty typed then
-        ( model, NoOutMsg )
+addAddress : App.Event Music.Types.UiId -> Model -> ( Model, OutMsg )
+addAddress event model =
+    case Ui.typedUrl addressInputId event of
+        Just typed ->
+            download
+                { title = Music.Archive.fileName (HttpUrl.typedToString typed), artist = "", licence = "", url = Music.Url.TypedSong typed }
+                model
 
-    else
-        let
-            url : String
-            url =
-                if String.contains "://" typed then
-                    typed
-
-                else
-                    "https://" ++ typed
-        in
-        download { title = Music.Archive.fileName url, artist = "", licence = "", url = url } model
+        Nothing ->
+            ( model, NoOutMsg )
 
 
-download : { title : String, artist : String, licence : String, url : String } -> Model -> ( Model, OutMsg )
+download : { title : String, artist : String, licence : String, url : Music.Url.Url } -> Model -> ( Model, OutMsg )
 download { title, artist, licence, url } model =
-    if isAdded url model || isDownloading url model then
+    let
+        address : String
+        address =
+            HttpUrl.toString (Music.Url.toHttpUrl url)
+    in
+    if isAdded address model || isDownloading address model then
         ( model, NoOutMsg )
 
     else
@@ -485,7 +476,7 @@ download { title, artist, licence, url } model =
                 model.requests + 1
         in
         ( { model
-            | downloads = model.downloads ++ [ { number = number, title = title, artist = artist, licence = licence, url = url } ]
+            | downloads = model.downloads ++ [ { number = number, title = title, artist = artist, licence = licence, url = address } ]
             , requests = number
             , error = ""
           }

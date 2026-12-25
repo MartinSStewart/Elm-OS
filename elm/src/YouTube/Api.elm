@@ -54,13 +54,14 @@ import Json.Decode
 import Json.Encode
 import SeqDict exposing (SeqDict)
 import YouTube.ChannelId
+import YouTube.Url
 import YouTube.VideoId
 
 
 {-| For Main's Effect.Http.
 -}
 type alias Request =
-    { url : String, headers : List ( String, String ), body : Maybe Bytes }
+    { url : YouTube.Url.Url, headers : List ( String, String ), body : Maybe Bytes }
 
 
 type alias Video =
@@ -182,7 +183,7 @@ streamsClient =
 
 ask : Client -> String -> List ( String, Json.Encode.Value ) -> Request
 ask client endpoint fields =
-    { url = "https://www.youtube.com/youtubei/v1/" ++ endpoint ++ "?prettyPrint=false"
+    { url = YouTube.Url.YouTubeApi endpoint
     , headers =
         [ ( "Content-Type", "application/json" )
         , ( "User-Agent", client.userAgent )
@@ -269,13 +270,13 @@ partRequest { from, to } format =
     case format.source of
         OneFile file ->
             Just
-                { url = file.url
+                { url = YouTube.Url.Media file.url
                 , headers = ( "Range", "bytes=" ++ String.fromInt from ++ "-" ++ String.fromInt to ) :: file.headers
                 , body = Nothing
                 }
 
         Segmented { pieces } ->
-            SeqDict.get from pieces |> Maybe.map (\url -> { url = url, headers = [], body = Nothing })
+            SeqDict.get from pieces |> Maybe.map (\url -> { url = YouTube.Url.Media url, headers = [], body = Nothing })
 
 
 {-| What to ask for to get a stream's start, up to the end of its index.
@@ -284,20 +285,20 @@ startRequest : Format -> Request
 startRequest format =
     case format.source of
         OneFile file ->
-            { url = file.url
+            { url = YouTube.Url.Media file.url
             , headers = ( "Range", "bytes=0-" ++ String.fromInt (file.start - 1) ) :: file.headers
             , body = Nothing
             }
 
         Segmented { index } ->
-            { url = index, headers = [], body = Nothing }
+            { url = YouTube.Url.Media index, headers = [], body = Nothing }
 
 
 {-| A channel's 15 newest videos, with when each came out: much less to download than its page.
 -}
 feedRequest : String -> Request
 feedRequest channelId =
-    { url = "https://www.youtube.com/feeds/videos.xml?channel_id=" ++ channelId, headers = [], body = Nothing }
+    { url = YouTube.Url.YouTubeFeed channelId, headers = [], body = Nothing }
 
 
 thumbnailUrl : String -> String

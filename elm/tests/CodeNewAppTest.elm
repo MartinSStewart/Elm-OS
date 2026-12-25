@@ -76,10 +76,10 @@ suite =
                 go (String.lines before) (String.lines after) 0
     in
     Test.describe "A new app"
-        [ Test.test "is two modules, and changes Main and UiId"
+        [ Test.test "is three modules, and changes Main and UiId"
             (\_ ->
                 Result.map (\app -> ( app.module_, List.map Tuple.first app.modules )) stopWatch
-                    |> Expect.equal (Ok ( "StopWatch", [ "StopWatch", "StopWatch.Types", "Main", "UiId" ] ))
+                    |> Expect.equal (Ok ( "StopWatch", [ "StopWatch", "StopWatch.Types", "StopWatch.Url", "Main", "UiId" ] ))
             )
         , Test.test "only adds lines to Main"
             (\_ -> (added (textOf "Main") (made "Main" stopWatch) "Main").lost |> Expect.equal 0)
@@ -87,8 +87,8 @@ suite =
             (\_ -> added (textOf "UiId") (made "UiId" stopWatch) "UiId" |> Expect.equal { added = 3, lost = 0 })
         , Test.test "is formatted"
             (\_ ->
-                List.map (\name -> Formatter.format (made name stopWatch)) [ "StopWatch", "StopWatch.Types" ]
-                    |> Expect.equal [ Just (made "StopWatch" stopWatch), Just (made "StopWatch.Types" stopWatch) ]
+                List.map (\name -> Formatter.format (made name stopWatch)) [ "StopWatch", "StopWatch.Types", "StopWatch.Url" ]
+                    |> Expect.equal [ Just (made "StopWatch" stopWatch), Just (made "StopWatch.Types" stopWatch), Just (made "StopWatch.Url" stopWatch) ]
             )
         , Test.test "can be made after another"
             (\_ ->
@@ -209,7 +209,7 @@ codeApp =
                 , model.module_
                 , CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) == made "Dice" (create "Dice")
                 )
-                    |> Expect.equal ( [ "Dice", "Dice.Types", "Main", "UiId" ], Just "Dice", True )
+                    |> Expect.equal ( [ "Dice", "Dice.Types", "Dice.Url", "Main", "UiId" ], Just "Dice", True )
             )
         , Test.test "Enter in the box makes it too"
             (\_ -> (named "Dice" |> enter |> Tuple.first).module_ |> Expect.equal (Just "Dice"))

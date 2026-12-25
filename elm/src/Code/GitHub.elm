@@ -28,6 +28,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Code.Types
+import Code.Url
 import Duration
 import Effect
 import Git.CommitHash
@@ -35,13 +36,6 @@ import Json.Decode
 import Json.Encode
 import LargeData exposing (LargeData)
 import SeqDict exposing (SeqDict)
-
-
-{-| Elm OS's repository.
--}
-repository : String
-repository =
-    "MartinSStewart/Elm-OS"
 
 
 init : Code.Types.Git
@@ -63,7 +57,7 @@ containsCheck : String -> Git.CommitHash.CommitHash -> Effect.HttpRequest
 containsCheck token commit =
     { id = containsCheckId
     , method = "GET"
-    , url = "https://api.github.com/repos/" ++ repository ++ "/compare/" ++ Git.CommitHash.toString commit ++ "...deployed"
+    , url = Code.Url.toHttpUrl (Code.Url.Api ("/compare/" ++ Git.CommitHash.toString commit ++ "...deployed"))
     , headers =
         ( "Accept", "application/vnd.github+json" )
             :: (if token == "" then
@@ -413,7 +407,7 @@ request : Code.Types.GitWork -> String -> String -> Maybe Json.Encode.Value -> E
 request work method path body =
     { id = requestId work.request
     , method = method
-    , url = "https://api.github.com/repos/" ++ repository ++ path
+    , url = Code.Url.toHttpUrl (Code.Url.Api path)
     , headers =
         [ ( "Authorization", "Bearer " ++ work.token )
         , ( "Accept", "application/vnd.github+json" )
@@ -461,10 +455,10 @@ httpFailure response =
                     " (the token is wrong or has expired)"
 
                 403 ->
-                    " (the token may not be allowed to write to " ++ repository ++ ")"
+                    " (the token may not be allowed to write to " ++ Code.Url.repository ++ ")"
 
                 404 ->
-                    " (the token may not be allowed to see " ++ repository ++ ", or the commit isn't on GitHub)"
+                    " (the token may not be allowed to see " ++ Code.Url.repository ++ ", or the commit isn't on GitHub)"
 
                 _ ->
                     ""

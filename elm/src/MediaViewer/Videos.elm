@@ -8,7 +8,6 @@ module MediaViewer.Videos exposing
     , init
     , startDownload
     , textInputStyle
-    , typedAddress
     , view
     )
 
@@ -32,7 +31,6 @@ import VideoFile exposing (VideoFile)
 type alias Model =
     { -- The panel is there, in place of the picture.
       isOpen : Bool
-    , address : String
     , downloads : List Download
     , -- How many downloads there have been, to number them by.
       requests : Int
@@ -52,7 +50,7 @@ type alias Video =
 
 init : Model
 init =
-    { isOpen = False, address = "", downloads = [], requests = 0, error = "" }
+    { isOpen = False, downloads = [], requests = 0, error = "" }
 
 
 {-| Films to start with: the Blender Foundation's, which it makes to be shared (CC BY).
@@ -79,22 +77,6 @@ films =
 filmAt : Int -> Maybe String
 filmAt index =
     List.drop index films |> List.head |> Maybe.map .url
-
-
-{-| The address in the box, if there is one.
--}
-typedAddress : Model -> Maybe String
-typedAddress model =
-    case String.trim model.address of
-        "" ->
-            Nothing
-
-        typed ->
-            if String.contains "://" typed then
-                Just typed
-
-            else
-                Just ("https://" ++ typed)
 
 
 {-| The number of the download to start, unless this video is being downloaded already.

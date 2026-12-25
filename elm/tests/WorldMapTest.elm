@@ -2,11 +2,13 @@ module WorldMapTest exposing (suite)
 
 import Coord
 import Expect
+import HttpUrl
 import Json.Decode
 import SeqDict
 import Test exposing (Test)
 import WorldMap
 import WorldMap.Api
+import WorldMap.Url
 
 
 suite : Test
@@ -16,7 +18,7 @@ suite =
             (\_ ->
                 Expect.equal
                     "https://photon.komoot.io/api/?limit=8&q=Caf%C3%A9%20%26%20co&lat=1.5&lon=2"
-                    (WorldMap.Api.searchUrl { lat = 1.5, lon = 2 } "Café & co")
+                    (HttpUrl.toString (WorldMap.Url.toHttpUrl (WorldMap.Url.Search { lat = 1.5, lon = 2 } "Café & co")))
             )
         , Test.test "reads Photon's answer"
             (\_ ->

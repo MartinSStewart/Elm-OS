@@ -21,13 +21,16 @@ import AsciiCollab
 import AsciiCollab.Types
 import Async
 import AtChat
+import AtChat.HttpUrl
 import AtChat.Types
 import Atlas
 import Audio exposing (Audio)
 import Blogs
 import Blogs.Types
+import Blogs.Url
 import Bluesky
 import Bluesky.Types
+import Bluesky.Url
 import BootInfo
 import Bounds exposing (Bounds)
 import Brightness
@@ -38,6 +41,7 @@ import Calculator.Types
 import Calendar
 import Calendar.LinkId
 import Calendar.Types
+import Calendar.Url
 import Chess
 import Chess.Board
 import Chess.Computer
@@ -65,13 +69,16 @@ import FilePicker
 import FilePicker.Types
 import GameBoy
 import GameBoy.Types
+import GameBoy.Url
 import Generated.ModelTree
 import Git
 import Git.CommitHash
 import Git.Types
 import HackerNews
 import HackerNews.Types
+import HackerNews.Url
 import HostMessage
+import HttpUrl exposing (HttpUrl)
 import ImageCache exposing (ImageCache)
 import Inspect
 import Install
@@ -83,6 +90,7 @@ import LargeData exposing (LargeData)
 import Layout
 import MediaViewer
 import MediaViewer.Types
+import MediaViewer.Url
 import MediaViewer.Videos
 import MidiViewer
 import MidiViewer.Songs
@@ -93,6 +101,7 @@ import ModelViewer.Types
 import MsgHistory exposing (MsgHistory)
 import Music
 import Music.Types
+import Music.Url
 import Network exposing (Network)
 import Network.Ipv4
 import Network.Types
@@ -108,6 +117,7 @@ import PictureZoom
 import Quantity exposing (Quantity)
 import Reddit
 import Reddit.Types
+import Reddit.Url
 import Replay
 import Replay.Types
 import SavedPictures
@@ -138,18 +148,23 @@ import VideoFile exposing (VideoFile)
 import VideoStream
 import Weather
 import Weather.Types
+import Weather.Url
 import WebViewer
 import WebViewer.Picture
 import WebViewer.Types
+import WebViewer.Url
 import Wikipedia
 import Wikipedia.Types
+import Wikipedia.Url
 import Wire
 import Workers
 import WorldMap
 import WorldMap.Api
 import WorldMap.Types
+import WorldMap.Url
 import YouTube
 import YouTube.Types
+import YouTube.Url
 
 
 
@@ -772,8 +787,8 @@ init =
     , time = Nothing
     , utcOffsetMinutes = Nothing
     , timeZone = Nothing
-    , geoUrl = Weather.defaultGeoUrl
-    , weatherUrl = Weather.defaultWeatherUrl
+    , geoUrl = Weather.Url.defaultGeoUrl
+    , weatherUrl = Weather.Url.defaultWeatherUrl
     , system = Nothing
     , sleeps = DebugInfo.Types.noSleeps
     , bootInfo = BootInfo.init
@@ -1610,7 +1625,7 @@ step event unnoted =
                                     case decoded Weather.decodePlace of
                                         Ok place ->
                                             ( { model | weather = Weather.LoadingForecast place }
-                                            , [ httpGet ForecastRequest (Weather.forecastUrl model.weatherUrl place) ]
+                                            , [ httpGet ForecastRequest (weatherUrl (Weather.Url.Forecast place) model) ]
                                             )
 
                                         Err error ->
@@ -2401,8 +2416,8 @@ step event unnoted =
 
         NetConfig urls ->
             ( { model
-                | geoUrl = nonEmpty urls.geoUrl Weather.defaultGeoUrl
-                , weatherUrl = nonEmpty urls.weatherUrl Weather.defaultWeatherUrl
+                | geoUrl = nonEmpty urls.geoUrl Weather.Url.defaultGeoUrl
+                , weatherUrl = nonEmpty urls.weatherUrl Weather.Url.defaultWeatherUrl
               }
             , []
             )
@@ -2472,7 +2487,24 @@ nonEmpty value default =
 
 fetchWeather : Model -> ( Model, List Effect )
 fetchWeather model =
-    ( { model | weather = Weather.FindingPlace }, [ httpGet GeoRequest model.geoUrl ] )
+    ( { model | weather = Weather.FindingPlace }, [ httpGet GeoRequest (weatherUrl Weather.Url.MyPlace model) ] )
+
+
+{-| The Weather app's request, sent to the servers the kernel's command line names instead if it does (the
+QEMU tests', HostMessage.NetConfig).
+-}
+weatherUrl : Weather.Url.Url -> Model -> HttpUrl
+weatherUrl url model =
+    if model.geoUrl == Weather.Url.defaultGeoUrl && model.weatherUrl == Weather.Url.defaultWeatherUrl then
+        Weather.Url.toHttpUrl url
+
+    else
+        case url of
+            Weather.Url.MyPlace ->
+                HttpUrl.anywhere model.geoUrl
+
+            Weather.Url.Forecast place ->
+                HttpUrl.anywhere (model.weatherUrl ++ Weather.Url.forecastQuery place)
 
 
 gotForecast : Weather.Place -> Weather.Forecast -> Model -> Model
@@ -2504,7 +2536,7 @@ refreshWeather now model =
     if Network.isOnline model.network && Weather.refreshDue model.time now then
         case model.weather of
             Weather.GotWeather place _ ->
-                ( model, [ httpGet ForecastRequest (Weather.forecastUrl model.weatherUrl place) ] )
+                ( model, [ httpGet ForecastRequest (weatherUrl (Weather.Url.Forecast place) model) ] )
 
             Weather.NoWeather ->
                 fetchWeather model
@@ -3353,7 +3385,7 @@ performWebViewer outMsg model =
             ( model, [] )
 
         WebViewer.Load request url ->
-            ( showAddress url, [ webViewerNext (WebViewer.Fetch request url) ] )
+            ( showAddress url, [ webViewerNext (WebViewer.Fetch request (WebViewer.Url.Page url)) ] )
 
         WebViewer.ShowAddress url ->
             ( showAddress url, [] )
@@ -3369,7 +3401,7 @@ performWebViewer outMsg model =
                         (appUiSize UiId.MediaViewerApp opened)
                         opened.time
                         opened.media
-                        url
+                        (MediaViewer.Url.LinkedVideo (HttpUrl.anywhere url))
                         opened.mediaViewer
             in
             (mediaViewerApp opened).perform viewerOut { opened | mediaViewer = mediaViewer }
@@ -3451,7 +3483,7 @@ pictureZoomEffect effect =
             Effect.Http
                 { id = httpRequestIdToString (ZoomPictureRequest number)
                 , method = "GET"
-                , url = url
+                , url = HttpUrl.anywhere url
                 , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
                 , body = Effect.noBody
 
@@ -3471,7 +3503,7 @@ savedPicturesEffect effect =
             Effect.Http
                 { id = httpRequestIdToString (SavePictureRequest number)
                 , method = "GET"
-                , url = url
+                , url = HttpUrl.anywhere url
                 , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
                 , body = Effect.noBody
 
@@ -3491,7 +3523,7 @@ redditEffect effect =
             Effect.Http
                 { id = httpRequestIdToString (RedditRequest request)
                 , method = "GET"
-                , url = url
+                , url = Reddit.Url.toHttpUrl url
                 , headers = headers
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
@@ -3515,7 +3547,7 @@ worldMapEffect effect =
             Effect.Http
                 { id = httpRequestIdToString (WorldMapRequest request)
                 , method = "GET"
-                , url = url
+                , url = WorldMap.Url.toHttpUrl url
                 , headers = [ ( "User-Agent", WorldMap.Api.userAgent ) ]
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
@@ -3550,7 +3582,7 @@ blueskyEffect : Bluesky.Effect -> Effect
 blueskyEffect effect =
     case effect of
         Bluesky.Fetch request url ->
-            httpGet (BlueskyRequest request) url
+            httpGet (BlueskyRequest request) (Bluesky.Url.toHttpUrl url)
 
         Bluesky.Decode request maxSize body ->
             Async.run (asyncRequestIdToString (BlueskyJob request)) (Workers.DecodePicture maxSize body)
@@ -3569,7 +3601,7 @@ youTubeEffect effect =
 
                         Nothing ->
                             "GET"
-                , url = url
+                , url = YouTube.Url.toHttpUrl url
                 , headers = headers
                 , body = Maybe.withDefault Effect.noBody body
                 , timeoutMs = Just (Duration.seconds 30)
@@ -3594,13 +3626,13 @@ blogsEffect : Blogs.Effect -> Effect
 blogsEffect effect =
     case effect of
         Blogs.Get request url ->
-            httpGet (BlogsRequest request) url
+            httpGet (BlogsRequest request) (Blogs.Url.toHttpUrl url)
 
         Blogs.PostJson request url body ->
             Effect.Http
                 { id = httpRequestIdToString (BlogsRequest request)
                 , method = "POST"
-                , url = url
+                , url = Blogs.Url.toHttpUrl url
                 , headers = [ ( "Content-Type", "application/json" ) ]
                 , body = Bytes.Encode.encode (Bytes.Encode.string body)
                 , timeoutMs = Just (Duration.seconds 30)
@@ -3631,7 +3663,7 @@ wikipediaEffect effect =
             Effect.Http
                 { id = httpRequestIdToString (WikipediaRequest request)
                 , method = "GET"
-                , url = url
+                , url = Wikipedia.Url.toHttpUrl url
                 , headers =
                     -- Wikimedia asks every program to say who it is and how to reach its authors.
                     [ ( "User-Agent", SavedPictures.userAgent ) ]
@@ -3648,7 +3680,7 @@ hackerNewsEffect : HackerNews.Effect -> Effect
 hackerNewsEffect effect =
     case effect of
         HackerNews.HttpRequest requestId url ->
-            httpGet (HackerNewsRequest requestId) url
+            httpGet (HackerNewsRequest requestId) (HackerNews.Url.toHttpUrl url)
 
 
 dragSelectWebViewer : UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
@@ -4431,7 +4463,7 @@ webViewerNext : WebViewer.Next -> Effect
 webViewerNext next =
     case next of
         WebViewer.Fetch request url ->
-            httpGet (WebViewerRequest request) url
+            httpGet (WebViewerRequest request) (WebViewer.Url.toHttpUrl url)
 
         WebViewer.Decode request body ->
             Async.run (asyncRequestIdToString (WebViewerJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
@@ -4444,7 +4476,7 @@ timeMillis model =
     Maybe.map Time.posixToMillis model.time |> Maybe.withDefault 0
 
 
-httpGet : HttpRequestId -> String -> Effect
+httpGet : HttpRequestId -> HttpUrl -> Effect
 httpGet id url =
     Effect.Http
         { id = httpRequestIdToString id
@@ -8294,7 +8326,7 @@ mediaViewerApp model =
                     , [ Effect.Http
                             { id = httpRequestIdToString (VideoRequest number)
                             , method = "GET"
-                            , url = url
+                            , url = MediaViewer.Url.toHttpUrl url
                             , headers = []
                             , body = Effect.noBody
 
@@ -8683,7 +8715,7 @@ gameBoyEffect : GameBoy.Effect -> Effect
 gameBoyEffect effect =
     case effect of
         GameBoy.HttpGet request url ->
-            httpGet (GameBoyRequest request) url
+            httpGet (GameBoyRequest request) (GameBoy.Url.toHttpUrl url)
 
         GameBoy.Decode request maxSize body ->
             Async.run (asyncRequestIdToString (GameBoyJob request)) (Workers.DecodePicture maxSize body)
@@ -8804,12 +8836,12 @@ wikipediaApp _ =
     }
 
 
-musicGet : Music.RequestId -> String -> Effect
+musicGet : Music.RequestId -> Music.Url.Url -> Effect
 musicGet request url =
     Effect.Http
         { id = httpRequestIdToString (MusicRequest request)
         , method = "GET"
-        , url = url
+        , url = Music.Url.toHttpUrl url
         , headers = []
         , body = Effect.noBody
 
@@ -9345,11 +9377,11 @@ calendarApp main_ =
                                 (Ui.TextInputState (TextInput.withText ""))
                                 model.uiState
                       }
-                    , [ httpGet (CalendarRequest linkId) url ]
+                    , [ httpGet (CalendarRequest linkId) (Calendar.Url.toHttpUrl url) ]
                     )
 
                 Calendar.Fetch links ->
-                    ( model, List.map (\( linkId, url ) -> httpGet (CalendarRequest linkId) url) links )
+                    ( model, List.map (\( linkId, url ) -> httpGet (CalendarRequest linkId) (Calendar.Url.toHttpUrl url)) links )
     , handlers =
         { onAppOpen = Calendar.onAppOpen
         , onAppClose = Calendar.onAppClose
@@ -9457,7 +9489,7 @@ atChatRequest : AtChat.Request -> List Effect
 atChatRequest request =
     case request of
         AtChat.FetchPicture number url ->
-            [ httpGet (AtChatPictureRequest number) url ]
+            [ httpGet (AtChatPictureRequest number) (AtChat.HttpUrl.toHttpUrl url) ]
 
         AtChat.DecodePicture number maybeKey body ->
             [ Async.run
@@ -9482,7 +9514,7 @@ atChatRequest request =
             [ Effect.Http
                 { id = httpRequestIdToString (AtChatUploadRequest upload)
                 , method = "POST"
-                , url = url
+                , url = AtChat.HttpUrl.toHttpUrl url
                 , headers = headers
                 , body = LargeData.get body
                 , timeoutMs = Just (Duration.minutes 5)

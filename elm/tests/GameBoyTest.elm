@@ -12,6 +12,8 @@ import Expect
 import GameBoy
 import GameBoy.Catalogue
 import GameBoy.Types
+import GameBoy.Url
+import HttpUrl
 import Json.Decode
 import Keyboard
 import LargeData
@@ -19,6 +21,7 @@ import SeqDict
 import Test exposing (Test)
 import TestEvent
 import Time
+import UiId
 
 
 {-| A game with a header the Game Boy accepts. It copies the joypad's direction keys to work RAM
@@ -72,6 +75,14 @@ click id model =
     GameBoy.onClick TestEvent.event id model |> Tuple.first
 
 
+{-| Clicks Download with this in the address box.
+-}
+clickDownload : String -> GameBoy.Model -> GameBoy.Model
+clickDownload address model =
+    GameBoy.onClick (TestEvent.typed (UiId.GameBoy GameBoy.Types.AddressInput) address) GameBoy.Types.DownloadAddressButton model
+        |> Tuple.first
+
+
 slide : GameBoy.Types.Slider -> Float -> GameBoy.Model -> GameBoy.Model
 slide slider level model =
     GameBoy.onSlide TestEvent.event (GameBoy.Types.Slider slider) level model |> Tuple.first
@@ -82,9 +93,7 @@ slide slider level model =
 downloaded : Bytes -> GameBoy.Model
 downloaded body =
     GameBoy.init
-        |> GameBoy.onTextInput TestEvent.event GameBoy.Types.AddressInput "example.com/my-game.gb"
-        |> Tuple.first
-        |> click GameBoy.Types.DownloadAddressButton
+        |> clickDownload "example.com/my-game.gb"
         |> GameBoy.gotHttpRequest (GameBoy.RomRequest 0) (Ok { status = 200, body = LargeData.set body })
         |> Tuple.first
 
@@ -270,8 +279,8 @@ suite =
         [ Test.test "a game downloaded from an address is in the list"
             (\() ->
                 downloaded rom
-                    |> (\model -> ( List.map (\game -> ( game.title, game.address )) model.games, model.notice, model.address ))
-                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "example.com/my-game.gb" )
+                    |> (\model -> ( List.map (\game -> ( game.title, game.address )) model.games, model.notice ))
+                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game" )
             )
         , refuses "a web page isn't a game" (Bytes.Encode.encode (Bytes.Encode.string "<html></html>")) "it isn't a Game Boy game."
         , refuses "a zip file" (Bytes.Encode.encode (Bytes.Encode.string "PK zipped")) "it is a zip file. The address has to be of the game itself (a .gb file)."
@@ -286,9 +295,7 @@ suite =
         , Test.test "an error page isn't a game"
             (\() ->
                 GameBoy.init
-                    |> GameBoy.onTextInput TestEvent.event GameBoy.Types.AddressInput "example.com/my-game.gb"
-                    |> Tuple.first
-                    |> click GameBoy.Types.DownloadAddressButton
+                    |> clickDownload "example.com/my-game.gb"
                     |> GameBoy.gotHttpRequest (GameBoy.RomRequest 0) (Ok { status = 404, body = LargeData.set rom })
                     |> Tuple.first
                     |> .notice
@@ -510,8 +517,8 @@ suite =
                         List.filterMap
                             (\effect ->
                                 case effect of
-                                    GameBoy.HttpGet _ address ->
-                                        Just address
+                                    GameBoy.HttpGet _ url ->
+                                        Just (HttpUrl.toString (GameBoy.Url.toHttpUrl url))
 
                                     GameBoy.Decode _ _ _ ->
                                         Nothing
@@ -534,9 +541,19 @@ suite =
                     |> List.map (\id -> GameBoy.stringToRequestId (String.split "_" (GameBoy.requestIdToString id)))
                     |> Expect.equal [ Just (GameBoy.CatalogueRequest 2), Just (GameBoy.RomRequest 7), Just (GameBoy.PictureRequest 9) ]
             )
-        , Test.test "addresses"
+        , Test.test "downloads what is typed if it is an address"
             (\() ->
-                List.map GameBoy.fullAddress [ " example.com/a.gb ", "http://a.b/c", "tetris", "a b.c" ]
+                List.map
+                    (\text ->
+                        GameBoy.onClick
+                            (TestEvent.typed (UiId.GameBoy GameBoy.Types.AddressInput) text)
+                            GameBoy.Types.DownloadAddressButton
+                            GameBoy.init
+                            |> Tuple.first
+                            |> .download
+                            |> Maybe.map .address
+                    )
+                    [ " example.com/a.gb ", "http://a.b/c", "tetris", "a b.c" ]
                     |> Expect.equal [ Just "https://example.com/a.gb", Just "http://a.b/c", Nothing, Nothing ]
             )
         ]

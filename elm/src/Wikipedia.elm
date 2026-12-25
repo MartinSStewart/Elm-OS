@@ -54,6 +54,7 @@ import WebViewer.Picture
 import WebViewer.Types
 import Wikipedia.Api
 import Wikipedia.Types
+import Wikipedia.Url
 
 
 {-| What the app remembers, also after a restart.
@@ -102,7 +103,7 @@ type RequestId
 {-| What the app asks Main to do: fetch, or decode a fetched picture in a worker.
 -}
 type Effect
-    = Get RequestId String
+    = Get RequestId Wikipedia.Url.Url
     | Decode RequestId (LargeData Bytes)
 
 
@@ -325,13 +326,13 @@ load address model =
                     []
 
                 SearchFor query ->
-                    [ Get (PageRequest number) (Wikipedia.Api.searchUrl query) ]
+                    [ Get (PageRequest number) (Wikipedia.Url.Search query) ]
 
                 ArticleAt path ->
-                    [ Get (PageRequest number) (Wikipedia.Api.articleUrl path) ]
+                    [ Get (PageRequest number) (Wikipedia.Url.Article path) ]
 
                 RandomArticle ->
-                    [ Get (PageRequest number) Wikipedia.Api.randomUrl ]
+                    [ Get (PageRequest number) Wikipedia.Url.RandomArticle ]
     in
     ( { model | page = { number = number, address = address, state = Loading }, requestCount = number }
     , effects
@@ -491,7 +492,7 @@ gotPage result page =
                             Wikipedia.Api.articlePath title
                     in
                     ( { page | address = ArticleAt path }
-                    , [ Get (PageRequest page.number) (Wikipedia.Api.articleUrl path) ]
+                    , [ Get (PageRequest page.number) (Wikipedia.Url.Article path) ]
                     )
                 )
 
@@ -527,7 +528,7 @@ gotArticle path { title, html } page =
                             ( seen, effects )
 
                         else
-                            ( url :: seen, Get (ImageRequest page.number index) url :: effects )
+                            ( url :: seen, Get (ImageRequest page.number index) (Wikipedia.Url.Picture url) :: effects )
                     )
                     ( [], [] )
                 |> Tuple.second

@@ -1,62 +1,13 @@
-module Blogs.Search exposing (decodeMedium, decodeSubstack, mediumQuery, mediumUrl, substackUrl)
+module Blogs.Search exposing (decodeMedium, decodeSubstack, mediumQuery)
 
 {-| Finding blogs by name: Substack's search of its writers, and Medium's of its
 publications and writers. Neither is documented.
 -}
 
-import Bitwise
 import Blogs.Address
 import Blogs.Types
-import Hex
 import Json.Decode
 import Json.Encode
-
-
-{-| Substack's search of publications answers nothing without a signed in reader, so the
-people are searched, and each one's publication is listed.
--}
-substackUrl : String -> String
-substackUrl query =
-    "https://substack.com/api/v1/profile/search?page=0&query=" ++ encodePercent query
-
-
-{-| For an address: every byte of the UTF-8 text but letters and digits as `%` and two
-hex digits.
--}
-encodePercent : String -> String
-encodePercent string =
-    String.toList string
-        |> List.map
-            (\char ->
-                if Char.isAlphaNum char then
-                    String.fromChar char
-
-                else
-                    utf8 (Char.toCode char)
-                        |> List.map (\byte -> "%" ++ String.padLeft 2 '0' (String.toUpper (Hex.toString byte)))
-                        |> String.concat
-            )
-        |> String.concat
-
-
-utf8 : Int -> List Int
-utf8 code =
-    let
-        continuation : Int -> Int
-        continuation shift =
-            Bitwise.or 0x80 (Bitwise.and 0x3F (Bitwise.shiftRightBy shift code))
-    in
-    if code < 0x80 then
-        [ code ]
-
-    else if code < 0x0800 then
-        [ Bitwise.or 0xC0 (Bitwise.shiftRightBy 6 code), continuation 0 ]
-
-    else if code < 0x00010000 then
-        [ Bitwise.or 0xE0 (Bitwise.shiftRightBy 12 code), continuation 6, continuation 0 ]
-
-    else
-        [ Bitwise.or 0xF0 (Bitwise.shiftRightBy 18 code), continuation 12, continuation 6, continuation 0 ]
 
 
 decodeSubstack : Json.Decode.Decoder (List Blogs.Types.Found)
@@ -140,11 +91,6 @@ decodePublication =
         (optional "custom_domain" Json.Decode.string "")
         (optional "custom_domain_optional" Json.Decode.bool False)
         (optional "hero_text" Json.Decode.string "")
-
-
-mediumUrl : String
-mediumUrl =
-    "https://medium.com/_/graphql"
 
 
 {-| The body of the request for the publications and writers matching what was typed.

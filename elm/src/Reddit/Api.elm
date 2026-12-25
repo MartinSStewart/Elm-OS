@@ -12,9 +12,7 @@ module Reddit.Api exposing
     , decodeName
     , decodeThread
     , linkedScreen
-    , meUrl
     , screenFromTyped
-    , screenUrl
     )
 
 {-| Reddit's own JSON (the addresses its website has, with ".json"), which it only answers
@@ -98,82 +96,6 @@ type CommentRow
 
 type alias Thread =
     { post : Post, comments : List CommentRow }
-
-
-host : String
-host =
-    "https://old.reddit.com"
-
-
-{-| Who is logged in.
--}
-meUrl : String
-meUrl =
-    host ++ "/api/me.json?raw_json=1"
-
-
-pageSize : Int
-pageSize =
-    25
-
-
-{-| The address of a screen's JSON; `after` is the last listing's, for the next page.
--}
-screenUrl : Screen -> Maybe String -> String
-screenUrl screen after =
-    case screen of
-        ListingScreen listing sort ->
-            let
-                sortName : String
-                sortName =
-                    case sort of
-                        Hot ->
-                            "hot"
-
-                        New ->
-                            "new"
-
-                        Top ->
-                            "top"
-
-                prefix : String
-                prefix =
-                    case listing of
-                        Home ->
-                            ""
-
-                        Popular ->
-                            "/r/popular"
-
-                        Subreddit name ->
-                            "/r/" ++ name
-            in
-            host
-                ++ prefix
-                ++ "/"
-                ++ sortName
-                ++ ".json?raw_json=1&limit="
-                ++ String.fromInt pageSize
-                ++ (case sort of
-                        Top ->
-                            "&t=week"
-
-                        Hot ->
-                            ""
-
-                        New ->
-                            ""
-                   )
-                ++ (case after of
-                        Just name ->
-                            "&after=" ++ name
-
-                        Nothing ->
-                            ""
-                   )
-
-        ThreadScreen path ->
-            host ++ path ++ ".json?raw_json=1&limit=200&depth=8"
 
 
 {-| The `reddit_session` cookie in what was typed or read from a file: its value alone,

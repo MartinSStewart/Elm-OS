@@ -62,6 +62,7 @@ import Chess.Rules
 import Chess.Sounds
 import Chess.Stream
 import Chess.Types
+import Chess.Url
 import Color
 import Coord exposing (Coord)
 import Duration
@@ -926,7 +927,7 @@ httpRequest tag method path form token =
     Effect.Http
         { id = "chess_" ++ tag
         , method = method
-        , url = "https://lichess.org" ++ path
+        , url = Chess.Url.toHttpUrl (Chess.Url.Lichess path)
         , headers =
             ( "Authorization", "Bearer " ++ token )
                 :: (case form of

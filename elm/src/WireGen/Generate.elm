@@ -404,7 +404,7 @@ forbiddenNamesUsed options files =
                                     ++ one.why
                                 )
                     in
-                    if List.member name one.allowedIn || name == one.moduleName then
+                    if List.any (isModule name) one.allowedIn || name == one.moduleName then
                         []
 
                     else
@@ -435,7 +435,8 @@ forbiddenNamesUsed options files =
             Err found
 
 
-{-| What only some modules can use of a module.
+{-| What only some modules can use of a module. "*.Url" in `allowedIn` is for every module whose name
+ends in ".Url".
 -}
 type alias Restricted =
     { moduleName : String, what : RestrictedPart, allowedIn : List String, why : String }
@@ -487,7 +488,38 @@ restricted options =
       , allowedIn = [ splitName options.model |> Maybe.map Tuple.first |> Maybe.withDefault "" ]
       , why = "it would see into an opaque type"
       }
+    , -- What an app sends to which server is only decided in its Url module (HttpUrl).
+      { moduleName = "HttpUrl"
+      , what = Names (\name -> List.member name [ "on", "fromTyped" ])
+      , allowedIn = [ "*.Url", "AtChat.HttpUrl" ]
+      , why = "an app's requests are all listed in one module, so that a new one is noticed"
+      }
+    , { moduleName = "HttpUrl"
+      , what = Names (\name -> name == "anywhere")
+      , allowedIn = [ "Main", "Blogs.Url", "WebViewer.Url" ]
+      , why = "it could send anything to any server. HttpUrl.on is for the servers an app names"
+      }
+    , { moduleName = "HttpUrl"
+      , what = Names (\name -> name == "typed")
+      , allowedIn = [ "Ui" ]
+      , why = "only what is in a text box is known to be typed (Ui.typedUrl)"
+      }
+    , -- With these an app could put an address in a text box itself.
+      { moduleName = "Ui"
+      , what = Names (\name -> List.member name [ "init", "insertElement", "typeKey", "updateElement" ])
+      , allowedIn = [ "Code", "Git", "Main" ]
+      , why = "an app could then say that something was typed in a text box that wasn't. An app's text box is changed by Main, when its OutMsg asks"
+      }
     ]
+
+
+isModule : String -> String -> Bool
+isModule name allowed =
+    if String.startsWith "*" allowed then
+        String.endsWith (String.dropLeft 1 allowed) name
+
+    else
+        name == allowed
 
 
 importsOf : String -> File -> List (Node Import)
@@ -4762,6 +4794,9 @@ Only the program's own types are numbered: the others (Int, List, SeqDict, ...) 
 codecs of their own, and keep their names. Constructor and field names stay too, as
 Wire3 numbers variants and orders fields by them.
 
+HttpUrl.Typed is told from every other type (`isProof`), so that an app can't save a type of its own that looks
+the same and have the next version read it as one.
+
 -}
 rootStructure : Dict Key Def -> Dict Key (List Bool) -> Key -> String
 rootStructure defs used key =
@@ -4778,9 +4813,28 @@ rootStructure defs used key =
     "structure;"
         ++ String.join ";"
             (List.indexedMap
-                (\i k -> String.fromInt i ++ "=" ++ (Dict.get k defs |> Maybe.map (shapeWith used name byName) |> Maybe.withDefault "?"))
+                (\i k ->
+                    String.fromInt i
+                        ++ "="
+                        ++ (if isProof k then
+                                "HttpUrl.Typed:"
+
+                            else
+                                ""
+                           )
+                        ++ (Dict.get k defs |> Maybe.map (shapeWith used name byName) |> Maybe.withDefault "?")
+                )
                 order
             )
+
+
+{-| Whether it is HttpUrl.Typed, or a frozen version's (Evergreen.V1.HttpUrl): having one shows that the person
+typed the address.
+-}
+isProof : Key -> Bool
+isProof ( moduleName, name ) =
+    (name == "Typed")
+        && (moduleName == "HttpUrl" || (isFrozen moduleName && List.drop 2 (String.split "." moduleName) == [ "HttpUrl" ]))
 
 
 {-| The program's types reached from `queue`, breadth first, each type's in the order

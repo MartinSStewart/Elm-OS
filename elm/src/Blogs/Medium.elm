@@ -1,4 +1,4 @@
-module Blogs.Medium exposing (commentsQuery, decodeComments, graphqlUrl)
+module Blogs.Medium exposing (commentsQuery, decodeComments)
 
 {-| Medium's responses (its comments), which its feeds leave out: they are asked of the API
 its own site uses. It isn't documented, and Medium may refuse it.
@@ -10,11 +10,6 @@ import Blogs.Types
 import Json.Decode
 import Json.Encode
 import Time
-
-
-graphqlUrl : String
-graphqlUrl =
-    "https://medium.com/_/graphql"
 
 
 {-| The body of the request for a post's responses. Replies to a response aren't asked for.

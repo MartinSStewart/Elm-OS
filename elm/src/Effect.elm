@@ -44,6 +44,7 @@ import Bytes.Encode
 import Color exposing (Color)
 import Cursor
 import Duration exposing (Duration)
+import HttpUrl exposing (HttpUrl)
 import Install.Types
 import LargeData exposing (LargeData)
 import Network.Types
@@ -118,7 +119,7 @@ type Effect
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
       -- webSocketMessage for each message, and last webSocketClosed, with the same id.
       -- A socket belongs to the host, so it stays open from one program to the next.
-    | WebSocketOpen { id : SocketId, url : String, headers : List ( String, String ) }
+    | WebSocketOpen { id : SocketId, url : HttpUrl, headers : List ( String, String ) }
     | WebSocketSend { id : SocketId, data : Bytes }
     | WebSocketClose SocketId
       -- A TLS connection to a host and port (host/init/src/tls_socket.rs), for protocols
@@ -242,7 +243,7 @@ type PowerAction
 type alias HttpRequest =
     { id : String
     , method : String
-    , url : String
+    , url : HttpUrl
     , headers : List ( String, String )
     , body : Bytes
     , timeoutMs : Maybe Duration
@@ -421,7 +422,7 @@ encode effect =
             Postcard.variant 6
                 [ Postcard.string request.id
                 , Postcard.string request.method
-                , Postcard.string request.url
+                , Postcard.string (HttpUrl.toString request.url)
                 , Postcard.list
                     (\( name, value ) -> Bytes.Encode.sequence [ Postcard.string name, Postcard.string value ])
                     request.headers
@@ -469,7 +470,7 @@ encode effect =
         WebSocketOpen { id, url, headers } ->
             Postcard.variant 19
                 [ Postcard.string (socketIdText id)
-                , Postcard.string url
+                , Postcard.string (HttpUrl.toString url)
                 , Postcard.list
                     (\( name, value ) -> Bytes.Encode.sequence [ Postcard.string name, Postcard.string value ])
                     headers

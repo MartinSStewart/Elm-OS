@@ -145,4 +145,41 @@ suite =
                     |> List.map (String.left 44)
                     |> Expect.equal [ "Paint.elm, line 7: Kv.foldUnordered can only" ]
             )
+        , Test.test "an address of the app's own, outside its Url module, or passed off as typed"
+            (\_ ->
+                problems "module Paint exposing (one)\n\nimport HttpUrl\nimport Ui\n\n\none =\n    ( HttpUrl.on, HttpUrl.typed \"\", Ui.insertElement )\n"
+                    |> List.map (String.left 60)
+                    |> Expect.equal
+                        [ "Paint.elm, line 8: HttpUrl.on can only be used in *.Url, AtC"
+                        , "Paint.elm, line 8: HttpUrl.typed can only be used in Ui: onl"
+                        , "Paint.elm, line 8: Ui.insertElement can only be used in Code"
+                        ]
+            )
+        , Test.test "any address at all, even in a Url module"
+            (\_ ->
+                problems "module Paint.Url exposing (one)\n\nimport HttpUrl\n\n\none =\n    ( HttpUrl.on, HttpUrl.fromTyped, HttpUrl.anywhere )\n"
+                    |> List.map (String.left 44)
+                    |> Expect.equal [ "Paint.elm, line 7: HttpUrl.anywhere can only" ]
+            )
+        , Test.test "a type that looks like HttpUrl.Typed is saved as another one"
+            (\_ ->
+                let
+                    -- The Model with the type Typed of this module in it.
+                    structure : String -> Maybe String
+                    structure module_ =
+                        WireGen.Generate.generate
+                            { entry = "ElmOs", config = "Main.config", model = "Main.Model", msg = "Main.Msg", draft = True, debug = True }
+                            Dict.empty
+                            [ { path = "Main.elm", source = "module Main exposing (Model, Msg, config)\n\nimport " ++ module_ ++ "\n\n\ntype alias Model =\n    { link : " ++ module_ ++ ".Typed }\n\n\ntype Msg\n    = Msg\n\n\nconfig : ()\nconfig =\n    ()\n" }
+                            , { path = module_ ++ ".elm", source = "module " ++ module_ ++ " exposing (Typed)\n\n\ntype Typed\n    = Typed String\n" }
+                            , { path = "Evergreen/V1/Main.elm", source = "module Evergreen.V1.Main exposing (Model)\n\n\ntype alias Model =\n    { count : Int }\n" }
+                            ]
+                            |> Tuple.second
+                            |> Result.toMaybe
+                            |> Maybe.andThen (\{ files } -> List.filter (\file -> file.path == "model-structure") files |> List.head)
+                            |> Maybe.map .source
+                in
+                ( structure "HttpUrl" == structure "Paint", structure "Paint" == structure "Music", structure "Paint" == Nothing )
+                    |> Expect.equal ( False, True, False )
+            )
         ]

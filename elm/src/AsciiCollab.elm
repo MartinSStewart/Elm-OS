@@ -74,6 +74,7 @@ import AsciiCollab.Grid
 import AsciiCollab.Hyperlink
 import AsciiCollab.LocalGrid
 import AsciiCollab.Types
+import AsciiCollab.Url
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
@@ -213,11 +214,6 @@ socketId =
     Effect.SocketId "ascii-collab"
 
 
-url : String
-url =
-    "wss://ascii-collab.app/_w"
-
-
 randomBytesPath : String
 randomBytesPath =
     "/dev/urandom"
@@ -313,7 +309,7 @@ connect model =
             ( { model | connection = Connecting }
             , [ Effect.WebSocketOpen
                     { id = socketId
-                    , url = url
+                    , url = AsciiCollab.Url.toHttpUrl AsciiCollab.Url.Server
                     , headers =
                         case model.sessionCookie of
                             Just cookie ->

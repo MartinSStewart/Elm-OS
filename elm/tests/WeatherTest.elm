@@ -3,6 +3,7 @@ module WeatherTest exposing (suite)
 import Effect exposing (Effect)
 import Expect
 import HostMessage
+import HttpUrl
 import Main
 import Network exposing (Network)
 import Test exposing (Test)
@@ -40,7 +41,7 @@ isForecastRequest : Effect -> Bool
 isForecastRequest effect =
     case effect of
         Effect.Http request ->
-            String.contains "latitude=1&longitude=2" request.url
+            String.contains "latitude=1&longitude=2" (HttpUrl.toString request.url)
 
         _ ->
             False

@@ -9,6 +9,7 @@ import Dict
 import Duration
 import Effect
 import Expect
+import HttpUrl
 import Json.Decode
 import LargeData
 import SeqDict
@@ -24,6 +25,7 @@ import YouTube.ChannelId
 import YouTube.Player
 import YouTube.Subtitles
 import YouTube.Types
+import YouTube.Url
 import YouTube.VideoId
 import YouTube.Vimeo
 
@@ -449,7 +451,7 @@ suite =
             )
         , Test.test "a search for Chinese words asks with their UTF-8 bytes"
             (\_ ->
-                (YouTube.Bilibili.searchRequest "猫 a" 1).url
+                HttpUrl.toString (YouTube.Url.toHttpUrl (YouTube.Bilibili.searchRequest "猫 a" 1).url)
                     |> Expect.equal "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=%E7%8C%AB%20a&page=1"
             )
         , Test.test "after the computer was off it goes on from where it was"
@@ -627,25 +629,27 @@ frame server before =
 -}
 asRange : YouTube.Api.Request -> ( String, Int, Int )
 asRange request =
+    let
+        address : String
+        address =
+            case request.url of
+                YouTube.Url.Media media ->
+                    media
+
+                _ ->
+                    "player"
+    in
     case List.filter (\( name, _ ) -> name == "Range") request.headers of
         ( _, range ) :: _ ->
             case String.dropLeft 6 range |> String.split "-" |> List.filterMap String.toInt of
                 [ from, to ] ->
-                    ( request.url, from, to )
+                    ( address, from, to )
 
                 _ ->
                     ( "bad range " ++ range, 0, 0 )
 
         [] ->
-            -- Vimeo's list of streams, and the parts of them.
-            ( if String.endsWith "playlist.json" request.url || String.contains "range=" request.url then
-                request.url
-
-              else
-                "player"
-            , 0
-            , 0
-            )
+            ( address, 0, 0 )
 
 
 works : Server

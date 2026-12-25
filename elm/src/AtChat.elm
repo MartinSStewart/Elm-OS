@@ -80,6 +80,7 @@ import AtChat.FileName
 import AtChat.FileStatus
 import AtChat.FrontendExtra
 import AtChat.GuildName
+import AtChat.HttpUrl
 import AtChat.Id
 import AtChat.Local
 import AtChat.LocalState
@@ -316,7 +317,7 @@ type alias Actions =
 {-| Fetching and decoding the attached pictures, which Main does like for the Bluesky app.
 -}
 type Request
-    = FetchPicture Int String
+    = FetchPicture Int AtChat.HttpUrl.Url
     | -- The key is an encrypted file's: the worker decrypts it first.
       DecodePicture Int (Maybe Bytes) (LargeData Bytes)
       -- The file picker, to pick a file to send.
@@ -324,7 +325,7 @@ type Request
       -- A file to encrypt with AES-256-GCM in a worker (Workers.ShieldFile), by its upload's number.
     | ShieldFile Int { key : Bytes, iv : Bytes } (LargeData Bytes)
       -- A POST of a file to the server, by its upload's number.
-    | Upload Int { url : String, headers : List ( String, String ), body : LargeData Bytes }
+    | Upload Int { url : AtChat.HttpUrl.Url, headers : List ( String, String ), body : LargeData Bytes }
 
 
 {-| How the conversation's viewport moves after a change. The model before the change is
@@ -389,11 +390,6 @@ socketId =
     Effect.SocketId "at-chat"
 
 
-serverUrl : String
-serverUrl =
-    "wss://at-chat.app/_w"
-
-
 userAgent : AtChat.UserAgent.UserAgent
 userAgent =
     { browser = AtChat.UserAgent.UnknownBrowser, device = AtChat.UserAgent.Linux }
@@ -410,7 +406,7 @@ connect model =
             ( { model | connection = Connecting }
             , [ Effect.WebSocketOpen
                     { id = socketId
-                    , url = serverUrl
+                    , url = AtChat.HttpUrl.toHttpUrl AtChat.HttpUrl.Server
                     , headers =
                         case model.sessionCookie of
                             Just cookie ->
@@ -1081,33 +1077,6 @@ callOf guildOrDmId =
             AtChat.Call.DmRoomId id
 
 
-{-| The address of a call's room. A direct message's room is named by both people, so that it is
-the same at both ends.
--}
-callUrl : AtChat.Id.Id AtChat.Id.UserId -> String -> AtChat.Call.CallId -> String
-callUrl userId lamderaId callId =
-    let
-        room : String
-        room =
-            case callId of
-                AtChat.Call.DmRoomId { otherUserId } ->
-                    String.fromInt (min (AtChat.Id.toInt userId) (AtChat.Id.toInt otherUserId))
-                        ++ "-"
-                        ++ String.fromInt (max (AtChat.Id.toInt userId) (AtChat.Id.toInt otherUserId))
-
-                AtChat.Call.GuildRoomId id ->
-                    "guild-" ++ AtChat.Id.toString id.guildId ++ "-" ++ AtChat.Id.toString id.channelId
-
-        encodedId : String
-        encodedId =
-            lamderaId
-                |> String.replace "+" "%2B"
-                |> String.replace "/" "%2F"
-                |> String.replace "=" "%3D"
-    in
-    "wss://at-chat.app/file/websocket/" ++ room ++ "?clientId=" ++ encodedId
-
-
 {-| Who is in which call, after a change the server sent.
 -}
 callsAfter : AtChat.Protocol.LocalMsg -> SeqDict AtChat.Call.CallId CallPeers -> SeqDict AtChat.Call.CallId CallPeers
@@ -1375,7 +1344,7 @@ toggleCall model =
                             (leaveEffects
                                 ++ [ Effect.WebSocketOpen
                                         { id = callSocketId
-                                        , url = callUrl (AtChat.Local.model data.local).localUser.session.userId lamderaId callId
+                                        , url = AtChat.HttpUrl.toHttpUrl (AtChat.HttpUrl.CallRoom (AtChat.Local.model data.local).localUser.session.userId lamderaId callId)
                                         , headers =
                                             case model.sessionCookie of
                                                 Just cookie ->
@@ -2947,7 +2916,7 @@ filePicked file model =
                                     Nothing
                                     Uploading
                                     [ Upload model.uploadCounter
-                                        { url = fileDomain ++ "/file/upload"
+                                        { url = AtChat.HttpUrl.UploadFile
                                         , headers = ( "Content-Type", file.mimeType ) :: cookieHeader model
                                         , body = file.bytes
                                         }
@@ -2982,11 +2951,6 @@ firstBytes count bytes =
     Bytes.Decode.decode (Bytes.Decode.bytes count) bytes |> Maybe.withDefault (zeros count)
 
 
-fileDomain : String
-fileDomain =
-    "https://at-chat.app"
-
-
 {-| Uploads are the logged in user's: the server knows them by the session cookie.
 -}
 cookieHeader : Model -> List ( String, String )
@@ -3010,7 +2974,7 @@ gotShieldedFile upload result model =
                 { noActions
                     | requests =
                         [ Upload upload
-                            { url = fileDomain ++ "/file/upload-encrypted"
+                            { url = AtChat.HttpUrl.UploadEncryptedFile
                             , headers = ( "Content-Type", "application/octet-stream" ) :: cookieHeader model
                             , body =
                                 -- No thumbnail: its length, 0, then the file.
@@ -3369,7 +3333,7 @@ withPictures ( model, outMsg ) =
             outMsg
 
         _ ->
-            combine outMsg (Do { noActions | requests = List.map (\( url, number ) -> FetchPicture number url) numbered })
+            combine outMsg (Do { noActions | requests = List.map (\( url, number ) -> FetchPicture number (AtChat.HttpUrl.Picture url)) numbered })
     )
 
 

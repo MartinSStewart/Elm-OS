@@ -7,9 +7,11 @@ import Blogs.Rss
 import Blogs.Search
 import Blogs.Substack
 import Blogs.Types
+import Blogs.Url
 import Bytes.Encode
 import Effect
 import Expect
+import HttpUrl
 import Json.Decode
 import LargeData
 import Test exposing (Test)
@@ -57,7 +59,7 @@ suite =
             )
         , Test.test "searching Substack percent encodes what is typed"
             (\() ->
-                Blogs.Search.substackUrl "caf\u{00E9} & tea"
+                HttpUrl.toString (Blogs.Url.toHttpUrl (Blogs.Url.SubstackSearch "caf\u{00E9} & tea"))
                     |> Expect.equal "https://substack.com/api/v1/profile/search?page=0&query=caf%C3%A9%20%26%20tea"
             )
         , Test.test "Substack's search: each writer's own publication, but not of those who never posted"

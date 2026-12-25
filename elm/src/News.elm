@@ -42,6 +42,7 @@ import Effect exposing (Effect)
 import Json.Decode
 import Layout
 import News.Types
+import News.Url
 import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import Sprite
@@ -181,7 +182,7 @@ daysView width days =
             in
             Ui.column
                 0
-                [ monthName (Date.month date)
+                [ News.Url.monthName (Date.month date)
                     ++ " "
                     ++ String.fromInt (Date.day date)
                     ++ ", "
@@ -323,11 +324,6 @@ inlineSegmentsHelp isBold isItalic remaining done =
             inlineSegmentsHelp (not isBold) (not isItalic) rest done
 
 
-url : String
-url =
-    "https://en.wikipedia.org/w/api.php"
-
-
 {-| The API answers at most this many pages at once.
 -}
 maxDays : Int
@@ -345,10 +341,7 @@ request id dates =
     Effect.Http
         { id = id
         , method = "GET"
-        , url =
-            url
-                ++ "?action=query&format=json&formatversion=2&prop=revisions&rvprop=content&rvslots=main&titles="
-                ++ (List.take maxDays dates |> List.map pageTitle |> String.join "%7C")
+        , url = News.Url.toHttpUrl (News.Url.CurrentEvents (List.take maxDays dates))
         , headers =
             -- Wikimedia asks every program to say who it is and how to reach its authors,
             -- and may refuse ones that don't.
@@ -357,18 +350,6 @@ request id dates =
         , timeoutMs = Just (Duration.seconds 30)
         , maxBytes = Nothing
         }
-
-
-{-| "Portal:Current\_events/2026\_November\_8", ready to go in a URL.
--}
-pageTitle : Date -> String
-pageTitle date =
-    "Portal:Current_events/"
-        ++ String.fromInt (Date.year date)
-        ++ "_"
-        ++ monthName (Date.month date)
-        ++ "_"
-        ++ String.fromInt (Date.day date)
 
 
 {-| The `count` days up to and including the one `now` is in (UTC), newest first.
@@ -384,46 +365,6 @@ lastDays count now =
             (\daysAgo ->
                 Date.add Date.Days -daysAgo date
             )
-
-
-monthName : Time.Month -> String
-monthName month =
-    case month of
-        Time.Jan ->
-            "January"
-
-        Time.Feb ->
-            "February"
-
-        Time.Mar ->
-            "March"
-
-        Time.Apr ->
-            "April"
-
-        Time.May ->
-            "May"
-
-        Time.Jun ->
-            "June"
-
-        Time.Jul ->
-            "July"
-
-        Time.Aug ->
-            "August"
-
-        Time.Sep ->
-            "September"
-
-        Time.Oct ->
-            "October"
-
-        Time.Nov ->
-            "November"
-
-        Time.Dec ->
-            "December"
 
 
 

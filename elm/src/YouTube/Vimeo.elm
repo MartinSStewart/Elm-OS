@@ -22,6 +22,7 @@ import SeqDict
 import Time
 import YouTube.Api
 import YouTube.ChannelId
+import YouTube.Url
 
 
 {-| What the player's page says about a video.
@@ -37,7 +38,7 @@ type alias Config =
     }
 
 
-request : String -> YouTube.Api.Request
+request : YouTube.Url.Url -> YouTube.Api.Request
 request url =
     { url = url, headers = [ ( "User-Agent", "Mozilla/5.0" ) ], body = Nothing }
 
@@ -46,14 +47,7 @@ request url =
 -}
 configRequest : String -> YouTube.Api.Request
 configRequest id =
-    request
-        (case String.split "/" id of
-            [ number, key ] ->
-                "https://player.vimeo.com/video/" ++ number ++ "?h=" ++ key
-
-            _ ->
-                "https://player.vimeo.com/video/" ++ id
-        )
+    request (YouTube.Url.VimeoVideo id)
 
 
 {-| The page sets `window.playerConfig` to all of it, as JSON.
@@ -142,7 +136,7 @@ channelOfAddress url =
 
 playlistRequest : Config -> YouTube.Api.Request
 playlistRequest config =
-    request config.playlist
+    request (YouTube.Url.Media config.playlist)
 
 
 
@@ -322,7 +316,7 @@ resolve base relative =
 -}
 feedRequest : String -> YouTube.Api.Request
 feedRequest name =
-    request ("https://vimeo.com/" ++ name ++ "/videos/rss")
+    request (YouTube.Url.VimeoFeed name)
 
 
 {-| The channel a feed is of, and its videos, the newest first.

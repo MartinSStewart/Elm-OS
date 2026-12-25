@@ -1,4 +1,4 @@
-module TestEvent exposing (event, sized, soundOf)
+module TestEvent exposing (event, sized, soundOf, typed)
 
 {-| What an app's event handlers (App.Handlers) are told, for the tests: no modifier keys
 held, no clock, nothing focused or typed.
@@ -7,7 +7,9 @@ held, no clock, nothing focused or typed.
 import App
 import Audio exposing (Audio)
 import Coord exposing (Coord)
+import TextInput
 import Ui
+import UiId exposing (UiId)
 import Units
 
 
@@ -28,6 +30,13 @@ sized size =
     , focus = Nothing
     , uiState = Ui.init.uiState
     }
+
+
+{-| `event`, with this text in this text box.
+-}
+typed : UiId -> String -> App.Event id
+typed id text =
+    { event | uiState = (Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) Ui.init).uiState }
 
 
 {-| What an app plays (its `audio`).
