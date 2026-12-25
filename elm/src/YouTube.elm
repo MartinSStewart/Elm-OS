@@ -297,7 +297,9 @@ onAppOpen _ model =
 
 onAppClose : App.Event YouTube.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose event model =
-    ( rememberPosition event.time { model | player = Maybe.map (YouTube.Player.pause event.time) model.player }, NoOutMsg )
+    ( rememberPosition event.time { model | player = Maybe.map (YouTube.Player.pause event.time) model.player }
+    , NoOutMsg
+    )
 
 
 onClick : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> Model -> ( Model, OutMsg )
@@ -427,7 +429,16 @@ openTarget now target model =
         YouTube.Api.VideoTarget id ->
             -- The player finds out the rest.
             open now
-                (WatchPage { id = id, title = "", channel = "", channelId = Nothing, length = "", views = "", age = YouTube.Api.Ago "" })
+                (WatchPage
+                    { id = id
+                    , title = ""
+                    , channel = ""
+                    , channelId = Nothing
+                    , length = ""
+                    , views = ""
+                    , age = YouTube.Api.Ago ""
+                    }
+                )
                 model
 
         YouTube.Api.ChannelTarget id ->
@@ -703,7 +714,11 @@ goTo now changed =
                 ( shown, effects ) =
                     show
                         { model
-                            | player = Just (YouTube.Player.start { id = video.id, quality = model.quality, position = position })
+                            | player =
+                                Just
+                                    (YouTube.Player.start
+                                        { id = video.id, quality = model.quality, position = position }
+                                    )
                             , subtitles = NotAsked
                             , history =
                                 { video = video, position = position }
@@ -801,7 +816,9 @@ load model =
                     , counter = model.counter + List.length requests
                     , visit = withoutError model.visit
                   }
-                , List.map (\( number, channelId ) -> Fetch (FeedRequest number) (YouTube.Api.feedRequest channelId)) requests
+                , List.map
+                    (\( number, channelId ) -> Fetch (FeedRequest number) (YouTube.Api.feedRequest channelId))
+                    requests
                 )
 
         HistoryPage ->
@@ -1013,7 +1030,12 @@ describe id info model =
 
 {-| An answer to one of the app's requests: the new model, and what to do next.
 -}
-gotHttpRequest : Maybe Time.Posix -> RequestId -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotHttpRequest :
+    Maybe Time.Posix
+    -> RequestId
+    -> Result Effect.HttpError Effect.HttpResponse
+    -> Model
+    -> ( Model, List Effect )
 gotHttpRequest now requestId result model =
     case requestId of
         ListRequest number ->
@@ -1022,7 +1044,8 @@ gotHttpRequest now requestId result model =
         FeedRequest number ->
             case SeqDict.get number model.feedRequests of
                 Just channelId ->
-                    fetchPictures (gotFeed channelId result { model | feedRequests = SeqDict.remove number model.feedRequests })
+                    fetchPictures
+                        (gotFeed channelId result { model | feedRequests = SeqDict.remove number model.feedRequests })
 
                 Nothing ->
                     ( model, [] )
@@ -1267,7 +1290,10 @@ fetchPictures model =
                     | pictures = SeqDict.insert id { number = model2.counter, state = PictureLoading } model2.pictures
                     , counter = model2.counter + 1
                   }
-                , Fetch (PictureRequest model2.counter) { url = YouTube.Api.thumbnailUrl id, headers = [], body = Nothing } :: fetches
+                , Fetch
+                    (PictureRequest model2.counter)
+                    { url = YouTube.Api.thumbnailUrl id, headers = [], body = Nothing }
+                    :: fetches
                 )
     in
     List.foldl add
@@ -1462,7 +1488,8 @@ headerView model =
 
         tab : YouTube.Types.UiId -> String -> Page -> Ui.TargetSize -> Ui.Element UiId
         tab id label page =
-            Ui.selectableButton { id = UiId.YouTube id, pad = Ui.padXY 6 1 } (model.visit.page == page) (Ui.text label) |> Ui.fixed2
+            Ui.selectableButton { id = UiId.YouTube id, pad = Ui.padXY 6 1 } (model.visit.page == page) (Ui.text label)
+                |> Ui.fixed2
     in
     Ui.rowFromLeft
         gap
@@ -1471,7 +1498,8 @@ headerView model =
         , tab YouTube.Types.SubscriptionsButton "Subscriptions" SubscriptionsPage
         , tab YouTube.Types.HistoryButton "History" HistoryPage
         , button YouTube.Types.RefreshButton "Refresh" True
-        , Ui.fixed2 (Ui.textInput { id = UiId.YouTube YouTube.Types.SearchInput, style = textInputStyle, isValid = True })
+        , Ui.fixed2
+            (Ui.textInput { id = UiId.YouTube YouTube.Types.SearchInput, style = textInputStyle, isValid = True })
         , button YouTube.Types.SearchButton "Search" True
         , statusView model
         ]
@@ -1484,7 +1512,11 @@ statusView model =
             Ui.ellipsisText2 { color = Color.errorColor, font = App.sans } error
 
         Nothing ->
-            if model.visit.waiting /= NotWaiting || (model.visit.page == SubscriptionsPage && not (SeqDict.isEmpty model.feedRequests)) then
+            if
+                model.visit.waiting
+                    /= NotWaiting
+                    || (model.visit.page == SubscriptionsPage && not (SeqDict.isEmpty model.feedRequests))
+            then
                 Ui.ellipsisText2 { color = Color.dimTextColor, font = App.sans } "Loading..."
 
             else
@@ -1505,7 +1537,9 @@ listView size time model =
             case model.visit.page of
                 SubscriptionsPage ->
                     if List.isEmpty model.subscriptions then
-                        [ dimText "The newest videos of the channels you subscribe to will be here. Search for something to watch, or paste the address of a video or a channel in the box above." ]
+                        [ dimText
+                            "The newest videos of the channels you subscribe to will be here. Search for something to watch, or paste the address of a video or a channel in the box above."
+                        ]
 
                     else
                         [ Ui.fixed2 (channelButtons (Coord.xRaw size) model.subscriptions) ]
@@ -1625,7 +1659,10 @@ itemView time model index item =
                     (Ui.column
                         4
                         [ pictureView model video
-                        , Ui.customText2 Sprite.Small [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 video.title) ] width
+                        , Ui.customText2
+                            Sprite.Small
+                            [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 video.title) ]
+                            width
                         ]
                     )
                 , if String.isEmpty video.channel then
@@ -1633,7 +1670,10 @@ itemView time model index item =
 
                   else
                     clickable (YouTube.Types.ItemChannelButton index)
-                        (Ui.colorText Color.dimTextColor (Sprite.ellipsis App.bodySize App.sans (Coord.x pictureSize) video.channel))
+                        (Ui.colorText
+                            Color.dimTextColor
+                            (Sprite.ellipsis App.bodySize App.sans (Coord.x pictureSize) video.channel)
+                        )
                 , dimText (joined [ video.views, ageText time video.age ]) width
                 ]
 
@@ -1643,7 +1683,12 @@ itemView time model index item =
                     4
                     [ Ui.triangles
                         { size = pictureSize
-                        , triangles = Sprite.rectangle Color.fillColor2 { topLeft = Coord.origin, bottomRight = pictureSize } Coord.origin pictureSize
+                        , triangles =
+                            Sprite.rectangle
+                                Color.fillColor2
+                                { topLeft = Coord.origin, bottomRight = pictureSize }
+                                Coord.origin
+                                pictureSize
                         }
                         |> (\box ->
                                 Ui.inFrontClipped pictureSize
@@ -1651,7 +1696,10 @@ itemView time model index item =
                                     , ( Coord.origin, Ui.center { size = pictureSize } (Ui.text "Channel") )
                                     ]
                            )
-                    , Ui.customText2 Sprite.Small [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 channel.name) ] width
+                    , Ui.customText2
+                        Sprite.Small
+                        [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 channel.name) ]
+                        width
                     , dimText channel.about width
                     ]
                 )
@@ -1703,7 +1751,12 @@ pictureView model video =
         [ ( Coord.origin
           , Ui.triangles
                 { size = pictureSize
-                , triangles = Sprite.rectangle Color.fillColor2 { topLeft = Coord.origin, bottomRight = pictureSize } Coord.origin pictureSize
+                , triangles =
+                    Sprite.rectangle
+                        Color.fillColor2
+                        { topLeft = Coord.origin, bottomRight = pictureSize }
+                        Coord.origin
+                        pictureSize
                 }
           )
         , ( Coord.origin, picture )
@@ -1755,7 +1808,10 @@ textButton id label =
 subscribeButton : String -> Model -> Ui.Element UiId
 subscribeButton channelId model =
     Ui.checkbox
-        { id = UiId.YouTube YouTube.Types.SubscribeButton, pad = Ui.padXY 6 1, isChecked = isSubscribed channelId model }
+        { id = UiId.YouTube YouTube.Types.SubscribeButton
+        , pad = Ui.padXY 6 1
+        , isChecked = isSubscribed channelId model
+        }
         (Ui.text "Subscribed")
 
 
@@ -1775,7 +1831,12 @@ describedText text target =
                 (\piece ->
                     case piece.link of
                         Just _ ->
-                            { text = piece.text, color = Color.linkColor, font = App.sans, decorations = [ Sprite.Underline ], link = piece.link }
+                            { text = piece.text
+                            , color = Color.linkColor
+                            , font = App.sans
+                            , decorations = [ Sprite.Underline ]
+                            , link = piece.link
+                            }
 
                         Nothing ->
                             segment Color.textColor App.sans piece.text
@@ -1789,7 +1850,13 @@ describedText text target =
 -- VIEW: A VIDEO
 
 
-watchView : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> YouTube.Api.Video -> YouTube.Player.Player -> Ui.Element UiId
+watchView :
+    Coord Units.UiPixels
+    -> Maybe Time.Posix
+    -> Model
+    -> YouTube.Api.Video
+    -> YouTube.Player.Player
+    -> Ui.Element UiId
 watchView size time model video player =
     let
         controls : Int -> Ui.Element UiId
@@ -1835,12 +1902,20 @@ watchView size time model video player =
             [ Ui.column gap [ screenView screen 0 time model player, controls width, described under [] ]
             , Ui.viewport2
                 (UiId.YouTube YouTube.Types.RelatedViewport)
-                (Ui.el2 { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill } (Ui.fixed2 (related (Coord.xRaw pictureSize))))
+                (Ui.el2
+                    { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill }
+                    (Ui.fixed2 (related (Coord.xRaw pictureSize)))
+                )
                 { width = Just besideWidth, height = Just (Coord.yRaw size) }
             ]
 
     else
-        Ui.column gap [ screenView screen 0 time model player, controls width, described under [ Ui.fixed2 (related (width - scrolledPadding)) ] ]
+        Ui.column
+            gap
+            [ screenView screen 0 time model player
+            , controls width
+            , described under [ Ui.fixed2 (related (width - scrolledPadding)) ]
+            ]
 
 
 {-| The video's title, channel and description.
@@ -1919,7 +1994,9 @@ screenView size covered time model player =
 
         note : Ui.Element UiId -> ( Coord Units.UiPixels, Ui.Element UiId )
         note element =
-            ( Coord.origin, Ui.center { size = size } (Ui.el { pad = Ui.padXY 8 4, style = Ui.FillOnly Color.black } element) )
+            ( Coord.origin
+            , Ui.center { size = size } (Ui.el { pad = Ui.padXY 8 4, style = Ui.FillOnly Color.black } element)
+            )
 
         notes : List ( Coord Units.UiPixels, Ui.Element UiId )
         notes =
@@ -1961,7 +2038,12 @@ screenView size covered time model player =
 
 {-| What is said now, at the bottom of the picture.
 -}
-subtitlesView : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> YouTube.Player.Player -> List ( Coord Units.UiPixels, Ui.Element UiId )
+subtitlesView :
+    Coord Units.UiPixels
+    -> Maybe Time.Posix
+    -> Model
+    -> YouTube.Player.Player
+    -> List ( Coord Units.UiPixels, Ui.Element UiId )
 subtitlesView size time model player =
     let
         fontSize : Sprite.FontSize
@@ -1979,7 +2061,10 @@ subtitlesView size time model player =
         line : List Sprite.Segment -> Ui.Element UiId
         line segments =
             Ui.centerX (Units.ui width)
-                (Ui.el { pad = Ui.padXY 8 0, style = Ui.FillOnly Color.black } (Ui.customText fontSize segments))
+                (Ui.el
+                    { pad = Ui.padXY 8 0, style = Ui.FillOnly (Color.rgba255 0 0 0 200) }
+                    (Ui.customText fontSize segments)
+                )
 
         textView : Color -> String -> List ( Coord Units.UiPixels, Ui.Element UiId )
         textView color text =
@@ -2072,8 +2157,18 @@ controlsView width time model player =
                 gap
                 (Ui.left (Coord.x (Ui.size (timeText length))) (timeText position)
                     :: List.map quality (YouTube.Player.qualities player)
-                    ++ [ Ui.checkbox { id = UiId.YouTube YouTube.Types.SubtitlesButton, pad = Ui.padXY 6 1, isChecked = model.showsSubtitles } (App.hotkeyLabel "" "S" "ubtitles")
-                       , Ui.checkbox { id = UiId.YouTube YouTube.Types.WideButton, pad = Ui.padXY 6 1, isChecked = model.fillsWindow } (App.hotkeyLabel "" "F" "ill window")
+                    ++ [ Ui.checkbox
+                            { id = UiId.YouTube YouTube.Types.SubtitlesButton
+                            , pad = Ui.padXY 6 1
+                            , isChecked = model.showsSubtitles
+                            }
+                            (App.hotkeyLabel "" "S" "ubtitles")
+                       , Ui.checkbox
+                            { id = UiId.YouTube YouTube.Types.WideButton
+                            , pad = Ui.padXY 6 1
+                            , isChecked = model.fillsWindow
+                            }
+                            (App.hotkeyLabel "" "F" "ill window")
                        ]
                 )
 
@@ -2092,7 +2187,9 @@ controlsView width time model player =
                         , level = toFloat position / toFloat (max 1 length)
                         }
             in
-            Ui.el { pad = Ui.padXY 0 (max 0 ((height - Coord.yRaw (Ui.size slider)) // 2)), style = Ui.NoBorderOrFill } slider
+            Ui.el
+                { pad = Ui.padXY 0 (max 0 ((height - Coord.yRaw (Ui.size slider)) // 2)), style = Ui.NoBorderOrFill }
+                slider
 
         besideBar : Int
         besideBar =
