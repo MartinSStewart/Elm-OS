@@ -89,7 +89,7 @@ effects =
     , Effect.FollowDeployed
     , Effect.KeyboardLights { capsLock = True }
     , Effect.Async { id = "async 3", job = Workers.SelfTest [ 5 ] }
-    , Effect.AsyncDone { id = "async 3", answer = byteList [ 1, 2, 255 ] }
+    , Effect.AsyncDone { id = "async 3", answer = byteList [ 1, 2, 255 ], large = [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945" ] }
     , Effect.Audio { graph = byteList [ 0 ], sources = [ { id = Audio.SourceId.fromInt 300, sampleRate = 48000, channels = 1, samples = byteList [ 1, 0, 255, 255 ] } ] }
     , Effect.AudioSamples { startMs = 1796342400010.5, samples = byteList [ 0, 0, 1, 0 ], more = True }
     , Effect.MountRemovable
@@ -105,6 +105,8 @@ effects =
     , Effect.Microphone True
     , Effect.SoundDriver { older = True }
     , Effect.MicrophoneCleaned (byteList [ 1, 0, 255, 255 ])
+    , Effect.PeerMessagesDone { id = Effect.TlsId "syncthing-1", count = 300 }
+    , Effect.JoinParts { id = "syncthing-joined-7", parts = [ { name = "syncthing-1-0", sha256 = byteList [ 1, 2, 255 ] }, { name = "syncthing-1-300", sha256 = byteList [] } ] }
     , Effect.VideoData
         { video = 7
         , restart = True

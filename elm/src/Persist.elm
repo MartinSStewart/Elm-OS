@@ -131,7 +131,7 @@ type alias Config model msg =
     -- In a worker process (host/init/src/workers.rs): runs a job (Effect.Async's
     -- bytes) and gives the answer's. A worker gets jobs and nothing else, so it never
     -- reads the snapshot or runs the program.
-    , runJob : Bytes -> Bytes
+    , runJob : Bytes -> { answer : Bytes, large : List String }
 
     -- What should be playing (Audio.elm), worked out after each message once the Model
     -- is restored. When it changes it goes to the audio process (AudioMix.elm), which
@@ -730,7 +730,11 @@ update config codecs msg model =
                     ( model, [] )
 
         RunJob id job ->
-            ( model, [ Effect.AsyncDone { id = id, answer = config.runJob job } ] )
+            let
+                { answer, large } =
+                    config.runJob job
+            in
+            ( model, [ Effect.AsyncDone { id = id, answer = answer, large = large } ] )
 
         Mix _ ->
             -- `processUpdate`'s.

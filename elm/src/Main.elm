@@ -118,6 +118,7 @@ import Sprite
 import SpritePictures
 import StartupSound
 import Syncthing
+import Syncthing.Protocol
 import Syncthing.Types
 import TextInput
 import TextInputMultiline
@@ -196,9 +197,11 @@ type Input
     | TlsData Effect.TlsId Bytes
     | TlsClosed Effect.TlsId String
       -- Syncthing's: the certificate it asked for, a connection open to the device with this
-      -- certificate, and a packet from the local network.
+      -- certificate, what that sent, a file put together, and a packet from the local network.
     | CertificateMade { certificate : Bytes, key : Bytes }
     | TlsPeerOpened Effect.TlsId Bytes
+    | PeerMessage Effect.TlsId Syncthing.Protocol.Received
+    | PartsJoined String (Result String (LargeData Bytes))
     | UdpPacket { portNumber : Int, from : String, data : Bytes }
       -- at-chat's, in a call: the next 20 ms from the microphone, and why there is no more.
     | MicrophoneSound { sampleRate : Int, samples : Bytes }
@@ -435,6 +438,12 @@ toInput message =
 
         HostMessage.TlsPeerOpened id certificate ->
             Ok (TlsPeerOpened id certificate)
+
+        HostMessage.PeerMessage id received ->
+            Ok (PeerMessage id received)
+
+        HostMessage.PartsJoined id result ->
+            Ok (PartsJoined id result)
 
         HostMessage.UdpPacket portNumber from data ->
             Ok (UdpPacket { portNumber = portNumber, from = from, data = data })
@@ -2307,12 +2316,8 @@ step event unnoted =
 
                 ( chess, chessEffects ) =
                     Chess.tlsData (timeMillis model) id data model.chess
-
-                ( model2, syncthingEffects ) =
-                    Syncthing.tlsData (timeMillis model) id data model.syncthing
-                        |> syncthingActions { model | email = email, chess = chess }
             in
-            ( model2, emailEffects ++ chessEffects ++ syncthingEffects )
+            ( { model | email = email, chess = chess }, emailEffects ++ chessEffects )
 
         TlsClosed id reason ->
             Chess.tlsClosed (timeMillis model) id reason model.chess
@@ -2330,6 +2335,12 @@ step event unnoted =
 
         TlsPeerOpened id certificate ->
             Syncthing.tlsPeerOpened (timeMillis model) id certificate model.syncthing |> syncthingActions model
+
+        PeerMessage id message ->
+            Syncthing.peerMessage (timeMillis model) id message model.syncthing |> syncthingActions model
+
+        PartsJoined id result ->
+            Syncthing.partsJoined (timeMillis model) id result model.syncthing |> syncthingActions model
 
         UdpPacket packet ->
             ( { model | syncthing = Syncthing.udpPacket (timeMillis model) packet model.syncthing }, [] )
@@ -3810,6 +3821,10 @@ type AsyncRequestId
     | ZoomPictureJob Int
       -- A picture being saved, to decode and read (SavedPictures.elm).
     | SavePictureJob Int
+      -- A list of files from a Syncthing device, to read (Syncthing.ListNumber).
+    | SyncthingListJob Int
+      -- A file from a Syncthing device, to read (Syncthing.FileNumber).
+    | SyncthingFileJob Int
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -3862,6 +3877,12 @@ asyncRequestIdToString request =
         ZoomPictureJob number ->
             "async_zoompicture_" ++ String.fromInt number
 
+        SyncthingListJob number ->
+            "async_syncthinglist_" ++ String.fromInt number
+
+        SyncthingFileJob number ->
+            "async_syncthingfile_" ++ String.fromInt number
+
 
 {-| A worker's answer, or why there is none.
 -}
@@ -3895,6 +3916,12 @@ asyncAnswered id result model =
                                     Json.Encode.object [ ( "error", Json.Encode.string "an encrypted file" ) ]
 
                                 Ok (Workers.StudiedPicture _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Ok (Workers.SyncthingListRead _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Ok (Workers.SyncthingFileRead _) ->
                                     Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
 
                                 Err error ->
@@ -3934,6 +3961,12 @@ asyncAnswered id result model =
                         Ok (Workers.StudiedPicture _) ->
                             typeChecked (Err "the answer wasn't a type check's")
 
+                        Ok (Workers.SyncthingListRead _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.SyncthingFileRead _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
                         Err error ->
                             typeChecked (Err error)
               }
@@ -3961,6 +3994,12 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4005,6 +4044,12 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     wrongAnswer
 
+                Ok (Workers.SyncthingListRead _) ->
+                    wrongAnswer
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    wrongAnswer
+
                 Err error ->
                     got (Err error) [ asyncBug id error ]
 
@@ -4029,6 +4074,12 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4059,6 +4110,12 @@ asyncAnswered id result model =
                             wrong
 
                         Ok (Workers.StudiedPicture _) ->
+                            wrong
+
+                        Ok (Workers.SyncthingListRead _) ->
+                            wrong
+
+                        Ok (Workers.SyncthingFileRead _) ->
                             wrong
 
                         Ok (Workers.ChessMoved _) ->
@@ -4109,6 +4166,12 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Err error ->
                     let
                         ( atChat, outMsg ) =
@@ -4140,6 +4203,12 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Err error ->
                     -- The picture is shown as its description, and fetched again by Refresh.
                     ( { model | bluesky = Bluesky.gotPicture picture (Err error) model.bluesky }
@@ -4167,6 +4236,12 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4198,6 +4273,12 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Err error ->
                     ( model, [ asyncBug id error ] )
 
@@ -4224,6 +4305,12 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
                 Err error ->
                     ( model, [ asyncBug id error ] )
 
@@ -4245,6 +4332,12 @@ asyncAnswered id result model =
                             ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.StudiedPicture _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.SyncthingListRead _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.SyncthingFileRead _) ->
                             ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
@@ -4271,27 +4364,32 @@ asyncAnswered id result model =
                                 answer
                                 model.savedPictures
 
-                        model2 : Model
-                        model2 =
-                            { model
-                                | savedPictures = savedPictures
-                                , syncthing =
-                                    case ( answer, SavedPictures.addressOf number model.savedPictures ) of
-                                        ( Err reason, Just address ) ->
-                                            Syncthing.pictureRejected address reason model.syncthing
+                        withSaved : Model
+                        withSaved =
+                            { model | savedPictures = savedPictures }
 
-                                        _ ->
-                                            model.syncthing
-                            }
+                        ( model2, syncthingEffects ) =
+                            (case maybeSaved of
+                                Just saved ->
+                                    addMedia (MediaViewer.SavedPicture saved) withSaved
+
+                                Nothing ->
+                                    withSaved
+                            )
+                                |> tellSyncthing (Result.map (\_ -> ()) answer)
                     in
-                    ( case maybeSaved of
-                        Just saved ->
-                            addMedia (MediaViewer.SavedPicture saved) model2
+                    ( model2, List.map savedPicturesEffect effects ++ syncthingEffects )
+
+                -- If the picture is one of its files.
+                tellSyncthing : Result String () -> Model -> ( Model, List Effect )
+                tellSyncthing outcome model2 =
+                    case SavedPictures.addressOf number model.savedPictures of
+                        Just address ->
+                            Syncthing.pictureStudied (timeMillis model2) address outcome model2.syncthing
+                                |> syncthingActions model2
 
                         Nothing ->
-                            model2
-                    , List.map savedPicturesEffect effects
-                    )
+                            ( model2, [] )
             in
             case result of
                 Ok (Workers.StudiedPicture answer) ->
@@ -4321,6 +4419,104 @@ asyncAnswered id result model =
                     studied (Err error)
                         |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
 
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+        Just (SyncthingListJob number) ->
+            let
+                read : Result String Syncthing.Protocol.FileList -> ( Model, List Effect )
+                read answer =
+                    Syncthing.listRead (timeMillis model) (Syncthing.ListNumber number) answer model.syncthing
+                        |> syncthingActions model
+            in
+            case result of
+                Ok (Workers.SyncthingListRead maybeList) ->
+                    read (Result.fromMaybe "it is broken" maybeList)
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Err error ->
+                    read (Err error) |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
+
+        Just (SyncthingFileJob number) ->
+            let
+                read : Result String Workers.SyncthingFile -> ( Model, List Effect )
+                read answer =
+                    let
+                        syncthing : { model : Syncthing.Model, file : Maybe Syncthing.File, actions : List Syncthing.Action }
+                        syncthing =
+                            Syncthing.fileRead (timeMillis model) (Syncthing.FileNumber number) (Result.map (\_ -> ()) answer) model.syncthing
+
+                        given : Model
+                        given =
+                            case ( syncthing.file, answer ) of
+                                ( Just file, Ok content ) ->
+                                    addSyncthingFile file content model
+
+                                ( Just _, Err _ ) ->
+                                    model
+
+                                ( Nothing, _ ) ->
+                                    model
+                    in
+                    syncthingActions given ( syncthing.model, syncthing.actions )
+            in
+            case result of
+                Ok (Workers.SyncthingFileRead answer) ->
+                    read answer
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Err error ->
+                    read (Err error) |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
+
         Just (WikipediaJob picture) ->
             case result of
                 Ok (Workers.PictureDecoded decoded) ->
@@ -4342,6 +4538,12 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4368,6 +4570,12 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4425,6 +4633,12 @@ stringToAsyncRequestId string =
 
         [ "async", "zoompicture", number ] ->
             String.toInt number |> Maybe.map ZoomPictureJob
+
+        [ "async", "syncthinglist", number ] ->
+            String.toInt number |> Maybe.map SyncthingListJob
+
+        [ "async", "syncthingfile", number ] ->
+            String.toInt number |> Maybe.map SyncthingFileJob
 
         "async" :: "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaJob
@@ -5310,6 +5524,9 @@ dragSelect focus mouse position model =
             model
 
         UiId.Syncthing Syncthing.Types.AddressInput ->
+            dragSelectSingleLine Syncthing.textInputStyle focus mouse position model
+
+        UiId.Syncthing Syncthing.Types.SearchInput ->
             dragSelectSingleLine Syncthing.textInputStyle focus mouse position model
 
         UiId.Syncthing _ ->
@@ -9023,62 +9240,38 @@ syncthingAction action model =
         Syncthing.Do effect ->
             ( model, [ effect ] )
 
-        Syncthing.Arrived kind file bytes ->
-            case kind of
-                Syncthing.Song ->
-                    case Music.addFile model.time { url = file.address, name = file.name } bytes model.music of
-                        Ok music ->
-                            ( { model | music = music }, [] )
+        Syncthing.ReadList (Syncthing.ListNumber number) body ->
+            ( model, [ Async.run (asyncRequestIdToString (SyncthingListJob number)) (Workers.SyncthingList body) ] )
 
-                        Err reason ->
-                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
+        Syncthing.ReadFile (Syncthing.FileNumber number) kind bytes ->
+            ( model, [ Async.run (asyncRequestIdToString (SyncthingFileJob number)) (Workers.SyncthingRead kind bytes) ] )
 
-                Syncthing.Video ->
-                    case MediaViewer.Videos.fromFile { url = file.address, name = file.name } bytes of
-                        Ok video ->
-                            ( removeVideo file.address model |> addMedia (MediaViewer.Video video), [] )
+        Syncthing.PictureArrived file bytes ->
+            let
+                without : Model
+                without =
+                    removePicture file.address model
 
-                        Err reason ->
-                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
-
-                Syncthing.Picture ->
-                    let
-                        without : Model
-                        without =
-                            removePicture file.address model
-
-                        ( savedPictures, effects ) =
-                            SavedPictures.add file.address bytes without.savedPictures
-                    in
-                    ( { without | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
-
-                Syncthing.Game ->
-                    case GameBoy.addFile { address = file.address, title = file.name } bytes model.gameBoy of
-                        Ok gameBoy ->
-                            ( { model | gameBoy = gameBoy }, [] )
-
-                        Err reason ->
-                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
-
-                Syncthing.Text ->
-                    -- It waits in the Syncthing app until it is opened.
-                    ( model, [] )
+                ( savedPictures, effects ) =
+                    SavedPictures.add file.address bytes without.savedPictures
+            in
+            ( { without | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
 
         Syncthing.Gone kind file ->
             case kind of
-                Syncthing.Song ->
+                Syncthing.Types.Song ->
                     ( { model | music = Music.removeFile model.time file.address model.music }, [] )
 
-                Syncthing.Video ->
+                Syncthing.Types.Video ->
                     ( removeVideo file.address model, [] )
 
-                Syncthing.Picture ->
+                Syncthing.Types.Picture ->
                     ( removePicture file.address model, [] )
 
-                Syncthing.Game ->
+                Syncthing.Types.Game ->
                     ( { model | gameBoy = GameBoy.removeFile file.address model.gameBoy }, [] )
 
-                Syncthing.Text ->
+                Syncthing.Types.Text ->
                     ( model, [] )
 
         Syncthing.OpenText file bytes ->
@@ -9160,6 +9353,22 @@ removeMedia isIt model =
 
         [] ->
             model
+
+
+{-| Gives a file from another device to the app for it, instead of the one that came before.
+-}
+addSyncthingFile : Syncthing.File -> Workers.SyncthingFile -> Model -> Model
+addSyncthingFile file content model =
+    case content of
+        Workers.Song song ->
+            { model | music = Music.addFile model.time { url = file.address, name = file.name } song model.music }
+
+        Workers.Video video ->
+            removeVideo file.address model
+                |> addMedia (MediaViewer.Video (MediaViewer.Videos.fromFile { url = file.address, name = file.name } video))
+
+        Workers.Game rom ->
+            { model | gameBoy = GameBoy.addFile { address = file.address, title = file.name } rom model.gameBoy }
 
 
 syncthingApp : Model -> AppWiring Syncthing.Model Syncthing.Types.UiId Syncthing.OutMsg

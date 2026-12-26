@@ -161,7 +161,8 @@ type Effect
       -- its Model, and Persist starts them again after a restart.
     | Async { id : String, job : Workers.Job }
       -- From a worker only (Persist.elm): the answer to its job, a Workers.Answer.
-    | AsyncDone { id : String, answer : Bytes }
+      -- `large`: the files the LargeData in it is in, as in WriteSnapshot.
+    | AsyncDone { id : String, answer : Bytes, large : List String }
       -- What should be playing (AudioMix.encodeGraph), with the sources the audio
       -- process doesn't have yet. Persist.elm sends it when it changes; the host passes
       -- it on to the audio process (host/init/src/audio.rs).
@@ -182,7 +183,8 @@ type Effect
       -- HostMessage.Certificate.
     | MakeCertificate String
       -- Like TlsOpen, to a peer known by its certificate (host/init/src/tls_socket.rs),
-      -- which HostMessage.TlsPeerOpened brings: check it before sending anything.
+      -- which HostMessage.TlsPeerOpened brings: check it before sending anything. What it sends
+      -- comes as HostMessage.PeerMessage.
     | TlsOpenPeer { id : TlsId, host : String, portNumber : Int, certificate : Bytes, key : Bytes, protocol : String }
       -- The UDP packets to this port, broadcasts too, come as HostMessage.UdpPacket until
       -- the computer restarts. Asking again changes nothing.
@@ -199,6 +201,12 @@ type Effect
       -- Has a laptop's sound go through the older of the kernel's two drivers (True), which plays but has no built-in
       -- microphones. Nothing on other computers.
     | SoundDriver { older : Bool }
+      -- How many of a connection's HostMessage.PeerMessages are dealt with: while too many aren't, the host
+      -- reads no more from the other computer. Saying it again changes nothing.
+    | PeerMessagesDone { id : TlsId, count : Int }
+      -- Puts parts of a file that came in PeerMessages together, in this order, and checks their SHA-256s.
+      -- Answered with HostMessage.PartsJoined.
+    | JoinParts { id : String, parts : List { name : String, sha256 : Bytes } }
 
 
 {-| A video on the screen: `VideoData`'s number for it, the moment it shows, and which numbers its colours are
@@ -547,8 +555,8 @@ encode effect =
         Async { id, job } ->
             Postcard.variant 32 [ Postcard.string id, Postcard.bytes (Wire.toBytes (WireCodecs.encodeJob job)) ]
 
-        AsyncDone { id, answer } ->
-            Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer ]
+        AsyncDone { id, answer, large } ->
+            Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer, Postcard.list Postcard.string large ]
 
         Audio { graph, sources } ->
             Postcard.variant 34 [ Postcard.bytes graph, Postcard.list AudioMix.encodeSource sources ]
@@ -619,6 +627,15 @@ encode effect =
 
         MicrophoneCleaned samples ->
             Postcard.variant 45 [ Postcard.bytes samples ]
+
+        PeerMessagesDone { id, count } ->
+            Postcard.variant 46 [ Postcard.string (tlsIdText id), Postcard.unsigned count ]
+
+        JoinParts { id, parts } ->
+            Postcard.variant 47
+                [ Postcard.string id
+                , Postcard.list (\{ name, sha256 } -> Bytes.Encode.sequence [ Postcard.string name, Postcard.bytes sha256 ]) parts
+                ]
 
 
 encodeBool : Bool -> Bytes.Encode.Encoder

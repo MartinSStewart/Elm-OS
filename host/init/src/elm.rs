@@ -165,7 +165,9 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::MicrophoneSound { .. }
         | ToElm::MicrophoneFailed { .. }
         | ToElm::MicrophoneUsed { .. }
-        | ToElm::MicrophoneHeard { .. } => return None,
+        | ToElm::MicrophoneHeard { .. }
+        | ToElm::PeerMessage { .. }
+        | ToElm::PartsJoined { .. } => return None,
     })
 }
 
@@ -344,11 +346,14 @@ pub fn send(msg: &ToElm) {
 }
 
 /// Whether `msg` is dropped, with `waiting` messages already queued. Never dropped: an
-/// HTTP answer, and the answers that start a program up (the snapshot, ReplayDone). A
+/// HTTP answer, a Syncthing device's messages (few wait at a time, tls_socket.rs) and files, and the answers that start a program up (the snapshot, ReplayDone). A
 /// replay can fill the queue by itself (a long log after the snapshot), and without
 /// its ReplayDone the program waits for it for ever.
 fn dropped(waiting: usize, msg: &ToElm) -> bool {
-    waiting >= MAX_QUEUE && http_answer(msg).is_none() && (protocol::is_logged(msg) || matches!(msg, ToElm::MicrophoneSound { .. }))
+    waiting >= MAX_QUEUE
+        && http_answer(msg).is_none()
+        && !matches!(msg, ToElm::PeerMessage { .. } | ToElm::PartsJoined { .. })
+        && (protocol::is_logged(msg) || matches!(msg, ToElm::MicrophoneSound { .. }))
 }
 
 /// The messages waiting for a program, taken off the queue: for tests.

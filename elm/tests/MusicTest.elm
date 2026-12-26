@@ -126,8 +126,13 @@ tests =
             )
         , Test.test "a song from another device has the names its file says, and else those in the file's name"
             (\() ->
-                Music.addFile Nothing { url = "a", name = "Someone - One.ogg" } (LargeData.set SoundOgg.tone) Music.init
-                    |> Result.andThen (Music.addFile Nothing { url = "b", name = "Someone - One.mp3" } (LargeData.set ToneMp3.bytes))
+                Result.map2
+                    (\ogg mp3 ->
+                        Music.addFile Nothing { url = "a", name = "Someone - One.ogg" } ogg Music.init
+                            |> Music.addFile Nothing { url = "b", name = "Someone - One.mp3" } mp3
+                    )
+                    (AudioFile.fromBytes (LargeData.set SoundOgg.tone))
+                    (AudioFile.fromBytes (LargeData.set ToneMp3.bytes))
                     |> Result.map (\model -> List.map (\song -> ( song.title, song.artist )) model.songs)
                     |> Expect.equal (Ok [ ( "Tone", "Tester" ), ( "One", "Someone" ) ])
             )

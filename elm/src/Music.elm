@@ -36,14 +36,12 @@ song by itself: which song is heard now is worked out from the time (`current`).
 import App
 import Audio exposing (Audio)
 import AudioFile exposing (AudioFile)
-import Bytes exposing (Bytes)
 import Color
 import Coord exposing (Coord)
 import Duration exposing (Duration)
 import Effect
 import Json.Decode
 import Keyboard
-import LargeData exposing (LargeData)
 import Layout
 import Music.Archive
 import Music.SongId
@@ -601,34 +599,30 @@ gotHttpRequest now requestId result model =
 {-| Adds a song that another app got (Syncthing). `url` tells it apart, and the song there was
 with the same one goes.
 -}
-addFile : Maybe Time.Posix -> { url : String, name : String } -> LargeData Bytes -> Model -> Result String Model
-addFile now { url, name } bytes model =
-    AudioFile.fromBytes bytes
-        |> Result.map
-            (\file ->
-                let
-                    rest : Model
-                    rest =
-                        rebase now (removeFile now url model)
+addFile : Maybe Time.Posix -> { url : String, name : String } -> AudioFile -> Model -> Model
+addFile now { url, name } file model =
+    let
+        rest : Model
+        rest =
+            rebase now (removeFile now url model)
 
-                    fromName : AudioFile.Tags
-                    fromName =
-                        case String.split " - " (withoutExtension name) of
-                            by :: first :: others ->
-                                { title = String.join " - " (first :: others), artist = by }
+        fromName : AudioFile.Tags
+        fromName =
+            case String.split " - " (withoutExtension name) of
+                by :: first :: others ->
+                    { title = String.join " - " (first :: others), artist = by }
 
-                            _ ->
-                                { title = withoutExtension name, artist = "" }
+                _ ->
+                    { title = withoutExtension name, artist = "" }
 
-                    names : AudioFile.Tags
-                    names =
-                        orElse fromName (AudioFile.tags file)
-                in
-                { rest
-                    | songs = rest.songs ++ [ { id = Music.SongId.fromInt (rest.requests + 1), title = names.title, artist = names.artist, licence = "", url = url, file = file } ]
-                    , requests = rest.requests + 1
-                }
-            )
+        names : AudioFile.Tags
+        names =
+            orElse fromName (AudioFile.tags file)
+    in
+    { rest
+        | songs = rest.songs ++ [ { id = Music.SongId.fromInt (rest.requests + 1), title = names.title, artist = names.artist, licence = "", url = url, file = file } ]
+        , requests = rest.requests + 1
+    }
 
 
 {-| A song's names, from its file. Without a title there the others are used for both, as

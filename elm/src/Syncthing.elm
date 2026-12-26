@@ -6,31 +6,39 @@ module Syncthing exposing
     , Download
     , Entry
     , File
+    , FileNumber(..)
     , FileState(..)
+    , Files
     , Folder
     , Identity
-    , Kind(..)
+    , JoinId
+    , Joining
     , Link(..)
+    , ListNumber(..)
+    , Listed
     , Model
     , Nearby
     , Opening
     , OutMsg(..)
     , audio
     , certificateMade
+    , fileRead
     , init
+    , listRead
     , onAppClose
     , onAppOpen
     , onClick
     , onKey
     , onSlide
     , onTextInput
-    , pictureRejected
+    , partsJoined
+    , peerMessage
+    , pictureStudied
     , rejected
     , textFiles
     , textInputStyle
     , tick
     , tlsClosed
-    , tlsData
     , tlsPeerOpened
     , udpPacket
     , view
@@ -51,13 +59,17 @@ the local network or to one typed in. A device has to be told to share a folder 
 Syncthing there, as with any new device.
 
 What it fetches is only what some app can use, so a folder can hold anything. A block's hash is
-sent along with the request for it, and the other device checks that before it answers, so it
-isn't worked out again here.
+sent along with the request for it, and the host checks it as it puts the file together from what
+came (host/init/src/parts.rs).
+
+A folder can have hundreds of thousands of files, so nothing here may go through all of them often, and
+the other device's lists of them are read in a worker (`ReadList`), as are the files (`ReadFile`). Neither the lists nor the files
+come faster than they are dealt with: the other device waits (`PeerMessagesDone`), and few files
+are fetched while the ones before aren't with their apps yet (`maxUnfinished`).
 
 -}
 
 import App
-import AudioFile
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color
@@ -94,6 +106,14 @@ type alias Model =
     , -- A connection to the address typed: which device is there isn't known yet.
       trying : Maybe Opening
     , download : Maybe Download
+    , -- Fetched, and being put together by the host.
+      joining : SeqDict JoinId Joining
+    , -- Put together, and being read by a worker.
+      reading : SeqDict FileNumber Joining
+    , -- Pictures that the Media viewer is looking at still, by their addresses.
+      studying : SeqDict String File
+    , -- Files to fetch next.
+      next : List ( Syncthing.FolderId.FolderId, String )
     , -- How many connections and requests have been made, for their ids.
       count : Int
     , -- When the last tick was (ms).
@@ -101,7 +121,7 @@ type alias Model =
     , -- The disk is nearly full: nothing is fetched.
       diskLow : Bool
     , -- The folder whose files are listed.
-      listed : Maybe Syncthing.FolderId.FolderId
+      listed : Maybe Listed
     , error : String
     }
 
@@ -146,7 +166,10 @@ type Link
 
 type alias Connection =
     { id : Effect.TlsId
-    , incoming : Syncthing.Protocol.Incoming
+    , -- How many of its messages have been dealt with.
+      done : Int
+    , -- Its lists of files that aren't yet, the first of them being read by a worker.
+      lists : List { number : ListNumber, isWhole : Bool, body : LargeData Bytes }
     , -- It has said which folders it shares, so it knows this device.
       accepted : Bool
     , heardAt : Int
@@ -154,13 +177,39 @@ type alias Connection =
     }
 
 
+{-| A list of files that a worker is reading.
+-}
+type ListNumber
+    = ListNumber Int
+
+
+{-| A song, a video or a game that a worker is reading.
+-}
+type FileNumber
+    = FileNumber Int
+
+
 type alias Folder =
     { label : String
-    , -- By their paths. Deleted ones too, so that a device that hasn't heard of that yet
-      -- doesn't bring them back.
-      files : SeqDict String Entry
+    , files : Files
     , -- How far in a device's list of files this is, and the list's id.
       progress : SeqDict Syncthing.DeviceId.DeviceId { indexId : Syncthing.Protobuf.Long, sequence : Int }
+    }
+
+
+{-| A folder's files that some app opens, by their paths, and apart by their states: how many of each
+there are and which come next is asked all the time. Each is in one of these only (`putFile`).
+-}
+type alias Files =
+    { waiting : SeqDict String Entry
+    , failed : SeqDict String Entry
+    , skipped : SeqDict String Entry
+    , -- Synced, and here until they are opened.
+      texts : SeqDict String Entry
+    , -- Synced, and with their apps.
+      given : SeqDict String Entry
+    , -- So that a device that hasn't heard of that yet doesn't bring them back.
+      deleted : SeqDict String Entry
     }
 
 
@@ -168,11 +217,18 @@ type alias Entry =
     { version : Syncthing.Protocol.Version
     , modified : Int
     , size : Int
-    , blocks : List Syncthing.Protocol.Block
+    , -- Nothing if it won't be fetched.
+      blocks : Maybe Syncthing.Protocol.Blocks
     , -- The devices that have this version.
       sources : List Syncthing.DeviceId.DeviceId
     , state : FileState
     }
+
+
+{-| The files of a folder that are listed: the first few whose paths have the text searched for in them.
+-}
+type alias Listed =
+    { folder : Syncthing.FolderId.FolderId, search : String, paths : List String }
 
 
 type FileState
@@ -185,28 +241,29 @@ type FileState
       Synced (Maybe (LargeData Bytes))
 
 
-{-| What a file is, from its name: which app gets it.
--}
-type Kind
-    = Song
-    | Video
-    | Picture
-    | Game
-    | Text
-
-
-{-| The file being fetched: one at a time, a few blocks of it at once. `pending` is where the
-blocks asked for start, by the request's id.
+{-| The file being fetched: one at a time, a few blocks of it at once. `pending` are the blocks
+asked for, by their places in the file (from 0), and `parts` what the host calls those that came.
 -}
 type alias Download =
     { folder : Syncthing.FolderId.FolderId
     , path : String
     , device : Syncthing.DeviceId.DeviceId
     , version : Syncthing.Protocol.Version
-    , left : List Syncthing.Protocol.Block
-    , pending : SeqDict Syncthing.Protocol.RequestId Syncthing.Protocol.Block
-    , got : SeqDict Int (LargeData Bytes)
+    , size : Int
+    , blocks : Syncthing.Protocol.Blocks
+    , -- How many blocks were asked for.
+      asked : Int
+    , pending : SeqDict Syncthing.Protocol.RequestId { index : Int, size : Int }
+    , parts : SeqDict Int String
     }
+
+
+type JoinId
+    = JoinId Int
+
+
+type alias Joining =
+    { folder : Syncthing.FolderId.FolderId, path : String, device : Syncthing.DeviceId.DeviceId, version : Syncthing.Protocol.Version }
 
 
 {-| `address` tells it apart from every other file.
@@ -219,10 +276,14 @@ type alias File =
 -}
 type Action
     = Do Effect
-    | -- A file came, or a newer version of one that came before.
-      Arrived Kind File (LargeData Bytes)
+    | -- Have a worker read this list of files, for `listRead`.
+      ReadList ListNumber (LargeData Bytes)
+    | -- Have a worker read this file, for `fileRead`.
+      ReadFile FileNumber Syncthing.Types.Kind (LargeData Bytes)
+    | -- A picture came, or a newer version of one that came before.
+      PictureArrived File (LargeData Bytes)
     | -- A file that came was deleted on the other devices.
-      Gone Kind File
+      Gone Syncthing.Types.Kind File
     | -- Show this text in the Text editor.
       OpenText File (LargeData Bytes)
 
@@ -241,6 +302,10 @@ init =
     , address = ""
     , trying = Nothing
     , download = Nothing
+    , joining = SeqDict.empty
+    , reading = SeqDict.empty
+    , studying = SeqDict.empty
+    , next = []
     , count = 0
     , tickedAt = 0
     , diskLow = False
@@ -253,68 +318,30 @@ init =
 -- FILES
 
 
-kindOf : String -> Maybe Kind
-kindOf path =
-    let
-        lower : String
-        lower =
-            String.toLower path
-
-        is : List String -> Bool
-        is endings =
-            List.any (\ending -> String.endsWith ending lower) endings
-    in
-    if String.startsWith "." (fileName path) then
-        Nothing
-
-    else if is AudioFile.fileEndings then
-        Just Song
-
-    else if is [ ".mp4", ".m4v", ".mov" ] then
-        Just Video
-
-    else if is [ ".jpg", ".jpeg", ".png" ] then
-        Just Picture
-
-    else if is [ ".gb" ] then
-        Just Game
-
-    else if is [ ".txt", ".md", ".csv", ".json", ".log", ".elm" ] then
-        Just Text
-
-    else
-        Nothing
-
-
-{-| Bigger files aren't fetched: a file is put together in memory.
+{-| Bigger files aren't fetched.
 -}
-maxSize : Kind -> Int
+maxSize : Syncthing.Types.Kind -> Int
 maxSize kind =
     case kind of
-        Song ->
+        Syncthing.Types.Song ->
             64 * mebibyte
 
-        Video ->
+        Syncthing.Types.Video ->
             256 * mebibyte
 
-        Picture ->
+        Syncthing.Types.Picture ->
             64 * mebibyte
 
-        Game ->
+        Syncthing.Types.Game ->
             8 * mebibyte
 
-        Text ->
+        Syncthing.Types.Text ->
             mebibyte
 
 
 mebibyte : Int
 mebibyte =
     1024 * 1024
-
-
-fileName : String -> String
-fileName path =
-    String.split "/" path |> List.reverse |> List.head |> Maybe.withDefault path
 
 
 {-| The text files that have come and wait here to be opened, with their contents, newest first.
@@ -324,36 +351,113 @@ textFiles model =
     SeqDict.toList model.folders
         |> List.concatMap
             (\( folderId, folder ) ->
-                SeqDict.toList folder.files
+                SeqDict.toList folder.files.texts
                     |> List.filterMap
                         (\( path, entry ) ->
-                            case entry.state of
-                                Synced (Just bytes) ->
-                                    Just ( entry.modified, { file = fileOf folderId path, size = entry.size, bytes = bytes } )
-
-                                Synced Nothing ->
-                                    Nothing
-
-                                Deleted ->
-                                    Nothing
-
-                                Skipped _ ->
-                                    Nothing
-
-                                Waiting ->
-                                    Nothing
-
-                                Failed _ ->
-                                    Nothing
+                            textOf entry.state
+                                |> Maybe.map
+                                    (\bytes -> ( entry.modified, { file = fileOf folderId path, size = entry.size, bytes = bytes } ))
                         )
             )
         |> List.sortBy (\( modified, _ ) -> -modified)
         |> List.map Tuple.second
 
 
+textOf : FileState -> Maybe (LargeData Bytes)
+textOf state =
+    case state of
+        Synced text ->
+            text
+
+        Deleted ->
+            Nothing
+
+        Skipped _ ->
+            Nothing
+
+        Waiting ->
+            Nothing
+
+        Failed _ ->
+            Nothing
+
+
+noFiles : Files
+noFiles =
+    { waiting = SeqDict.empty
+    , failed = SeqDict.empty
+    , skipped = SeqDict.empty
+    , texts = SeqDict.empty
+    , given = SeqDict.empty
+    , deleted = SeqDict.empty
+    }
+
+
+{-| All but the deleted ones, those first that are most worth seeing.
+-}
+fileGroups : Files -> List (SeqDict String Entry)
+fileGroups files =
+    [ files.failed, files.texts, files.skipped, files.waiting, files.given ]
+
+
+getFile : String -> Files -> Maybe Entry
+getFile path files =
+    firstJust (SeqDict.get path) (files.deleted :: fileGroups files)
+
+
+{-| Changes every group of files.
+-}
+changeFiles : (SeqDict String Entry -> SeqDict String Entry) -> Files -> Files
+changeFiles change files =
+    { waiting = change files.waiting
+    , failed = change files.failed
+    , skipped = change files.skipped
+    , texts = change files.texts
+    , given = change files.given
+    , deleted = change files.deleted
+    }
+
+
+{-| Adds a file, or changes it.
+-}
+putFile : String -> Entry -> Files -> Files
+putFile path entry files =
+    let
+        without : Files
+        without =
+            changeFiles
+                (\group ->
+                    if SeqDict.member path group then
+                        SeqDict.remove path group
+
+                    else
+                        group
+                )
+                files
+    in
+    case entry.state of
+        Waiting ->
+            { without | waiting = SeqDict.insert path entry without.waiting }
+
+        Failed _ ->
+            { without | failed = SeqDict.insert path entry without.failed }
+
+        Skipped _ ->
+            { without | skipped = SeqDict.insert path entry without.skipped }
+
+        Synced (Just _) ->
+            { without | texts = SeqDict.insert path entry without.texts }
+
+        Synced Nothing ->
+            { without | given = SeqDict.insert path entry without.given }
+
+        Deleted ->
+            { without | deleted = SeqDict.insert path entry without.deleted }
+
+
 fileOf : Syncthing.FolderId.FolderId -> String -> File
 fileOf folder path =
-    { folder = folder, path = path, address = "syncthing/" ++ Syncthing.FolderId.toString folder ++ "/" ++ path, name = fileName path }
+    { folder = folder, path = path, address = "syncthing/" ++ Syncthing.FolderId.toString folder ++ "/" ++ path, name = Syncthing.Types.fileName path }
 
 
 type Order
@@ -388,32 +492,32 @@ compareVersions a b =
 
 {-| What a device says about one file.
 -}
-gotFile : Syncthing.FolderId.FolderId -> Syncthing.DeviceId.DeviceId -> Syncthing.Protocol.FileInfo -> SeqDict String Entry -> ( SeqDict String Entry, List Action )
+gotFile : Syncthing.FolderId.FolderId -> Syncthing.DeviceId.DeviceId -> Syncthing.Protocol.FileInfo -> Files -> ( Files, List Action )
 gotFile folderId device info files =
     let
         known : Maybe Entry
         known =
-            SeqDict.get info.path files
+            getFile info.path files
 
-        replace : ( SeqDict String Entry, List Action )
+        replace : ( Files, List Action )
         replace =
             replaceEntry folderId device info known files
     in
-    if info.invalid then
-        ( SeqDict.updateIfExists info.path (withoutSource device) files, [] )
+    case known of
+        Just entry ->
+            if info.invalid then
+                ( putFile info.path (withoutSource device entry) files, [] )
 
-    else
-        case known of
-            Just entry ->
+            else
                 case compareVersions info.version entry.version of
                     Same ->
-                        ( SeqDict.insert info.path { entry | sources = device :: List.filter ((/=) device) entry.sources } files, [] )
+                        ( putFile info.path { entry | sources = device :: List.filter ((/=) device) entry.sources } files, [] )
 
                     Newer ->
                         replace
 
                     Older ->
-                        ( SeqDict.insert info.path (withoutSource device entry) files, [] )
+                        ( putFile info.path (withoutSource device entry) files, [] )
 
                     Conflicting ->
                         -- The devices settle on one of them themselves. Until then, the last changed.
@@ -421,14 +525,14 @@ gotFile folderId device info files =
                             replace
 
                         else
-                            ( SeqDict.insert info.path (withoutSource device entry) files, [] )
+                            ( putFile info.path (withoutSource device entry) files, [] )
 
-            Nothing ->
-                if info.isFile then
-                    replace
+        Nothing ->
+            if info.isFile && not info.invalid then
+                replace
 
-                else
-                    ( files, [] )
+            else
+                ( files, [] )
 
 
 withoutSource : Syncthing.DeviceId.DeviceId -> Entry -> Entry
@@ -436,21 +540,21 @@ withoutSource device entry =
     { entry | sources = List.filter ((/=) device) entry.sources }
 
 
-replaceEntry : Syncthing.FolderId.FolderId -> Syncthing.DeviceId.DeviceId -> Syncthing.Protocol.FileInfo -> Maybe Entry -> SeqDict String Entry -> ( SeqDict String Entry, List Action )
+replaceEntry : Syncthing.FolderId.FolderId -> Syncthing.DeviceId.DeviceId -> Syncthing.Protocol.FileInfo -> Maybe Entry -> Files -> ( Files, List Action )
 replaceEntry folderId device info known files =
     let
-        insert : FileState -> SeqDict String Entry
+        insert : FileState -> Files
         insert state =
-            SeqDict.insert info.path
+            putFile info.path
                 { version = info.version
                 , modified = info.modified
                 , size = info.size
                 , blocks =
                     if fetchable state then
-                        info.blocks
+                        Just info.blocks
 
                     else
-                        []
+                        Nothing
                 , sources = [ device ]
                 , state = state
                 }
@@ -463,7 +567,7 @@ replaceEntry folderId device info known files =
         -- What the file's app has isn't what the other devices have any more.
         gone : List Action
         gone =
-            case ( synced, kindOf info.path ) of
+            case ( synced, Syncthing.Types.kindOf info.path ) of
                 ( Just _, Just kind ) ->
                     [ Gone kind (fileOf folderId info.path) ]
 
@@ -474,7 +578,7 @@ replaceEntry folderId device info known files =
         ( insert Deleted, gone )
 
     else
-        case kindOf info.path of
+        case Syncthing.Types.kindOf info.path of
             Just kind ->
                 if info.size > maxSize kind then
                     ( insert (Skipped "Too big"), gone )
@@ -485,7 +589,7 @@ replaceEntry folderId device info known files =
                 else
                     case synced of
                         Just state ->
-                            if Maybe.map (\file -> List.map .hash file.blocks) known == Just (List.map .hash info.blocks) then
+                            if Maybe.andThen (\file -> Maybe.map (hashesOf file.size) file.blocks) known == Just (hashesOf info.size info.blocks) then
                                 -- Only something like its time changed.
                                 ( insert state, [] )
 
@@ -497,6 +601,14 @@ replaceEntry folderId device info known files =
 
             Nothing ->
                 ( insert (Skipped "No app opens it"), [] )
+
+
+{-| The SHA-256s of all of a file's blocks.
+-}
+hashesOf : Int -> Syncthing.Protocol.Blocks -> List Bytes
+hashesOf fileSize blocks =
+    List.range 0 (Syncthing.Protocol.blockCount fileSize blocks - 1)
+        |> List.map (\index -> (Syncthing.Protocol.blockAt fileSize blocks index).sha256)
 
 
 onlySynced : FileState -> Maybe FileState
@@ -542,7 +654,14 @@ fetchable state =
 setState : Syncthing.FolderId.FolderId -> String -> FileState -> Model -> Model
 setState folderId path state model =
     updateFolder folderId
-        (\folder -> { folder | files = SeqDict.updateIfExists path (\entry -> { entry | state = state }) folder.files })
+        (\folder ->
+            case getFile path folder.files of
+                Just entry ->
+                    { folder | files = putFile path { entry | state = state } folder.files }
+
+                Nothing ->
+                    folder
+        )
         model
 
 
@@ -556,36 +675,27 @@ updateDevice deviceId change model =
     { model | devices = SeqDict.updateIfExists deviceId change model.devices }
 
 
-{-| Like `rejected`, for a picture, which took a while to find out: by its file's `address`.
+{-| The Media viewer has a picture that came (`PictureArrived`), by its file's address, or can't use it, and why.
 -}
-pictureRejected : String -> String -> Model -> Model
-pictureRejected address reason model =
-    if String.startsWith "syncthing/" address then
-        { model
-            | folders =
-                SeqDict.map
-                    (\folderId folder ->
-                        { folder
-                            | files =
-                                SeqDict.map
-                                    (\path entry ->
-                                        if (fileOf folderId path).address == address then
-                                            { entry | state = Skipped reason }
+pictureStudied : Int -> String -> Result String () -> Model -> ( Model, List Action )
+pictureStudied now address result model =
+    case SeqDict.get address model.studying of
+        Just file ->
+            { model | studying = SeqDict.remove address model.studying }
+                |> (case result of
+                        Ok () ->
+                            identity
 
-                                        else
-                                            entry
-                                    )
-                                    folder.files
-                        }
-                    )
-                    model.folders
-        }
+                        Err reason ->
+                            rejected file reason
+                   )
+                |> fetch now
 
-    else
-        model
+        Nothing ->
+            ( model, [] )
 
 
-{-| Main couldn't use a file that `Arrived`, and why.
+{-| Main couldn't use a file that came, and why.
 -}
 rejected : File -> String -> Model -> Model
 rejected file reason model =
@@ -642,46 +752,128 @@ fetch now model =
 
 startNext : Int -> Model -> ( Model, List Action )
 startNext now model =
-    if model.diskLow then
+    let
+        inWorkers : Int
+        inWorkers =
+            SeqDict.size model.reading + SeqDict.size model.studying
+    in
+    if model.diskLow || inWorkers >= maxInWorkers || inWorkers + SeqDict.size model.joining >= maxUnfinished then
         ( model, [] )
 
     else
-        case firstJust (nextInFolder model) (SeqDict.toList model.folders) of
-            Just ( connection, download ) ->
-                ask now connection download { model | download = Just download }
+        case nextDownload model model.next of
+            Just ( connection, download, rest ) ->
+                ask now connection download { model | next = rest }
 
             Nothing ->
-                ( model, [] )
-
-
-nextInFolder : Model -> ( Syncthing.FolderId.FolderId, Folder ) -> Maybe ( Connection, Download )
-nextInFolder model ( folderId, folder ) =
-    firstJust
-        (\( path, entry ) ->
-            if entry.state == Waiting then
-                firstJust
-                    (\device ->
-                        accepts device model
-                            |> Maybe.map
-                                (\connection ->
-                                    ( connection
-                                    , { folder = folderId
-                                      , path = path
-                                      , device = device
-                                      , version = entry.version
-                                      , left = entry.blocks
-                                      , pending = SeqDict.empty
-                                      , got = SeqDict.empty
-                                      }
+                if List.any (\deviceId -> accepts deviceId model /= Nothing) (SeqDict.keys model.devices) then
+                    let
+                        next : List ( Syncthing.FolderId.FolderId, String )
+                        next =
+                            SeqDict.toList model.folders
+                                |> List.concatMap
+                                    (\( folderId, folder ) ->
+                                        SeqDict.toList folder.files.waiting
+                                            |> firstMatches maxNext (\( _, entry ) -> List.any (\device -> accepts device model /= Nothing) entry.sources)
+                                            |> List.map (\( path, _ ) -> ( folderId, path ))
                                     )
-                                )
-                    )
-                    entry.sources
+                    in
+                    case nextDownload model next of
+                        Just ( connection, download, rest ) ->
+                            ask now connection download { model | next = rest }
+
+                        Nothing ->
+                            ( { model | next = [] }, [] )
+
+                else
+                    ( { model | next = [] }, [] )
+
+
+{-| No more files are fetched while this many are fetched and not with their apps yet.
+-}
+maxUnfinished : Int
+maxUnfinished =
+    8
+
+
+{-| And while this many are read by workers. Decoding a photo takes one a gigabyte of memory, and there
+are other uses for the processor.
+-}
+maxInWorkers : Int
+maxInWorkers =
+    2
+
+
+{-| How many files of a folder are picked at once to be fetched next, as that goes through all
+that are waiting.
+-}
+maxNext : Int
+maxNext =
+    500
+
+
+{-| The first of these files that can be fetched, and the ones after it.
+-}
+nextDownload : Model -> List ( Syncthing.FolderId.FolderId, String ) -> Maybe ( Connection, Download, List ( Syncthing.FolderId.FolderId, String ) )
+nextDownload model files =
+    case files of
+        ( folderId, path ) :: rest ->
+            let
+                entry : Maybe Entry
+                entry =
+                    if List.any (\joining -> joining.folder == folderId && joining.path == path) (SeqDict.values model.joining ++ SeqDict.values model.reading) then
+                        Nothing
+
+                    else
+                        SeqDict.get folderId model.folders |> Maybe.andThen (\folder -> SeqDict.get path folder.files.waiting)
+
+                source : Maybe ( Syncthing.DeviceId.DeviceId, Connection )
+                source =
+                    Maybe.map .sources entry
+                        |> Maybe.withDefault []
+                        |> firstJust (\device -> accepts device model |> Maybe.map (Tuple.pair device))
+            in
+            case Maybe.map3 (\found from blocks -> ( found, from, blocks )) entry source (Maybe.andThen .blocks entry) of
+                Just ( found, ( device, connection ), blocks ) ->
+                    Just
+                        ( connection
+                        , { folder = folderId
+                          , path = path
+                          , device = device
+                          , version = found.version
+                          , size = found.size
+                          , blocks = blocks
+                          , asked = 0
+                          , pending = SeqDict.empty
+                          , parts = SeqDict.empty
+                          }
+                        , rest
+                        )
+
+                Nothing ->
+                    nextDownload model rest
+
+        [] ->
+            Nothing
+
+
+{-| The first `most` items that match.
+-}
+firstMatches : Int -> (a -> Bool) -> List a -> List a
+firstMatches most matches list =
+    case list of
+        first :: rest ->
+            if most <= 0 then
+                []
+
+            else if matches first then
+                first :: firstMatches (most - 1) matches rest
 
             else
-                Nothing
-        )
-        (SeqDict.toList folder.files)
+                firstMatches most matches rest
+
+        [] ->
+            []
 
 
 firstJust : (a -> Maybe b) -> List a -> Maybe b
@@ -701,69 +893,89 @@ firstJust convert list =
 
 ask : Int -> Connection -> Download -> Model -> ( Model, List Action )
 ask now connection download model =
-    case download.left of
-        block :: rest ->
-            let
-                pendingBytes : Int
-                pendingBytes =
-                    SeqDict.values download.pending |> List.map .size |> List.sum
+    let
+        blocksLeft : Int
+        blocksLeft =
+            Syncthing.Protocol.blockCount download.size download.blocks - download.asked
 
-                requestId : Syncthing.Protocol.RequestId
-                requestId =
-                    Syncthing.Protocol.RequestId model.count
-            in
-            if
-                SeqDict.isEmpty download.pending
-                    || (SeqDict.size download.pending < maxPending.blocks && pendingBytes + block.size <= maxPending.bytes)
-            then
+        room : { blocks : Int, bytes : Int }
+        room =
+            { blocks = maxPending.blocks - SeqDict.size download.pending
+            , bytes = maxPending.bytes - List.sum (List.map .size (SeqDict.values download.pending))
+            }
+
+        more : Int
+        more =
+            min blocksLeft (min room.blocks (room.bytes // max 1 download.blocks.blockSize))
+                |> max
+                    (if SeqDict.isEmpty download.pending then
+                        min 1 blocksLeft
+
+                     else
+                        0
+                    )
+    in
+    List.range download.asked (download.asked + more - 1)
+        |> List.foldl
+            (\index ( sofar, asking, actions ) ->
                 let
-                    ( model2, sent ) =
+                    requestId : Syncthing.Protocol.RequestId
+                    requestId =
+                        Syncthing.Protocol.RequestId sofar.count
+
+                    block : Syncthing.Protocol.Block
+                    block =
+                        Syncthing.Protocol.blockAt download.size download.blocks index
+
+                    ( sent, sending ) =
                         send now
                             download.device
                             connection
                             (Syncthing.Protocol.request { id = requestId, folder = download.folder, path = download.path, block = block })
-                            { model | count = model.count + 1 }
-
-                    ( model3, more ) =
-                        ask now connection { download | left = rest, pending = SeqDict.insert requestId block download.pending } model2
+                            { sofar | count = sofar.count + 1 }
                 in
-                ( model3, sent ++ more )
+                ( sent
+                , { asking
+                    | asked = index + 1
+                    , pending = SeqDict.insert requestId { index = index, size = block.size } asking.pending
+                  }
+                , actions ++ sending
+                )
+            )
+            ( model, download, [] )
+        |> (\( asked, asking, actions ) -> ( { asked | download = Just asking }, actions ))
 
-            else
-                ( { model | download = Just download }, [] )
 
-        [] ->
-            ( { model | download = Just download }, [] )
-
-
-gotBlock : Int -> Syncthing.Protocol.RequestId -> Result String Bytes -> Model -> ( Model, List Action )
+gotBlock : Int -> Syncthing.Protocol.RequestId -> Result String { part : String, size : Int } -> Model -> ( Model, List Action )
 gotBlock now requestId result model =
     case model.download of
         Just download ->
-            case ( SeqDict.get requestId download.pending, result ) of
-                ( Just block, Ok bytes ) ->
-                    if Bytes.width bytes == block.size then
-                        let
-                            download2 : Download
-                            download2 =
-                                { download
-                                    | pending = SeqDict.remove requestId download.pending
-                                    , got = SeqDict.insert block.offset (LargeData.set bytes) download.got
-                                }
-                        in
-                        if List.isEmpty download2.left && SeqDict.isEmpty download2.pending then
-                            finish now download2 model
+            case SeqDict.get requestId download.pending of
+                Just asked ->
+                    case result of
+                        Ok came ->
+                            if came.size == asked.size then
+                                let
+                                    download2 : Download
+                                    download2 =
+                                        { download
+                                            | pending = SeqDict.remove requestId download.pending
+                                            , parts = SeqDict.insert asked.index came.part download.parts
+                                        }
+                                in
+                                if SeqDict.isEmpty download2.pending && download2.asked == Syncthing.Protocol.blockCount download2.size download2.blocks then
+                                    join now download2 model
 
-                        else
-                            fetch now { model | download = Just download2 }
+                                else
+                                    fetch now { model | download = Just download2 }
 
-                    else
-                        giveUp now "The other device sent the wrong part" download model
+                            else
+                                giveUp now "The other device sent the wrong part" download model
 
-                ( Just _, Err reason ) ->
-                    giveUp now reason download model
+                        Err reason ->
+                            giveUp now reason download model
 
-                ( Nothing, _ ) ->
+                Nothing ->
                     -- From a file given up on.
                     ( model, [] )
 
@@ -776,46 +988,167 @@ giveUp now reason download model =
     startNext now (setState download.folder download.path (Failed reason) { model | download = Nothing })
 
 
-finish : Int -> Download -> Model -> ( Model, List Action )
-finish now download model =
+{-| All of a file came: the host puts it together.
+-}
+join : Int -> Download -> Model -> ( Model, List Action )
+join now download model =
     let
-        file : LargeData Bytes
-        file =
-            SeqDict.toList download.got
+        parts : List { name : String, sha256 : Bytes }
+        parts =
+            SeqDict.toList download.parts
                 |> List.sortBy Tuple.first
-                |> List.map (\( _, part ) -> Bytes.Encode.bytes (LargeData.get part))
-                |> Bytes.Encode.sequence
-                |> Bytes.Encode.encode
-                |> LargeData.set
-
-        idle : Model
-        idle =
-            { model | download = Nothing }
-
-        ( model2, actions ) =
-            case kindOf download.path of
-                Just kind ->
-                    ( setState download.folder
-                        download.path
-                        (Synced
-                            (if kind == Text then
-                                Just file
-
-                             else
-                                Nothing
-                            )
-                        )
-                        idle
-                    , [ Arrived kind (fileOf download.folder download.path) file ]
+                |> List.map
+                    (\( index, part ) ->
+                        { name = part, sha256 = (Syncthing.Protocol.blockAt download.size download.blocks index).sha256 }
                     )
 
-                Nothing ->
-                    ( idle, [] )
+        joinId : JoinId
+        joinId =
+            JoinId model.count
 
-        ( model3, more ) =
-            startNext now model2
+        ( model2, actions ) =
+            startNext now
+                { model
+                    | download = Nothing
+                    , joining =
+                        SeqDict.insert
+                            joinId
+                            { folder = download.folder, path = download.path, device = download.device, version = download.version }
+                            model.joining
+                    , count = model.count + 1
+                }
     in
-    ( model3, actions ++ more )
+    ( model2, Do (Effect.JoinParts { id = joinIdText joinId, parts = parts }) :: actions )
+
+
+joinIdText : JoinId -> String
+joinIdText (JoinId number) =
+    "syncthing-" ++ String.fromInt number
+
+
+{-| The host put a file together (`Effect.JoinParts`), or couldn't.
+-}
+partsJoined : Int -> String -> Result String (LargeData Bytes) -> Model -> ( Model, List Action )
+partsJoined now id result model =
+    case SeqDict.toList model.joining |> List.filter (\( joinId, _ ) -> joinIdText joinId == id) of
+        ( joinId, joined ) :: _ ->
+            let
+                without : Model
+                without =
+                    { model | joining = SeqDict.remove joinId model.joining }
+
+                ( model2, actions ) =
+                    case waitingEntry joined.folder joined.path model of
+                        Just entry ->
+                            if entry.version == joined.version then
+                                case result of
+                                    Ok file ->
+                                        arrived joined file without
+
+                                    Err reason ->
+                                        ( setState joined.folder joined.path (Failed ("Couldn't put it together: " ++ reason)) without, [] )
+
+                            else
+                                -- It changed since, and is fetched again.
+                                ( without, [] )
+
+                        Nothing ->
+                            ( without, [] )
+
+                ( model3, more ) =
+                    fetch now model2
+            in
+            ( model3, actions ++ more )
+
+        [] ->
+            ( model, [] )
+
+
+arrived : Joining -> LargeData Bytes -> Model -> ( Model, List Action )
+arrived joined bytes model =
+    case Syncthing.Types.kindOf joined.path of
+        Just kind ->
+            let
+                read : ( Model, List Action )
+                read =
+                    let
+                        number : FileNumber
+                        number =
+                            FileNumber model.count
+                    in
+                    ( { model | reading = SeqDict.insert number joined model.reading, count = model.count + 1 }
+                    , [ ReadFile number kind bytes ]
+                    )
+            in
+            case kind of
+                Syncthing.Types.Text ->
+                    ( setState joined.folder joined.path (Synced (Just bytes)) model, [] )
+
+                Syncthing.Types.Picture ->
+                    let
+                        file : File
+                        file =
+                            fileOf joined.folder joined.path
+
+                        synced : Model
+                        synced =
+                            setState joined.folder joined.path (Synced Nothing) model
+                    in
+                    ( { synced | studying = SeqDict.insert file.address file synced.studying }, [ PictureArrived file bytes ] )
+
+                Syncthing.Types.Song ->
+                    read
+
+                Syncthing.Types.Video ->
+                    read
+
+                Syncthing.Types.Game ->
+                    read
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| A worker read a file (`ReadFile`), or couldn't, and why. Gives the file if it's to go to its app:
+not if it changed or was deleted since.
+-}
+fileRead : Int -> FileNumber -> Result String () -> Model -> { model : Model, file : Maybe File, actions : List Action }
+fileRead now number result model =
+    let
+        without : Model
+        without =
+            { model | reading = SeqDict.remove number model.reading }
+
+        ( model2, maybeFile ) =
+            case SeqDict.get number model.reading of
+                Just joined ->
+                    if Maybe.map .version (waitingEntry joined.folder joined.path model) == Just joined.version then
+                        case result of
+                            Ok () ->
+                                ( setState joined.folder joined.path (Synced Nothing) without
+                                , Just (fileOf joined.folder joined.path)
+                                )
+
+                            Err reason ->
+                                ( setState joined.folder joined.path (Skipped reason) without, Nothing )
+
+                    else
+                        ( without, Nothing )
+
+                Nothing ->
+                    ( model, Nothing )
+
+        ( model3, actions ) =
+            fetch now model2
+    in
+    { model = model3, file = maybeFile, actions = actions }
+
+
+{-| A file that isn't synced yet.
+-}
+waitingEntry : Syncthing.FolderId.FolderId -> String -> Model -> Maybe Entry
+waitingEntry folder path model =
+    SeqDict.get folder model.folders |> Maybe.andThen (\{ files } -> SeqDict.get path files.waiting)
 
 
 {-| Drops the file being fetched if it changed, was deleted, or its folder isn't synced any more.
@@ -824,9 +1157,9 @@ dropStale : Model -> Model
 dropStale model =
     case model.download of
         Just download ->
-            case SeqDict.get download.folder model.folders |> Maybe.andThen (\folder -> SeqDict.get download.path folder.files) of
+            case waitingEntry download.folder download.path model of
                 Just entry ->
-                    if entry.version == download.version && entry.state == Waiting then
+                    if entry.version == download.version then
                         model
 
                     else
@@ -965,15 +1298,20 @@ disconnect { retryAt, problem } deviceId model =
     )
 
 
-{-| The file being fetched from this device has to start again.
+{-| The files being fetched from this device have to start again: the host drops the parts that came
+when their connection closes.
 -}
 dropDownload : Syncthing.DeviceId.DeviceId -> Model -> Model
 dropDownload deviceId model =
-    if Maybe.map .device model.download == Just deviceId then
-        { model | download = Nothing }
+    { model
+        | download =
+            if Maybe.map .device model.download == Just deviceId then
+                Nothing
 
-    else
-        model
+            else
+                model.download
+        , joining = SeqDict.filter (\_ joining -> joining.device /= deviceId) model.joining
+    }
 
 
 {-| Does this for every device.
@@ -1089,11 +1427,15 @@ tickDevice now identity deviceId model =
                     if now - connection.heardAt > silenceMs then
                         disconnect { retryAt = now, problem = "It went silent" } deviceId model
 
-                    else if connection.accepted && now - connection.sentAt > pingMs then
-                        send now deviceId connection Syncthing.Protocol.ping model
-
                     else
-                        ( model, [] )
+                        (if connection.accepted && now - connection.sentAt > pingMs then
+                            send now deviceId connection Syncthing.Protocol.ping model
+
+                         else
+                            ( model, [] )
+                        )
+                            -- Again, as a program that stopped may not have got to say it.
+                            |> Tuple.mapSecond (\actions -> messagesDone connection :: actions)
 
         Nothing ->
             ( model, [] )
@@ -1168,7 +1510,8 @@ tlsPeerOpened now connection certificate model =
                             | link =
                                 Connected
                                     { id = connection
-                                    , incoming = Syncthing.Protocol.incoming
+                                    , done = 0
+                                    , lists = []
                                     , accepted = False
                                     , heardAt = now
                                     , sentAt = now
@@ -1261,41 +1604,47 @@ notAccepted =
     "Waiting: open Syncthing on it, and add the new device " ++ deviceName
 
 
-tlsData : Int -> Effect.TlsId -> Bytes -> Model -> ( Model, List Action )
-tlsData now connectionName bytes model =
+{-| A device sent something.
+-}
+peerMessage : Int -> Effect.TlsId -> Syncthing.Protocol.Received -> Model -> ( Model, List Action )
+peerMessage now connectionName received model =
     case deviceOf connectionName model of
         Just ( deviceId, device ) ->
             case device.link of
                 Connected connection ->
-                    case Syncthing.Protocol.fed bytes connection.incoming of
-                        Ok { left, hello, messages } ->
+                    let
+                        heard : Connection
+                        heard =
+                            { connection | heardAt = now }
+
+                        withLink : Connection -> Model
+                        withLink link =
+                            updateDevice deviceId (\_ -> { device | link = Connected link }) model
+                    in
+                    case Syncthing.Protocol.message received of
+                        Ok (Syncthing.Protocol.Files { isWhole, body }) ->
                             let
-                                heard : Connection
-                                heard =
-                                    { connection | incoming = left, heardAt = now }
-
-                                model2 : Model
-                                model2 =
-                                    updateDevice deviceId (\_ -> { device | link = Connected heard }) model
-
-                                ( model3, greeting ) =
-                                    case hello of
-                                        Just theirs ->
-                                            greeted now deviceId heard theirs model2
-
-                                        Nothing ->
-                                            ( model2, [] )
+                                number : ListNumber
+                                number =
+                                    ListNumber model.count
                             in
-                            List.foldl
-                                (\message ( sofar, actions ) ->
-                                    let
-                                        ( next, more ) =
-                                            gotMessage now deviceId heard message sofar
-                                    in
-                                    ( next, actions ++ more )
-                                )
-                                ( model3, greeting )
-                                messages
+                            ( withLink { heard | lists = connection.lists ++ [ { number = number, isWhole = isWhole, body = body } ] }
+                                |> (\waiting -> { waiting | count = model.count + 1 })
+                            , if List.isEmpty connection.lists then
+                                [ ReadList number body ]
+
+                              else
+                                []
+                            )
+
+                        Ok message ->
+                            let
+                                dealtWith : Connection
+                                dealtWith =
+                                    { heard | done = connection.done + 1 }
+                            in
+                            gotMessage now deviceId dealtWith message (withLink dealtWith)
+                                |> Tuple.mapSecond (\actions -> actions ++ [ messagesDone dealtWith ])
 
                         Err problem ->
                             disconnect { retryAt = now + 4 * retryMs, problem = "Hung up: " ++ problem } deviceId model
@@ -1307,6 +1656,69 @@ tlsData now connectionName bytes model =
                     ( model, [] )
 
         Nothing ->
+            ( model, [] )
+
+
+messagesDone : Connection -> Action
+messagesDone connection =
+    Do (Effect.PeerMessagesDone { id = connection.id, count = connection.done })
+
+
+{-| A worker read a list of files (`ReadList`), or couldn't.
+-}
+listRead : Int -> ListNumber -> Result String Syncthing.Protocol.FileList -> Model -> ( Model, List Action )
+listRead now number result model =
+    let
+        reading : ( Syncthing.DeviceId.DeviceId, Device ) -> Maybe ( Syncthing.DeviceId.DeviceId, Connection, Bool )
+        reading ( deviceId, device ) =
+            case device.link of
+                Connected connection ->
+                    List.head connection.lists
+                        |> Maybe.andThen
+                            (\first ->
+                                if first.number == number then
+                                    Just ( deviceId, connection, first.isWhole )
+
+                                else
+                                    Nothing
+                            )
+
+                Connecting _ ->
+                    Nothing
+
+                NotConnected ->
+                    Nothing
+    in
+    case firstJust reading (SeqDict.toList model.devices) of
+        Just ( deviceId, connection, isWhole ) ->
+            case result of
+                Ok list ->
+                    let
+                        dealtWith : Connection
+                        dealtWith =
+                            { connection | done = connection.done + 1, lists = List.drop 1 connection.lists }
+
+                        ( model2, actions ) =
+                            updateDevice deviceId (\device -> { device | link = Connected dealtWith }) model
+                                |> gotList now deviceId isWhole list
+                    in
+                    ( model2
+                    , actions
+                        ++ messagesDone dealtWith
+                        :: (case dealtWith.lists of
+                                next :: _ ->
+                                    [ ReadList next.number next.body ]
+
+                                [] ->
+                                    []
+                           )
+                    )
+
+                Err problem ->
+                    disconnect { retryAt = now + 4 * retryMs, problem = "Hung up: its list of files can't be read (" ++ problem ++ ")" } deviceId model
+
+        Nothing ->
+            -- The connection closed meanwhile.
             ( model, [] )
 
 
@@ -1356,23 +1768,15 @@ greeted now deviceId connection hello model =
 gotMessage : Int -> Syncthing.DeviceId.DeviceId -> Connection -> Syncthing.Protocol.Message -> Model -> ( Model, List Action )
 gotMessage now deviceId connection message model =
     case message of
+        Syncthing.Protocol.Greeted hello ->
+            greeted now deviceId connection hello model
+
         Syncthing.Protocol.ClusterConfig offered ->
             gotOffers now deviceId offered model
 
-        Syncthing.Protocol.Index folderId files ->
-            -- All of them: what it had before doesn't count.
-            updateFolder folderId
-                (\folder ->
-                    { folder
-                        | files = SeqDict.map (\_ entry -> withoutSource deviceId entry) folder.files
-                        , progress = SeqDict.updateIfExists deviceId (\progress -> { progress | sequence = 0 }) folder.progress
-                    }
-                )
-                model
-                |> gotFiles now deviceId folderId files
-
-        Syncthing.Protocol.IndexUpdate folderId files ->
-            gotFiles now deviceId folderId files model
+        Syncthing.Protocol.Files _ ->
+            -- `peerMessage` has those read.
+            ( model, [] )
 
         Syncthing.Protocol.Response requestId result ->
             gotBlock now requestId result model
@@ -1431,7 +1835,8 @@ gotOffers now deviceId offered model =
                                     device.link
                     }
                 )
-                model
+                -- Those whose worker was stopped are never answered.
+                { model | reading = SeqDict.empty, studying = SeqDict.empty }
 
         model2 : Model
         model2 =
@@ -1461,11 +1866,10 @@ gotOffers now deviceId offered model =
                                             SeqDict.insert deviceId { indexId = indexId, sequence = 0 } synced.progress
                                 , -- A new connection: what didn't work may now.
                                   files =
-                                    SeqDict.map
-                                        (\_ entry ->
-                                            { entry | state = retried entry.state }
-                                        )
+                                    SeqDict.foldl
+                                        (\path entry files -> putFile path { entry | state = Waiting } files)
                                         synced.files
+                                        synced.files.failed
                             }
                         )
                         sofar
@@ -1481,59 +1885,50 @@ gotOffers now deviceId offered model =
         disconnect { retryAt = now + reconnectMs, problem = "" } deviceId model2
 
 
-retried : FileState -> FileState
-retried state =
-    case state of
-        Failed _ ->
-            Waiting
-
-        Deleted ->
-            state
-
-        Skipped _ ->
-            state
-
-        Waiting ->
-            state
-
-        Synced _ ->
-            state
-
-
-gotFiles : Int -> Syncthing.DeviceId.DeviceId -> Syncthing.FolderId.FolderId -> List Syncthing.Protocol.FileInfo -> Model -> ( Model, List Action )
-gotFiles now deviceId folderId infos model =
-    case SeqDict.get folderId model.folders of
+gotList : Int -> Syncthing.DeviceId.DeviceId -> Bool -> Syncthing.Protocol.FileList -> Model -> ( Model, List Action )
+gotList now deviceId isWhole list model =
+    case SeqDict.get list.folder model.folders of
         Just folder ->
             let
+                before : Folder
+                before =
+                    if isWhole then
+                        -- What the device had before doesn't count.
+                        { folder
+                            | files = changeFiles (SeqDict.map (\_ entry -> withoutSource deviceId entry)) folder.files
+                            , progress = SeqDict.updateIfExists deviceId (\progress -> { progress | sequence = 0 }) folder.progress
+                        }
+
+                    else
+                        folder
+
                 ( files, actions ) =
                     List.foldl
                         (\info ( sofar, soon ) ->
                             let
                                 ( next, more ) =
-                                    gotFile folderId deviceId info sofar
+                                    gotFile list.folder deviceId info sofar
                             in
                             ( next, List.reverse more ++ soon )
                         )
-                        ( folder.files, [] )
-                        infos
-
-                reached : Int
-                reached =
-                    List.map .sequence infos |> List.maximum |> Maybe.withDefault 0
+                        ( before.files, [] )
+                        list.files
 
                 ( model2, requests ) =
                     { model
                         | folders =
-                            SeqDict.insert folderId
-                                { folder
+                            SeqDict.insert list.folder
+                                { before
                                     | files = files
                                     , progress =
                                         SeqDict.updateIfExists deviceId
-                                            (\progress -> { progress | sequence = max progress.sequence reached })
-                                            folder.progress
+                                            (\progress -> { progress | sequence = max progress.sequence list.reached })
+                                            before.progress
                                 }
                                 model.folders
+                        , studying = List.foldl notStudying model.studying actions
                     }
+                        |> listAgain
                         |> dropStale
                         |> fetch now
             in
@@ -1541,6 +1936,80 @@ gotFiles now deviceId folderId infos model =
 
         Nothing ->
             ( model, [] )
+
+
+{-| A picture that is `Gone` isn't looked at any more.
+-}
+notStudying : Action -> SeqDict String File -> SeqDict String File
+notStudying action studying =
+    case action of
+        Gone _ file ->
+            SeqDict.remove file.address studying
+
+        Do _ ->
+            studying
+
+        ReadList _ _ ->
+            studying
+
+        ReadFile _ _ _ ->
+            studying
+
+        PictureArrived _ _ ->
+            studying
+
+        OpenText _ _ ->
+            studying
+
+
+{-| Works out which files are listed. Not at every change, as it can go through all of a folder's.
+-}
+listAgain : Model -> Model
+listAgain model =
+    case model.listed of
+        Just listed ->
+            { model | listed = Just (listFiles listed.folder listed.search model) }
+
+        Nothing ->
+            model
+
+
+listFiles : Syncthing.FolderId.FolderId -> String -> Model -> Listed
+listFiles folderId search model =
+    let
+        wanted : String
+        wanted =
+            String.toLower search
+
+        groups : List (SeqDict String Entry)
+        groups =
+            SeqDict.get folderId model.folders |> Maybe.map (\folder -> fileGroups folder.files) |> Maybe.withDefault []
+    in
+    { folder = folderId
+    , search = search
+    , paths =
+        List.foldl
+            (\group found ->
+                if List.length found < maxListed then
+                    found
+                        ++ firstMatches (maxListed - List.length found)
+                            (\path -> wanted == "" || String.contains wanted (String.toLower path))
+                            (SeqDict.keys group)
+
+                else
+                    found
+            )
+            []
+            groups
+            |> List.sort
+    }
+
+
+{-| How many files are listed at most, as each is drawn, also those scrolled out of view.
+-}
+maxListed : Int
+maxListed =
+    100
 
 
 
@@ -1592,6 +2061,9 @@ onClick event id model =
         Syncthing.Types.AddressInput ->
             ( model, NoOutMsg )
 
+        Syncthing.Types.SearchInput ->
+            ( model, NoOutMsg )
+
         Syncthing.Types.Viewport ->
             ( model, NoOutMsg )
 
@@ -1618,7 +2090,7 @@ onClick event id model =
                     SeqDict.map
                         (\_ folder ->
                             { folder
-                                | files = SeqDict.map (\_ entry -> withoutSource deviceId entry) folder.files
+                                | files = changeFiles (SeqDict.map (\_ entry -> withoutSource deviceId entry)) folder.files
                                 , progress = SeqDict.remove deviceId folder.progress
                             }
                         )
@@ -1632,11 +2104,10 @@ onClick event id model =
                 | folders =
                     SeqDict.insert folderId
                         { label = SeqDict.get folderId (offeredFolders model) |> Maybe.withDefault (Syncthing.FolderId.toString folderId)
-                        , files = SeqDict.empty
+                        , files = noFiles
                         , progress = SeqDict.empty
                         }
                         model.folders
-                , listed = Just folderId
             }
                 |> reconnect
                 |> Tuple.mapSecond Actions
@@ -1650,25 +2121,25 @@ onClick event id model =
         Syncthing.Types.FilesButton folderId ->
             ( { model
                 | listed =
-                    if model.listed == Just folderId then
+                    if Maybe.map .folder model.listed == Just folderId then
                         Nothing
 
                     else
-                        Just folderId
+                        Just (listFiles folderId "" model)
               }
             , NoOutMsg
             )
 
         Syncthing.Types.OpenButton folderId path ->
-            case SeqDict.get folderId model.folders |> Maybe.andThen (\folder -> SeqDict.get path folder.files) |> Maybe.map .state of
+            case SeqDict.get folderId model.folders |> Maybe.andThen (\folder -> getFile path folder.files) |> Maybe.map .state of
                 Just (Synced (Just text)) ->
                     ( model, Actions [ OpenText (fileOf folderId path) text ] )
 
                 Just (Synced Nothing) ->
-                    setState folderId path Waiting model |> fetch now |> Tuple.mapSecond Actions
+                    setState folderId path Waiting { model | next = ( folderId, path ) :: model.next } |> fetch now |> Tuple.mapSecond Actions
 
                 Just (Failed _) ->
-                    setState folderId path Waiting model |> fetch now |> Tuple.mapSecond Actions
+                    setState folderId path Waiting { model | next = ( folderId, path ) :: model.next } |> fetch now |> Tuple.mapSecond Actions
 
                 Just (Skipped _) ->
                     ( model, NoOutMsg )
@@ -1753,6 +2224,9 @@ onTextInput : App.Event Syncthing.Types.UiId -> Syncthing.Types.UiId -> String -
 onTextInput _ id text model =
     if id == Syncthing.Types.AddressInput then
         ( { model | address = text }, NoOutMsg )
+
+    else if id == Syncthing.Types.SearchInput then
+        ( { model | listed = Maybe.map (\listed -> listFiles listed.folder text model) model.listed }, NoOutMsg )
 
     else
         ( model, NoOutMsg )
@@ -1946,23 +2420,27 @@ foldersView model =
 folderRows : Model -> ( Syncthing.FolderId.FolderId, Folder ) -> List (Ui.TargetSize -> Ui.Element UiId)
 folderRows model ( folderId, folder ) =
     let
-        files : List ( String, Entry )
-        files =
-            SeqDict.toList folder.files |> List.filter (\( _, entry ) -> entry.state /= Deleted) |> List.sortBy Tuple.first
-
-        count : (FileState -> Bool) -> Int
-        count matches =
-            List.length (List.filter (\( _, entry ) -> matches entry.state) files)
-
         parts : List String
         parts =
-            [ ( count (\state -> onlySynced state /= Nothing), " synced" )
-            , ( count ((==) Waiting), " to come" )
-            , ( count isFailed, " failed" )
-            , ( count isSkipped, " skipped" )
+            [ ( SeqDict.size folder.files.texts + SeqDict.size folder.files.given, " synced" )
+            , ( SeqDict.size folder.files.waiting, " to come" )
+            , ( SeqDict.size folder.files.failed, " failed" )
+            , ( SeqDict.size folder.files.skipped, " skipped" )
             ]
                 |> List.filter (\( number, _ ) -> number > 0)
                 |> List.map (\( number, text ) -> String.fromInt number ++ text)
+
+        listed : Maybe Listed
+        listed =
+            Maybe.andThen
+                (\shown ->
+                    if shown.folder == folderId then
+                        Just shown
+
+                    else
+                        Nothing
+                )
+                model.listed
     in
     Ui.rowFromRight
         gap
@@ -1970,59 +2448,57 @@ folderRows model ( folderId, folder ) =
             [ Ui.text2 folder.label
             , dimText
                 (if List.isEmpty parts then
-                    "No files yet"
+                    "No files yet that an app here opens"
 
                  else
                     String.join ", " parts
                 )
             ]
-        , Ui.checkbox { id = UiId.Syncthing (Syncthing.Types.FilesButton folderId), pad = Ui.padXY 8 2, isChecked = model.listed == Just folderId } (Ui.text "Show files") |> Ui.fixed2
+        , Ui.checkbox { id = UiId.Syncthing (Syncthing.Types.FilesButton folderId), pad = Ui.padXY 8 2, isChecked = listed /= Nothing } (Ui.text "Show files") |> Ui.fixed2
         , button (Syncthing.Types.StopButton folderId) "Stop syncing"
         ]
-        :: (if model.listed == Just folderId then
-                List.map (fileRow model folderId) files
+        :: (case listed of
+                Just { search, paths } ->
+                    fileRows model folderId folder search paths
+
+                Nothing ->
+                    []
+           )
+
+
+fileRows : Model -> Syncthing.FolderId.FolderId -> Folder -> String -> List String -> List (Ui.TargetSize -> Ui.Element UiId)
+fileRows model folderId folder search paths =
+    let
+        rows : List (Ui.TargetSize -> Ui.Element UiId)
+        rows =
+            List.filterMap (\path -> getFile path folder.files |> Maybe.map (\entry -> fileRow model folderId ( path, entry ))) paths
+
+        -- As many as are listed at most: there are more, or may be.
+        isFull : Bool
+        isFull =
+            List.length paths >= maxListed
+    in
+    (if isFull || search /= "" then
+        [ \_ ->
+            Ui.row gap
+                [ Ui.text "Find"
+                , Ui.textInput { id = UiId.Syncthing Syncthing.Types.SearchInput, style = textInputStyle, isValid = True }
+                ]
+        ]
+
+     else
+        []
+    )
+        ++ rows
+        ++ (if isFull then
+                [ dimText ("Only " ++ String.fromInt maxListed ++ " files are listed. Find others by typing a part of their name.") ]
+
+            else if List.isEmpty rows && search /= "" then
+                [ dimText "No file has that in its name." ]
 
             else
                 []
            )
-
-
-isFailed : FileState -> Bool
-isFailed state =
-    case state of
-        Failed _ ->
-            True
-
-        Deleted ->
-            False
-
-        Skipped _ ->
-            False
-
-        Waiting ->
-            False
-
-        Synced _ ->
-            False
-
-
-isSkipped : FileState -> Bool
-isSkipped state =
-    case state of
-        Skipped _ ->
-            True
-
-        Deleted ->
-            False
-
-        Failed _ ->
-            False
-
-        Waiting ->
-            False
-
-        Synced _ ->
-            False
 
 
 fileRow : Model -> Syncthing.FolderId.FolderId -> ( String, Entry ) -> Ui.TargetSize -> Ui.Element UiId
@@ -2041,7 +2517,7 @@ fileRow model folderId ( path, entry ) =
             withButton (size entry.size) "Open"
 
         Synced Nothing ->
-            withButton ("In " ++ (kindOf path |> Maybe.map appOf |> Maybe.withDefault "no app")) "Get again"
+            withButton ("In " ++ (Syncthing.Types.kindOf path |> Maybe.map appOf |> Maybe.withDefault "no app")) "Get again"
 
         Failed reason ->
             withButton ("Not synced: " ++ reason) "Try again"
@@ -2061,12 +2537,7 @@ waitingText model folderId path entry =
     case model.download of
         Just download ->
             if download.folder == folderId && download.path == path then
-                let
-                    left : Int
-                    left =
-                        List.map .size (download.left ++ SeqDict.values download.pending) |> List.sum
-                in
-                size (entry.size - left) ++ " of " ++ size entry.size
+                size (min entry.size (SeqDict.size download.parts * download.blocks.blockSize)) ++ " of " ++ size entry.size
 
             else
                 "Waiting, " ++ size entry.size
@@ -2081,22 +2552,22 @@ waitingText model folderId path entry =
 
 {-| The app that gets files of this kind, by its name.
 -}
-appOf : Kind -> String
+appOf : Syncthing.Types.Kind -> String
 appOf kind =
     case kind of
-        Song ->
+        Syncthing.Types.Song ->
             "Music"
 
-        Video ->
+        Syncthing.Types.Video ->
             "Media viewer"
 
-        Picture ->
+        Syncthing.Types.Picture ->
             "Media viewer"
 
-        Game ->
+        Syncthing.Types.Game ->
             "Game Boy"
 
-        Text ->
+        Syncthing.Types.Text ->
             "Text editor"
 
 

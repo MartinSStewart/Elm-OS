@@ -530,7 +530,23 @@ Nothing when there is no such file.
 -}
 storedBytes : String -> Maybe (LargeData Bytes)
 storedBytes key =
-    LargeData.stored { typeName = bytesType, current = True } (Bytes.Decode.decode decodeBytes) key
+    LargeData.stored { typeName = bytesType, current = hasValueHash key } (Bytes.Decode.decode decodeBytes) key
+
+
+{-| Whether a key says what its value's hash is. It doesn't for a file the host wrote ("h"), or one of
+those that was saved again without having been read whole ("u"). Told that such a file is `current`,
+the next `LargeData.set`, of anything, reads the whole file to hash it: far too slow with a folder of
+songs and videos. Otherwise it is hashed if it's ever read whole, and until then `set` of the same
+value only gives another handle.
+-}
+hasValueHash : String -> Bool
+hasValueHash key =
+    case String.split "-" key of
+        _ :: tag :: _ ->
+            tag /= "h" && tag /= "u"
+
+        _ ->
+            False
 
 
 {-| See LargeData: called once a snapshot is encoded, it gives the files the snapshot needs, and drops
@@ -569,11 +585,11 @@ decodeLargeData typeName format older dec =
                                 ( False, \_ -> Nothing )
 
                             ( Nothing, Just _ ) ->
-                                ( True, Bytes.Decode.decode dec )
+                                ( hasValueHash key, Bytes.Decode.decode dec )
 
                             ( Just keyFormat, Just upgrades ) ->
                                 if keyFormat == format then
-                                    ( True, Bytes.Decode.decode dec )
+                                    ( hasValueHash key, Bytes.Decode.decode dec )
 
                                 else
                                     case upgrades keyFormat of

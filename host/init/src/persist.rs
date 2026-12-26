@@ -157,7 +157,7 @@ pub fn large_data_dir() -> PathBuf {
 /// any program runs.
 fn clean_large_data(log: &MsgLog) {
     let dir = large_data_dir();
-    match msglog::clean_large_data(Path::new(MOUNT_POINT), &dir, log, stored_body) {
+    match msglog::clean_large_data(Path::new(MOUNT_POINT), &dir, log, stored_files) {
         Ok(Some((removed, bytes, kept))) if removed > 0 => {
             log!("persist", "deleted {removed} LargeData files nothing needs ({bytes} bytes); {kept} kept")
         }
@@ -166,10 +166,9 @@ fn clean_large_data(log: &MsgLog) {
     }
 }
 
-/// The LargeData file a logged message names, if it does: a big HTTP body (http.rs) or
-/// worker answer (workers.rs).
-pub fn stored_body(message: &[u8]) -> Option<String> {
-    protocol::stored_file(&ToElm::from_bytes(message)?)
+/// The LargeData files a logged message names (protocol::stored_files).
+fn stored_files(message: &[u8]) -> Vec<String> {
+    ToElm::from_bytes(message).map_or(Vec::new(), |msg| protocol::stored_files(&msg))
 }
 
 /// Whether the data disk is mounted, once the persist thread knows: waits for it.

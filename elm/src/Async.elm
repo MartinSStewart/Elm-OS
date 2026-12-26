@@ -1,4 +1,4 @@
-module Async exposing (answer, run, runJob)
+module Async exposing (JobDone, answer, run, runJob)
 
 {-| Running a slow function in a worker process (host/init/src/workers.rs), so the
 program keeps drawing frames meanwhile. The functions it can run are listed in
@@ -37,16 +37,28 @@ run id job =
 
 {-| What a worker does with a job's bytes (Persist.Config's `runJob`). A job that
 can't be read (one from another build, which the host shouldn't send) gets an empty
-answer, which `answer` can't read either.
+answer, which `answer` can't read either. LargeData in the answer is written to its files here, in
+the worker.
 -}
-runJob : Bytes -> Bytes
+runJob : Bytes -> JobDone
 runJob job =
     case Wire.fromBytes WireCodecs.decodeJob job of
         Just decoded ->
-            Wire.toBytes (WireCodecs.encodeAnswer (Workers.run decoded))
+            let
+                done : Bytes
+                done =
+                    Wire.toBytes (WireCodecs.encodeAnswer (Workers.run decoded))
+            in
+            { answer = done, large = Wire.afterSnapshot done }
 
         Nothing ->
-            Bytes.Encode.encode (Bytes.Encode.sequence [])
+            { answer = Bytes.Encode.encode (Bytes.Encode.sequence []), large = [] }
+
+
+{-| A job's answer in bytes, and the files that the LargeData in it is in.
+-}
+type alias JobDone =
+    { answer : Bytes, large : List String }
 
 
 {-| A worker's answer (HostMessage.AsyncAnswer's bytes, in a file when they are big).

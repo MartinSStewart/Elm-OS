@@ -12,7 +12,9 @@
 //! `Effect::TlsOpenPeer` is the same for a peer that no CA vouches for (Syncthing's
 //! devices), answered with `ToElm::TlsPeerOpened { id, certificate }`. Both sides show a
 //! certificate they made themselves (ours is from `Effect::MakeCertificate`), and the
-//! handshake proves they have its key: whose it is, Elm checks.
+//! handshake proves they have its key: whose it is, Elm checks. What such a peer sends comes
+//! split into messages (bep.rs), as `ToElm::PeerMessage`s, and only as fast as Elm deals with
+//! them (`PEER_MESSAGES`).
 //!
 //! A connection belongs to the host, so it outlasts an Elm program that is replaced; the
 //! email app gives each session a fresh id and closes the ones it gives up on.
@@ -20,26 +22,35 @@
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use protocol::ToElm;
+use protocol::{PeerMessage, ToElm};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{ring::default_provider, verify_tls12_signature, verify_tls13_signature, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 
-use crate::elm;
+use crate::{bep, elm, parts};
 use crate::websocket::{tls_config, Stream};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// How often a connection's thread looks for bytes from Elm to send, while waiting for
 /// the server.
 const POLL: Duration = Duration::from_millis(10);
+/// The same for a moment (`BUSY`) after something came or went: thousands of small files are
+/// each asked for once the one before came.
+const POLL_BUSY: Duration = Duration::from_millis(1);
+const BUSY: Duration = Duration::from_millis(100);
 const CHUNK: usize = 64 * 1024;
+/// While this many of a peer's messages haven't been dealt with (`Effect::PeerMessagesDone`),
+/// no more is read from it. A Syncthing device sends a list of all its files as fast as it can,
+/// which was more than the program could take: it was frozen for as long as that went on.
+const PEER_MESSAGES: u64 = 32;
 
 enum Command {
     Send(Vec<u8>),
+    PeerMessagesDone(u64),
     Close,
 }
 
@@ -99,11 +110,11 @@ fn start(id: String, host: String, port: u16, peer: Option<Peer>) {
             let reason = match connect(&host, port, peer.as_ref()) {
                 Ok(stream) => {
                     log!("tls", "{id}: connected to {host}:{port}");
-                    elm::send(&match peer {
+                    elm::send(&match &peer {
                         None => ToElm::TlsOpened { id: id.clone() },
                         Some(_) => ToElm::TlsPeerOpened { id: id.clone(), certificate: peer_certificate(&stream) },
                     });
-                    run(&id, stream, rx)
+                    run(&id, stream, rx, peer.is_some())
                 }
                 Err(e) => e,
             };
@@ -123,12 +134,24 @@ pub fn send(id: &str, data: Vec<u8>) {
         Some(tx) => {
             let _ = tx.send(Command::Send(data));
         }
-        // From before the computer restarted, most likely: Elm's Model came back with it
-        // still open.
-        None => {
-            log!("tls", "sending on {id}, which isn't open");
-            elm::send(&ToElm::TlsClosed { id: id.to_owned(), reason: "it isn't open".into() });
+        None => not_open(id),
+    }
+}
+
+/// Elm uses a connection from before the computer restarted, most likely: its Model came back
+/// with it still open.
+fn not_open(id: &str) {
+    log!("tls", "{id} isn't open");
+    elm::send(&ToElm::TlsClosed { id: id.to_owned(), reason: "it isn't open".into() });
+}
+
+/// Effect::PeerMessagesDone.
+pub fn peer_messages_done(id: &str, count: u64) {
+    match lock().get(id) {
+        Some(tx) => {
+            let _ = tx.send(Command::PeerMessagesDone(count));
         }
+        None => not_open(id),
     }
 }
 
@@ -228,27 +251,90 @@ fn waiting(e: &std::io::Error) -> bool {
     matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
 }
 
+/// What has come from a peer.
+#[derive(Default)]
+struct FromPeer {
+    reader: bep::Reader,
+    /// How many of its messages went to Elm, and how many Elm has dealt with.
+    sent: u64,
+    done: u64,
+}
+
+impl FromPeer {
+    fn received(&mut self, id: &str, data: &[u8]) -> Result<(), String> {
+        for frame in self.reader.feed(data)? {
+            let message = match frame {
+                bep::Frame::Hello(hello) => PeerMessage::Hello(hello),
+                bep::Frame::Message { kind, body } => PeerMessage::Message { kind, body: crate::http::stored(body) },
+                bep::Frame::Response { request, error, data } => {
+                    let part = parts::keep(id, &data).map_err(|e| format!("writing to the disk: {e}"))?;
+                    PeerMessage::Block { request, error, part, size: data.len() as u32 }
+                }
+            };
+            self.sent += 1;
+            elm::send(&ToElm::PeerMessage { id: id.to_owned(), message });
+        }
+        Ok(())
+    }
+}
+
 /// Sends what Elm asks and reads what the server sends, until one side closes. Returns
 /// why it closed.
-fn run(id: &str, mut stream: Stream, commands: Receiver<Command>) -> String {
+fn run(id: &str, stream: Stream, commands: Receiver<Command>, is_peer: bool) -> String {
+    let mut peer = is_peer.then(FromPeer::default);
+    let reason = exchange(id, stream, commands, &mut peer);
+    parts::connection_closed(id);
+    reason
+}
+
+fn exchange(id: &str, mut stream: Stream, commands: Receiver<Command>, peer: &mut Option<FromPeer>) -> String {
     let mut buffer = vec![0u8; CHUNK];
+    let mut last_active = Instant::now();
+    let mut poll = POLL;
     loop {
+        let wanted = if last_active.elapsed() < BUSY { POLL_BUSY } else { POLL };
+        if wanted != poll && stream.tcp().set_read_timeout(Some(wanted)).is_ok() {
+            poll = wanted;
+        }
+        // Elm has more than enough of the peer's messages: only what it sends goes on.
+        let full = peer.as_ref().is_some_and(|p| p.sent - p.done >= PEER_MESSAGES);
+        let mut wait = if full { POLL } else { Duration::ZERO };
         loop {
-            match commands.try_recv() {
+            match commands.recv_timeout(wait) {
                 Ok(Command::Send(data)) => {
+                    last_active = Instant::now();
                     if let Err(e) = stream.write_all(&data).and_then(|()| stream.flush()) {
                         if !waiting(&e) {
                             return format!("sending: {e}");
                         }
                     }
                 }
-                Ok(Command::Close) | Err(TryRecvError::Disconnected) => return "closed by Elm".into(),
-                Err(TryRecvError::Empty) => break,
+                Ok(Command::PeerMessagesDone(count)) => {
+                    if let Some(p) = peer {
+                        p.done = count.clamp(p.done, p.sent);
+                    }
+                }
+                Ok(Command::Close) | Err(RecvTimeoutError::Disconnected) => return "closed by Elm".into(),
+                Err(RecvTimeoutError::Timeout) => break,
             }
+            wait = Duration::ZERO;
+        }
+        if peer.as_ref().is_some_and(|p| p.sent - p.done >= PEER_MESSAGES) {
+            continue;
         }
         match stream.read(&mut buffer) {
             Ok(0) => return "closed by the server".into(),
-            Ok(n) => elm::send(&ToElm::TlsData { id: id.to_owned(), data: buffer[..n].to_vec() }),
+            Ok(n) => {
+                last_active = Instant::now();
+                match peer {
+                    None => elm::send(&ToElm::TlsData { id: id.to_owned(), data: buffer[..n].to_vec() }),
+                    Some(peer) => {
+                        if let Err(e) = peer.received(id, &buffer[..n]) {
+                            return e;
+                        }
+                    }
+                }
+            }
             Err(e) if waiting(&e) => {}
             Err(e) if e.kind() == ErrorKind::UnexpectedEof => return "closed by the server".into(),
             Err(e) => return e.to_string(),

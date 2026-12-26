@@ -5,11 +5,11 @@ import Bytes.Decode
 import Bytes.Encode
 import Effect
 import Expect
+import LargeData
 import SeqDict
 import Syncthing
 import Syncthing.DeviceId
 import Syncthing.FolderId
-import Syncthing.Lz4
 import Syncthing.Protobuf
 import Syncthing.Protocol
 import Syncthing.Types
@@ -17,6 +17,9 @@ import Test exposing (Test)
 import TestEvent
 
 
+{-| What holds a LargeData is made by each test (`() ->`): one that is saved nowhere is gone once another
+test takes a snapshot.
+-}
 suite : Test
 suite =
     Test.describe "Syncthing"
@@ -39,21 +42,6 @@ suite =
             (\_ ->
                 Syncthing.DeviceId.fromBytes (Syncthing.DeviceId.toBytes deviceA) |> Expect.equal deviceA
             )
-        , Test.test "LZ4: a copy that runs into itself, then bytes as they are"
-            (\_ ->
-                Syncthing.Lz4.decompress 23 (byteList [ 0x3B, 97, 98, 99, 3, 0, 0x50, 88, 89, 90, 49, 50 ])
-                    |> Expect.equal (Just (text "abcabcabcabcabcabcXYZ12"))
-            )
-        , Test.test "LZ4: a length too long for 4 bits"
-            (\_ ->
-                Syncthing.Lz4.decompress 300 (byteList ([ 0xF0, 255, 30 ] ++ List.repeat 300 7))
-                    |> Expect.equal (Just (byteList (List.repeat 300 7)))
-            )
-        , Test.test "LZ4: a copy from before the start is broken"
-            (\_ ->
-                Syncthing.Lz4.decompress 23 (byteList [ 0x3B, 97, 98, 99, 4, 0, 0x50, 88, 89, 90, 49, 50 ])
-                    |> Expect.equal Nothing
-            )
         , Test.test "64-bit numbers keep all their bits"
             (\_ ->
                 Bytes.Encode.encode (Syncthing.Protobuf.long 8 ( 68719476735, 268435455 ))
@@ -61,38 +49,42 @@ suite =
                     |> Maybe.map (Syncthing.Protobuf.getLong 8)
                     |> Expect.equal (Just ( 68719476735, 268435455 ))
             )
-        , Test.test "reads messages however the bytes are cut"
+        , Test.test "reads the files that are wanted from a list, with their blocks"
             (\_ ->
-                let
-                    stream : List Bytes
-                    stream =
-                        List.map (\byte -> byteList [ byte ])
-                            (toList
-                                (concat
-                                    [ Syncthing.Protocol.hello "me"
-                                    , Syncthing.Protocol.ping
-                                    , index 1 [ songInfo 1 ]
-                                    , Syncthing.Protocol.close "bye"
-                                    ]
+                Syncthing.Protocol.readList (String.endsWith ".mp3")
+                    (listBody
+                        [ info { path = "a.zip", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "zip" ] }
+                        , info { path = "b.mp3", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc", "de" ] }
+                        , info { path = "c.mp3", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "fgh" ] }
+                        ]
+                    )
+                    |> Maybe.map
+                        (\list ->
+                            ( list.reached
+                            , List.map
+                                (\file ->
+                                    ( file.path
+                                    , file.invalid
+                                    , List.range 0 (Syncthing.Protocol.blockCount file.size file.blocks - 1)
+                                        |> List.map (Syncthing.Protocol.blockAt file.size file.blocks)
+                                    )
                                 )
+                                list.files
                             )
-
-                    feed : Bytes -> ( Syncthing.Protocol.Incoming, List String ) -> ( Syncthing.Protocol.Incoming, List String )
-                    feed bytes ( incoming, log ) =
-                        case Syncthing.Protocol.fed bytes incoming of
-                            Ok { left, hello, messages } ->
-                                ( left
-                                , log
-                                    ++ (Maybe.map (\{ deviceName } -> [ "hello " ++ deviceName ]) hello |> Maybe.withDefault [])
-                                    ++ List.map describe messages
-                                )
-
-                            Err error ->
-                                ( incoming, log ++ [ error ] )
-                in
-                List.foldl feed ( Syncthing.Protocol.incoming, [] ) stream
-                    |> Tuple.second
-                    |> Expect.equal [ "hello me", "other", "index Songs/a.mp3", "close bye" ]
+                        )
+                    |> Expect.equal
+                        (Just
+                            ( 7
+                            , [ ( "b.mp3", False, [ { offset = 0, size = 3, sha256 = sha256 "abc" }, { offset = 3, size = 2, sha256 = sha256 "de" } ] )
+                              , ( "c.mp3", False, [ { offset = 0, size = 3, sha256 = sha256 "fgh" } ] )
+                              ]
+                            )
+                        )
+            )
+        , Test.test "files in hidden folders aren't for any app"
+            (\_ ->
+                List.filter (\path -> Syncthing.Types.kindOf path /= Nothing) [ "a.txt", ".a.txt", "b/a.txt", ".git/a.txt", "b/.git/a.txt", "a.b/a.txt" ]
+                    |> Expect.equal [ "a.txt", "b/a.txt", "a.b/a.txt" ]
             )
         , Test.test "an announcement gives the device and its port"
             (\_ ->
@@ -112,7 +104,30 @@ suite =
             )
         , Test.test "fetches a song and gives it to its app"
             (\_ ->
-                Tuple.second gotSong |> Expect.equal [ "arrived Songs/a.mp3 abcdef" ]
+                Tuple.second (gotSong ()) |> Expect.equal [ "joined part-1 part-0", "read file abcdef" ]
+            )
+        , Test.test "a song that changed while it was read is fetched again, and not given to its app"
+            (\_ ->
+                let
+                    song : Syncthing.Model
+                    song =
+                        Tuple.first (gotSong ())
+
+                    changed : Syncthing.Model
+                    changed =
+                        receive [ index 2 [ songInfo 2 ] ] song |> Tuple.first
+                in
+                List.map
+                    (\number ->
+                        let
+                            read : { model : Syncthing.Model, file : Maybe Syncthing.File, actions : List Syncthing.Action }
+                            read =
+                                Syncthing.fileRead 4000 number (Ok ()) changed
+                        in
+                        ( read.file, read.model.download /= Nothing )
+                    )
+                    (SeqDict.keys song.reading)
+                    |> Expect.equal [ ( Nothing, True ) ]
             )
         , Test.test "a song deleted on the other device is gone here, and stays gone"
             (\_ ->
@@ -122,17 +137,17 @@ suite =
                         info { path = "Songs/a.mp3", version = version, deleted = True, blocks = [] }
 
                     ( model, actions ) =
-                        receive (index 2 [ deleted [ ( ( 0, 1 ), 2 ) ] ]) (Tuple.first gotSong)
+                        receive [ index 2 [ deleted [ ( ( 0, 1 ), 2 ) ] ] ] (songGiven ())
                 in
                 Expect.equal ( [ "gone Songs/a.mp3" ], [] )
                     ( List.map describeAction actions
                     , -- What a device that hasn't heard of it says.
-                      receive (index 2 [ songInfo 1 ]) model |> Tuple.second |> List.map describeAction
+                      receive [ index 2 [ songInfo 1 ] ] model |> Tuple.second |> List.map describeAction
                     )
             )
         , Test.test "files no app opens aren't fetched"
             (\_ ->
-                receive (index 1 [ info { path = "a.zip", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc" ] } ]) syncing
+                receive [ index 1 [ info { path = "a.zip", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc" ] } ] ] (syncing ())
                     |> Tuple.second
                     |> Expect.equal []
             )
@@ -140,12 +155,81 @@ suite =
             (\_ ->
                 -- All it is sent: which folders are synced, an empty list of files for each,
                 -- and requests.
-                (Tuple.second (receive (concat [ clusterConfig ]) syncedAndReconnected)
-                    ++ Tuple.second gotSongActions
-                    ++ Tuple.second greetedAgain
+                (Tuple.second (receive [ clusterConfig () ] (syncedAndReconnected ()))
+                    ++ Tuple.second (gotSongActions ())
+                    ++ Tuple.second (greetedAgain ())
                 )
                     |> List.concatMap sentMessages
                     |> Expect.equal [ "asked", "asked", "config", "index" ]
+            )
+        , Test.test "says when each message is dealt with, a list of files only once a worker has read it"
+            (\_ ->
+                let
+                    done : List Syncthing.Action -> List Int
+                    done sofar =
+                        List.filterMap
+                            (\action ->
+                                case action of
+                                    Syncthing.Do (Effect.PeerMessagesDone { count }) ->
+                                        Just count
+
+                                    _ ->
+                                        Nothing
+                            )
+                            sofar
+
+                    -- Two lists come before the worker has read the first.
+                    ( model, actions ) =
+                        send [ index 1 [ songInfo 1 ], index 2 [], ping () ] (syncing ())
+
+                    lists : List Syncthing.ListNumber
+                    lists =
+                        readLists actions
+                in
+                -- The greeting and the ClusterConfig were the first two, and the ping is the third.
+                ( done actions
+                , List.length lists
+                , List.concatMap (\number -> Syncthing.listRead 3000 number (readList (listBody [ songInfo 1 ])) model |> Tuple.second |> done) lists
+                )
+                    |> Expect.equal ( [ 3 ], 1, [ 4 ] )
+            )
+        , Test.test "a file that couldn't be put together failed"
+            (\_ ->
+                let
+                    ( model, actions ) =
+                        Tuple.first (gotSongActions ()) |> receive songParts
+                in
+                List.foldl (\{ id } sofar -> Syncthing.partsJoined 3000 id (Err "a part is gone") sofar |> Tuple.first) model (joins actions)
+                    |> Syncthing.onClick TestEvent.event (Syncthing.Types.OpenButton folderId "Songs/a.mp3")
+                    |> Tuple.second
+                    |> asked
+                    |> Expect.equal 2
+            )
+        , Test.test "only so many files are fetched while the ones before aren't put together"
+            (\_ ->
+                let
+                    names : List String
+                    names =
+                        List.range 100 140 |> List.map (\n -> "Songs/" ++ String.fromInt n ++ ".mp3")
+
+                    songs : List (List Bytes.Encode.Encoder)
+                    songs =
+                        List.map (\path -> info { path = path, version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc" ] }) names
+
+                    -- Answers each request, for as long as there are any.
+                    go : Int -> ( Syncthing.Model, List Syncthing.Action ) -> List Syncthing.Action -> List Syncthing.Action
+                    go steps ( model, actions ) sofar =
+                        case ( steps > 0, asked (Syncthing.Actions actions) ) of
+                            ( True, 1 ) ->
+                                go (steps - 1) (receive [ cameBlock (model.count - 1) "part" 3 ] model) (sofar ++ actions)
+
+                            _ ->
+                                sofar ++ actions
+                in
+                go 100 (receive [ index 1 songs ] (syncing ())) []
+                    |> joins
+                    |> List.length
+                    |> Expect.equal 8
             )
         ]
 
@@ -160,30 +244,16 @@ certificateA =
     text "the desktop's certificate"
 
 
+{-| A device's id is the SHA-256 of its certificate.
+-}
+sha256 : String -> Bytes
+sha256 string =
+    Syncthing.DeviceId.toBytes (Syncthing.DeviceId.fromCertificate (text string))
+
+
 text : String -> Bytes
 text string =
     Bytes.Encode.encode (Bytes.Encode.string string)
-
-
-byteList : List Int -> Bytes
-byteList list =
-    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
-
-
-concat : List Bytes -> Bytes
-concat parts =
-    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes parts))
-
-
-toList : Bytes -> List Int
-toList bytes =
-    List.range 0 (Bytes.width bytes - 1)
-        |> List.filterMap
-            (\offset ->
-                Bytes.Decode.decode
-                    (Bytes.Decode.bytes offset |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt8))
-                    bytes
-            )
 
 
 pairs : List Char -> List Int
@@ -203,29 +273,28 @@ hexDigit digit =
 
 {-| What the other device sends, which the app has no functions for.
 -}
-framed : Int -> List Bytes.Encode.Encoder -> Bytes
+framed : Int -> List Bytes.Encode.Encoder -> Syncthing.Protocol.Received
 framed kind fields =
-    let
-        header : Bytes
-        header =
-            Bytes.Encode.encode (Syncthing.Protobuf.int 1 kind)
-
-        body : Bytes
-        body =
-            Bytes.Encode.encode (Bytes.Encode.sequence fields)
-    in
-    Bytes.Encode.encode
-        (Bytes.Encode.sequence
-            [ Bytes.Encode.unsignedInt16 Bytes.BE (Bytes.width header)
-            , Bytes.Encode.bytes header
-            , Bytes.Encode.unsignedInt32 Bytes.BE (Bytes.width body)
-            , Bytes.Encode.bytes body
-            ]
-        )
+    Syncthing.Protocol.Body kind (LargeData.set (Bytes.Encode.encode (Bytes.Encode.sequence fields)))
 
 
-clusterConfig : Bytes
-clusterConfig =
+hello : Syncthing.Protocol.Received
+hello =
+    Syncthing.Protocol.Greeting (Bytes.Encode.encode (Syncthing.Protobuf.string 1 "desktop"))
+
+
+ping : () -> Syncthing.Protocol.Received
+ping () =
+    framed 6 []
+
+
+folderId : Syncthing.FolderId.FolderId
+folderId =
+    Syncthing.FolderId.fromString "music-1"
+
+
+clusterConfig : () -> Syncthing.Protocol.Received
+clusterConfig () =
     framed 0
         [ Syncthing.Protobuf.message 1
             [ Syncthing.Protobuf.string 1 "music-1"
@@ -240,9 +309,22 @@ clusterConfig =
 
 {-| An Index (1) or an IndexUpdate (2).
 -}
-index : Int -> List (List Bytes.Encode.Encoder) -> Bytes
+index : Int -> List (List Bytes.Encode.Encoder) -> Syncthing.Protocol.Received
 index kind files =
-    framed kind (Syncthing.Protobuf.string 1 "music-1" :: List.map (Syncthing.Protobuf.message 2) files)
+    Syncthing.Protocol.Body kind (LargeData.set (listBody files))
+
+
+listBody : List (List Bytes.Encode.Encoder) -> Bytes
+listBody files =
+    Bytes.Encode.encode
+        (Bytes.Encode.sequence (Syncthing.Protobuf.string 1 "music-1" :: List.map (Syncthing.Protobuf.message 2) files))
+
+
+{-| What a worker makes of an Index or an IndexUpdate.
+-}
+readList : Bytes -> Result String Syncthing.Protocol.FileList
+readList body =
+    Syncthing.Protocol.readList (\path -> Syncthing.Types.kindOf path /= Nothing) body |> Result.fromMaybe "broken"
 
 
 info : { path : String, version : Syncthing.Protocol.Version, deleted : Bool, blocks : List String } -> List Bytes.Encode.Encoder
@@ -268,7 +350,7 @@ info { path, version, deleted, blocks } =
                 Syncthing.Protobuf.message 16
                     [ Syncthing.Protobuf.int 1 (i * 3)
                     , Syncthing.Protobuf.int 2 (String.length block)
-                    , Syncthing.Protobuf.bytesField 3 (text ("hash of " ++ block))
+                    , Syncthing.Protobuf.bytesField 3 (sha256 block)
                     ]
             )
             blocks
@@ -281,9 +363,11 @@ songInfo changes =
     info { path = "Songs/a.mp3", version = [ ( ( 0, 1 ), changes ) ], deleted = False, blocks = [ "abc", "def" ] }
 
 
-response : Int -> String -> Bytes
-response id data =
-    framed 4 [ Syncthing.Protobuf.int 1 id, Syncthing.Protobuf.bytesField 2 (text data) ]
+{-| A block that came, for this request.
+-}
+cameBlock : Int -> String -> Int -> Syncthing.Protocol.Received
+cameBlock request part size =
+    Syncthing.Protocol.Part { request = Syncthing.Protocol.RequestId request, error = 0, part = part, size = size }
 
 
 announcement : Syncthing.DeviceId.DeviceId -> Bytes
@@ -315,56 +399,175 @@ tick now model =
     Syncthing.tick { diskLow = False } now model |> Tuple.first
 
 
-receive : Bytes -> Syncthing.Model -> ( Syncthing.Model, List Syncthing.Action )
-receive bytes model =
-    -- Whichever connection there is.
+{-| These messages come.
+-}
+send : List Syncthing.Protocol.Received -> Syncthing.Model -> ( Syncthing.Model, List Syncthing.Action )
+send messages model =
     List.foldl
-        (\n ( sofar, actions ) ->
-            Syncthing.tlsData 3000 (Effect.TlsId ("syncthing-" ++ String.fromInt n)) bytes sofar |> Tuple.mapSecond (\more -> actions ++ more)
+        (\message before ->
+            -- Whichever connection there is.
+            List.foldl
+                (\n ( sofar, actions ) ->
+                    Syncthing.peerMessage 3000 (Effect.TlsId ("syncthing-" ++ String.fromInt n)) message sofar
+                        |> Tuple.mapSecond (\more -> actions ++ more)
+                )
+                before
+                [ 0, 1 ]
         )
         ( model, [] )
-        [ 0, 1 ]
+        messages
+
+
+{-| These messages come, and a worker reads the lists of files among them. The host is still
+putting files together.
+-}
+receive : List Syncthing.Protocol.Received -> Syncthing.Model -> ( Syncthing.Model, List Syncthing.Action )
+receive messages model =
+    let
+        sent : ( Syncthing.Model, List Syncthing.Action )
+        sent =
+            send messages model
+    in
+    List.foldl
+        (\action ( sofar, actions ) ->
+            case action of
+                Syncthing.ReadList number body ->
+                    Syncthing.listRead 3000 number (readList (LargeData.get body)) sofar |> Tuple.mapSecond (\more -> actions ++ more)
+
+                _ ->
+                    ( sofar, actions ++ [ action ] )
+        )
+        ( Tuple.first sent, [] )
+        (Tuple.second sent)
+        |> Tuple.mapSecond
+            (List.filter
+                (\action ->
+                    case action of
+                        Syncthing.Do (Effect.PeerMessagesDone _) ->
+                            False
+
+                        _ ->
+                            True
+                )
+            )
+
+
+readLists : List Syncthing.Action -> List Syncthing.ListNumber
+readLists actions =
+    List.filterMap
+        (\action ->
+            case action of
+                Syncthing.ReadList number _ ->
+                    Just number
+
+                _ ->
+                    Nothing
+        )
+        actions
+
+
+{-| The files the host is to put together.
+-}
+joins : List Syncthing.Action -> List { id : String, parts : List { name : String, sha256 : Bytes } }
+joins actions =
+    List.filterMap
+        (\action ->
+            case action of
+                Syncthing.Do (Effect.JoinParts parts) ->
+                    Just parts
+
+                _ ->
+                    Nothing
+        )
+        actions
+
+
+{-| How many blocks are asked for.
+-}
+asked : Syncthing.OutMsg -> Int
+asked outMsg =
+    case outMsg of
+        Syncthing.NoOutMsg ->
+            0
+
+        Syncthing.Actions actions ->
+            List.concatMap sentMessages actions |> List.filter ((==) "asked") |> List.length
 
 
 {-| Connected, "Sync" pressed, and connected again.
 -}
-syncedAndReconnected : Syncthing.Model
-syncedAndReconnected =
-    Tuple.first greetedAgain
+syncedAndReconnected : () -> Syncthing.Model
+syncedAndReconnected () =
+    Tuple.first (greetedAgain ())
 
 
-greetedAgain : ( Syncthing.Model, List Syncthing.Action )
-greetedAgain =
+greetedAgain : () -> ( Syncthing.Model, List Syncthing.Action )
+greetedAgain () =
     Syncthing.tlsPeerOpened 2000 (Effect.TlsId "syncthing-0") certificateA connecting
         |> Tuple.first
-        |> receive (concat [ Syncthing.Protocol.hello "desktop", clusterConfig ])
+        |> receive [ hello, clusterConfig () ]
         |> Tuple.first
-        |> Syncthing.onClick TestEvent.event (Syncthing.Types.SyncButton (Syncthing.FolderId.fromString "music-1"))
+        |> Syncthing.onClick TestEvent.event (Syncthing.Types.SyncButton folderId)
         |> Tuple.first
         |> tick 2500
         |> tick 8000
         |> Syncthing.tlsPeerOpened 8000 (Effect.TlsId "syncthing-1") certificateA
         |> Tuple.first
-        |> receive (Syncthing.Protocol.hello "desktop")
+        |> receive [ hello ]
 
 
-syncing : Syncthing.Model
-syncing =
-    receive clusterConfig syncedAndReconnected |> Tuple.first
+syncing : () -> Syncthing.Model
+syncing () =
+    receive [ clusterConfig () ] (syncedAndReconnected ()) |> Tuple.first
 
 
-gotSongActions : ( Syncthing.Model, List Syncthing.Action )
-gotSongActions =
-    receive (index 1 [ songInfo 1 ]) syncing
+gotSongActions : () -> ( Syncthing.Model, List Syncthing.Action )
+gotSongActions () =
+    receive [ index 1 [ songInfo 1 ] ] (syncing ())
 
 
 {-| The song's blocks come, the second one first.
 -}
-gotSong : ( Syncthing.Model, List String )
-gotSong =
-    Tuple.first gotSongActions
-        |> receive (concat [ response 3 "def", response 2 "abc" ])
-        |> Tuple.mapSecond (List.map describeAction)
+gotSong : () -> ( Syncthing.Model, List String )
+gotSong () =
+    let
+        ( model, actions ) =
+            Tuple.first (gotSongActions ()) |> receive songParts
+    in
+    List.foldl
+        (\{ id, parts } ( sofar, log ) ->
+            Syncthing.partsJoined 3000 id (Ok (LargeData.set (text "abcdef"))) sofar
+                |> Tuple.mapSecond
+                    (\more ->
+                        log
+                            ++ (if List.map .sha256 parts == [ sha256 "abc", sha256 "def" ] then
+                                    [ "joined " ++ String.join " " (List.map .name parts) ]
+
+                                else
+                                    [ "joined the wrong parts" ]
+                               )
+                            ++ List.map describeAction more
+                    )
+        )
+        ( model, [] )
+        (joins actions)
+
+
+{-| A worker has read the song, and Music has it.
+-}
+songGiven : () -> Syncthing.Model
+songGiven () =
+    let
+        song : Syncthing.Model
+        song =
+            Tuple.first (gotSong ())
+    in
+    List.foldl (\number sofar -> (Syncthing.fileRead 4000 number (Ok ()) sofar).model) song (SeqDict.keys song.reading)
+
+
+songParts : List Syncthing.Protocol.Received
+songParts =
+    [ cameBlock 4 "part-0" 3, cameBlock 3 "part-1" 3 ]
 
 
 describeAction : Syncthing.Action -> String
@@ -379,11 +582,17 @@ describeAction action =
         Syncthing.Do _ ->
             "effect"
 
-        Syncthing.Arrived _ file bytes ->
-            "arrived " ++ file.path ++ " " ++ (Effect.bodyToString bytes |> Maybe.withDefault "?")
+        Syncthing.ReadFile _ _ bytes ->
+            "read file " ++ (Effect.bodyToString bytes |> Maybe.withDefault "?")
+
+        Syncthing.PictureArrived file _ ->
+            "picture " ++ file.path
 
         Syncthing.Gone _ file ->
             "gone " ++ file.path
+
+        Syncthing.ReadList _ _ ->
+            "read"
 
         Syncthing.OpenText file _ ->
             "open " ++ file.path
@@ -395,37 +604,64 @@ sentMessages : Syncthing.Action -> List String
 sentMessages action =
     case action of
         Syncthing.Do (Effect.TlsSend { data }) ->
-            case Syncthing.Protocol.fed (concat [ Syncthing.Protocol.hello "", data ]) Syncthing.Protocol.incoming of
-                Ok { messages } ->
-                    List.map describe messages
-
-                Err error ->
-                    [ error ]
+            sentIn 10 data
 
         _ ->
             []
 
 
-describe : Syncthing.Protocol.Message -> String
-describe message =
-    case message of
-        Syncthing.Protocol.ClusterConfig _ ->
-            "config"
+{-| Each is its header's length and header, which is only its type, and its body's length and body.
+-}
+sentIn : Int -> Bytes -> List String
+sentIn most bytes =
+    let
+        one : Bytes.Decode.Decoder ( List String, Bytes )
+        one =
+            Bytes.Decode.unsignedInt16 Bytes.BE
+                |> Bytes.Decode.andThen
+                    (\headerWidth ->
+                        Bytes.Decode.bytes headerWidth
+                            |> Bytes.Decode.andThen
+                                (\header ->
+                                    Bytes.Decode.unsignedInt32 Bytes.BE
+                                        |> Bytes.Decode.andThen
+                                            (\width ->
+                                                Bytes.Decode.map2 (\_ rest -> ( describe header, rest ))
+                                                    (Bytes.Decode.bytes width)
+                                                    (Bytes.Decode.bytes (Bytes.width bytes - 6 - headerWidth - width))
+                                            )
+                                )
+                    )
+    in
+    if most <= 0 || Bytes.width bytes == 0 then
+        []
 
-        Syncthing.Protocol.Index _ files ->
-            String.join " " ("index" :: List.map .path files)
+    else
+        case Bytes.Decode.decode one bytes of
+            Just ( found, rest ) ->
+                found ++ sentIn (most - 1) rest
 
-        Syncthing.Protocol.IndexUpdate _ files ->
-            String.join " " ("update" :: List.map .path files)
+            Nothing ->
+                [ "broken" ]
 
-        Syncthing.Protocol.Response _ _ ->
-            "response"
 
-        Syncthing.Protocol.Close reason ->
-            "close " ++ reason
+describe : Bytes -> List String
+describe header =
+    case Syncthing.Protobuf.decode header |> Maybe.map (Syncthing.Protobuf.getInt 1) of
+        Just 0 ->
+            [ "config" ]
 
-        Syncthing.Protocol.Asked _ ->
-            "asked"
+        Just 1 ->
+            [ "index" ]
 
-        Syncthing.Protocol.Other ->
-            "other"
+        Just 2 ->
+            [ "update" ]
+
+        Just 3 ->
+            [ "asked" ]
+
+        Just _ ->
+            [ "other" ]
+
+        Nothing ->
+            [ "broken" ]

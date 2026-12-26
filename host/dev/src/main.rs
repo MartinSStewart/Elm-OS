@@ -61,6 +61,10 @@ mod files;
 mod http;
 #[path = "../../init/src/tls_socket.rs"]
 mod tls_socket;
+#[path = "../../init/src/bep.rs"]
+mod bep;
+#[path = "../../init/src/parts.rs"]
+mod parts;
 #[path = "../../init/src/udp.rs"]
 mod udp;
 #[path = "../../init/src/websocket.rs"]
@@ -502,6 +506,8 @@ impl Runner {
             Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
             Effect::TlsSend { id, data } => tls_socket::send(&id, data),
             Effect::TlsClose { id } => tls_socket::close(&id),
+            Effect::PeerMessagesDone { id, count } => tls_socket::peer_messages_done(&id, count),
+            Effect::JoinParts { id, parts } => parts::join(id, parts),
             Effect::MakeCertificate { name } => tls_socket::make_certificate(&name),
             Effect::TlsOpenPeer { id, host, port, certificate, key, protocol } => {
                 tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })

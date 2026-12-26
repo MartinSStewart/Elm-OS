@@ -128,7 +128,7 @@ config =
     , httpInterrupted = \_ -> NoOp
     , restored = identity
     , restartJobs = \_ _ -> []
-    , runJob = identity
+    , runJob = \bytes -> { answer = bytes, large = [] }
     , audio = \_ -> Audio.silence
     , webSocketsOpen = \_ -> NoOp
     , draw = \_ model -> ( model, [] )

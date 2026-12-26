@@ -48,6 +48,12 @@ answerAll moduleText ( cache, jobs ) =
 
                 Workers.ShieldedFile _ ->
                     notTypeCheck "not a type check"
+
+                Workers.SyncthingListRead _ ->
+                    notTypeCheck "not a type check"
+
+                Workers.SyncthingFileRead _ ->
+                    notTypeCheck "not a type check"
         )
         cache
         jobs

@@ -26,6 +26,7 @@ import Network
 import Network.Ipv4
 import Network.Types
 import Postcard
+import Syncthing.Protocol
 import Time
 import Wire
 
@@ -186,6 +187,11 @@ type ToElm
     | MicrophoneFailed String
       -- What the microphone is called: before its first sound, and when it becomes another.
     | MicrophoneUsed String
+      -- id, what the peer of a connection opened with Effect.TlsOpenPeer sent. Only so many come before
+      -- Effect.PeerMessagesDone says that they are dealt with.
+    | PeerMessage Effect.TlsId Syncthing.Protocol.Received
+      -- id, the file Effect.JoinParts put together, or why it couldn't.
+    | PartsJoined String (Result String (LargeData Bytes))
 
 
 {-| How the data disk is (host persist.rs): whether it is low on space (under a tenth
@@ -415,7 +421,11 @@ decoder =
                         Bytes.Decode.map2 AsyncJob Postcard.decodeString Postcard.decodeBytes
 
                     43 ->
-                        Bytes.Decode.map2 asyncAnswer Postcard.decodeString largeBody
+                        -- The files of the LargeData in it are for the host.
+                        Bytes.Decode.map3 (\id answer _ -> asyncAnswer id answer)
+                            Postcard.decodeString
+                            largeBody
+                            (Postcard.decodeList Postcard.decodeString)
 
                     44 ->
                         Bytes.Decode.map2 AsyncFailed Postcard.decodeString Postcard.decodeString
@@ -494,6 +504,58 @@ decoder =
                                     Postcard.decodeBytes
                                 )
                             )
+
+                    61 ->
+                        Bytes.Decode.map2 PeerMessage (Bytes.Decode.map Effect.TlsId Postcard.decodeString) peerMessage
+
+                    62 ->
+                        Bytes.Decode.map2 PartsJoined Postcard.decodeString joined
+
+                    _ ->
+                        Bytes.Decode.fail
+            )
+
+
+peerMessage : Bytes.Decode.Decoder Syncthing.Protocol.Received
+peerMessage =
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
+            (\index ->
+                case index of
+                    0 ->
+                        Bytes.Decode.map Syncthing.Protocol.Greeting Postcard.decodeBytes
+
+                    1 ->
+                        Bytes.Decode.map2 (\kind body -> Syncthing.Protocol.Body kind (Maybe.withDefault (LargeData.set Effect.noBody) body))
+                            Postcard.decodeUnsigned
+                            largeBody
+
+                    2 ->
+                        Bytes.Decode.map4
+                            (\request error part size ->
+                                Syncthing.Protocol.Part { request = Syncthing.Protocol.RequestId request, error = error, part = part, size = size }
+                            )
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            Postcard.decodeString
+                            Postcard.decodeUnsigned
+
+                    _ ->
+                        Bytes.Decode.fail
+            )
+
+
+joined : Bytes.Decode.Decoder (Result String (LargeData Bytes))
+joined =
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
+            (\index ->
+                case index of
+                    0 ->
+                        Bytes.Decode.map (Result.fromMaybe "it is gone from the disk") largeBody
+
+                    1 ->
+                        Bytes.Decode.map Err Postcard.decodeString
 
                     _ ->
                         Bytes.Decode.fail

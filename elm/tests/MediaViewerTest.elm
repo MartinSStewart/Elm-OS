@@ -15,6 +15,7 @@ import TestEvent
 import Time
 import Ui
 import Units
+import VideoFile
 
 
 {-| Screenshots of a word each, newest first. A function, so that each test makes its own: a test that
@@ -258,9 +259,9 @@ clipUrl =
 -}
 withVideo : (MediaViewer.Item -> Expect.Expectation) -> Expect.Expectation
 withVideo check =
-    case MediaViewer.Videos.fromFile { url = clipUrl, name = "clip.mp4" } (LargeData.set ClipMp4.bytes) of
-        Ok video ->
-            check (MediaViewer.Video video)
+    case VideoFile.fromBytes (LargeData.set ClipMp4.bytes) of
+        Ok file ->
+            check (MediaViewer.Video (MediaViewer.Videos.fromFile { url = clipUrl, name = "clip.mp4" } file))
 
         Err error ->
             Expect.fail error

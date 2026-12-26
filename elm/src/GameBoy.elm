@@ -61,13 +61,13 @@ import Array exposing (Array)
 import Audio exposing (Audio)
 import Bitwise
 import Bytes exposing (Bytes)
-import Bytes.Decode
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Duration exposing (Duration)
 import Effect
 import Elmboy
 import GameBoy.Catalogue
+import GameBoy.Rom
 import GameBoy.Types
 import Image exposing (Image)
 import Json.Decode
@@ -650,7 +650,7 @@ play game model =
                     { model | playing = Just (start game machine), notice = NoNotice }
 
                 Nothing ->
-                    { model | notice = Problem unsupported }
+                    { model | notice = Problem GameBoy.Rom.unsupported }
 
 
 start : Game -> Machine -> Playing
@@ -803,13 +803,8 @@ releaseButtons machine =
 
 newMachine : Array Int -> Maybe Machine
 newMachine rom =
-    if Array.length rom < 0x0150 then
-        -- Not even a whole header.
-        Nothing
-
-    else
-        Elmboy.cartridgeFromBytes rom
-            |> Maybe.map (\cartridge -> Elmboy.gameBoyInit cartridge True |> withRom Array.empty)
+    GameBoy.Rom.cartridge rom
+        |> Maybe.map (\cartridge -> Elmboy.gameBoyInit cartridge True |> withRom Array.empty)
 
 
 withRom : Array Int -> Machine -> Machine
@@ -1422,7 +1417,7 @@ gotArchive identifier result model =
 
 gotRom : Download -> Result String (LargeData Bytes) -> Model -> Model
 gotRom wanted result model =
-    case result |> Result.andThen (\body -> readRom (LargeData.get body)) of
+    case result |> Result.andThen (\body -> GameBoy.Rom.fromBytes (LargeData.get body)) of
         Ok rom ->
             { model
                 | games =
@@ -1443,22 +1438,18 @@ gotRom wanted result model =
 {-| Adds a game that another app got (Syncthing). `address` tells it apart, and the game there was
 with the same one goes.
 -}
-addFile : { address : String, title : String } -> LargeData Bytes -> Model -> Result String Model
-addFile { address, title } bytes model =
-    readRom (LargeData.get bytes)
-        |> Result.map
-            (\rom ->
-                { model
-                    | games =
-                        { title = title
-                        , address = address
-                        , rom = LargeData.set rom
-                        , machine = Nothing
-                        , saveStates = SeqDict.empty
-                        }
-                            :: List.filter (\game -> game.address /= address) model.games
-                }
-            )
+addFile : { address : String, title : String } -> LargeData (Array Int) -> Model -> Model
+addFile { address, title } rom model =
+    { model
+        | games =
+            { title = title
+            , address = address
+            , rom = rom
+            , machine = Nothing
+            , saveStates = SeqDict.empty
+            }
+                :: List.filter (\game -> game.address /= address) model.games
+    }
 
 
 {-| Takes out a game that was deleted where it came from, unless it has been played: how far
@@ -1472,72 +1463,6 @@ removeFile address model =
                 (\game -> game.address /= address || game.machine /= Nothing || not (SeqDict.isEmpty game.saveStates))
                 model.games
     }
-
-
-{-| The biggest Game Boy games there are.
--}
-maxRomBytes : Int
-maxRomBytes =
-    8 * 1024 * 1024
-
-
-readRom : Bytes -> Result String (Array Int)
-readRom bytes =
-    if Bytes.width bytes > maxRomBytes then
-        Err "it is too big for a Game Boy game."
-
-    else
-        case Bytes.Decode.decode (decodeRom (Bytes.width bytes)) bytes of
-            Just rom ->
-                if Array.slice 0 2 rom == Array.fromList [ 0x50, 0x4B ] then
-                    Err "it is a zip file. The address has to be of the game itself (a .gb file)."
-
-                else if not (hasHeader rom) then
-                    Err "it isn't a Game Boy game."
-
-                else if Array.get 0x0143 rom == Just 0xC0 then
-                    Err "it only works on a Game Boy Color."
-
-                else if newMachine rom == Nothing then
-                    Err unsupported
-
-                else
-                    Ok rom
-
-            Nothing ->
-                Err "it isn't a Game Boy game."
-
-
-decodeRom : Int -> Bytes.Decode.Decoder (Array Int)
-decodeRom size =
-    Bytes.Decode.loop ( size, Array.empty )
-        (\( left, rom ) ->
-            if left <= 0 then
-                Bytes.Decode.succeed (Bytes.Decode.Done rom)
-
-            else
-                Bytes.Decode.map
-                    (\byte -> Bytes.Decode.Loop ( left - 1, Array.push byte rom ))
-                    Bytes.Decode.unsignedInt8
-        )
-
-
-{-| Whether the checksum in a game's header (the byte at 0x14D) is right, as the Game Boy
-itself checks before it starts one.
--}
-hasHeader : Array Int -> Bool
-hasHeader rom =
-    let
-        sum : Int
-        sum =
-            Array.foldl (\byte total -> modBy 256 (total - byte - 1)) 0 (Array.slice 0x0134 0x014D rom)
-    in
-    Array.get 0x014D rom == Just sum
-
-
-unsupported : String
-unsupported =
-    "The emulator can't play this kind of cartridge."
 
 
 
