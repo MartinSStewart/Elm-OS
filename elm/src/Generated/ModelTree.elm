@@ -7050,6 +7050,14 @@ field_Drawing_Saved put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | height = x })) value.height
 
 
+tree_Editor_Model put value =
+    ModelTree.record [ "preview" ] (field_Editor_Model put value)
+
+
+field_Editor_Model put value _ =
+    ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | preview = x })) value.preview
+
+
 tree_Editor_Types_UiId put value =
     case value of
         Editor.Types.Input ->
@@ -7058,10 +7066,22 @@ tree_Editor_Types_UiId put value =
         Editor.Types.AppFrame ->
             ModelTree.variant "AppFrame" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
 
+        Editor.Types.PreviewButton ->
+            ModelTree.variant "PreviewButton" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.Preview ->
+            ModelTree.variant "Preview" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.PreviewText ->
+            ModelTree.variant "PreviewText" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
 
 names_Editor_Types_UiId =
     [ "Input"
     , "AppFrame"
+    , "PreviewButton"
+    , "Preview"
+    , "PreviewText"
     ]
 
 
@@ -7070,8 +7090,17 @@ choose_Editor_Types_UiId put i =
         0 ->
             ModelTree.apply put Editor.Types.Input
 
-        _ ->
+        1 ->
             ModelTree.apply put Editor.Types.AppFrame
+
+        2 ->
+            ModelTree.apply put Editor.Types.PreviewButton
+
+        3 ->
+            ModelTree.apply put Editor.Types.Preview
+
+        _ ->
+            ModelTree.apply put Editor.Types.PreviewText
 
 
 tree_Effect_HttpError put value =
@@ -9941,7 +9970,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "appVolumes", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "olderSoundDriver", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar", "youTube" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "appVolumes", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "editor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "olderSoundDriver", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar", "youTube" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -10088,135 +10117,138 @@ field_Main_Model put value i =
             tree_VectorEditor_Model (ModelTree.Put (\x -> ModelTree.apply put { value | vectorEditor = x })) value.vectorEditor
 
         47 ->
-            ModelTree.maybe (ModelTree.opaqueTree "Main.PowerAction") (ModelTree.Put (\x -> ModelTree.apply put { value | confirmPower = x })) value.confirmPower
+            tree_Editor_Model (ModelTree.Put (\x -> ModelTree.apply put { value | editor = x })) value.editor
 
         48 ->
-            tree_Code_Model (ModelTree.Put (\x -> ModelTree.apply put { value | code = x })) value.code
+            ModelTree.maybe (ModelTree.opaqueTree "Main.PowerAction") (ModelTree.Put (\x -> ModelTree.apply put { value | confirmPower = x })) value.confirmPower
 
         49 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | upgradingTo = x })) value.upgradingTo
+            tree_Code_Model (ModelTree.Put (\x -> ModelTree.apply put { value | code = x })) value.code
 
         50 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | reflashNeeded = x })) value.reflashNeeded
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | upgradingTo = x })) value.upgradingTo
 
         51 ->
-            tree_Notifications_Model (ModelTree.Put (\x -> ModelTree.apply put { value | notifications = x })) value.notifications
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | reflashNeeded = x })) value.reflashNeeded
 
         52 ->
-            tree_Ui_Model tree_UiId_UiId (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
+            tree_Notifications_Model (ModelTree.Put (\x -> ModelTree.apply put { value | notifications = x })) value.notifications
 
         53 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showUiBorders = x })) value.showUiBorders
+            tree_Ui_Model tree_UiId_UiId (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
 
         54 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "display", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | display = x1 })) value1.display ), ( "sources", \() -> ModelTree.list tree_Ui_Source (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sources = x1 })) value1.sources ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | uiSourceMap = x })) value.uiSourceMap
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showUiBorders = x })) value.showUiBorders
 
         55 ->
-            tree_MediaViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | mediaViewer = x })) value.mediaViewer
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "display", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | display = x1 })) value1.display ), ( "sources", \() -> ModelTree.list tree_Ui_Source (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sources = x1 })) value1.sources ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | uiSourceMap = x })) value.uiSourceMap
 
         56 ->
-            tree_Install_Model (ModelTree.Put (\x -> ModelTree.apply put { value | install = x })) value.install
+            tree_MediaViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | mediaViewer = x })) value.mediaViewer
 
         57 ->
-            tree_Git_Types_Model (ModelTree.Put (\x -> ModelTree.apply put { value | git = x })) value.git
+            tree_Install_Model (ModelTree.Put (\x -> ModelTree.apply put { value | install = x })) value.install
 
         58 ->
-            tree_ModelViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | modelViewer = x })) value.modelViewer
+            tree_Git_Types_Model (ModelTree.Put (\x -> ModelTree.apply put { value | git = x })) value.git
 
         59 ->
-            tree_MidiViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | midiViewer = x })) value.midiViewer
+            tree_ModelViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | modelViewer = x })) value.modelViewer
 
         60 ->
-            ModelTree.maybe (ModelTree.opaqueTree "Main.ScreenCapture") (ModelTree.Put (\x -> ModelTree.apply put { value | screenCapture = x })) value.screenCapture
+            tree_MidiViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | midiViewer = x })) value.midiViewer
 
         61 ->
-            ModelTree.list tree_MediaViewer_Item (ModelTree.Put (\x -> ModelTree.apply put { value | media = x })) value.media
+            ModelTree.maybe (ModelTree.opaqueTree "Main.ScreenCapture") (ModelTree.Put (\x -> ModelTree.apply put { value | screenCapture = x })) value.screenCapture
 
         62 ->
-            tree_SavedPictures_Model (ModelTree.Put (\x -> ModelTree.apply put { value | savedPictures = x })) value.savedPictures
+            ModelTree.list tree_MediaViewer_Item (ModelTree.Put (\x -> ModelTree.apply put { value | media = x })) value.media
 
         63 ->
-            tree_PictureZoom_Model (ModelTree.Put (\x -> ModelTree.apply put { value | pictureZoom = x })) value.pictureZoom
+            tree_SavedPictures_Model (ModelTree.Put (\x -> ModelTree.apply put { value | savedPictures = x })) value.savedPictures
 
         64 ->
-            tree_FilePicker_Model (ModelTree.Put (\x -> ModelTree.apply put { value | filePicker = x })) value.filePicker
+            tree_PictureZoom_Model (ModelTree.Put (\x -> ModelTree.apply put { value | pictureZoom = x })) value.pictureZoom
 
         65 ->
-            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
+            tree_FilePicker_Model (ModelTree.Put (\x -> ModelTree.apply put { value | filePicker = x })) value.filePicker
 
         66 ->
-            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
+            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
 
         67 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | olderSoundDriver = x })) value.olderSoundDriver
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
 
         68 ->
-            tree_StartupSound_Model (ModelTree.Put (\x -> ModelTree.apply put { value | startupSound = x })) value.startupSound
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | olderSoundDriver = x })) value.olderSoundDriver
 
         69 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | lidClosed = x })) value.lidClosed
+            tree_StartupSound_Model (ModelTree.Put (\x -> ModelTree.apply put { value | startupSound = x })) value.startupSound
 
         70 ->
-            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | notificationSoundAt = x })) value.notificationSoundAt
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | lidClosed = x })) value.lidClosed
 
         71 ->
-            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | notificationSoundAt = x })) value.notificationSoundAt
 
         72 ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
+            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
 
         73 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
 
         74 ->
-            tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
 
         75 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
+            tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
 
         76 ->
-            tree_AppList_Shortcut (ModelTree.Put (\x -> ModelTree.apply put { value | appListShortcut = x })) value.appListShortcut
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
 
         77 ->
-            tree_Chess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | chess = x })) value.chess
+            tree_AppList_Shortcut (ModelTree.Put (\x -> ModelTree.apply put { value | appListShortcut = x })) value.appListShortcut
 
         78 ->
-            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
+            tree_Chess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | chess = x })) value.chess
 
         79 ->
-            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
+            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
 
         80 ->
-            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
+            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
 
         81 ->
-            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
+            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
 
         82 ->
-            tree_WorldMap_Model (ModelTree.Put (\x -> ModelTree.apply put { value | worldMap = x })) value.worldMap
+            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
 
         83 ->
-            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
+            tree_WorldMap_Model (ModelTree.Put (\x -> ModelTree.apply put { value | worldMap = x })) value.worldMap
 
         84 ->
-            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
+            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
 
         85 ->
-            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
+            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
 
         86 ->
-            tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
+            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
 
         87 ->
-            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
+            tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
 
         88 ->
-            tree_Replay_Model (ModelTree.Put (\x -> ModelTree.apply put { value | replay = x })) value.replay
+            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
 
         89 ->
-            ModelTree.opaqueTree "MsgHistory.MsgHistory (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | msgHistory = x })) value.msgHistory
+            tree_Replay_Model (ModelTree.Put (\x -> ModelTree.apply put { value | replay = x })) value.replay
 
         90 ->
+            ModelTree.opaqueTree "MsgHistory.MsgHistory (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | msgHistory = x })) value.msgHistory
+
+        91 ->
             tree_Calendar_Model (ModelTree.Put (\x -> ModelTree.apply put { value | calendar = x })) value.calendar
 
         _ ->

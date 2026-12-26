@@ -597,6 +597,7 @@ type alias Model =
     , ticTacToe : TicTacToe.Model
     , paint : Paint.Model
     , vectorEditor : VectorEditor.Model
+    , editor : Editor.Model
     , confirmPower : Maybe PowerAction
     , code : Code.Model
     , upgradingTo : Maybe String -- the build the host is switching to, from "switching"
@@ -796,6 +797,7 @@ init =
     , ticTacToe = TicTacToe.init
     , paint = Paint.init
     , vectorEditor = VectorEditor.init
+    , editor = Editor.init
     , confirmPower = Nothing
     , code = Code.init
     , upgradingTo = Nothing
@@ -5382,6 +5384,15 @@ dragSelect focus mouse position model =
         UiId.Editor Editor.Types.AppFrame ->
             model
 
+        UiId.Editor Editor.Types.PreviewButton ->
+            model
+
+        UiId.Editor Editor.Types.Preview ->
+            model
+
+        UiId.Editor Editor.Types.PreviewText ->
+            model
+
         UiId.DebugInfo _ ->
             model
 
@@ -6748,6 +6759,14 @@ pressElement model =
                     Nothing ->
                         ( model, [] )
 
+            ( UiId.Editor Editor.Types.PreviewText, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
             ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
                 case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                     Just url ->
@@ -7959,7 +7978,7 @@ debugApp _ =
     }
 
 
-editorApp : Model -> AppWiring () Editor.Types.UiId Editor.OutMsg
+editorApp : Model -> AppWiring Editor.Model Editor.Types.UiId Editor.OutMsg
 editorApp _ =
     { app = UiId.EditorApp
     , frame = UiId.Editor Editor.Types.AppFrame
@@ -7971,8 +7990,8 @@ editorApp _ =
 
                 _ ->
                     Nothing
-    , get = \_ -> ()
-    , set = \() model -> model
+    , get = .editor
+    , set = \editor model -> { model | editor = editor }
     , audio = Editor.audio
     , noOutMsg = Editor.NoOutMsg
     , perform =
@@ -9924,7 +9943,7 @@ appConfig app model =
             { name = "Editor"
             , view =
                 \size ->
-                    Editor.view size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState)
+                    Editor.view size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState) model.editor
             , sizes = Editor.windowSizes
             }
 

@@ -1,6 +1,6 @@
-module Editor exposing (OutMsg(..), audio, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, view, windowSizes)
+module Editor exposing (Model, OutMsg(..), audio, init, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, view, windowSizes)
 
-{-| The text editor: a title, the text, and where the cursor is. The
+{-| The text editor: a title, the text (or a preview of it, formatted), and where the cursor is. The
 text stays when the window closes and when Elm OS restarts.
 -}
 
@@ -9,6 +9,7 @@ import AtChat
 import Color
 import Coord exposing (Coord)
 import Editor.Types
+import Keyboard
 import Layout
 import Nonempty exposing (Nonempty(..))
 import Quantity
@@ -17,6 +18,17 @@ import TextInputMultiline
 import Ui
 import UiId exposing (UiId)
 import Units
+
+
+{-| The text itself lives in its text box's state (Ui).
+-}
+type alias Model =
+    { preview : Bool }
+
+
+init : Model
+init =
+    { preview = False }
 
 
 windowSizes : Nonempty Layout.Size
@@ -61,8 +73,8 @@ chrome =
 
 {-| The window, in a window this big, with the text box's state.
 -}
-view : Coord Units.UiPixels -> TextInputMultiline.Model -> Ui.Element UiId
-view windowSize textInput =
+view : Coord Units.UiPixels -> TextInputMultiline.Model -> Model -> Ui.Element UiId
+view windowSize textInput model =
     let
         state =
             textInput.input.current
@@ -104,9 +116,18 @@ view windowSize textInput =
         (Ui.columnFromTop
             6
             [ \_ ->
-                App.heading "Text editor"
+                Ui.leftAndRight box.width
+                    (App.heading "Text editor")
+                    (Ui.checkbox
+                        { id = UiId.Editor Editor.Types.PreviewButton, pad = Ui.padXY 6 0, isChecked = model.preview }
+                        (Ui.text "Preview")
+                    )
             , \_ ->
-                Ui.richTextInput box
+                if model.preview then
+                    previewView (Ui.size (Ui.richTextInput box)) state.text
+
+                else
+                    Ui.richTextInput box
             , -- The window is seldom a whole number of lines tall: what's left over goes here.
               Ui.el2 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
                 (\_ ->
@@ -140,8 +161,24 @@ view windowSize textInput =
         )
 
 
-{-| The text lives in its text box's state (Ui), so the app's own Model is `()`.
+{-| The text as it looks without the markup, in the text box's place.
 -}
+previewView : Coord Units.UiPixels -> String -> Ui.Element UiId
+previewView size text =
+    let
+        ( width, height ) =
+            Coord.toTuple size
+    in
+    Ui.viewport2 (UiId.Editor Editor.Types.Preview)
+        (Ui.el2 { pad = Ui.padXY 6 4, style = Ui.NoBorderOrFill }
+            (\_ ->
+                Ui.customTextWrapped App.bodySize (Units.ui (width - 2 * 6)) (AtChat.documentPreview text)
+                    |> Ui.links (UiId.Editor Editor.Types.PreviewText)
+            )
+        )
+        { width = Just width, height = Just height }
+
+
 type OutMsg
     = NoOutMsg
     | -- Keys go to the text box.
@@ -150,24 +187,35 @@ type OutMsg
 
 {-| It opens ready to type in.
 -}
-onAppOpen : App.Event Editor.Types.UiId -> () -> ( (), OutMsg )
+onAppOpen : App.Event Editor.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
-    ( model, FocusText )
+    ( model, focusText model )
 
 
-onAppClose : App.Event Editor.Types.UiId -> () -> ( (), OutMsg )
+{-| While the preview shows, there is no box to type in.
+-}
+focusText : Model -> OutMsg
+focusText model =
+    if model.preview then
+        NoOutMsg
+
+    else
+        FocusText
+
+
+onAppClose : App.Event Editor.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
 {-| It makes no sound.
 -}
-audio : App.AppAudio ()
+audio : App.AppAudio Model
 audio =
     App.NoAppAudio
 
 
-onClick : App.Event Editor.Types.UiId -> Editor.Types.UiId -> () -> ( (), OutMsg )
+onClick : App.Event Editor.Types.UiId -> Editor.Types.UiId -> Model -> ( Model, OutMsg )
 onClick _ id model =
     case id of
         Editor.Types.Input ->
@@ -175,23 +223,46 @@ onClick _ id model =
 
         Editor.Types.AppFrame ->
             -- A click on the window around the text still types into it.
-            ( model, FocusText )
+            ( model, focusText model )
+
+        Editor.Types.PreviewButton ->
+            showPreview (not model.preview) model
+
+        Editor.Types.Preview ->
+            ( model, NoOutMsg )
+
+        Editor.Types.PreviewText ->
+            ( model, NoOutMsg )
 
 
-{-| Keys go to the text box.
+showPreview : Bool -> Model -> ( Model, OutMsg )
+showPreview preview model =
+    let
+        model2 : Model
+        model2 =
+            { model | preview = preview }
+    in
+    ( model2, focusText model2 )
+
+
+{-| Keys go to the text box. Escape leaves the preview.
 -}
-onKey : App.Event Editor.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
-onKey _ _ model =
-    ( model, NoOutMsg )
+onKey : App.Event Editor.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey _ press model =
+    if model.preview && press.key == Keyboard.Escape then
+        showPreview False model
+
+    else
+        ( model, NoOutMsg )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event Editor.Types.UiId -> Editor.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide : App.Event Editor.Types.UiId -> Editor.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event Editor.Types.UiId -> Editor.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput : App.Event Editor.Types.UiId -> Editor.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

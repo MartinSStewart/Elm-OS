@@ -93,6 +93,13 @@ suite =
                     |> List.map (\segment -> String.trim segment.text)
                     |> Expect.equal [ "*c*\n\nd", "e" ]
             )
+        , Test.test "the Text editor's preview has no markup"
+            (\_ ->
+                AtChat.documentPreview "# Title\n*a* and `b`\n\n* one\n* two @Alice\nhttps://elm-lang.org\n```\n*x*\n```\nend"
+                    |> List.map .text
+                    |> String.concat
+                    |> Expect.equal "Title\na and b\n\n• one\n• two @Alice\nhttps://elm-lang.org\n\n*x*\n\nend"
+            )
         , Test.test "bold is bold, and its stars are dimmed"
             (\_ ->
                 ( look "hi" "say *hi*" |> Maybe.map .font, look "*" "say *hi*" |> Maybe.map .color )

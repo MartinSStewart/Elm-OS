@@ -25,6 +25,7 @@ module AtChat exposing
     , callClosed
     , callPacket
     , callSocketId
+    , documentPreview
     , documentSegments
     , filePicked
     , formInputStyle
@@ -6993,7 +6994,7 @@ composerView screen windowSize data local open typists model =
             ++ suggestionLines
             ++ replyLine
             ++ [ typingRow
-               , Ui.row
+               , Ui.rowBottom
                     gap
                     [ Ui.richTextInput (messageInput placeholder windowSize local composer.draft)
                     , composerButton screen AtChat.Types.AttachButton AtChat.Types.AttachmentIcon
@@ -7907,7 +7908,7 @@ messageBody context number lookUp message =
             Ui.customTextWrapped
                 Sprite.Small
                 (Units.ui context.width)
-                (richTextSegments context.timeZone local style (Nonempty.toList content)
+                (richTextSegments context.timeZone { user = userName local, channel = channelName local } style (Nonempty.toList content)
                     ++ (case editedAt of
                             Just _ ->
                                 [ segment Color.dimTextColor (Sprite.Sans Sprite.Regular) " (edited)" ]
@@ -8114,15 +8115,15 @@ the website; spoilers are hidden until pressed, block quotes and bullets have th
 -}
 richTextSegments :
     AtChat.Effect.Time.Zone
-    -> AtChat.LocalState.LocalState
+    -> { user : AtChat.Id.Id AtChat.Id.UserId -> String, channel : AtChat.Id.Id AtChat.Id.ChannelId -> String }
     -> TextStyle
     -> List (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
     -> List Sprite.Segment
-richTextSegments timeZone local style list =
+richTextSegments timeZone names style list =
     let
         inner : TextStyle -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)) -> List Sprite.Segment
         inner style2 nonempty =
-            richTextSegments timeZone local style2 (Nonempty.toList nonempty)
+            richTextSegments timeZone names style2 (Nonempty.toList nonempty)
 
         lineBreak : AtChat.RichText.HasLeadingLineBreak -> List Sprite.Segment
         lineBreak hasLeadingLineBreak =
@@ -8140,10 +8141,10 @@ richTextSegments timeZone local style list =
                     [ styled style (String.cons char rest) ]
 
                 AtChat.RichText.UserMention userId ->
-                    [ styled { style | color = Color.linkColor, bold = True } ("@" ++ userName local userId) ]
+                    [ styled { style | color = Color.linkColor, bold = True } ("@" ++ names.user userId) ]
 
                 AtChat.RichText.ChannelMention channelId _ ->
-                    [ link ("#" ++ channelName local channelId) ("at-chat:channel/" ++ String.fromInt (AtChat.Id.toInt channelId)) ]
+                    [ link ("#" ++ names.channel channelId) ("at-chat:channel/" ++ String.fromInt (AtChat.Id.toInt channelId)) ]
 
                 AtChat.RichText.Bold a ->
                     inner { style | bold = True } a
@@ -8168,7 +8169,7 @@ richTextSegments timeZone local style list =
                 AtChat.RichText.BlockQuote hasLeadingLineBreak a ->
                     lineBreak hasLeadingLineBreak
                         ++ styled { style | color = Color.dimTextColor } "| "
-                        :: richTextSegments timeZone local { style | color = Color.dimTextColor } a
+                        :: richTextSegments timeZone names { style | color = Color.dimTextColor } a
 
                 AtChat.RichText.Heading _ hasLeadingLineBreak a ->
                     lineBreak hasLeadingLineBreak ++ inner { style | bold = True } a
@@ -8183,7 +8184,8 @@ richTextSegments timeZone local style list =
                     [ { text = String.cons char rest, color = style.color, font = Sprite.Mono, decorations = [], link = Nothing } ]
 
                 AtChat.RichText.CodeBlock _ code ->
-                    [ { text = "\n" ++ code ++ "\n", color = style.color, font = Sprite.Mono, decorations = [], link = Nothing } ]
+                    -- The code has the line breaks next to its ``` in it.
+                    [ { text = "\n" ++ withoutOuterLineBreaks code ++ "\n", color = style.color, font = Sprite.Mono, decorations = [], link = Nothing } ]
 
                 AtChat.RichText.AttachedFile _ ->
                     -- The files are shown under the text.
@@ -8209,7 +8211,7 @@ richTextSegments timeZone local style list =
                                          else
                                             styled style "\n• "
                                         )
-                                            :: richTextSegments timeZone local style item
+                                            :: richTextSegments timeZone names style item
                                     )
                                 |> List.concat
                            )
@@ -8218,6 +8220,26 @@ richTextSegments timeZone local style list =
                     [ styled style (AtChat.RichText.dateAndTimeToString timeZone time) ]
         )
         list
+
+
+{-| Without a line break at its start and one at its end.
+-}
+withoutOuterLineBreaks : String -> String
+withoutOuterLineBreaks text =
+    let
+        start : String
+        start =
+            if String.startsWith "\n" text then
+                String.dropLeft 1 text
+
+            else
+                text
+    in
+    if String.endsWith "\n" start then
+        String.dropRight 1 start
+
+    else
+        start
 
 
 {-| The text of the message box or the in-place editor, cut up as it looks while it is typed (Ui.richTextInput):
@@ -8259,12 +8281,43 @@ documentSegments text =
         |> List.map
             (\part ->
                 if String.any canBeMarkup part then
-                    inputSegments SeqDict.empty SeqDict.empty part
+                    inputSegments noUsers noChannels part
 
                 else
                     [ plainSegment part ]
             )
         |> List.intersperse [ plainSegment "\n" ]
+        |> List.concat
+
+
+noUsers : SeqDict (AtChat.Id.Id AtChat.Id.UserId) { name : AtChat.PersonName.PersonName }
+noUsers =
+    SeqDict.empty
+
+
+noChannels : SeqDict ( AtChat.Id.Id AtChat.Id.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) { name : String }
+noChannels =
+    SeqDict.empty
+
+
+{-| How a text that isn't a message (the Text editor's) looks once it is written, as at-chat shows a
+message that was sent: `documentSegments` without the markup.
+-}
+documentPreview : String -> List Sprite.Segment
+documentPreview text =
+    documentParts text
+        |> List.map
+            (\part ->
+                case NonemptyString.fromString part of
+                    Just nonempty ->
+                        AtChat.RichText.fromNonemptyString AtChat.Effect.Time.utc noUsers noChannels nonempty
+                            |> Nonempty.toList
+                            |> richTextSegments AtChat.Effect.Time.utc { user = \_ -> "", channel = \_ -> "" } plain
+
+                    Nothing ->
+                        []
+            )
+        |> List.intersperse [ styled plain "\n" ]
         |> List.concat
 
 

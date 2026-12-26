@@ -98,6 +98,7 @@ module Ui exposing
     , right
     , row
     , row2
+    , rowBottom
     , rowFromLeft
     , rowFromLeftTop
     , rowFromRight
@@ -2131,6 +2132,18 @@ row gap children =
     rowTop gap (List.map (centerY height) children)
 
 
+{-| A `row` whose children all end at the bottom.
+-}
+rowBottom : Int -> List (Element id) -> Element id
+rowBottom gap children =
+    let
+        height : Quantity Int Units.UiPixels
+        height =
+            List.foldl (\child tallest -> Quantity.max (Coord.y (sizeHelper child)) tallest) Quantity.zero children
+    in
+    rowTop gap (List.map (alignY 2 height) children)
+
+
 {-| A `row` whose children all start at the top.
 -}
 rowTop : Int -> List (Element id) -> Element id
@@ -2570,11 +2583,18 @@ as it is.
 -}
 centerY : Quantity Int Units.UiPixels -> Element id -> Element id
 centerY height child =
+    alignY 1 height child
+
+
+{-| `centerY`, or at the top (0) or bottom (2) instead of the center (1).
+-}
+alignY : Int -> Quantity Int Units.UiPixels -> Element id -> Element id
+alignY side height child =
     if child == Empty || Coord.y (sizeHelper child) == height then
         child
 
     else
-        align 0 1 ( Coord.x (sizeHelper child), height ) child
+        align 0 side ( Coord.x (sizeHelper child), height ) child
 
 
 {-| Two children in a row at least `width` wide: one at the left, the other at the right.
