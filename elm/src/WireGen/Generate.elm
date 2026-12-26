@@ -5521,7 +5521,7 @@ freezeWith original givenVersion _ modules modelKey _ _ =
 
         migration =
             if writesMigration then
-                [ migrationFile defs used modelKey (version - 1) frozen.homes ]
+                [ migrationFile defs used modelKey (version - 1) frozen.homes (startsIn frozen.files) ]
 
             else
                 []
@@ -5656,7 +5656,7 @@ freezeLocal options running program =
                                                             defs =
                                                                 allDefs modules
                                                         in
-                                                        Ok (local.files ++ new.files ++ [ localMigrationFile defs (usedParams defs) modelKey new.homes newApps ])
+                                                        Ok (local.files ++ new.files ++ [ localMigrationFile defs (usedParams defs) modelKey new.homes newApps (startsIn new.files) ])
                                                     )
                                                     |> Tuple.second
 
@@ -5672,20 +5672,26 @@ localMigrationPath =
 
 
 {-| Evergreen/Migrate/Local.elm: `model`, from the types frozen as Evergreen.Local to
-those frozen as Evergreen.LocalNew (where each module is: `newHomes`). `newApps` is `Mig`'s.
+those frozen as Evergreen.LocalNew (where each module is: `newHomes`). `newApps` and `starts`
+are `Mig`'s.
 -}
-localMigrationFile : Dict Key Def -> Dict Key (List Bool) -> Key -> Dict String String -> Set String -> SourceFile
-localMigrationFile defs used modelKey newHomes newApps =
+localMigrationFile : Dict Key Def -> Dict Key (List Bool) -> Key -> Dict String String -> Set String -> Starts -> SourceFile
+localMigrationFile defs used modelKey newHomes newApps starts =
     let
+        renames =
+            renamesOf defs used (typesOf defs used (localKey modelKey)) (typesOf defs used modelKey) (localKey modelKey) modelKey
+
         mig =
             { defs = defs
             , used = used
             , old = 0
             , new = 0
             , newLabel = "the new build"
-            , oldKey = localKey
+            , oldKey = \key -> Dict.get key renames |> Maybe.map .old |> Maybe.withDefault (localKey key)
+            , guessedOld = guessedRenames renames
             , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault ("Evergreen.LocalNew." ++ m)
             , newApps = newApps
+            , starts = starts
             }
 
         functions =
@@ -5719,7 +5725,8 @@ localMigrationFile defs used modelKey newHomes newApps =
              , "Made on this computer, for this build only, and never committed. Evergreen.Local is a copy"
              , "of the running build's types and code, and Evergreen.LocalNew of this build's (sharing the"
              , "modules that didn't change, whose types are passed on as they are). Where tools/wire couldn't"
-             , "tell what to do, it wrote `Unimplemented`, which doesn't compile: replace each one. (A new"
+             , "tell what to do, it wrote `Unimplemented`, which doesn't compile: replace each one. Where"
+             , "there's a guess after it, check that, and delete the word and its comment. (A new"
              , "app's Model starts as its `init`.) It can"
              , "call either build's code, such as `Evergreen.LocalNew.Calculator.init`."
              , "-}"
@@ -5729,6 +5736,7 @@ localMigrationFile defs used modelKey newHomes newApps =
                     (importsIn body
                         ((defs |> Dict.keys |> List.map Tuple.first |> List.filter isFrozen)
                             ++ Dict.values newHomes
+                            ++ startModules starts
                             ++ packageModules
                         )
                     )
@@ -5932,36 +5940,56 @@ type alias Mig =
     -- the same name, unless it was renamed (`migrationOf`).
     , oldKey : Key -> Key
 
+    -- The new types whose old one is a guess (`renamesOf`).
+    , guessedOld : Set Key
+
     -- The modules that are new and whose `Model` starts as their `init`, as an app's
     -- does: a new field holding one gets that instead of a hole.
     , newApps : Set String
+
+    -- The new version's starting values, for a new field to start as.
+    , starts : Starts
     }
 
 
 {-| Evergreen.Migrate.V<new>: a function from each type of version `old` to the type
 of the same name in version `new`, as far as it can tell how. Where it can't (a new
 record field, a variant that's gone, a type that changed into another one), it
-writes `Unimplemented`, which doesn't compile until someone writes what goes there.
+writes `Unimplemented`, which doesn't compile until someone writes what goes there. With
+a likely answer after it, if there is one (`guess`).
 -}
-migrationFile : Dict Key Def -> Dict Key (List Bool) -> Key -> Int -> Dict String String -> SourceFile
-migrationFile defs used modelKey old newHomes =
+migrationFile : Dict Key Def -> Dict Key (List Bool) -> Key -> Int -> Dict String String -> Starts -> SourceFile
+migrationFile defs used modelKey old newHomes starts =
     let
+        olds =
+            typesOf defs used (frozenKey old modelKey)
+
+        renames =
+            renamesOf defs used olds (typesOf defs used modelKey) (frozenKey old modelKey) modelKey
+
         mig =
             { defs = defs
             , used = used
             , old = old
             , new = old + 1
             , newLabel = "version " ++ String.fromInt (old + 1)
-            , oldKey = homeKey (\m -> Dict.get m oldHomes |> Maybe.withDefault (frozenModuleName old m))
+            , oldKey =
+                \key ->
+                    case Dict.get key renames of
+                        Just renamed ->
+                            renamed.old
+
+                        Nothing ->
+                            homeKey (\m -> Dict.get m oldHomes |> Maybe.withDefault (frozenModuleName old m)) key
+            , guessedOld = guessedRenames renames
             , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault (frozenModuleName (old + 1) m)
             , newApps = Set.empty
+            , starts = starts
             }
 
         -- Where the old version's types are: the modules its Model is made of.
         oldHomes =
-            reach defs used [ ( frozenKey old modelKey, keyName (frozenKey old modelKey) ) ] Set.empty []
-                |> Tuple.first
-                |> Set.toList
+            Dict.values olds
                 |> List.map (\( m, _ ) -> ( unfreezeAny m, m ))
                 |> Dict.fromList
 
@@ -6003,7 +6031,8 @@ migrationFile defs used modelKey old newHomes =
              , "{-| How a Model saved by version " ++ String.fromInt old ++ " becomes one of version " ++ String.fromInt mig.new ++ " (" ++ changes ++ ")."
              , ""
              , "tools/wire (`make migration`) wrote this. Where it couldn't tell what to do, it"
-             , "wrote `Unimplemented`, which doesn't compile: replace each one. The rest is"
+             , "wrote `Unimplemented`, which doesn't compile: replace each one. Where there's a guess"
+             , "after it, check that, and delete the word and its comment. The rest is"
              , "yours to change too; it's only ever written once. Starting values of the types that"
              , "changed or are new, such as an app's `init : Model`, are there to use, as"
              , "`Evergreen.V" ++ String.fromInt mig.new ++ ".<Module>.init`; `make migration` drops the unused ones once this is filled in."
@@ -6027,6 +6056,7 @@ migrationFile defs used modelKey old newHomes =
                     (importsIn body
                         ((defs |> Dict.keys |> List.map Tuple.first |> List.filter isFrozen)
                             ++ Dict.values newHomes
+                            ++ startModules starts
                             ++ packageModules
                         )
                     )
@@ -6067,6 +6097,12 @@ type alias MigrationProblem =
     { text : String, renames : List ( String, String ) }
 
 
+{-| What a type was called in the old version, and whether that's a guess: the two aren't the same.
+-}
+type alias Moved =
+    { old : String, new : String, guessed : Bool }
+
+
 {-| `make migration <type>` and the Code app's "Write a migration function": a migration
 being written (`migration`, Evergreen.Migrate.V<n> or Evergreen.Migrate.Local) with the
 function for one of the Model's types added at its end, with those for the types in it that
@@ -6079,15 +6115,16 @@ changed into something else.
 renamed or moved. The other types of a module that was renamed are then found under their old
 names too: History.Types.UiId becoming Git.Types.UiId says that Git.* was History.*. So is a
 type in them that went to any other module, with its name and structure as they were. Given one
-name that only one version has, the other version's type of that name and structure is meant, if
-there is exactly one (`moved` then has its old name and its new one); otherwise `MigrationProblem`
-has the pairs that could have been meant.
+name that only one version has, the other version's type is the one in the same place in the
+Model, or the only one of that name (`renamesOf`; `moved` then has the names,
+and `Unimplemented` marks it if the types aren't the same); otherwise `MigrationProblem` has the
+pairs that could have been meant.
 
 The types are those the two frozen versions' Models are made of, so only their modules are
 parsed.
 
 -}
-migrationOf : { migration : String, model : String, types : List String } -> List SourceFile -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe ( String, String ) }
+migrationOf : { migration : String, model : String, types : List String } -> List SourceFile -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe Moved }
 migrationOf { migration, model, types } files =
     let
         byPath =
@@ -6134,30 +6171,29 @@ migrationOf { migration, model, types } files =
                             Err { text = "there is no type " ++ keyName newModel ++ ".", renames = [] }
 
                         else
-                            addMigrationFunctions { oldModel = oldModel, newModel = newModel, newLabel = toFrozen.newLabel } frozen types file
+                            addMigrationFunctions
+                                { oldModel = oldModel
+                                , newModel = newModel
+                                , newLabel = toFrozen.newLabel
+                                , starts = startsIn (List.filter (\f -> String.startsWith (String.dropRight (String.length ".elm") (modulePath (toFrozen.new "")) ++ "/") f.path) files)
+                                }
+                                frozen
+                                types
+                                file
                     )
 
 
-addMigrationFunctions : { oldModel : Key, newModel : Key, newLabel : String } -> Dict Key Def -> List String -> SourceFile -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe ( String, String ) }
-addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
+addMigrationFunctions : { oldModel : Key, newModel : Key, newLabel : String, starts : Starts } -> Dict Key Def -> List String -> SourceFile -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe Moved }
+addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file =
     let
         frozenUsed =
             usedParams frozen
 
-        -- Each type the version's Model is made of, by its name in the program.
-        typesOf : Key -> Dict Key Key
-        typesOf root =
-            reach frozen frozenUsed [ ( root, keyName root ) ] Set.empty []
-                |> Tuple.first
-                |> Set.toList
-                |> List.map (\key -> ( Tuple.mapFirst unfreezeAny key, key ))
-                |> Dict.fromList
-
         olds =
-            typesOf oldModel
+            typesOf frozen frozenUsed oldModel
 
         news =
-            typesOf newModel
+            typesOf frozen frozenUsed newModel
 
         -- A version's types under the program's own names, as `Mig` has the new version's.
         unfrozen : Dict Key Key -> Dict Key Def
@@ -6179,10 +6215,16 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
         newHomes =
             news |> Dict.toList |> List.map (\( ( m, _ ), ( home, _ ) ) -> ( m, home )) |> Dict.fromList
 
+        used =
+            Dict.union (Dict.map (\_ home -> Dict.get home frozenUsed |> Maybe.withDefault []) news) frozenUsed
+
+        renames =
+            renamesOf defs used olds news oldModel (Tuple.mapFirst unfreezeAny newModel)
+
         written =
             functionNames file.source
 
-        write ( oldRoot, newRoot ) =
+        write { oldRoot, newRoot, guessed } =
             let
                 renamedModule =
                     moduleRename (Tuple.first oldRoot) (Tuple.first newRoot)
@@ -6202,17 +6244,27 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
                                         old
 
                                     Nothing ->
-                                        Dict.get key moved |> Maybe.withDefault key
+                                        Dict.get key renames |> Maybe.map .old |> Maybe.withDefault key
 
                 mig =
                     { defs = defs
-                    , used = Dict.union (Dict.map (\_ home -> Dict.get home frozenUsed |> Maybe.withDefault []) news) frozenUsed
+                    , used = used
                     , old = 0
                     , new = 0
                     , newLabel = newLabel
                     , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault m
                     , oldKey = oldKey
+                    , guessedOld =
+                        guessedRenames renames
+                            |> Set.filter (\key -> Just (oldKey key) == Maybe.map .old (Dict.get key renames))
+                            |> (if guessed then
+                                    Set.insert newRoot
+
+                                else
+                                    Set.remove newRoot
+                               )
                     , newApps = Set.empty
+                    , starts = starts
                     }
 
                 done =
@@ -6237,13 +6289,13 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
                         Ok
                             { path = file.path
                             , source =
-                                addImports (importsIn body (List.map Tuple.first (Dict.keys frozen) ++ packageModules)) file.source
+                                addImports (importsIn body (List.map Tuple.first (Dict.keys frozen) ++ startModules starts ++ packageModules)) file.source
                                     |> String.trimRight
                                     |> (\source -> source ++ "\n\n\n" ++ body ++ "\n")
                             , added = functionNames body |> Set.toList
                             , moved =
                                 if List.length types == 1 && oldRoot /= newRoot then
-                                    Just ( keyName oldRoot, keyName newRoot )
+                                    Just { old = keyName oldRoot, new = keyName newRoot, guessed = guessed }
 
                                 else
                                     Nothing
@@ -6266,28 +6318,13 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
         gone =
             Dict.diff olds news
 
-        -- The old version's type for each new one that only went to another module.
-        moved : Dict Key Key
-        moved =
-            Dict.diff news olds
-                |> Dict.keys
-                |> List.filterMap
-                    (\key ->
-                        case Dict.toList gone |> List.filter (\( other, _ ) -> Tuple.second other == Tuple.second key && oldStructure other == newStructure key) of
-                            [ ( _, home ) ] ->
-                                Just ( key, home )
-
-                            _ ->
-                                Nothing
-                    )
-                |> Dict.fromList
-
         plain text =
             Err { text = text, renames = [] }
 
         -- The types of `candidates` that `key` may be another name of: those with the same
-        -- structure, or else of the same name. `same` is the one with both, if there's only one.
-        alike : Key -> String -> (Key -> String) -> List Key -> { how : String, found : List Key, same : Maybe Key }
+        -- structure, or else of the same name. `same` is the one with both, if there's only one,
+        -- or else the only one of the same name (a guess).
+        alike : Key -> String -> (Key -> String) -> List Key -> { how : String, found : List Key, same : Maybe { key : Key, guessed : Bool } }
         alike key wanted structureOf candidates =
             case List.filter (\other -> structureOf other == wanted) candidates of
                 [] ->
@@ -6296,7 +6333,16 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
                             { how = "", found = [], same = Nothing }
 
                         found ->
-                            { how = " No type has the same structure, but some have the same name:", found = found, same = Nothing }
+                            { how = " No type has the same structure, but some have the same name:"
+                            , found = found
+                            , same =
+                                case found of
+                                    [ only ] ->
+                                        Just { key = only, guessed = True }
+
+                                    _ ->
+                                        Nothing
+                            }
 
                 found ->
                     { how = " With the same structure there:"
@@ -6304,11 +6350,18 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
                     , same =
                         case List.filter (\other -> Tuple.second other == Tuple.second key) found of
                             [ only ] ->
-                                Just only
+                                Just { key = only, guessed = False }
 
                             _ ->
                                 Nothing
                     }
+
+        -- The new type's old one, going by where each is in the Model (`renamesOf`).
+        renamedTo : Key -> List { oldRoot : Key, newRoot : Key, guessed : Bool }
+        renamedTo new =
+            Dict.get new renames
+                |> Maybe.map (\renamed -> [ { oldRoot = Tuple.mapFirst unfreezeAny renamed.old, newRoot = new, guessed = not renamed.sure } ])
+                |> Maybe.withDefault []
     in
     (case types of
         [ name ] ->
@@ -6318,18 +6371,21 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
 
                 ( _, One new ) ->
                     if Dict.member new olds then
-                        Ok ( new, new )
+                        Ok { oldRoot = new, newRoot = new, guessed = False }
 
                     else
                         let
                             { how, found, same } =
                                 alike new (newStructure new) oldStructure (Dict.keys gone)
                         in
-                        case same of
-                            Just old ->
-                                Ok ( old, new )
+                        case ( same, renamedTo new ) of
+                            ( _, [ renamed ] ) ->
+                                Ok renamed
 
-                            Nothing ->
+                            ( Just old, _ ) ->
+                                Ok { oldRoot = old.key, newRoot = new, guessed = old.guessed }
+
+                            ( Nothing, _ ) ->
                                 Err
                                     { text = keyName new ++ " isn't in the old version. If it had another name there, give that first, then " ++ keyName new ++ "." ++ how
                                     , renames = List.map (\old -> ( keyName old, keyName new )) found
@@ -6340,11 +6396,14 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
                         { how, found, same } =
                             alike old (oldStructure old) newStructure (Dict.keys (Dict.diff news olds))
                     in
-                    case same of
-                        Just new ->
-                            Ok ( old, new )
+                    case ( same, Dict.keys renames |> List.concatMap renamedTo |> List.filter (\renamed -> renamed.oldRoot == old) ) of
+                        ( _, [ renamed ] ) ->
+                            Ok renamed
 
-                        Nothing ->
+                        ( Just new, _ ) ->
+                            Ok { oldRoot = old, newRoot = new.key, guessed = new.guessed }
+
+                        ( Nothing, _ ) ->
                             Err
                                 { text = keyName old ++ " isn't in " ++ newLabel ++ ". If it has another name there, give that after it." ++ how
                                 , renames = List.map (\new -> ( keyName old, keyName new )) found
@@ -6357,7 +6416,7 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
                     plain ("the Model has no type " ++ name ++ ", in the old version or the new one.")
 
         [ oldName, newName ] ->
-            Result.map2 Tuple.pair
+            Result.map2 (\old new -> { oldRoot = old, newRoot = new, guessed = False })
                 (oneType "the old version" oldName olds)
                 (oneType newLabel newName news)
                 |> Result.mapError (\text -> { text = text, renames = [] })
@@ -6652,7 +6711,19 @@ migrationFunction : Mig -> Key -> ( String, Set Key )
 migrationFunction mig key =
     case bothVersions mig key of
         Nothing ->
-            ( "", Set.empty )
+            -- A new type that values were put in (`wrappedBy`).
+            case wrapperOf mig.defs (TNamed key []) of
+                Just ( ctor, inside ) ->
+                    ( String.join "\n"
+                        [ migrateName key ++ " : " ++ guess (keyName key ++ " is new in " ++ mig.newLabel) (renderTy packageRef False inside) ++ " -> " ++ keyName (homeKey mig.newHome key)
+                        , migrateName key ++ " old ="
+                        , "    " ++ mig.newHome (Tuple.first key) ++ "." ++ ctor ++ " old"
+                        ]
+                    , Set.empty
+                    )
+
+                Nothing ->
+                    ( "", Set.empty )
 
         Just ( oldDef, newDef ) ->
             let
@@ -6666,7 +6737,7 @@ migrationFunction mig key =
                     List.map2 (\o n -> ( o, n )) oldDef.generics newDef.generics |> Dict.fromList
 
                 env =
-                    { mig = mig, oldVars = oldVars }
+                    { mig = mig, oldVars = oldVars, guessing = True }
 
                 oldType =
                     String.join " " (keyName (mig.oldKey key) :: List.map (\g -> "old_" ++ g) newDef.generics)
@@ -6678,7 +6749,12 @@ migrationFunction mig key =
                     migrateName key
                         ++ " : "
                         ++ String.concat (List.map (\g -> "(old_" ++ g ++ " -> new_" ++ g ++ ") -> ") mappedVars)
-                        ++ wrapIf (not (List.isEmpty newDef.generics)) oldType
+                        ++ (if Set.member key mig.guessedOld then
+                                guess (keyName key ++ " is new in " ++ mig.newLabel) (wrapIf (not (List.isEmpty newDef.generics)) oldType)
+
+                            else
+                                wrapIf (not (List.isEmpty newDef.generics)) oldType
+                           )
                         ++ " -> "
                         ++ wrapIf (not (List.isEmpty newDef.generics)) newType
 
@@ -6694,7 +6770,7 @@ migrationFunction mig key =
                         ( Nothing, Alias (TRecord oldFields), Alias (TRecord newFields) ) ->
                             let
                                 r =
-                                    convRecordFields env 1 oldFields newFields "old"
+                                    convRecordFields env (Just key) 1 oldFields newFields "old"
                             in
                             ( "    " ++ layoutRecord 4 r.fields, r.needs )
 
@@ -6728,10 +6804,12 @@ migrationFunction mig key =
                                                         )
 
                                                     else
-                                                        ( "        " ++ pattern ++ " ->\n            " ++ hole (ctor ++ "'s arguments changed in " ++ mig.newLabel), Set.empty )
+                                                        changedArguments env key newVariants ctor (List.map2 Tuple.pair vars oldArgs) newArgs
+                                                            |> Tuple.mapFirst (\code -> "        " ++ pattern ++ " ->\n            " ++ code)
 
                                                 _ ->
-                                                    ( "        " ++ pattern ++ " ->\n            " ++ hole (ctor ++ " is gone in " ++ mig.newLabel), Set.empty )
+                                                    goneVariant env key oldVariants newVariants ctor (List.map2 Tuple.pair vars oldArgs)
+                                                        |> Tuple.mapFirst (\code -> "        " ++ pattern ++ " ->\n            " ++ code)
                                         )
                                         oldVariants
                             in
@@ -6740,7 +6818,16 @@ migrationFunction mig key =
                             )
 
                         _ ->
-                            ( "    " ++ hole (keyName key ++ " became a different kind of type in " ++ mig.newLabel), Set.empty )
+                            let
+                                why =
+                                    keyName key ++ " became a different kind of type in " ++ mig.newLabel
+                            in
+                            case guessConv env 1 (bodyOrName (mig.oldKey key) oldDef) (bodyOrName key newDef) "old" of
+                                Just ( expr, wrapNeeds ) ->
+                                    ( "    " ++ guess why expr, wrapNeeds )
+
+                                Nothing ->
+                                    ( "    " ++ hole why, Set.empty )
             in
             ( signature ++ "\n" ++ migrateName key ++ params ++ " old =\n" ++ body, needs )
 
@@ -6819,6 +6906,204 @@ hole why =
     "Unimplemented {- " ++ why ++ " -}"
 
 
+{-| A `hole` with the likely answer after it: it doesn't compile until someone has looked at
+the answer and deleted what's before it. For a type too, in a function's signature.
+-}
+guess : String -> String -> String
+guess why answer =
+    hole (why ++ ", so this is a guess:") ++ " " ++ wrapArg answer
+
+
+isGuessOrHole : String -> Bool
+isGuessOrHole expr =
+    String.contains "Unimplemented {-" expr
+
+
+{-| A type as what it stands for if it's an alias, or else as its name.
+-}
+bodyOrName : Key -> Def -> Ty
+bodyOrName key def =
+    case def.body of
+        Alias ty ->
+            ty
+
+        Custom _ ->
+            TNamed key (List.map TVar def.generics)
+
+
+{-| What a variant becomes that the new type has with other arguments (`newArgs`): the same
+ones, without those that went or with starting values for those that came, if there's only one
+way to.
+-}
+changedArguments : Env -> Key -> List ( String, List Ty ) -> String -> List ( String, Ty ) -> List Ty -> ( String, Set Key )
+changedArguments env key newVariants ctor oldArgs newArgs =
+    let
+        why =
+            ctor ++ "'s arguments changed in " ++ env.mig.newLabel
+
+        matches : List ( String, Ty ) -> List Ty -> List (List ( String, Set Key ))
+        matches olds news =
+            case ( olds, news ) of
+                ( _, [] ) ->
+                    if List.isEmpty olds || List.length oldArgs > List.length newArgs then
+                        [ [] ]
+
+                    else
+                        []
+
+                ( [], new :: restNew ) ->
+                    starting new (matches [] restNew)
+
+                ( ( v, old ) :: restOld, new :: restNew ) ->
+                    (case sureConv env 1 old new v of
+                        Just converted ->
+                            List.map ((::) converted) (matches restOld restNew)
+
+                        Nothing ->
+                            []
+                    )
+                        ++ (if List.length oldArgs > List.length newArgs then
+                                matches restOld news
+
+                            else
+                                starting new (matches olds restNew)
+                           )
+
+        starting new rest =
+            case ( rest, startOf env.mig 3 new ) of
+                ( _ :: _, Just value ) ->
+                    List.map ((::) ( value, Set.empty )) rest
+
+                _ ->
+                    []
+    in
+    case matches oldArgs newArgs of
+        [ only ] ->
+            guessVariant env key why ctor only
+
+        _ ->
+            anyId env key newVariants why
+
+
+{-| What a variant that's gone becomes: the new one that can hold the same and has a similar
+name, or a type of the program's in it, or is the only one that came as this is the only one
+that went.
+-}
+goneVariant : Env -> Key -> List ( String, List Ty ) -> List ( String, List Ty ) -> String -> List ( String, Ty ) -> ( String, Set Key )
+goneVariant env key oldVariants newVariants ctor args =
+    let
+        why =
+            ctor ++ " is gone in " ++ env.mig.newLabel
+
+        without others =
+            List.filter (\( c, _ ) -> not (List.member c (List.map Tuple.first others)))
+
+        fresh =
+            without oldVariants newVariants
+
+        fits =
+            fresh
+                |> List.filterMap
+                    (\( c, newArgs ) ->
+                        if List.length newArgs == List.length args then
+                            List.map2 (\( v, old ) new -> sureConv env 1 old new v) args newArgs
+                                |> allJust
+                                |> Maybe.map (Tuple.pair c)
+
+                        else
+                            Nothing
+                    )
+
+        likely =
+            [ List.filter (\( c, _ ) -> similarNames c ctor) fits
+            , if List.any (Tuple.second >> hasOwnType) args then
+                fits
+
+              else
+                []
+            , if List.length fresh == 1 && List.length (without newVariants oldVariants) == 1 then
+                fits
+
+              else
+                []
+            ]
+    in
+    case List.filter (\found -> List.length found == 1) likely |> List.concat of
+        ( c, converted ) :: _ ->
+            guessVariant env key why c converted
+
+        [] ->
+            anyId env key newVariants why
+
+
+guessVariant : Env -> Key -> String -> String -> List ( String, Set Key ) -> ( String, Set Key )
+guessVariant env key why ctor args =
+    ( guess why (String.join " " ((env.mig.newHome (Tuple.first key) ++ "." ++ ctor) :: List.map (Tuple.first >> wrapArg) args))
+    , List.foldl (Tuple.second >> Set.union) Set.empty args
+    )
+
+
+{-| For an element that's gone, any other's id will do: what's kept by it is only things like
+which one has the focus.
+-}
+anyId : Env -> Key -> List ( String, List Ty ) -> String -> ( String, Set Key )
+anyId env key newVariants why =
+    case ( Tuple.second key, List.filter (Tuple.second >> List.isEmpty) newVariants ) of
+        ( "UiId", ( c, _ ) :: _ ) ->
+            ( hole (why ++ ". Any id will do, such as:") ++ " " ++ env.mig.newHome (Tuple.first key) ++ "." ++ c, Set.empty )
+
+        _ ->
+            ( hole why, Set.empty )
+
+
+{-| Whether one name is the other with something added, like MapApp and WorldMapApp.
+-}
+similarNames : String -> String -> Bool
+similarNames a b =
+    let
+        ( lowerA, lowerB ) =
+            ( String.toLower a, String.toLower b )
+    in
+    (min (String.length a) (String.length b) >= 3)
+        && (String.contains lowerA lowerB || String.contains lowerB lowerA)
+
+
+{-| Whether a type has one of the program's own in it, which says more of what it's for than
+an Int does.
+-}
+hasOwnType : Ty -> Bool
+hasOwnType ty =
+    case ty of
+        TNamed key args ->
+            not (Dict.member (normalise key) builtins) || List.any hasOwnType args
+
+        TTuple items ->
+            List.any hasOwnType items
+
+        TRecord fields ->
+            List.any (Tuple.second >> hasOwnType) fields
+
+        TVar _ ->
+            False
+
+        TUnit ->
+            False
+
+        TFunction ->
+            False
+
+        TExtensibleRecord ->
+            False
+
+        TUnknown _ ->
+            False
+
+
+allJust : List (Maybe a) -> Maybe (List a)
+allJust =
+    List.foldr (Maybe.map2 (::)) (Just [])
+
+
 layoutRecord : Int -> List String -> String
 layoutRecord indent fields =
     if List.isEmpty fields then
@@ -6831,6 +7116,9 @@ layoutRecord indent fields =
 type alias Env =
     { mig : Mig
     , oldVars : Dict String String
+
+    -- Whether to look for a likely answer where the types don't match (`guessConv`).
+    , guessing : Bool
     }
 
 
@@ -6841,44 +7129,641 @@ type alias Conv =
     { expr : String, same : Bool }
 
 
-convRecordFields : Env -> Int -> List ( String, Ty ) -> List ( String, Ty ) -> String -> { fields : List String, needs : Set Key, same : Bool }
-convRecordFields env depth oldFields newFields value =
+{-| `recordKey` is the type the record is, if it has a name.
+-}
+convRecordFields : Env -> Maybe Key -> Int -> List ( String, Ty ) -> List ( String, Ty ) -> String -> { fields : List String, needs : Set Key, same : Bool }
+convRecordFields env recordKey depth oldFields newFields value =
     let
         olds =
             Dict.fromList oldFields
 
-        converted =
+        news =
+            Dict.fromList newFields
+
+        -- The gone fields that a new one may be another name of, converted: they hold a type of
+        -- the program's own, or have a similar name.
+        goneFieldsFor ( f, newTy ) =
+            oldFields
+                |> List.filter (\( gone, oldTy ) -> not (Dict.member gone news) && (hasOwnType oldTy || similarNames gone f))
+                |> List.filterMap (\( gone, oldTy ) -> sureConv env depth oldTy newTy (value ++ "." ++ gone) |> Maybe.map (Tuple.pair gone))
+
+        renamedFrom =
+            newFields
+                |> List.filter (\( f, _ ) -> env.guessing && not (Dict.member f olds))
+                |> List.filterMap
+                    (\field ->
+                        case goneFieldsFor field of
+                            [ ( gone, converted ) ] ->
+                                Just ( Tuple.first field, ( gone, converted ) )
+
+                            _ ->
+                                Nothing
+                    )
+
+        renamedField f =
+            case List.filter (\( new, _ ) -> new == f) renamedFrom of
+                ( _, ( gone, converted ) ) :: _ ->
+                    if List.length (List.filter (\( _, ( other, _ ) ) -> other == gone) renamedFrom) == 1 then
+                        Just ( gone, converted )
+
+                    else
+                        Nothing
+
+                [] ->
+                    Nothing
+
+        fieldConversions =
             List.map
                 (\( f, newTy ) ->
-                    case Dict.get f olds of
-                        Just oldTy ->
+                    case ( Dict.get f olds, renamedField f ) of
+                        ( Just oldTy, _ ) ->
                             conv env depth oldTy newTy (value ++ "." ++ f) |> Tuple.mapFirst (\c -> ( f ++ " = " ++ c.expr, c.same ))
 
-                        Nothing ->
-                            ( ( f ++ " = " ++ newField env.mig f newTy, False ), Set.empty )
+                        ( Nothing, Just ( gone, ( expr, needs ) ) ) ->
+                            ( ( f ++ " = " ++ guess (f ++ " is new in " ++ env.mig.newLabel ++ " and " ++ gone ++ " is gone") expr, False ), needs )
+
+                        ( Nothing, Nothing ) ->
+                            ( ( f ++ " = " ++ newField env recordKey f newTy, False ), Set.empty )
                 )
                 newFields
     in
-    { fields = List.map (Tuple.first >> Tuple.first) converted
-    , needs = List.foldl (\( _, n ) acc -> Set.union n acc) Set.empty converted
-    , same = List.length oldFields == List.length newFields && List.all (Tuple.first >> Tuple.second) converted
+    { fields = List.map (Tuple.first >> Tuple.first) fieldConversions
+    , needs = List.foldl (\( _, n ) acc -> Set.union n acc) Set.empty fieldConversions
+    , same = List.length oldFields == List.length newFields && List.all (Tuple.first >> Tuple.second) fieldConversions
     }
 
 
-{-| What a field that the old type doesn't have starts as.
+{-| What a field that the old type doesn't have starts as: what the program gives it in the
+record's own starting value (`init : Model`), or else the starting value of its type.
 -}
-newField : Mig -> String -> Ty -> String
-newField mig field ty =
+newField : Env -> Maybe Key -> String -> Ty -> String
+newField env recordKey field ty =
+    let
+        mig =
+            env.mig
+
+        why =
+            field ++ " is new in " ++ mig.newLabel
+
+        guessed =
+            case recordKey |> Maybe.andThen (startFor mig) of
+                Just start ->
+                    case Dict.get field start.fields of
+                        Just (Just text) ->
+                            Just text
+
+                        _ ->
+                            Just (start.name ++ "." ++ field)
+
+                Nothing ->
+                    startOf mig 3 ty
+
+        orHole =
+            case ( env.guessing, guessed ) of
+                ( True, Just text ) ->
+                    guess why text
+
+                _ ->
+                    hole why
+    in
     case ty of
         TNamed ( moduleName, "Model" ) [] ->
             if Set.member moduleName mig.newApps then
                 mig.newHome moduleName ++ ".init"
 
             else
-                hole (field ++ " is new in " ++ mig.newLabel)
+                orHole
 
         _ ->
-            hole (field ++ " is new in " ++ mig.newLabel)
+            orHole
+
+
+
+-- STARTING VALUES
+
+
+{-| A value of the new version that a migration may start something as: its name, and if it's
+written as a record, what each field is, as text that means the same elsewhere (or Nothing).
+-}
+type alias Start =
+    { name : String, fields : Dict String (Maybe String) }
+
+
+{-| The starting values of each type (by its name in the program), and the modules they and
+their fields' values are in.
+-}
+type alias Starts =
+    { values : Dict Key (List Start), modules : Set String }
+
+
+startModules : Starts -> List String
+startModules starts =
+    Set.toList starts.modules
+
+
+{-| The values that have only a type as their signature (`init : Model`), in the type's module
+or the one that's a part of, which is what Freeze.elm's `startingValues` keeps. Read from the
+frozen modules' lines, which are laid out as the formatter does.
+-}
+startsIn : List { path : String, source : String } -> Starts
+startsIn files =
+    let
+        modules =
+            List.map (\file -> ( String.replace "/" "." (String.dropRight (String.length ".elm") file.path), file.source )) files
+
+        names =
+            List.map Tuple.first modules |> Set.fromList
+
+        ofModule ( moduleName, source ) =
+            values moduleName (topLevelNames source) (String.lines source) []
+
+        values moduleName declared lines out =
+            case lines of
+                signature :: ((definition :: rest) as others) ->
+                    case String.words signature of
+                        [ name, ":", tipe ] ->
+                            if definition == name ++ " =" && not (String.startsWith " " signature) && startsUpper tipe then
+                                let
+                                    ( typeModule, typeName ) =
+                                        splitName tipe |> Maybe.withDefault ( moduleName, tipe ) |> Tuple.mapFirst unfreezeAny
+                                in
+                                values moduleName
+                                    declared
+                                    rest
+                                    (if String.startsWith (unfreezeAny moduleName ++ ".") (typeModule ++ ".") then
+                                        ( ( typeModule, typeName ), { name = moduleName ++ "." ++ name, fields = recordFields moduleName declared rest } ) :: out
+
+                                     else
+                                        out
+                                    )
+
+                            else
+                                values moduleName declared others out
+
+                        _ ->
+                            values moduleName declared others out
+
+                _ ->
+                    out
+
+        recordFields moduleName declared lines =
+            case lines of
+                first :: _ ->
+                    if String.startsWith "    { " first then
+                        fieldsFrom moduleName declared lines Dict.empty
+
+                    else
+                        Dict.empty
+
+                [] ->
+                    Dict.empty
+
+        fieldsFrom moduleName declared lines out =
+            case lines of
+                line :: rest ->
+                    if String.startsWith "    { " line || String.startsWith "    , " line then
+                        case String.indexes " =" line of
+                            at :: _ ->
+                                fieldsFrom moduleName
+                                    declared
+                                    rest
+                                    (Dict.insert (String.slice 6 at line)
+                                        (if List.head rest |> Maybe.map (String.startsWith "     ") |> Maybe.withDefault False then
+                                            Nothing
+
+                                         else
+                                            elsewhere names moduleName declared (String.trim (String.dropLeft (at + 2) line))
+                                        )
+                                        out
+                                    )
+
+                            [] ->
+                                fieldsFrom moduleName declared rest out
+
+                    else if String.startsWith "     " line then
+                        fieldsFrom moduleName declared rest out
+
+                    else
+                        out
+
+                [] ->
+                    out
+    in
+    { values =
+        List.concatMap ofModule modules
+            |> List.foldl (\( key, start ) -> Dict.update key (\others -> Just (start :: Maybe.withDefault [] others))) Dict.empty
+    , modules = names
+    }
+
+
+{-| The names a module declares at its top level: values, and types' variants.
+-}
+topLevelNames : String -> Set String
+topLevelNames source =
+    String.lines source
+        |> List.filterMap
+            (\line ->
+                case String.words line of
+                    "=" :: variant :: _ ->
+                        if String.startsWith "    = " line then
+                            Just variant
+
+                        else
+                            Nothing
+
+                    "|" :: variant :: _ ->
+                        if String.startsWith "    | " line then
+                            Just variant
+
+                        else
+                            Nothing
+
+                    name :: ":" :: _ ->
+                        if String.startsWith " " line then
+                            Nothing
+
+                        else
+                            Just name
+
+                    _ ->
+                        Nothing
+            )
+        |> Set.fromList
+
+
+{-| A value's text from the module `moduleName` as it is written in a module that imports that
+one, if it's simple enough to tell: made of numbers, names, brackets and commas, or a string.
+-}
+elsewhere : Set String -> String -> Set String -> String -> Maybe String
+elsewhere frozenModules moduleName declared text =
+    let
+        importable name =
+            case splitName name of
+                Just ( m, _ ) ->
+                    Set.member m frozenModules || List.member m packageModules || List.member m bareModules
+
+                Nothing ->
+                    False
+
+        word w =
+            let
+                inside =
+                    String.filter (\c -> not (String.contains (String.fromChar c) "()[],")) w
+            in
+            if inside == "" || String.toFloat inside /= Nothing || List.member inside [ "True", "False", "Nothing", "Just" ] then
+                Just w
+
+            else if Set.member inside declared then
+                Just (String.replace inside (moduleName ++ "." ++ inside) w)
+
+            else if String.all (\c -> Char.isAlphaNum c || c == '_' || c == '.') inside && importable inside then
+                Just w
+
+            else
+                Nothing
+    in
+    if String.startsWith "\"" text && String.endsWith "\"" text && List.length (String.indexes "\"" text) == 2 then
+        Just text
+
+    else
+        String.words text |> List.map word |> allJust |> Maybe.map (String.join " ")
+
+
+{-| The value one of the program's types starts as: its `init`, or the only one whose name says
+it's one to start with (`noSearch`, `emptyCache`).
+-}
+startFor : Mig -> Key -> Maybe Start
+startFor mig key =
+    let
+        shortName start =
+            splitName start.name |> Maybe.map Tuple.second |> Maybe.withDefault start.name
+
+        toStartWith name =
+            List.any (\word -> String.contains word (String.toLower name)) [ "init", "empty", "default", "start" ]
+                || (String.startsWith "no" name && startsUpper (String.dropLeft 2 name))
+
+        found =
+            Dict.get key mig.starts.values |> Maybe.withDefault []
+    in
+    case List.filter (\start -> shortName start == "init") found of
+        start :: _ ->
+            Just start
+
+        [] ->
+            case List.filter (shortName >> toStartWith) found of
+                [ only ] ->
+                    Just only
+
+                _ ->
+                    Nothing
+
+
+{-| What something of a type most likely starts as: the starting value the program has for it, or
+else nothing at all (0, "", an empty List). `depth` is how many types inside each other to look
+through.
+-}
+startOf : Mig -> Int -> Ty -> Maybe String
+startOf mig depth ty =
+    let
+        all =
+            List.map (startOf mig (depth - 1)) >> allJust
+    in
+    if depth < 0 then
+        Nothing
+
+    else
+        case ty of
+            TUnit ->
+                Just "()"
+
+            TTuple items ->
+                all items |> Maybe.map (\starts -> "( " ++ String.join ", " starts ++ " )")
+
+            TRecord fields ->
+                all (List.map Tuple.second fields)
+                    |> Maybe.map (\starts -> "{ " ++ String.join ", " (List.map2 (\( f, _ ) start -> f ++ " = " ++ start) fields starts) ++ " }")
+
+            TNamed key _ ->
+                case ( normalise key, Dict.get key mig.defs ) of
+                    ( ( "Basics", "Bool" ), _ ) ->
+                        Just "False"
+
+                    ( ( "Basics", "Int" ), _ ) ->
+                        Just "0"
+
+                    ( ( "Basics", "Float" ), _ ) ->
+                        Just "0"
+
+                    ( ( "String", "String" ), _ ) ->
+                        Just "\"\""
+
+                    ( ( "Maybe", "Maybe" ), _ ) ->
+                        Just "Nothing"
+
+                    ( ( "List", "List" ), _ ) ->
+                        Just "[]"
+
+                    ( ( "Quantity", "Quantity" ), _ ) ->
+                        Just "Quantity.unsafe 0"
+
+                    ( ( container, _ ), Nothing ) ->
+                        if List.member container [ "Array", "Set", "Dict", "SeqSet", "SeqDict", "Kv", "Interned" ] then
+                            Just (container ++ ".empty")
+
+                        else
+                            Nothing
+
+                    ( _, Just def ) ->
+                        case ( startFor mig key, expandAlias mig.defs ty, def.body ) of
+                            ( Just start, _, _ ) ->
+                                Just start.name
+
+                            ( Nothing, Just body, _ ) ->
+                                startOf mig (depth - 1) body
+
+                            ( Nothing, Nothing, Custom variants ) ->
+                                case List.filter saysNothing variants of
+                                    [ ( ctor, _ ) ] ->
+                                        Just (mig.newHome (Tuple.first key) ++ "." ++ ctor)
+
+                                    _ ->
+                                        Nothing
+
+                            ( Nothing, Nothing, Alias _ ) ->
+                                Nothing
+
+            TVar _ ->
+                Nothing
+
+            TFunction ->
+                Nothing
+
+            TExtensibleRecord ->
+                Nothing
+
+            TUnknown _ ->
+                Nothing
+
+
+{-| Whether a variant is the one for having nothing yet: `NoNotice`, `NotAsked`, `AskedNothing`.
+-}
+saysNothing : ( String, List Ty ) -> Bool
+saysNothing ( ctor, args ) =
+    let
+        after prefix =
+            String.startsWith prefix ctor && startsUpper (String.dropLeft (String.length prefix) ctor)
+    in
+    List.isEmpty args && (after "No" || after "Not" || ctor == "None" || String.endsWith "Nothing" ctor)
+
+
+
+-- TYPES THAT WERE RENAMED OR MOVED
+
+
+{-| The old version's type that each new one comes from that only the new version has, by the
+new one's name in the program. `sure` is whether they are the same but for the name.
+-}
+type alias Renames =
+    Dict Key { old : Key, sure : Bool }
+
+
+guessedRenames : Renames -> Set Key
+guessedRenames renames =
+    Dict.filter (\_ renamed -> not renamed.sure) renames |> Dict.keys |> Set.fromList
+
+
+{-| Each type `root` is made of, by its name in the program.
+-}
+typesOf : Dict Key Def -> Dict Key (List Bool) -> Key -> Dict Key Key
+typesOf defs used root =
+    reach defs used [ ( root, keyName root ) ] Set.empty []
+        |> Tuple.first
+        |> Set.toList
+        |> List.map (\key -> ( Tuple.mapFirst unfreezeAny key, key ))
+        |> Dict.fromList
+
+
+{-| `olds` and `news` are the types (`typesOf`) of the two versions' Models, `oldRoot` and
+`newRoot`. A type comes from the only one that's gone of the same name and structure, or else
+from the one that's gone from where it is now, if they have much in common.
+-}
+renamesOf : Dict Key Def -> Dict Key (List Bool) -> Dict Key Key -> Dict Key Key -> Key -> Key -> Renames
+renamesOf defs used olds news oldRoot newRoot =
+    let
+        gone =
+            Dict.diff olds news
+
+        structure =
+            rootStructure defs used
+
+        moved =
+            Dict.diff news olds
+                |> Dict.keys
+                |> List.filterMap
+                    (\new ->
+                        case Dict.toList gone |> List.filter (\( old, home ) -> Tuple.second old == Tuple.second new && structure home == structure new) of
+                            [ ( _, home ) ] ->
+                                Just ( new, home )
+
+                            _ ->
+                                Nothing
+                    )
+                |> Dict.fromList
+    in
+    renamesFrom { defs = defs, olds = olds, news = news } [ ( TNamed oldRoot [], TNamed newRoot [] ) ] Set.empty moved
+        |> Dict.map (\new old -> { old = old, sure = Dict.member new moved || structure old == structure new })
+
+
+renamesFrom : { defs : Dict Key Def, olds : Dict Key Key, news : Dict Key Key } -> List ( Ty, Ty ) -> Set Key -> Dict Key Key -> Dict Key Key
+renamesFrom versions queue seen found =
+    case queue of
+        [] ->
+            found
+
+        pair :: rest ->
+            -- The recursion is out here, as a tail call: there are thousands of pairs.
+            let
+                { more, same } =
+                    comparePair versions seen found pair
+            in
+            renamesFrom versions
+                (more ++ rest)
+                (same |> Maybe.map (\( _, new ) -> Set.insert new seen) |> Maybe.withDefault seen)
+                (case same of
+                    Just ( old, new ) ->
+                        if Dict.member new versions.olds then
+                            found
+
+                        else
+                            Dict.insert new old found
+
+                    Nothing ->
+                        found
+                )
+
+
+{-| The pairs of types in a pair of types that are in the same place in the two versions, and
+their names (old, new) if they're the same type.
+-}
+comparePair : { defs : Dict Key Def, olds : Dict Key Key, news : Dict Key Key } -> Set Key -> Dict Key Key -> ( Ty, Ty ) -> { more : List ( Ty, Ty ), same : Maybe ( Key, Key ) }
+comparePair versions seen found ( oldTy, newTy ) =
+    let
+        only more =
+            { more = more, same = Nothing }
+
+        expanded () =
+            case ( expandAlias versions.defs oldTy, expandAlias versions.defs newTy ) of
+                ( Nothing, Nothing ) ->
+                    only []
+
+                ( o, n ) ->
+                    only [ ( Maybe.withDefault oldTy o, Maybe.withDefault newTy n ) ]
+    in
+    case ( oldTy, newTy ) of
+        ( TNamed oldKey oldArgs, TNamed newKey newArgs ) ->
+            let
+                args =
+                    List.map2 Tuple.pair oldArgs newArgs
+
+                isGone =
+                    not (Dict.member newKey versions.olds)
+                        && not (Dict.member newKey found)
+                        && not (Dict.member (Tuple.mapFirst unfreezeAny oldKey) versions.news)
+            in
+            case Maybe.map2 Tuple.pair (Dict.get oldKey versions.defs) (Dict.get newKey versions.defs) of
+                Nothing ->
+                    if normalise oldKey == normalise newKey then
+                        only args
+
+                    else
+                        expanded ()
+
+                Just ( oldDef, newDef ) ->
+                    if Dict.get newKey versions.olds == Just oldKey || Dict.get newKey found == Just oldKey || (isGone && inCommon oldKey oldDef newKey newDef) then
+                        if Set.member newKey seen then
+                            only args
+
+                        else
+                            { more = args ++ insidePairs oldDef.body newDef.body, same = Just ( oldKey, newKey ) }
+
+                    else
+                        expanded ()
+
+        ( TRecord olds, TRecord news ) ->
+            only (matching olds news)
+
+        ( TTuple olds, TTuple news ) ->
+            only (List.map2 Tuple.pair olds news)
+
+        _ ->
+            expanded ()
+
+
+insidePairs : Body -> Body -> List ( Ty, Ty )
+insidePairs oldBody newBody =
+    case ( oldBody, newBody ) of
+        ( Alias old, Alias new ) ->
+            [ ( old, new ) ]
+
+        ( Custom olds, Custom news ) ->
+            matching olds news
+                |> List.concatMap
+                    (\( old, new ) ->
+                        if List.length old == List.length new then
+                            List.map2 Tuple.pair old new
+
+                        else
+                            []
+                    )
+
+        ( Alias _, Custom _ ) ->
+            []
+
+        ( Custom _, Alias _ ) ->
+            []
+
+
+{-| The values of the same name in both.
+-}
+matching : List ( String, a ) -> List ( String, a ) -> List ( a, a )
+matching olds news =
+    let
+        byOldName =
+            Dict.fromList olds
+    in
+    List.filterMap (\( name, new ) -> Dict.get name byOldName |> Maybe.map (\old -> ( old, new ))) news
+
+
+{-| Whether two types are likely one that was renamed: they have the same name, or at least half
+of the names in the smaller one (fields or variants), or are both a wrapper around something.
+-}
+inCommon : Key -> Def -> Key -> Def -> Bool
+inCommon oldKey old newKey new =
+    let
+        share olds news =
+            2 * List.length (matching olds news) >= max 1 (min (List.length olds) (List.length news))
+    in
+    (List.length old.generics == List.length new.generics)
+        && (case ( old.body, new.body ) of
+                ( Custom olds, Custom news ) ->
+                    Tuple.second oldKey == Tuple.second newKey || share olds news || (List.length olds == 1 && List.length news == 1)
+
+                ( Alias (TRecord olds), Alias (TRecord news) ) ->
+                    Tuple.second oldKey == Tuple.second newKey || share olds news
+
+                ( Alias _, Alias _ ) ->
+                    Tuple.second oldKey == Tuple.second newKey
+
+                ( Alias _, Custom _ ) ->
+                    False
+
+                ( Custom _, Alias _ ) ->
+                    False
+           )
+
+
+
+-- CONVERSIONS
 
 
 sameConv : String -> ( Conv, Set Key )
@@ -6917,16 +7802,35 @@ convFn env depth oldTy newTy =
 conv : Env -> Int -> Ty -> Ty -> String -> ( Conv, Set Key )
 conv env depth oldTy newTy value =
     let
-        hint =
-            changedConv (hole ("was " ++ describeTy env.mig.old oldTy ++ ", is " ++ describeTy env.mig.new newTy)) Set.empty
+        -- Functions, as working one out for every type would take minutes.
+        hint () =
+            let
+                why =
+                    "was " ++ describeTy env.mig.old oldTy ++ ", is " ++ describeTy env.mig.new newTy
+            in
+            case ( wrappedBy env oldTy newTy, guessConv env depth oldTy newTy value ) of
+                ( Just key, _ ) ->
+                    -- Its function is marked, so that it's looked at once and not at every use.
+                    changedConv (migrateName key ++ " " ++ wrapArg value) (Set.singleton key)
+
+                ( Nothing, Just ( expr, needs ) ) ->
+                    if isGuessOrHole expr then
+                        -- What's inside is marked already.
+                        changedConv expr needs
+
+                    else
+                        changedConv (guess why expr) needs
+
+                ( Nothing, Nothing ) ->
+                    changedConv (hole why) Set.empty
 
         -- Before giving up, look through the user's aliases: a type alias is only another
         -- name for its type (a record that moved into an alias in another module is the
         -- same record).
-        mismatch =
+        mismatch () =
             case ( expandAlias env.mig.defs oldTy, expandAlias env.mig.defs newTy ) of
                 ( Nothing, Nothing ) ->
-                    hint
+                    hint ()
 
                 ( o, n ) ->
                     conv env depth (Maybe.withDefault oldTy o) (Maybe.withDefault newTy n) value
@@ -6940,11 +7844,11 @@ conv env depth oldTy newTy value =
                 changedConv ("migrate_" ++ n ++ " " ++ value) Set.empty
 
             else
-                mismatch
+                mismatch ()
 
         ( TTuple olds, TTuple news ) ->
             if List.length olds /= List.length news then
-                mismatch
+                mismatch ()
 
             else
                 let
@@ -6968,7 +7872,7 @@ conv env depth oldTy newTy value =
                     "w3_r" ++ String.fromInt depth
 
                 r =
-                    convRecordFields env (depth + 1) olds news v
+                    convRecordFields env Nothing (depth + 1) olds news v
             in
             if r.same then
                 sameConv value
@@ -6977,10 +7881,168 @@ conv env depth oldTy newTy value =
                 changedConv ("(\\" ++ v ++ " -> { " ++ String.join ", " r.fields ++ " }) " ++ value) r.needs
 
         ( TNamed oldKey oldArgs, TNamed newKey newArgs ) ->
-            convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value |> Maybe.withDefault mismatch
+            case convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value of
+                Just converted ->
+                    converted
+
+                Nothing ->
+                    mismatch ()
 
         _ ->
-            mismatch
+            mismatch ()
+
+
+{-| `conv`, unless there's something it can't do or has to guess.
+-}
+sureConv : Env -> Int -> Ty -> Ty -> String -> Maybe ( String, Set Key )
+sureConv env depth oldTy newTy value =
+    let
+        ( c, needs ) =
+            conv { env | guessing = False } depth oldTy newTy value
+    in
+    if isGuessOrHole c.expr then
+        Nothing
+
+    else
+        Just ( c.expr, needs )
+
+
+{-| How a value most likely becomes one of another type: put in a type of its own (an id that
+was a String), or taken out of one, or made a Maybe, a Float or a SeqDict.
+-}
+guessConv : Env -> Int -> Ty -> Ty -> String -> Maybe ( String, Set Key )
+guessConv env depth oldTy newTy value =
+    let
+        mig =
+            env.mig
+
+        isMaybe ty =
+            case ty of
+                TNamed ( "Maybe", "Maybe" ) _ ->
+                    True
+
+                _ ->
+                    False
+
+        wrapping () =
+            case ( wrapperOf mig.defs newTy, newTy ) of
+                ( Just ( ctor, inside ), _ ) ->
+                    sureConv env (depth + 1) oldTy inside value
+                        |> Maybe.map (Tuple.mapFirst (\expr -> homeName mig newTy ctor ++ " " ++ wrapArg expr))
+
+                ( Nothing, TNamed ( "Maybe", "Maybe" ) [ inside ] ) ->
+                    if isMaybe oldTy then
+                        Nothing
+
+                    else
+                        sureConv env (depth + 1) oldTy inside value
+                            |> Maybe.map (Tuple.mapFirst (\expr -> "Just " ++ wrapArg expr))
+
+                _ ->
+                    Nothing
+
+        unwrapping () =
+            let
+                v =
+                    "w3_u" ++ String.fromInt depth
+            in
+            wrapperOf mig.defs oldTy
+                |> Maybe.andThen
+                    (\( ctor, inside ) ->
+                        sureConv env (depth + 1) inside newTy v
+                            |> Maybe.map (Tuple.mapFirst (\expr -> "(\\(" ++ oldVariant oldTy ctor ++ " " ++ v ++ ") -> " ++ expr ++ ") " ++ wrapArg value))
+                    )
+
+        through container old =
+            let
+                ( c, needs ) =
+                    conv env depth (TNamed ( container, container ) old) newTy ("(" ++ container ++ ".fromList (" ++ String.dropLeft (String.length "Seq") container ++ ".toList " ++ value ++ "))")
+            in
+            Just ( c.expr, needs )
+    in
+    if not env.guessing then
+        Nothing
+
+    else
+        case ( oldTy, newTy ) of
+            ( TNamed ( "Basics", "Int" ) _, TNamed ( "Basics", "Float" ) _ ) ->
+                Just ( "toFloat " ++ wrapArg value, Set.empty )
+
+            ( TNamed ( "Dict", "Dict" ) old, TNamed ( "SeqDict", "SeqDict" ) _ ) ->
+                through "SeqDict" old
+
+            ( TNamed ( "Set", "Set" ) old, TNamed ( "SeqSet", "SeqSet" ) _ ) ->
+                through "SeqSet" old
+
+            _ ->
+                case wrapping () of
+                    Just wrapped ->
+                        Just wrapped
+
+                    Nothing ->
+                        unwrapping ()
+
+
+{-| The new type of the program's that a value is now in, if all it has is that value: an id that
+was a String. `migrationFunction` writes a function for each.
+-}
+wrappedBy : Env -> Ty -> Ty -> Maybe Key
+wrappedBy env oldTy newTy =
+    case ( newTy, wrapperOf env.mig.defs newTy ) of
+        ( TNamed key [], Just ( _, inside ) ) ->
+            if env.guessing && inside == oldTy && fixed inside && bothVersions env.mig key == Nothing then
+                Just key
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The only variant of a type that has just one, with one thing in it.
+-}
+wrapperOf : Dict Key Def -> Ty -> Maybe ( String, Ty )
+wrapperOf defs ty =
+    case ty of
+        TNamed key args ->
+            case Dict.get key defs |> Maybe.map (\def -> ( def.body, def.generics )) of
+                Just ( Custom [ ( ctor, [ inside ] ) ], generics ) ->
+                    if List.length generics == List.length args then
+                        Just ( ctor, substituteVars (Dict.fromList (List.map2 Tuple.pair generics args)) inside )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A variant's full name, where the new version has the type.
+-}
+homeName : Mig -> Ty -> String -> String
+homeName mig ty ctor =
+    case ty of
+        TNamed ( moduleName, _ ) _ ->
+            mig.newHome moduleName ++ "." ++ ctor
+
+        _ ->
+            ctor
+
+
+{-| The same, of a type of the old version.
+-}
+oldVariant : Ty -> String -> String
+oldVariant ty ctor =
+    case ty of
+        TNamed ( moduleName, _ ) _ ->
+            moduleName ++ "." ++ ctor
+
+        _ ->
+            ctor
 
 
 {-| The type a type alias of the user's stands for, with its arguments put in, or

@@ -132,8 +132,12 @@ Evergreen does, so a Model saved by an older build is migrated rather than lost:
    it) and writes `elm/src/Evergreen/Migrate/V<n+1>.elm`, a function from version n's Model to
    version n+1's. It writes all it can (fields and variants that are still there, through Lists,
    Dicts, Maybes and the like); where it can't (a new field, a variant that's gone, a type that
-   changed) it writes `Unimplemented`, which doesn't compile.
-3. Replace each `Unimplemented`. The migration can call the program's own code as it is now,
+   changed) it writes `Unimplemented`, which doesn't compile, with why in a comment. When there's
+   a likely answer (`guess` in `elm/src/WireGen/Generate.elm`) it comes after that: a new field
+   gets what the program's `init` gives it, or an empty value; a type that was renamed, or a value
+   put in a type of its own, is converted; a variant that's gone becomes the one that replaced it.
+3. Replace each `Unimplemented`; where there's a guess, check it, and delete only the word and its
+   comment. The migration can call the program's own code as it is now,
    frozen: `Evergreen.V<n+1>.HackerNews.init`, say, rather than a copy written out by hand. The
    starting values of the types that changed or are new are there already: every value whose
    signature is just the type (`init : Model`), in the type's own module or its parent

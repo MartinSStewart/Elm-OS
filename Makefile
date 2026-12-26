@@ -381,7 +381,7 @@ endef
 #
 # `make migration` copies the program (as Evergreen.V<n>.<Module>, see
 # elm/src/WireGen/Freeze.elm) and writes the migration, saying `Unimplemented` wherever
-# it needs someone to fill it in. The migration can call any of the copied code, such as
+# it needs someone to fill it in, or to check the guess that comes after it. The migration can call any of the copied code, such as
 # Evergreen.V<n>.HackerNews.init, and goes on compiling whatever happens to the code later.
 # Only what's needed is copied: the Model's types and what the migration uses, and, while
 # the migration still says `Unimplemented` anywhere or gives a field of the Model no value,
@@ -404,8 +404,9 @@ endef
 # the migration being written, if that hasn't got it: what holds the type changed into something
 # else, say, so nothing in the migration as first written used it. For a type that was renamed
 # or moved, give both names, the old one first: `make migration History.Types.UiId Git.Types.UiId`.
-# With only one, it finds the other itself when exactly one type has the same name (apart from its
-# module) and structure, and otherwise lists the types it could have been, by their structure.
+# With only one, it finds the other itself: the type in the same place in the Model, or the only one
+# of the same name (marked with `Unimplemented` if they aren't the same). Otherwise it lists the
+# types it could have been.
 MIGRATION_TYPES := $(if $(filter migration,$(firstword $(MAKECMDGOALS))),$(wordlist 2,99,$(MAKECMDGOALS)))
 ifneq ($(MIGRATION_TYPES),)
 .PHONY: $(MIGRATION_TYPES)
@@ -603,7 +604,8 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	test -e $(BUILD)/wire-local/in/Evergreen/LocalNew/WireApp.elm
 	grep -q "^init : Model" $(BUILD)/wire-local/in/Evergreen/LocalNew/WireApp.elm
 	grep -q "Unimplemented" $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
-	sed -i 's/Unimplemented {- was Int, is Float -}/toFloat old.int/' $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
+	grep -q "int = Unimplemented {- was Int, is Float, so this is a guess: -} (toFloat old.int)" $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
+	sed -i 's/Unimplemented {-.*-} //' $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
 	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	grep -q "local = Just" $(BUILD)/wire-local/src/ElmOs.elm

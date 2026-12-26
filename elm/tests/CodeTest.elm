@@ -959,29 +959,13 @@ writeMigration =
                     |> Maybe.map .step
                     |> Expect.equal (Just (Code.Types.ActionMessage True "Added migrate_Git_Types_Kind at the end. Git.Types.Kind was History.Types.Kind."))
             )
-        , Test.test "one that also has another name isn't: the old ones of the same structure are offered"
+        , Test.test "one that also has another name is found by where it is"
             (\_ ->
-                (Tuple.first (enter (typed "Git.Line"))).actions
-                    |> Maybe.map .step
-                    |> Expect.equal
-                        (Just
-                            (Code.Types.WritingMigration
-                                "Git.Types.Line isn't in the old version. If it had another name there, give that first, then Git.Types.Line. With the same structure there:"
-                                [ ( "History.Types.Row", "Git.Types.Line" ) ]
-                            )
-                        )
-            )
-        , Test.test "and picking one writes it"
-            (\_ ->
-                let
-                    ( offered, offeredUi ) =
-                        enter (typed "Git.Line")
-                in
-                boxText (Tuple.second (Code.doAction style TypeCheck.emptyCache 0 offeredUi offered))
+                boxText (Tuple.second (enter (typed "Git.Line")))
                     |> String.contains "\nmigrate_Git_Types_Line : Evergreen.Local.History.Types.Row -> Evergreen.LocalNew.Git.Types.Line\n"
                     |> Expect.equal True
             )
-        , Test.test "nor is one that could be either of two of its name"
+        , Test.test "one that could be either of two of its name isn't: both are offered"
             (\_ ->
                 case Maybe.map .step (Tuple.first (enter (typed "Git.Mode"))).actions of
                     Just (Code.Types.WritingMigration _ renames) ->
@@ -989,6 +973,16 @@ writeMigration =
 
                     _ ->
                         Expect.fail "nothing was offered"
+            )
+        , Test.test "and picking one writes it"
+            (\_ ->
+                let
+                    ( offered, offeredUi ) =
+                        enter (typed "Git.Mode")
+                in
+                boxText (Tuple.second (Code.doAction style TypeCheck.emptyCache 1 offeredUi offered))
+                    |> String.contains "\nmigrate_Git_Types_Mode : Evergreen.Local.Things.Mode -> Evergreen.LocalNew.Git.Types.Mode\n"
+                    |> Expect.equal True
             )
         ]
 

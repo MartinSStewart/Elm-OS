@@ -211,8 +211,18 @@ addToMigration f env types sources =
                     (\_ ->
                         Stream.logLine
                             ((case moved of
-                                Just ( old, new ) ->
-                                    "wire: " ++ new ++ " was " ++ old ++ " in the old version (the one type with the same name and structure)\n"
+                                Just { old, new, guessed } ->
+                                    "wire: "
+                                        ++ new
+                                        ++ " was "
+                                        ++ old
+                                        ++ " in the old version"
+                                        ++ (if guessed then
+                                                " (a guess, marked with Unimplemented: they aren't the same)\n"
+
+                                            else
+                                                "\n"
+                                           )
 
                                 Nothing ->
                                     ""

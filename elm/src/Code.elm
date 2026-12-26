@@ -2518,7 +2518,7 @@ migrationNeeded need model =
                         ++ name
                         ++ ", which is among the modules now. "
                         ++ (if String.contains "Unimplemented {-" need.text then
-                                "Fill in each Unimplemented in it, then Build and run again."
+                                "Fill in each Unimplemented in it (or, where there's a guess after it, check that and delete the Unimplemented and its comment), then Build and run again."
 
                             else
                                 "It has nothing left to fill in, so Build and run again to use it."
@@ -7014,8 +7014,17 @@ runMigration boxStyle types actions uiState model =
                         ++ namesList (shortList added)
                         ++ " at the end."
                         ++ (case moved of
-                                Just ( old, new ) ->
-                                    " " ++ new ++ " was " ++ old ++ "."
+                                Just { old, new, guessed } ->
+                                    " "
+                                        ++ new
+                                        ++ " was "
+                                        ++ old
+                                        ++ (if guessed then
+                                                ", as a guess: check it, then delete the Unimplemented."
+
+                                            else
+                                                "."
+                                           )
 
                                 Nothing ->
                                     ""
