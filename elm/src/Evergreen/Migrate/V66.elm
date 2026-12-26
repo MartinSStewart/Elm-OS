@@ -301,7 +301,7 @@ migrate_GameBoy_Model old =
     , brightness = old.brightness
     , contrast = old.contrast
     , catalogue = migrate_GameBoy_Catalogue old.catalogue
-    , slot = 1
+    , slot = Evergreen.V66.GameBoy.Types.Slot1
 
     {- slot is new in version 66 -}
     , search = migrate_GameBoy_Search old.search
