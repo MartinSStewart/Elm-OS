@@ -232,6 +232,8 @@ type OutMsg
     | Requests (List Effect)
     | -- Put these in the search boxes.
       ShowSearch Search (List Effect)
+    | -- The game from this address was removed.
+      GameRemoved String
 
 
 init : Model
@@ -314,7 +316,7 @@ onClick _ id before =
                 Just game ->
                     if before.removing == Just game.address then
                         ( { model | games = List.take index model.games ++ List.drop (index + 1) model.games }
-                        , NoOutMsg
+                        , GameRemoved game.address
                         )
 
                     else
@@ -1337,6 +1339,10 @@ withPictures ( model, outMsg ) =
         TakeFocus ->
             -- A game is played, so the lists are out of sight.
             ( model, TakeFocus )
+
+        GameRemoved address ->
+            -- The next event fetches.
+            ( model, GameRemoved address )
 
         Requests others ->
             ( fetching, Requests (others ++ effects) )

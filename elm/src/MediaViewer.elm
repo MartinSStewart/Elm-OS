@@ -8,6 +8,7 @@ module MediaViewer exposing
     , isPlayingAt
     , itemAdded
     , itemRemoved
+    , itemsRemoved
     , keepInSight
     , onAppClose
     , onAppOpen
@@ -304,6 +305,28 @@ itemRemoved { scale, window } items index model =
 
             else
                 model
+
+        Nothing ->
+            model
+
+
+{-| Many items were taken out by another app: those that aren't in `items` any more, of which `wasTaken` says which they
+were in `before`.
+-}
+itemsRemoved : { scale : Units.UiScale, window : Coord Units.UiPixels, before : List Item, items : List Item } -> (Item -> Bool) -> Model -> Model
+itemsRemoved { scale, window, before, items } wasTaken model =
+    case model.selected of
+        Just selected ->
+            let
+                index : Int
+                index =
+                    selected - List.length (List.filter wasTaken (List.take selected before))
+            in
+            if Maybe.map wasTaken (nth selected before) == Just True then
+                select scale window items index { model | deleting = False, dragging = False }
+
+            else
+                { model | selected = Just index }
 
         Nothing ->
             model

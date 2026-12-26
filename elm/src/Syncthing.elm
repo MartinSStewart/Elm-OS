@@ -23,6 +23,7 @@ module Syncthing exposing
     , audio
     , certificateMade
     , fileRead
+    , fileRemoved
     , init
     , listRead
     , onAppClose
@@ -80,6 +81,7 @@ import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
+import SeqSet exposing (SeqSet)
 import Syncthing.DeviceId
 import Syncthing.FolderId
 import Syncthing.Protobuf
@@ -122,6 +124,8 @@ type alias Model =
       diskLow : Bool
     , -- The folder whose files are listed.
       listed : Maybe Listed
+    , -- The folder that is to be removed, if the person says yes.
+      removing : Maybe Syncthing.FolderId.FolderId
     , error : String
     }
 
@@ -191,6 +195,8 @@ type FileNumber
 
 type alias Folder =
     { label : String
+    , -- The other devices are told that this one doesn't sync it, so nothing in it changes here.
+      isPaused : Bool
     , files : Files
     , -- How far in a device's list of files this is, and the list's id.
       progress : SeqDict Syncthing.DeviceId.DeviceId { indexId : Syncthing.Protobuf.Long, sequence : Int }
@@ -208,6 +214,8 @@ type alias Files =
       texts : SeqDict String Entry
     , -- Synced, and with their apps.
       given : SeqDict String Entry
+    , -- Synced, and then deleted in their apps.
+      removed : SeqDict String Entry
     , -- So that a device that hasn't heard of that yet doesn't bring them back.
       deleted : SeqDict String Entry
     }
@@ -239,6 +247,8 @@ type FileState
     | Failed String
     | -- With the file, if it stays here until it is opened.
       Synced (Maybe (LargeData Bytes))
+    | -- It was synced, and its app doesn't have it any more.
+      Removed
 
 
 {-| The file being fetched: one at a time, a few blocks of it at once. `pending` are the blocks
@@ -284,6 +294,10 @@ type Action
       PictureArrived File (LargeData Bytes)
     | -- A file that came was deleted on the other devices.
       Gone Syncthing.Types.Kind File
+    | -- The files with these addresses were in a folder that was removed.
+      FolderGone (SeqSet String)
+    | -- Show this file in its app.
+      OpenFile Syncthing.Types.Kind File
     | -- Show this text in the Text editor.
       OpenText File (LargeData Bytes)
 
@@ -310,6 +324,7 @@ init =
     , tickedAt = 0
     , diskLow = False
     , listed = Nothing
+    , removing = Nothing
     , error = ""
     }
 
@@ -381,6 +396,9 @@ textOf state =
         Failed _ ->
             Nothing
 
+        Removed ->
+            Nothing
+
 
 noFiles : Files
 noFiles =
@@ -389,6 +407,7 @@ noFiles =
     , skipped = SeqDict.empty
     , texts = SeqDict.empty
     , given = SeqDict.empty
+    , removed = SeqDict.empty
     , deleted = SeqDict.empty
     }
 
@@ -397,7 +416,7 @@ noFiles =
 -}
 fileGroups : Files -> List (SeqDict String Entry)
 fileGroups files =
-    [ files.failed, files.texts, files.skipped, files.waiting, files.given ]
+    [ files.failed, files.removed, files.texts, files.skipped, files.waiting, files.given ]
 
 
 getFile : String -> Files -> Maybe Entry
@@ -414,6 +433,7 @@ changeFiles change files =
     , skipped = change files.skipped
     , texts = change files.texts
     , given = change files.given
+    , removed = change files.removed
     , deleted = change files.deleted
     }
 
@@ -450,6 +470,9 @@ putFile path entry files =
 
         Synced Nothing ->
             { without | given = SeqDict.insert path entry without.given }
+
+        Removed ->
+            { without | removed = SeqDict.insert path entry without.removed }
 
         Deleted ->
             { without | deleted = SeqDict.insert path entry without.deleted }
@@ -564,6 +587,15 @@ replaceEntry folderId device info known files =
         synced =
             Maybe.map .state known |> Maybe.andThen onlySynced
 
+        -- As the other devices had it when it came here, also if it was deleted here since.
+        came : Maybe FileState
+        came =
+            if Maybe.map .state known == Just Removed then
+                Just Removed
+
+            else
+                synced
+
         -- What the file's app has isn't what the other devices have any more.
         gone : List Action
         gone =
@@ -587,7 +619,7 @@ replaceEntry folderId device info known files =
                     ( insert (Skipped "Empty"), gone )
 
                 else
-                    case synced of
+                    case came of
                         Just state ->
                             if Maybe.andThen (\file -> Maybe.map (hashesOf file.size) file.blocks) known == Just (hashesOf info.size info.blocks) then
                                 -- Only something like its time changed.
@@ -629,6 +661,9 @@ onlySynced state =
         Failed _ ->
             Nothing
 
+        Removed ->
+            Nothing
+
 
 {-| Whether a file in this state has been fetched, or may still be.
 -}
@@ -648,6 +683,9 @@ fetchable state =
             True
 
         Synced _ ->
+            True
+
+        Removed ->
             True
 
 
@@ -700,6 +738,31 @@ pictureStudied now address result model =
 rejected : File -> String -> Model -> Model
 rejected file reason model =
     setState file.folder file.path (Skipped reason) model
+
+
+{-| The file with this address, if it is one of these, was deleted in its app.
+-}
+fileRemoved : String -> Model -> Model
+fileRemoved address model =
+    List.foldl
+        (\( folderId, folder ) sofar ->
+            let
+                prefix : String
+                prefix =
+                    (fileOf folderId "").address
+
+                path : String
+                path =
+                    String.dropLeft (String.length prefix) address
+            in
+            if String.startsWith prefix address && SeqDict.member path folder.files.given then
+                setState folderId path Removed sofar |> listAgain
+
+            else
+                sofar
+        )
+        model
+        (SeqDict.toList model.folders)
 
 
 
@@ -771,6 +834,7 @@ startNext now model =
                         next : List ( Syncthing.FolderId.FolderId, String )
                         next =
                             SeqDict.toList model.folders
+                                |> List.filter (\( _, folder ) -> not folder.isPaused)
                                 |> List.concatMap
                                     (\( folderId, folder ) ->
                                         SeqDict.toList folder.files.waiting
@@ -825,7 +889,15 @@ nextDownload model files =
                         Nothing
 
                     else
-                        SeqDict.get folderId model.folders |> Maybe.andThen (\folder -> SeqDict.get path folder.files.waiting)
+                        SeqDict.get folderId model.folders
+                            |> Maybe.andThen
+                                (\folder ->
+                                    if folder.isPaused then
+                                        Nothing
+
+                                    else
+                                        SeqDict.get path folder.files.waiting
+                                )
 
                 source : Maybe ( Syncthing.DeviceId.DeviceId, Connection )
                 source =
@@ -1732,7 +1804,7 @@ sharedFolders deviceId model =
             SeqDict.get deviceId model.devices |> Maybe.map .offers |> Maybe.withDefault SeqDict.empty
     in
     SeqDict.toList model.folders
-        |> List.filter (\( folderId, _ ) -> SeqDict.member folderId offers)
+        |> List.filter (\( folderId, folder ) -> SeqDict.member folderId offers && not folder.isPaused)
         |> List.map
             (\( folderId, folder ) ->
                 let
@@ -1961,6 +2033,12 @@ notStudying action studying =
         OpenText _ _ ->
             studying
 
+        FolderGone _ ->
+            studying
+
+        OpenFile _ _ ->
+            studying
+
 
 {-| Works out which files are listed. Not at every change, as it can go through all of a folder's.
 -}
@@ -2009,7 +2087,7 @@ listFiles folderId search model =
 -}
 maxListed : Int
 maxListed =
-    100
+    1000
 
 
 
@@ -2104,6 +2182,7 @@ onClick event id model =
                 | folders =
                     SeqDict.insert folderId
                         { label = SeqDict.get folderId (offeredFolders model) |> Maybe.withDefault (Syncthing.FolderId.toString folderId)
+                        , isPaused = False
                         , files = noFiles
                         , progress = SeqDict.empty
                         }
@@ -2112,11 +2191,37 @@ onClick event id model =
                 |> reconnect
                 |> Tuple.mapSecond Actions
 
-        Syncthing.Types.StopButton folderId ->
-            { model | folders = SeqDict.remove folderId model.folders }
-                |> dropStale
+        Syncthing.Types.PauseButton folderId ->
+            updateFolder folderId (\folder -> { folder | isPaused = not folder.isPaused }) model
                 |> reconnect
                 |> Tuple.mapSecond Actions
+
+        Syncthing.Types.RemoveFolderButton folderId ->
+            ( { model | removing = Just folderId }, NoOutMsg )
+
+        Syncthing.Types.CancelRemoveButton ->
+            ( { model | removing = Nothing }, NoOutMsg )
+
+        Syncthing.Types.ConfirmRemoveButton folderId ->
+            let
+                addresses : SeqSet String
+                addresses =
+                    SeqDict.get folderId model.folders
+                        |> Maybe.map (\folder -> SeqDict.keys folder.files.given)
+                        |> Maybe.withDefault []
+                        |> List.map (\path -> (fileOf folderId path).address)
+                        |> SeqSet.fromList
+
+                ( closed, actions ) =
+                    { model
+                        | folders = SeqDict.remove folderId model.folders
+                        , studying = SeqDict.filter (\_ file -> file.folder /= folderId) model.studying
+                        , removing = Nothing
+                    }
+                        |> dropStale
+                        |> reconnect
+            in
+            ( closed, Actions (FolderGone addresses :: actions) )
 
         Syncthing.Types.FilesButton folderId ->
             ( { model
@@ -2125,7 +2230,8 @@ onClick event id model =
                         Nothing
 
                     else
-                        Just (listFiles folderId "" model)
+                        -- What was typed under another folder is still in the text box.
+                        Just (listFiles folderId (Ui.getTextInput (UiId.Syncthing Syncthing.Types.SearchInput) event).current.text model)
               }
             , NoOutMsg
             )
@@ -2136,10 +2242,25 @@ onClick event id model =
                     ( model, Actions [ OpenText (fileOf folderId path) text ] )
 
                 Just (Synced Nothing) ->
-                    setState folderId path Waiting { model | next = ( folderId, path ) :: model.next } |> fetch now |> Tuple.mapSecond Actions
+                    let
+                        file : File
+                        file =
+                            fileOf folderId path
+                    in
+                    if SeqDict.member file.address model.studying then
+                        -- It isn't in the Media viewer yet, see `shows`.
+                        ( model, NoOutMsg )
+
+                    else
+                        case Syncthing.Types.kindOf path of
+                            Just kind ->
+                                ( model, Actions [ OpenFile kind file ] )
+
+                            Nothing ->
+                                ( model, NoOutMsg )
 
                 Just (Failed _) ->
-                    setState folderId path Waiting { model | next = ( folderId, path ) :: model.next } |> fetch now |> Tuple.mapSecond Actions
+                    ( model, NoOutMsg )
 
                 Just (Skipped _) ->
                     ( model, NoOutMsg )
@@ -2150,8 +2271,14 @@ onClick event id model =
                 Just Deleted ->
                     ( model, NoOutMsg )
 
+                Just Removed ->
+                    ( model, NoOutMsg )
+
                 Nothing ->
                     ( model, NoOutMsg )
+
+        Syncthing.Types.FetchButton folderId path ->
+            setState folderId path Waiting { model | next = ( folderId, path ) :: model.next } |> fetch now |> Tuple.mapSecond Actions
 
         Syncthing.Types.AppFrame ->
             ( model, NoOutMsg )
@@ -2263,15 +2390,15 @@ dimText =
     Ui.colorText2 Color.dimTextColor
 
 
-view : Coord Units.UiPixels -> Model -> Ui.Element UiId
-view windowSize model =
+view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view lazyCache windowSize model =
     App.smallWindow2
         { id = UiId.Syncthing Syncthing.Types.AppFrame, title = "Syncthing" }
         (Ui.columnFromTop
             gap
             [ Ui.viewport2
                 (UiId.Syncthing Syncthing.Types.Viewport)
-                (Ui.column2 gap (devicesView model ++ foldersView model))
+                (Ui.column2 gap (devicesView model ++ foldersView lazyCache model))
             ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
@@ -2391,8 +2518,8 @@ offeredFolders model =
     SeqDict.values model.devices |> List.foldl (\device sofar -> SeqDict.union sofar device.offers) SeqDict.empty
 
 
-foldersView : Model -> List (Ui.TargetSize -> Ui.Element UiId)
-foldersView model =
+foldersView : Ui.LazyCache UiId -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
+foldersView lazyCache model =
     let
         offered : List ( Syncthing.FolderId.FolderId, String )
         offered =
@@ -2409,7 +2536,7 @@ foldersView model =
                 else
                     []
                )
-            ++ List.concatMap (folderRows model) (SeqDict.toList model.folders)
+            ++ List.concatMap (folderRows lazyCache model) (SeqDict.toList model.folders)
             ++ List.map
                 (\( folderId, label ) ->
                     Ui.rowFromRight gap [ Ui.text2 label, button (Syncthing.Types.SyncButton folderId) "Sync" ]
@@ -2417,8 +2544,8 @@ foldersView model =
                 offered
 
 
-folderRows : Model -> ( Syncthing.FolderId.FolderId, Folder ) -> List (Ui.TargetSize -> Ui.Element UiId)
-folderRows model ( folderId, folder ) =
+folderRows : Ui.LazyCache UiId -> Model -> ( Syncthing.FolderId.FolderId, Folder ) -> List (Ui.TargetSize -> Ui.Element UiId)
+folderRows lazyCache model ( folderId, folder ) =
     let
         parts : List String
         parts =
@@ -2426,6 +2553,7 @@ folderRows model ( folderId, folder ) =
             , ( SeqDict.size folder.files.waiting, " to come" )
             , ( SeqDict.size folder.files.failed, " failed" )
             , ( SeqDict.size folder.files.skipped, " skipped" )
+            , ( SeqDict.size folder.files.removed, " deleted here" )
             ]
                 |> List.filter (\( number, _ ) -> number > 0)
                 |> List.map (\( number, text ) -> String.fromInt number ++ text)
@@ -2447,53 +2575,88 @@ folderRows model ( folderId, folder ) =
         [ Ui.column2 0
             [ Ui.text2 folder.label
             , dimText
-                (if List.isEmpty parts then
-                    "No files yet that an app here opens"
+                ((if folder.isPaused then
+                    "Paused. "
 
-                 else
-                    String.join ", " parts
+                  else
+                    ""
+                 )
+                    ++ (if List.isEmpty parts then
+                            "No files yet that an app here opens"
+
+                        else
+                            String.join ", " parts
+                       )
                 )
             ]
         , Ui.checkbox { id = UiId.Syncthing (Syncthing.Types.FilesButton folderId), pad = Ui.padXY 8 2, isChecked = listed /= Nothing } (Ui.text "Show files") |> Ui.fixed2
-        , button (Syncthing.Types.StopButton folderId) "Stop syncing"
+        , button
+            (Syncthing.Types.PauseButton folderId)
+            (if folder.isPaused then
+                "Resume"
+
+             else
+                "Pause"
+            )
+        , button (Syncthing.Types.RemoveFolderButton folderId) "Remove folder"
         ]
-        :: (case listed of
+        :: (if model.removing == Just folderId then
+                [ Ui.text2 "Remove this folder and its files from this device? They stay on your other devices. Games you've played are kept."
+                , Ui.rowFromLeft
+                    gap
+                    [ button (Syncthing.Types.ConfirmRemoveButton folderId) "Remove"
+                    , button Syncthing.Types.CancelRemoveButton "Cancel"
+                    , Ui.fixed2 Ui.empty
+                    ]
+                ]
+
+            else
+                []
+           )
+        ++ (case listed of
                 Just { search, paths } ->
-                    fileRows model folderId folder search paths
+                    fileRows lazyCache model folderId folder search paths
 
                 Nothing ->
                     []
            )
 
 
-fileRows : Model -> Syncthing.FolderId.FolderId -> Folder -> String -> List String -> List (Ui.TargetSize -> Ui.Element UiId)
-fileRows model folderId folder search paths =
+fileRows : Ui.LazyCache UiId -> Model -> Syncthing.FolderId.FolderId -> Folder -> String -> List String -> List (Ui.TargetSize -> Ui.Element UiId)
+fileRows lazyCache model folderId folder search paths =
     let
-        rows : List (Ui.TargetSize -> Ui.Element UiId)
+        rows : List Syncthing.Types.Row
         rows =
-            List.filterMap (\path -> getFile path folder.files |> Maybe.map (\entry -> fileRow model folderId ( path, entry ))) paths
+            List.filterMap
+                (\path ->
+                    getFile path folder.files
+                        |> Maybe.map (\entry -> { path = path, shows = shows model folderId path entry })
+                )
+                paths
 
         -- As many as are listed at most: there are more, or may be.
         isFull : Bool
         isFull =
             List.length paths >= maxListed
     in
-    (if isFull || search /= "" then
-        [ \_ ->
-            Ui.row gap
-                [ Ui.text "Find"
-                , Ui.textInput { id = UiId.Syncthing Syncthing.Types.SearchInput, style = textInputStyle, isValid = True }
+    (\_ ->
+        Ui.row gap
+            (List.concat
+                [ [ Ui.text "Find"
+                  , Ui.textInput { id = UiId.Syncthing Syncthing.Types.SearchInput, style = textInputStyle, isValid = True }
+                  ]
+                , if isFull then
+                    [ Ui.colorText Color.dimTextColor ("Lists " ++ String.fromInt maxListed ++ " of the files.") ]
+
+                  else
+                    []
                 ]
-        ]
-
-     else
-        []
+            )
     )
-        ++ rows
-        ++ (if isFull then
-                [ dimText ("Only " ++ String.fromInt maxListed ++ " files are listed. Find others by typing a part of their name.") ]
+        :: (if not (List.isEmpty rows) then
+                [ \target -> Ui.lazy3 lazyCache fileList folderId target rows ]
 
-            else if List.isEmpty rows && search /= "" then
+            else if search /= "" then
                 [ dimText "No file has that in its name." ]
 
             else
@@ -2501,35 +2664,63 @@ fileRows model folderId folder search paths =
            )
 
 
-fileRow : Model -> Syncthing.FolderId.FolderId -> ( String, Entry ) -> Ui.TargetSize -> Ui.Element UiId
-fileRow model folderId ( path, entry ) =
-    let
-        named : String -> Ui.TargetSize -> Ui.Element UiId
-        named status =
-            Ui.column2 0 [ Ui.text2 path, dimText status ]
-
-        withButton : String -> String -> Ui.TargetSize -> Ui.Element UiId
-        withButton status label =
-            Ui.rowFromRight gap [ named status, button (Syncthing.Types.OpenButton folderId path) label ]
-    in
+shows : Model -> Syncthing.FolderId.FolderId -> String -> Entry -> Syncthing.Types.Shows
+shows model folderId path entry =
     case entry.state of
-        Synced (Just _) ->
-            withButton (size entry.size) "Open"
+        Synced _ ->
+            if SeqDict.member (fileOf folderId path).address model.studying then
+                -- The Media viewer doesn't have it quite yet.
+                Syncthing.Types.Says "Being read"
 
-        Synced Nothing ->
-            withButton ("In " ++ (Syncthing.Types.kindOf path |> Maybe.map appOf |> Maybe.withDefault "no app")) "Get again"
+            else
+                Syncthing.Types.Opens
+
+        Removed ->
+            Syncthing.Types.Restores
 
         Failed reason ->
-            withButton ("Not synced: " ++ reason) "Try again"
+            Syncthing.Types.TriesAgain reason
 
         Skipped reason ->
-            named ("Skipped: " ++ reason)
+            Syncthing.Types.Says ("Skipped: " ++ reason)
 
         Waiting ->
-            named (waitingText model folderId path entry)
+            Syncthing.Types.Says (waitingText model folderId path entry)
 
         Deleted ->
-            named "Deleted"
+            Syncthing.Types.Says "Deleted"
+
+
+fileList : Syncthing.FolderId.FolderId -> Ui.TargetSize -> List Syncthing.Types.Row -> Ui.Element UiId
+fileList folderId target rows =
+    Ui.column2 2 (List.map (fileRow folderId) rows) target
+
+
+{-| One line, so that many fit.
+-}
+fileRow : Syncthing.FolderId.FolderId -> Syncthing.Types.Row -> Ui.TargetSize -> Ui.Element UiId
+fileRow folderId row =
+    let
+        name : Ui.TargetSize -> Ui.Element UiId
+        name =
+            Ui.ellipsisText2 { color = Color.textColor, font = App.sans } row.path
+
+        fetchButton : String -> Ui.TargetSize -> Ui.Element UiId
+        fetchButton label =
+            Ui.fixed2 (Ui.button { id = UiId.Syncthing (Syncthing.Types.FetchButton folderId row.path), pad = Ui.padXY 8 0 } (Ui.text label))
+    in
+    case row.shows of
+        Syncthing.Types.Opens ->
+            Ui.button2 { id = UiId.Syncthing (Syncthing.Types.OpenButton folderId row.path), pad = Ui.padXY 8 0 } name
+
+        Syncthing.Types.Restores ->
+            Ui.rowFromRight gap [ name, fetchButton "Restore" ]
+
+        Syncthing.Types.TriesAgain reason ->
+            Ui.rowFromRight gap [ name, dimText ("Not synced: " ++ reason), fetchButton "Try again" ]
+
+        Syncthing.Types.Says status ->
+            Ui.rowFromRight gap [ name, dimText status ]
 
 
 waitingText : Model -> Syncthing.FolderId.FolderId -> String -> Entry -> String
@@ -2548,27 +2739,6 @@ waitingText model folderId path entry =
 
             else
                 "Waiting, " ++ size entry.size
-
-
-{-| The app that gets files of this kind, by its name.
--}
-appOf : Syncthing.Types.Kind -> String
-appOf kind =
-    case kind of
-        Syncthing.Types.Song ->
-            "Music"
-
-        Syncthing.Types.Video ->
-            "Media viewer"
-
-        Syncthing.Types.Picture ->
-            "Media viewer"
-
-        Syncthing.Types.Game ->
-            "Game Boy"
-
-        Syncthing.Types.Text ->
-            "Text editor"
 
 
 size : Int -> String

@@ -14821,6 +14821,9 @@ tree_Syncthing_FileState put value =
         Syncthing.Synced _ ->
             ModelTree.variant "Synced" 1 (args_Syncthing_FileState put value) names_Syncthing_FileState (choose_Syncthing_FileState put)
 
+        Syncthing.Removed ->
+            ModelTree.variant "Removed" 0 (args_Syncthing_FileState put value) names_Syncthing_FileState (choose_Syncthing_FileState put)
+
 
 args_Syncthing_FileState put value i =
     case value of
@@ -14839,10 +14842,14 @@ args_Syncthing_FileState put value i =
         Syncthing.Synced a0 ->
             ModelTree.maybe (ModelTree.largeData ModelTree.bytes) (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Synced new))) a0
 
+        Syncthing.Removed ->
+            ModelTree.noChild i
+
 
 names_Syncthing_FileState =
     [ "Deleted"
     , "Waiting"
+    , "Removed"
     ]
 
 
@@ -14851,12 +14858,15 @@ choose_Syncthing_FileState put i =
         0 ->
             ModelTree.apply put Syncthing.Deleted
 
-        _ ->
+        1 ->
             ModelTree.apply put Syncthing.Waiting
+
+        _ ->
+            ModelTree.apply put Syncthing.Removed
 
 
 tree_Syncthing_Files put value =
-    ModelTree.record [ "waiting", "failed", "skipped", "texts", "given", "deleted" ] (field_Syncthing_Files put value)
+    ModelTree.record [ "waiting", "failed", "skipped", "texts", "given", "removed", "deleted" ] (field_Syncthing_Files put value)
 
 
 field_Syncthing_Files put value i =
@@ -14876,12 +14886,15 @@ field_Syncthing_Files put value i =
         4 ->
             ModelTree.seqDict ModelTree.string tree_Syncthing_Entry (ModelTree.Put (\x -> ModelTree.apply put { value | given = x })) value.given
 
+        5 ->
+            ModelTree.seqDict ModelTree.string tree_Syncthing_Entry (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
+
         _ ->
             ModelTree.seqDict ModelTree.string tree_Syncthing_Entry (ModelTree.Put (\x -> ModelTree.apply put { value | deleted = x })) value.deleted
 
 
 tree_Syncthing_Folder put value =
-    ModelTree.record [ "label", "files", "progress" ] (field_Syncthing_Folder put value)
+    ModelTree.record [ "label", "isPaused", "files", "progress" ] (field_Syncthing_Folder put value)
 
 
 field_Syncthing_Folder put value i =
@@ -14890,6 +14903,9 @@ field_Syncthing_Folder put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | label = x })) value.label
 
         1 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isPaused = x })) value.isPaused
+
+        2 ->
             tree_Syncthing_Files (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
 
         _ ->
@@ -14993,7 +15009,7 @@ field_Syncthing_Listed put value i =
 
 
 tree_Syncthing_Model put value =
-    ModelTree.record [ "identity", "devices", "folders", "nearby", "address", "trying", "download", "joining", "reading", "studying", "next", "count", "tickedAt", "diskLow", "listed", "error" ] (field_Syncthing_Model put value)
+    ModelTree.record [ "identity", "devices", "folders", "nearby", "address", "trying", "download", "joining", "reading", "studying", "next", "count", "tickedAt", "diskLow", "listed", "removing", "error" ] (field_Syncthing_Model put value)
 
 
 field_Syncthing_Model put value i =
@@ -15042,6 +15058,9 @@ field_Syncthing_Model put value i =
 
         14 ->
             ModelTree.maybe tree_Syncthing_Listed (ModelTree.Put (\x -> ModelTree.apply put { value | listed = x })) value.listed
+
+        15 ->
+            ModelTree.maybe (ModelTree.opaqueTree "Syncthing.FolderId.FolderId") (ModelTree.Put (\x -> ModelTree.apply put { value | removing = x })) value.removing
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
@@ -15177,14 +15196,26 @@ tree_Syncthing_Types_UiId put value =
         Syncthing.Types.SyncButton _ ->
             ModelTree.variant "SyncButton" 1 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
 
-        Syncthing.Types.StopButton _ ->
-            ModelTree.variant "StopButton" 1 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
+        Syncthing.Types.PauseButton _ ->
+            ModelTree.variant "PauseButton" 1 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
+
+        Syncthing.Types.RemoveFolderButton _ ->
+            ModelTree.variant "RemoveFolderButton" 1 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
+
+        Syncthing.Types.ConfirmRemoveButton _ ->
+            ModelTree.variant "ConfirmRemoveButton" 1 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
+
+        Syncthing.Types.CancelRemoveButton ->
+            ModelTree.variant "CancelRemoveButton" 0 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
 
         Syncthing.Types.FilesButton _ ->
             ModelTree.variant "FilesButton" 1 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
 
         Syncthing.Types.OpenButton _ _ ->
             ModelTree.variant "OpenButton" 2 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
+
+        Syncthing.Types.FetchButton _ _ ->
+            ModelTree.variant "FetchButton" 2 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
 
         Syncthing.Types.SearchInput ->
             ModelTree.variant "SearchInput" 0 (args_Syncthing_Types_UiId put value) names_Syncthing_Types_UiId (choose_Syncthing_Types_UiId put)
@@ -15213,8 +15244,17 @@ args_Syncthing_Types_UiId put value i =
         Syncthing.Types.SyncButton a0 ->
             ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.SyncButton new))) a0
 
-        Syncthing.Types.StopButton a0 ->
-            ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.StopButton new))) a0
+        Syncthing.Types.PauseButton a0 ->
+            ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.PauseButton new))) a0
+
+        Syncthing.Types.RemoveFolderButton a0 ->
+            ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.RemoveFolderButton new))) a0
+
+        Syncthing.Types.ConfirmRemoveButton a0 ->
+            ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.ConfirmRemoveButton new))) a0
+
+        Syncthing.Types.CancelRemoveButton ->
+            ModelTree.noChild i
 
         Syncthing.Types.FilesButton a0 ->
             ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.FilesButton new))) a0
@@ -15227,6 +15267,14 @@ args_Syncthing_Types_UiId put value i =
                 _ ->
                     ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.OpenButton a0 new))) a1
 
+        Syncthing.Types.FetchButton a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.opaqueTree "Syncthing.FolderId.FolderId" (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.FetchButton new a1))) a0
+
+                _ ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Syncthing.Types.FetchButton a0 new))) a1
+
         Syncthing.Types.SearchInput ->
             ModelTree.noChild i
 
@@ -15238,6 +15286,7 @@ names_Syncthing_Types_UiId =
     [ "AppFrame"
     , "AddressInput"
     , "ConnectButton"
+    , "CancelRemoveButton"
     , "SearchInput"
     , "Viewport"
     ]
@@ -15255,6 +15304,9 @@ choose_Syncthing_Types_UiId put i =
             ModelTree.apply put Syncthing.Types.ConnectButton
 
         3 ->
+            ModelTree.apply put Syncthing.Types.CancelRemoveButton
+
+        4 ->
             ModelTree.apply put Syncthing.Types.SearchInput
 
         _ ->

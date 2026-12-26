@@ -7,6 +7,7 @@ import Effect
 import Expect
 import LargeData
 import SeqDict
+import SeqSet
 import Syncthing
 import Syncthing.DeviceId
 import Syncthing.FolderId
@@ -145,6 +146,67 @@ suite =
                       receive [ index 2 [ songInfo 1 ] ] model |> Tuple.second |> List.map describeAction
                     )
             )
+        , Test.test "a song's name opens it in its app"
+            (\_ ->
+                press (Syncthing.Types.OpenButton folderId "Songs/a.mp3") (songGiven ())
+                    |> Tuple.second
+                    |> Expect.equal [ "show Songs/a.mp3" ]
+            )
+        , Test.test "a song deleted in its app is fetched again only when it is restored, or changed on the other device"
+            (\_ ->
+                let
+                    removed : Syncthing.Model
+                    removed =
+                        Syncthing.fileRemoved "syncthing/music-1/Songs/a.mp3" (songGiven ())
+                in
+                ( receive [ index 2 [ songInfo 2 ] ] removed |> Tuple.second |> Syncthing.Actions |> asked
+                , Syncthing.onClick TestEvent.event (Syncthing.Types.FetchButton folderId "Songs/a.mp3") removed |> Tuple.second |> asked
+                , receive
+                    [ index 2 [ info { path = "Songs/a.mp3", version = [ ( ( 0, 1 ), 2 ) ], deleted = False, blocks = [ "abc", "xyz" ] } ] ]
+                    removed
+                    |> Tuple.second
+                    |> Syncthing.Actions
+                    |> asked
+                )
+                    |> Expect.equal ( 0, 2, 2 )
+            )
+        , Test.test "a paused folder isn't synced until it is resumed, and keeps its files"
+            (\_ ->
+                let
+                    ( paused, actions ) =
+                        press (Syncthing.Types.PauseButton folderId) (songGiven ())
+
+                    ( resumed, _ ) =
+                        press (Syncthing.Types.PauseButton folderId) paused
+                in
+                ( List.member "close" actions
+                , [ configs paused, configs resumed ]
+                , List.map (\model -> SeqDict.values model.folders |> List.map (\folder -> SeqDict.keys folder.files.given)) [ paused, resumed ]
+                )
+                    |> Expect.equal ( True, [ 0, 1 ], [ [ [ "Songs/a.mp3" ] ], [ [ "Songs/a.mp3" ] ] ] )
+            )
+        , Test.test "a folder is removed with its files, once that is confirmed"
+            (\_ ->
+                let
+                    ( asking, nothing ) =
+                        press (Syncthing.Types.RemoveFolderButton folderId) (songGiven ())
+
+                    ( cancelled, _ ) =
+                        press Syncthing.Types.CancelRemoveButton asking
+
+                    ( removed, actions ) =
+                        press (Syncthing.Types.ConfirmRemoveButton folderId) asking
+                in
+                ( nothing
+                , List.map (\model -> ( model.removing, SeqDict.size model.folders )) [ asking, cancelled, removed ]
+                , List.filter (String.startsWith "folder gone") actions
+                )
+                    |> Expect.equal
+                        ( []
+                        , [ ( Just folderId, 1 ), ( Nothing, 1 ), ( Nothing, 0 ) ]
+                        , [ "folder gone syncthing/music-1/Songs/a.mp3" ]
+                        )
+            )
         , Test.test "files no app opens aren't fetched"
             (\_ ->
                 receive [ index 1 [ info { path = "a.zip", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc" ] } ] ] (syncing ())
@@ -200,7 +262,7 @@ suite =
                         Tuple.first (gotSongActions ()) |> receive songParts
                 in
                 List.foldl (\{ id } sofar -> Syncthing.partsJoined 3000 id (Err "a part is gone") sofar |> Tuple.first) model (joins actions)
-                    |> Syncthing.onClick TestEvent.event (Syncthing.Types.OpenButton folderId "Songs/a.mp3")
+                    |> Syncthing.onClick TestEvent.event (Syncthing.Types.FetchButton folderId "Songs/a.mp3")
                     |> Tuple.second
                     |> asked
                     |> Expect.equal 2
@@ -484,6 +546,42 @@ joins actions =
 
 {-| How many blocks are asked for.
 -}
+press : Syncthing.Types.UiId -> Syncthing.Model -> ( Syncthing.Model, List String )
+press button model =
+    let
+        ( pressed, outMsg ) =
+            Syncthing.onClick TestEvent.event button model
+    in
+    case outMsg of
+        Syncthing.NoOutMsg ->
+            ( pressed, [] )
+
+        Syncthing.Actions actions ->
+            ( pressed, List.map describeAction actions )
+
+
+{-| How many folders the other devices are told of, when they connect again.
+-}
+configs : Syncthing.Model -> Int
+configs model =
+    let
+        ticked : Syncthing.Model
+        ticked =
+            tick 12000 model
+
+        connection : Effect.TlsId
+        connection =
+            Effect.TlsId ("syncthing-" ++ String.fromInt (ticked.count - 1))
+    in
+    Syncthing.tlsPeerOpened 12000 connection certificateA ticked
+        |> Tuple.first
+        |> Syncthing.peerMessage 12000 connection hello
+        |> Tuple.second
+        |> List.concatMap sentMessages
+        |> List.filter ((==) "index")
+        |> List.length
+
+
 asked : Syncthing.OutMsg -> Int
 asked outMsg =
     case outMsg of
@@ -596,6 +694,12 @@ describeAction action =
 
         Syncthing.OpenText file _ ->
             "open " ++ file.path
+
+        Syncthing.FolderGone addresses ->
+            "folder gone " ++ String.join " " (SeqSet.toList addresses)
+
+        Syncthing.OpenFile _ file ->
+            "show " ++ file.path
 
 
 {-| The messages an action sends, as the other device reads them.

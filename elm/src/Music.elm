@@ -146,6 +146,8 @@ type OutMsg
     = NoOutMsg
     | HttpGet RequestId String
     | HttpGetAll (List ( RequestId, String ))
+    | -- The song from this address was removed.
+      SongRemoved String
 
 
 init : Model
@@ -230,7 +232,14 @@ onClick event id before =
 
         Music.Types.RemoveButton songId ->
             if before.removing == Just songId then
-                ( remove event.time songId model, NoOutMsg )
+                ( remove event.time songId model
+                , case List.filter (\song -> song.id == songId) model.songs of
+                    song :: _ ->
+                        SongRemoved song.url
+
+                    [] ->
+                        NoOutMsg
+                )
 
             else
                 ( { model | removing = Just songId }, NoOutMsg )
@@ -277,6 +286,9 @@ onClick event id before =
                                             ( same, gets )
 
                                         ( same, NoOutMsg ) ->
+                                            ( same, gets )
+
+                                        ( same, SongRemoved _ ) ->
                                             ( same, gets )
                                 )
                                 ( model, [] )

@@ -109,6 +109,7 @@ import Replay.Types
 import SavedPictures
 import Scroll
 import SeqDict exposing (SeqDict)
+import SeqSet exposing (SeqSet)
 import SoundVolume
 import Spreadsheet
 import Spreadsheet.Types
@@ -3420,22 +3421,7 @@ clickSave source model =
     in
     case List.indexedMap Tuple.pair model.media |> List.filter isIt of
         ( index, _ ) :: _ ->
-            let
-                ( opened, effects ) =
-                    ensureOpen UiId.MediaViewerApp model
-            in
-            ( { opened
-                | mediaViewer =
-                    MediaViewer.selectItem
-                        (Display.uiScale (displayOf UiId.MediaViewerApp opened))
-                        (appUiSize UiId.MediaViewerApp opened)
-                        opened.time
-                        opened.media
-                        index
-                        opened.mediaViewer
-              }
-            , effects
-            )
+            showMedia index model
 
         [] ->
             let
@@ -3443,6 +3429,43 @@ clickSave source model =
                     SavedPictures.save source model.savedPictures
             in
             ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
+
+
+{-| Shows the item at this place in `media` in the Media viewer.
+-}
+showMedia : Int -> Model -> ( Model, List Effect )
+showMedia index model =
+    let
+        ( opened, effects ) =
+            ensureOpen UiId.MediaViewerApp model
+    in
+    ( { opened
+        | mediaViewer =
+            MediaViewer.selectItem
+                (Display.uiScale (displayOf UiId.MediaViewerApp opened))
+                (appUiSize UiId.MediaViewerApp opened)
+                opened.time
+                opened.media
+                index
+                opened.mediaViewer
+      }
+    , effects
+    )
+
+
+{-| Where a picture or video in the Media viewer came from.
+-}
+mediaAddress : MediaViewer.Item -> Maybe String
+mediaAddress item =
+    case item of
+        MediaViewer.SavedPicture saved ->
+            Just saved.shownAt
+
+        MediaViewer.Video video ->
+            Just video.url
+
+        MediaViewer.Recording _ ->
+            Nothing
 
 
 {-| A click on a picture (SavedPictures.saveable): it fills the window it is in.
@@ -8618,6 +8641,13 @@ mediaViewerApp model =
                 MediaViewer.DeleteItem index ->
                     ( { model2
                         | media = List.take index model2.media ++ List.drop (index + 1) model2.media
+                        , syncthing =
+                            case List.drop index model2.media |> List.head |> Maybe.andThen mediaAddress of
+                                Just address ->
+                                    Syncthing.fileRemoved address model2.syncthing
+
+                                Nothing ->
+                                    model2.syncthing
                         , savedPictures =
                             case List.head (List.drop index model2.media) of
                                 Just (MediaViewer.SavedPicture saved) ->
@@ -9057,6 +9087,9 @@ gameBoyApp _ =
                 GameBoy.NoOutMsg ->
                     ( model, [] )
 
+                GameBoy.GameRemoved address ->
+                    ( { model | syncthing = Syncthing.fileRemoved address model.syncthing }, [] )
+
                 GameBoy.TakeFocus ->
                     focusOn (Just (UiId.GameBoy GameBoy.Types.AppFrame)) model
 
@@ -9186,6 +9219,9 @@ musicApp _ =
             case outMsg of
                 Music.NoOutMsg ->
                     ( model, [] )
+
+                Music.SongRemoved address ->
+                    ( { model | syncthing = Syncthing.fileRemoved address model.syncthing }, [] )
 
                 Music.HttpGet request url ->
                     ( model, [ musicGet request url ] )
@@ -9382,6 +9418,12 @@ syncthingAction action model =
                 Syncthing.Types.Text ->
                     ( model, [] )
 
+        Syncthing.FolderGone addresses ->
+            ( removeSyncthingFiles addresses model, [] )
+
+        Syncthing.OpenFile kind file ->
+            openSyncthingFile kind file model
+
         Syncthing.OpenText file bytes ->
             case Effect.bodyToString bytes of
                 Just text ->
@@ -9402,6 +9444,104 @@ syncthingAction action model =
 
                 Nothing ->
                     ( { model | syncthing = Syncthing.rejected file "It isn't text" model.syncthing }, [] )
+
+
+{-| Shows a file that came from another device in its app: a song plays there, and a game starts. If the app doesn't have
+it any more, the Syncthing app offers to fetch it again.
+-}
+openSyncthingFile : Syncthing.Types.Kind -> Syncthing.File -> Model -> ( Model, List Effect )
+openSyncthingFile kind file model =
+    let
+        -- The place of the first of these that is this file.
+        find : (a -> Bool) -> List a -> Maybe Int
+        find isIt list =
+            List.indexedMap Tuple.pair list |> List.filter (\( _, item ) -> isIt item) |> List.head |> Maybe.map Tuple.first
+
+        inMediaViewer : Maybe ( Model, List Effect )
+        inMediaViewer =
+            find (\item -> mediaAddress item == Just file.address) model.media |> Maybe.map (\index -> showMedia index model)
+
+        clickIn : UiId.App -> (Model -> ( Model, List Effect )) -> ( Model, List Effect )
+        clickIn app pressed =
+            let
+                ( opened, effects ) =
+                    ensureOpen app model
+            in
+            pressed opened |> Tuple.mapSecond (\more -> effects ++ more)
+
+        shown : Maybe ( Model, List Effect )
+        shown =
+            case kind of
+                Syncthing.Types.Picture ->
+                    inMediaViewer
+
+                Syncthing.Types.Video ->
+                    inMediaViewer
+
+                Syncthing.Types.Song ->
+                    List.filter (\song -> song.url == file.address) model.music.songs
+                        |> List.head
+                        |> Maybe.map
+                            (\song ->
+                                clickIn UiId.MusicApp (\opened -> elementApp (musicApp opened) Clicked (Music.Types.SongButton song.id) opened)
+                            )
+
+                Syncthing.Types.Game ->
+                    find (\game -> game.address == file.address) model.gameBoy.games
+                        |> Maybe.map
+                            (\index ->
+                                clickIn UiId.GameBoyApp (\opened -> elementApp (gameBoyApp opened) Clicked (GameBoy.Types.PlayButton index) opened)
+                            )
+
+                Syncthing.Types.Text ->
+                    -- `OpenText`'s.
+                    Just ( model, [] )
+    in
+    case shown of
+        Just result ->
+            result
+
+        Nothing ->
+            ( { model | syncthing = Syncthing.fileRemoved file.address model.syncthing }, [] )
+
+
+{-| Takes the files with these addresses out of their apps. There can be 10,000s.
+-}
+removeSyncthingFiles : SeqSet String -> Model -> Model
+removeSyncthingFiles addresses model =
+    let
+        isGone : MediaViewer.Item -> Bool
+        isGone item =
+            case mediaAddress item of
+                Just address ->
+                    SeqSet.member address addresses
+
+                Nothing ->
+                    False
+
+        media : List MediaViewer.Item
+        media =
+            List.filter (\item -> not (isGone item)) model.media
+    in
+    { model
+        | media = media
+        , mediaViewer =
+            MediaViewer.itemsRemoved
+                { scale = Display.uiScale (displayOf UiId.MediaViewerApp model)
+                , window = appUiSize UiId.MediaViewerApp model
+                , before = model.media
+                , items = media
+                }
+                isGone
+                model.mediaViewer
+        , savedPictures = SeqSet.foldl SavedPictures.cancel model.savedPictures addresses
+        , music =
+            List.filter (\song -> SeqSet.member song.url addresses) model.music.songs
+                |> List.foldl (\song music -> Music.removeFile model.time song.url music) model.music
+        , gameBoy =
+            List.filter (\game -> SeqSet.member game.address addresses) model.gameBoy.games
+                |> List.foldl (\game gameBoy -> GameBoy.removeFile game.address gameBoy) model.gameBoy
+    }
 
 
 {-| Takes a picture that was saved from this address out of the Media viewer.
@@ -10176,7 +10316,7 @@ appConfig app model =
 
         UiId.SyncthingApp ->
             { name = "Syncthing"
-            , view = \size -> Syncthing.view size model.syncthing
+            , view = \size -> Syncthing.view model.lazyCache size model.syncthing
             , sizes = Syncthing.windowSizes
             }
 

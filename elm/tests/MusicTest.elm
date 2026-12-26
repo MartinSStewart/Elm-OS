@@ -49,6 +49,9 @@ library count =
                 ( downloading, Music.HttpGetAll _ ) ->
                     downloading
 
+                ( downloading, Music.SongRemoved _ ) ->
+                    downloading
+
                 ( downloading, Music.NoOutMsg ) ->
                     downloading
         )
