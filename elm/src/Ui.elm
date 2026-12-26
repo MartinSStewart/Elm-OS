@@ -115,6 +115,7 @@ module Ui exposing
     , startRecording
     , stopMomentum
     , stopRecording
+    , stretchedImage
     , text
     , text2
     , textInput
@@ -240,7 +241,7 @@ type ElementCompact
     | CompactSingle { pad : Padding, style : Style, cachedSize : Coord Units.UiPixels, hasId : Bool } NodeId
     | CompactInFront { cachedSize : Coord Units.UiPixels } (List ( Coord Units.UiPixels, NodeId ))
     | CompactQuads { size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
-    | CompactPicture { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
+    | CompactPicture { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
     | CompactEmpty
     | CompactViewport { state : ViewportModel, viewportHeight : Quantity Int Units.UiPixels } NodeId
 
@@ -370,7 +371,7 @@ type Element id
       -- Quads the mouse can drag along (`slider`).
     | Slider { id : id, size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
       -- An image (`image`): its triangles are made in `view`, only for the chunks in sight.
-    | Picture { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
+    | Picture { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
     | Empty
     | Viewport (ViewportData id) (Element id)
       -- What `lazyKeyed` made: its key (which call it was, with the arguments), and
@@ -2477,6 +2478,13 @@ the chunks in sight are drawn, however big the image is.
 -}
 image : { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling } -> Element id
 image data =
+    stretchedImage { size = data.size, scale = { across = data.scale, down = data.scale }, image = data.image, sampling = data.sampling }
+
+
+{-| `image`, for pixels that aren't square: `across` UI pixels wide and `down` high.
+-}
+stretchedImage : { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling } -> Element id
+stretchedImage data =
     Picture data
 
 
@@ -4401,21 +4409,21 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                             , bottom = min (toFloat (y + Coord.yRaw data.size)) area.bottom
                             }
 
-                        inImage at origin =
-                            (at - toFloat origin) / max 1.0e-9 data.scale
+                        inImage at origin pixelSize =
+                            (at - toFloat origin) / max 1.0e-9 pixelSize
                     in
                     if shown.right <= shown.left || shown.bottom <= shown.top then
                         []
 
                     else
                         Sprite.imagePart
-                            { left = inImage shown.left x
-                            , top = inImage shown.top y
-                            , right = inImage shown.right x
-                            , bottom = inImage shown.bottom y
+                            { left = inImage shown.left x data.scale.across
+                            , top = inImage shown.top y data.scale.down
+                            , right = inImage shown.right x data.scale.across
+                            , bottom = inImage shown.bottom y data.scale.down
                             }
                             data.image
-                            |> Sprite.scaleAndMove data.scale ( toFloat x, toFloat y )
+                            |> Sprite.stretchAndMove data.scale ( toFloat x, toFloat y )
                             |> Sprite.clipTo shown
                             |> Sprite.sampled data.sampling
                             |> Sprite.toDevice scale

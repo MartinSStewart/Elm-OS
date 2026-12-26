@@ -48,6 +48,9 @@ answerAll moduleText ( cache, jobs ) =
 
                 Workers.ShieldedFile _ ->
                     notTypeCheck "not a type check"
+
+                Workers.WadUnpacked _ ->
+                    notTypeCheck "not a type check"
         )
         cache
         jobs

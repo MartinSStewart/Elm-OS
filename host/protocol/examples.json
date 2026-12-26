@@ -53,6 +53,7 @@
     {"showVideos": {"videos": []}},
     {"microphone": {"on": true}},
     {"soundDriver": {"older": true}},
+    {"capturePointer": {"on": true}},
     {"microphoneCleaned": {"samples": [1, 0, 255, 255]}},
     {"videoData": {"video": 7, "restart": true, "pictures": [{"timeMs": 0, "data": [0, 0, 0, 1, 101, 136]}, {"timeMs": 33.5, "data": [0, 0, 0, 1, 65]}]}},
     {"render": [{"display": 33, "triangles": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 64, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 0, 0, 0, 0, 96, 65, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 32, 65, 0, 0, 96, 65, 0, 224, 96, 69, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 64, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 32, 65, 0, 0, 96, 65, 0, 224, 96, 69, 0, 0, 0, 0, 0, 0, 32, 65, 0, 0, 128, 64, 0, 224, 96, 69, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0]}, {"display": 34, "triangles": []}]}
@@ -137,6 +138,7 @@
     {"microphoneSound": {"sampleRate": 48000, "samples": [1, 0, 255, 255]}},
     {"microphoneFailed": {"reason": "none is plugged in"}},
     {"microphoneUsed": {"name": "Blue Yeti"}},
-    {"microphoneHeard": {"sampleRate": 48000, "startMs": 1796342400010.5, "samples": [1, 0, 255, 255], "played": [{"sampleRate": 48000, "startMs": 1796342400000.5, "samples": [0, 0, 1, 0]}]}}
+    {"microphoneHeard": {"sampleRate": 48000, "startMs": 1796342400010.5, "samples": [1, 0, 255, 255], "played": [{"sampleRate": 48000, "startMs": 1796342400000.5, "samples": [0, 0, 1, 0]}]}},
+    {"mouseMotion": {"dx": -3, "dy": 5}}
   ]
 }

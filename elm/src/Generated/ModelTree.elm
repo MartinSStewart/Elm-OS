@@ -41,6 +41,8 @@ import Chess.Types
 import Code.Types
 import Code.Undo
 import DebugInfo.Types
+import Doom
+import Doom.Types
 import Editor.Types
 import Effect
 import ElmSyntax
@@ -6956,6 +6958,480 @@ field_Display_Display put value i =
             ModelTree.tuple2 ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sizeMm = x })) value.sizeMm
 
 
+tree_Doom_Controls put value =
+    case value of
+        Doom.ControlsClosed ->
+            ModelTree.variant "ControlsClosed" 0 (args_Doom_Controls put value) names_Doom_Controls (choose_Doom_Controls put)
+
+        Doom.ControlsOpen _ ->
+            ModelTree.variant "ControlsOpen" 1 (args_Doom_Controls put value) names_Doom_Controls (choose_Doom_Controls put)
+
+
+args_Doom_Controls put value i =
+    case value of
+        Doom.ControlsClosed ->
+            ModelTree.noChild i
+
+        Doom.ControlsOpen a0 ->
+            ModelTree.maybe tree_Doom_Types_Action (ModelTree.Put (\new -> ModelTree.apply put (Doom.ControlsOpen new))) a0
+
+
+names_Doom_Controls =
+    [ "ControlsClosed"
+    ]
+
+
+choose_Doom_Controls put _ =
+    ModelTree.apply put Doom.ControlsClosed
+
+
+tree_Doom_Download put value =
+    ModelTree.record [ "number", "name", "address", "file", "patches" ] (field_Doom_Download put value)
+
+
+field_Doom_Download put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | patches = x })) value.patches
+
+
+tree_Doom_Game put value =
+    ModelTree.record [ "name", "address", "wad", "saves", "checkpoint" ] (field_Doom_Game put value)
+
+
+field_Doom_Game put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        2 ->
+            ModelTree.largeData ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | wad = x })) value.wad
+
+        3 ->
+            ModelTree.dict ModelTree.int ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | saves = x })) value.saves
+
+        _ ->
+            ModelTree.maybe ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | checkpoint = x })) value.checkpoint
+
+
+tree_Doom_Model put value =
+    ModelTree.record [ "address", "games", "playing", "machine", "isStarted", "sounds", "settings", "bindings", "controls", "download", "requestCount", "notice", "removing" ] (field_Doom_Model put value)
+
+
+field_Doom_Model put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        1 ->
+            ModelTree.list tree_Doom_Game (ModelTree.Put (\x -> ModelTree.apply put { value | games = x })) value.games
+
+        2 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | playing = x })) value.playing
+
+        3 ->
+            ModelTree.opaqueTree "Doom.Machine.Machine (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | machine = x })) value.machine
+
+        4 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isStarted = x })) value.isStarted
+
+        5 ->
+            tree_Doom_Sounds_Sounds (ModelTree.Put (\x -> ModelTree.apply put { value | sounds = x })) value.sounds
+
+        6 ->
+            tree_ElmDoom_Config_Settings (ModelTree.Put (\x -> ModelTree.apply put { value | settings = x })) value.settings
+
+        7 ->
+            tree_ElmDoom_Config_Bindings (ModelTree.Put (\x -> ModelTree.apply put { value | bindings = x })) value.bindings
+
+        8 ->
+            tree_Doom_Controls (ModelTree.Put (\x -> ModelTree.apply put { value | controls = x })) value.controls
+
+        9 ->
+            ModelTree.maybe tree_Doom_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+
+        10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+
+        11 ->
+            tree_Doom_Notice (ModelTree.Put (\x -> ModelTree.apply put { value | notice = x })) value.notice
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removing = x })) value.removing
+
+
+tree_Doom_Notice put value =
+    case value of
+        Doom.NoNotice ->
+            ModelTree.variant "NoNotice" 0 (args_Doom_Notice put value) names_Doom_Notice (choose_Doom_Notice put)
+
+        Doom.Problem _ ->
+            ModelTree.variant "Problem" 1 (args_Doom_Notice put value) names_Doom_Notice (choose_Doom_Notice put)
+
+        Doom.Downloaded _ ->
+            ModelTree.variant "Downloaded" 1 (args_Doom_Notice put value) names_Doom_Notice (choose_Doom_Notice put)
+
+
+args_Doom_Notice put value i =
+    case value of
+        Doom.NoNotice ->
+            ModelTree.noChild i
+
+        Doom.Problem a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Doom.Problem new))) a0
+
+        Doom.Downloaded a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Doom.Downloaded new))) a0
+
+
+names_Doom_Notice =
+    [ "NoNotice"
+    ]
+
+
+choose_Doom_Notice put _ =
+    ModelTree.apply put Doom.NoNotice
+
+
+tree_Doom_Sounds_Effect put value =
+    ModelTree.record [ "left", "right" ] (field_Doom_Sounds_Effect put value)
+
+
+field_Doom_Sounds_Effect put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x -> ModelTree.apply put { value | left = x })) value.left
+
+        _ ->
+            ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x -> ModelTree.apply put { value | right = x })) value.right
+
+
+tree_Doom_Sounds_Song put value =
+    ModelTree.record [ "file", "isLooping", "isPaused", "progress" ] (field_Doom_Sounds_Song put value)
+
+
+field_Doom_Sounds_Song put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "AudioFile.AudioFile" (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
+
+        1 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isLooping = x })) value.isLooping
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isPaused = x })) value.isPaused
+
+        _ ->
+            ModelTree.opaqueTree "Doom.Sounds.Progress" (ModelTree.Put (\x -> ModelTree.apply put { value | progress = x })) value.progress
+
+
+tree_Doom_Sounds_Sound put value =
+    ModelTree.record [ "lump", "effect", "startAt", "volume", "separation" ] (field_Doom_Sounds_Sound put value)
+
+
+field_Doom_Sounds_Sound put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | lump = x })) value.lump
+
+        1 ->
+            tree_Doom_Sounds_Effect (ModelTree.Put (\x -> ModelTree.apply put { value | effect = x })) value.effect
+
+        2 ->
+            ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | startAt = x })) value.startAt
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | volume = x })) value.volume
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | separation = x })) value.separation
+
+
+tree_Doom_Sounds_Sounds put value =
+    ModelTree.record [ "playing", "song", "songVolume" ] (field_Doom_Sounds_Sounds put value)
+
+
+field_Doom_Sounds_Sounds put value i =
+    case i of
+        0 ->
+            ModelTree.dict ModelTree.int tree_Doom_Sounds_Sound (ModelTree.Put (\x -> ModelTree.apply put { value | playing = x })) value.playing
+
+        1 ->
+            ModelTree.maybe tree_Doom_Sounds_Song (ModelTree.Put (\x -> ModelTree.apply put { value | song = x })) value.song
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | songVolume = x })) value.songVolume
+
+
+tree_Doom_Types_Action put value =
+    case value of
+        Doom.Types.Forward ->
+            ModelTree.variant "Forward" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.Back ->
+            ModelTree.variant "Back" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.TurnLeft ->
+            ModelTree.variant "TurnLeft" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.TurnRight ->
+            ModelTree.variant "TurnRight" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.StrafeLeft ->
+            ModelTree.variant "StrafeLeft" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.StrafeRight ->
+            ModelTree.variant "StrafeRight" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.Fire ->
+            ModelTree.variant "Fire" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.Use ->
+            ModelTree.variant "Use" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.Run ->
+            ModelTree.variant "Run" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.StrafeOn ->
+            ModelTree.variant "StrafeOn" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.MouseFire ->
+            ModelTree.variant "MouseFire" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.MouseStrafe ->
+            ModelTree.variant "MouseStrafe" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+        Doom.Types.MouseForward ->
+            ModelTree.variant "MouseForward" 0 ModelTree.noChild names_Doom_Types_Action (choose_Doom_Types_Action put)
+
+
+names_Doom_Types_Action =
+    [ "Forward"
+    , "Back"
+    , "TurnLeft"
+    , "TurnRight"
+    , "StrafeLeft"
+    , "StrafeRight"
+    , "Fire"
+    , "Use"
+    , "Run"
+    , "StrafeOn"
+    , "MouseFire"
+    , "MouseStrafe"
+    , "MouseForward"
+    ]
+
+
+choose_Doom_Types_Action put i =
+    case i of
+        0 ->
+            ModelTree.apply put Doom.Types.Forward
+
+        1 ->
+            ModelTree.apply put Doom.Types.Back
+
+        2 ->
+            ModelTree.apply put Doom.Types.TurnLeft
+
+        3 ->
+            ModelTree.apply put Doom.Types.TurnRight
+
+        4 ->
+            ModelTree.apply put Doom.Types.StrafeLeft
+
+        5 ->
+            ModelTree.apply put Doom.Types.StrafeRight
+
+        6 ->
+            ModelTree.apply put Doom.Types.Fire
+
+        7 ->
+            ModelTree.apply put Doom.Types.Use
+
+        8 ->
+            ModelTree.apply put Doom.Types.Run
+
+        9 ->
+            ModelTree.apply put Doom.Types.StrafeOn
+
+        10 ->
+            ModelTree.apply put Doom.Types.MouseFire
+
+        11 ->
+            ModelTree.apply put Doom.Types.MouseStrafe
+
+        _ ->
+            ModelTree.apply put Doom.Types.MouseForward
+
+
+tree_Doom_Types_UiId put value =
+    case value of
+        Doom.Types.AppFrame ->
+            ModelTree.variant "AppFrame" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.GamesViewport ->
+            ModelTree.variant "GamesViewport" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.PlayButton _ ->
+            ModelTree.variant "PlayButton" 1 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.RemoveButton _ ->
+            ModelTree.variant "RemoveButton" 1 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.DownloadButton _ ->
+            ModelTree.variant "DownloadButton" 1 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.AddressInput ->
+            ModelTree.variant "AddressInput" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.DownloadAddressButton ->
+            ModelTree.variant "DownloadAddressButton" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.Screen ->
+            ModelTree.variant "Screen" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.GamesButton ->
+            ModelTree.variant "GamesButton" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.ControlsButton ->
+            ModelTree.variant "ControlsButton" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.ActionButton _ ->
+            ModelTree.variant "ActionButton" 1 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.ClassicButton ->
+            ModelTree.variant "ClassicButton" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.ModernButton ->
+            ModelTree.variant "ModernButton" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+        Doom.Types.Link ->
+            ModelTree.variant "Link" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
+
+args_Doom_Types_UiId put value i =
+    case value of
+        Doom.Types.AppFrame ->
+            ModelTree.noChild i
+
+        Doom.Types.GamesViewport ->
+            ModelTree.noChild i
+
+        Doom.Types.PlayButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Doom.Types.PlayButton new))) a0
+
+        Doom.Types.RemoveButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Doom.Types.RemoveButton new))) a0
+
+        Doom.Types.DownloadButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Doom.Types.DownloadButton new))) a0
+
+        Doom.Types.AddressInput ->
+            ModelTree.noChild i
+
+        Doom.Types.DownloadAddressButton ->
+            ModelTree.noChild i
+
+        Doom.Types.Screen ->
+            ModelTree.noChild i
+
+        Doom.Types.GamesButton ->
+            ModelTree.noChild i
+
+        Doom.Types.ControlsButton ->
+            ModelTree.noChild i
+
+        Doom.Types.ActionButton a0 ->
+            tree_Doom_Types_Action (ModelTree.Put (\new -> ModelTree.apply put (Doom.Types.ActionButton new))) a0
+
+        Doom.Types.ClassicButton ->
+            ModelTree.noChild i
+
+        Doom.Types.ModernButton ->
+            ModelTree.noChild i
+
+        Doom.Types.Link ->
+            ModelTree.noChild i
+
+
+names_Doom_Types_UiId =
+    [ "AppFrame"
+    , "GamesViewport"
+    , "AddressInput"
+    , "DownloadAddressButton"
+    , "Screen"
+    , "GamesButton"
+    , "ControlsButton"
+    , "ClassicButton"
+    , "ModernButton"
+    , "Link"
+    ]
+
+
+choose_Doom_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Doom.Types.AppFrame
+
+        1 ->
+            ModelTree.apply put Doom.Types.GamesViewport
+
+        2 ->
+            ModelTree.apply put Doom.Types.AddressInput
+
+        3 ->
+            ModelTree.apply put Doom.Types.DownloadAddressButton
+
+        4 ->
+            ModelTree.apply put Doom.Types.Screen
+
+        5 ->
+            ModelTree.apply put Doom.Types.GamesButton
+
+        6 ->
+            ModelTree.apply put Doom.Types.ControlsButton
+
+        7 ->
+            ModelTree.apply put Doom.Types.ClassicButton
+
+        8 ->
+            ModelTree.apply put Doom.Types.ModernButton
+
+        _ ->
+            ModelTree.apply put Doom.Types.Link
+
+
+tree_Doom_Wads_Packed put value =
+    ModelTree.record [ "download", "file", "patches" ] (field_Doom_Wads_Packed put value)
+
+
+field_Doom_Wads_Packed put value i =
+    case i of
+        0 ->
+            ModelTree.largeData ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
+
+        _ ->
+            ModelTree.maybe (ModelTree.largeData ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | patches = x })) value.patches
+
+
 tree_Drawing_Saved put value =
     ModelTree.record [ "name", "file", "key", "width", "height" ] (field_Drawing_Saved put value)
 
@@ -7069,6 +7545,80 @@ args_Effect_TlsId put value i =
     case value of
         Effect.TlsId a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Effect.TlsId new))) a0
+
+
+tree_ElmDoom_Config_Bindings put value =
+    ModelTree.record [ "right", "left", "up", "down", "strafeLeft", "strafeRight", "fire", "use", "strafe", "speed", "mouseFire", "mouseStrafe", "mouseForward" ] (field_ElmDoom_Config_Bindings put value)
+
+
+field_ElmDoom_Config_Bindings put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | right = x })) value.right
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | left = x })) value.left
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | up = x })) value.up
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | down = x })) value.down
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | strafeLeft = x })) value.strafeLeft
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | strafeRight = x })) value.strafeRight
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | fire = x })) value.fire
+
+        7 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | use = x })) value.use
+
+        8 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | strafe = x })) value.strafe
+
+        9 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | speed = x })) value.speed
+
+        10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | mouseFire = x })) value.mouseFire
+
+        11 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | mouseStrafe = x })) value.mouseStrafe
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | mouseForward = x })) value.mouseForward
+
+
+tree_ElmDoom_Config_Settings put value =
+    ModelTree.record [ "mouseSensitivity", "showMessages", "detailLevel", "screenblocks", "sfxVolume", "musicVolume", "usegamma" ] (field_ElmDoom_Config_Settings put value)
+
+
+field_ElmDoom_Config_Settings put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | mouseSensitivity = x })) value.mouseSensitivity
+
+        1 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showMessages = x })) value.showMessages
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | detailLevel = x })) value.detailLevel
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | screenblocks = x })) value.screenblocks
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sfxVolume = x })) value.sfxVolume
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | musicVolume = x })) value.musicVolume
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | usegamma = x })) value.usegamma
 
 
 tree_ElmSyntax_State put value =
@@ -9744,7 +10294,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "appVolumes", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "olderSoundDriver", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar", "youTube" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "appVolumes", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "olderSoundDriver", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar", "youTube", "doom", "pointerCaptured" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -10022,8 +10572,14 @@ field_Main_Model put value i =
         90 ->
             tree_Calendar_Model (ModelTree.Put (\x -> ModelTree.apply put { value | calendar = x })) value.calendar
 
-        _ ->
+        91 ->
             tree_YouTube_Model (ModelTree.Put (\x -> ModelTree.apply put { value | youTube = x })) value.youTube
+
+        92 ->
+            tree_Doom_Model (ModelTree.Put (\x -> ModelTree.apply put { value | doom = x })) value.doom
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pointerCaptured = x })) value.pointerCaptured
 
 
 tree_MediaViewer_Item put value =
@@ -15248,7 +15804,7 @@ args_Ui_ElementCompact put value i =
             (\put1 value1 -> ModelTree.fields [ ( "size", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | size = x1 })) value1.size ), ( "triangles", \() -> ModelTree.list (ModelTree.opaqueTree "Sprite.Triangle") (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | triangles = x1 })) value1.triangles ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactQuads new))) a0
 
         Ui.CompactPicture a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "size", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | size = x1 })) value1.size ), ( "scale", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | scale = x1 })) value1.scale ), ( "image", \() -> tree_Image_Image (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | image = x1 })) value1.image ), ( "sampling", \() -> tree_Sprite_Sampling (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sampling = x1 })) value1.sampling ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactPicture new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "size", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | size = x1 })) value1.size ), ( "scale", \() -> (\put2 value2 -> ModelTree.fields [ ( "across", \() -> ModelTree.float (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | across = x2 })) value2.across ), ( "down", \() -> ModelTree.float (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | down = x2 })) value2.down ) ]) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | scale = x1 })) value1.scale ), ( "image", \() -> tree_Image_Image (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | image = x1 })) value1.image ), ( "sampling", \() -> tree_Sprite_Sampling (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sampling = x1 })) value1.sampling ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactPicture new))) a0
 
         Ui.CompactEmpty ->
             ModelTree.noChild i
@@ -15542,6 +16098,9 @@ tree_UiId_App put value =
         UiId.YouTubeApp ->
             ModelTree.variant "YouTubeApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.DoomApp ->
+            ModelTree.variant "DoomApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -15577,6 +16136,7 @@ names_UiId_App =
     , "AtChatApp"
     , "CalendarApp"
     , "YouTubeApp"
+    , "DoomApp"
     ]
 
 
@@ -15678,8 +16238,11 @@ choose_UiId_App put i =
         31 ->
             ModelTree.apply put UiId.CalendarApp
 
-        _ ->
+        32 ->
             ModelTree.apply put UiId.YouTubeApp
+
+        _ ->
+            ModelTree.apply put UiId.DoomApp
 
 
 tree_UiId_UiId put value =
@@ -15839,6 +16402,9 @@ tree_UiId_UiId put value =
 
         UiId.YouTube _ ->
             ModelTree.variant "YouTube" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.Doom _ ->
+            ModelTree.variant "Doom" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -16028,6 +16594,9 @@ args_UiId_UiId put value i =
 
         UiId.YouTube a0 ->
             tree_YouTube_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.YouTube new))) a0
+
+        UiId.Doom a0 ->
+            tree_Doom_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Doom new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
@@ -17342,6 +17911,9 @@ tree_Workers_Job put value =
         Workers.WorkOutChessMove _ ->
             ModelTree.variant "WorkOutChessMove" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.UnpackWad _ ->
+            ModelTree.variant "UnpackWad" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
 
 args_Workers_Job put value i =
     case value of
@@ -17389,6 +17961,9 @@ args_Workers_Job put value i =
 
         Workers.WorkOutChessMove a0 ->
             tree_Chess_Bot_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.WorkOutChessMove new))) a0
+
+        Workers.UnpackWad a0 ->
+            tree_Doom_Wads_Packed (ModelTree.Put (\new -> ModelTree.apply put (Workers.UnpackWad new))) a0
 
 
 tree_WorldMap_Marker put value =

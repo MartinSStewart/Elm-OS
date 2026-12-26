@@ -27,8 +27,14 @@
 //! move: the button stays down until that finger lifts, as with libinput. Tapping
 //! twice is a double click.
 //!
+//! While Elm has captured the pointer (`Effect::CapturePointer`, for a game), the pointer
+//! stays where it is, and the motion goes to Elm as it comes from the device: a mouse's
+//! counts, not accelerated or scaled, or a touchpad's movement in the pixels it would move
+//! the pointer. A tablet's absolute positions are ignored then.
+//!
 //! Sends Elm:
 //!   {"t":"mouse","x":X,"y":Y}            absolute pixels
+//!   ToElm::MouseMotion { dx, dy }        instead, while the pointer is captured
 //!   {"t":"button","b":N,"down":true}     N: 0 left, 1 right, 2 middle
 //!   {"t":"wheel","dy":N}                 scroll wheel clicks, positive away from you (up)
 //!   {"t":"gesture","dx":F,"dy":F,"pinch":F} two-finger scrolling, UI pixels (positive down, right), or a pinch (spread ratio)
@@ -430,6 +436,8 @@ pub struct Inputs {
     tap_button: i32,
     /// A touch that came straight after a tap: the tap's click is held until it lifts.
     tap_dragging: bool,
+    /// Elm has captured the pointer.
+    pub captured: bool,
     /// The UI scale: device pixels per mouse count, before acceleration.
     pub scale: f64,
     // what's left of the pointer's motion after rounding to whole pixels
@@ -508,6 +516,7 @@ impl Inputs {
             tap_release_at: None,
             tap_button: 0,
             tap_dragging: false,
+            captured: false,
             scale: 1.0,
             frac_x: 0.0,
             frac_y: 0.0,
@@ -805,9 +814,13 @@ impl Inputs {
         if whole_x == 0.0 && whole_y == 0.0 {
             return;
         }
+        dev.tap_moved += whole_x.abs() + whole_y.abs();
+        if self.captured {
+            elm::send(&ToElm::MouseMotion { dx: whole_x as i32, dy: whole_y as i32 });
+            return;
+        }
         self.mouse_x += whole_x as i32;
         self.mouse_y += whole_y as i32;
-        dev.tap_moved += whole_x.abs() + whole_y.abs();
         *moved = true;
     }
 
@@ -831,6 +844,11 @@ impl Inputs {
                     dev.scroll = 0.0;
                     dev.scroll_reports.retain(|(t, _)| event_time - t <= MOMENTUM_WINDOW);
                     dev.scroll_reports.push((event_time, dy));
+                }
+                if self.captured && (dev.rel_x != 0 || dev.rel_y != 0) {
+                    elm::send(&ToElm::MouseMotion { dx: dev.rel_x, dy: dev.rel_y });
+                    dev.rel_x = 0;
+                    dev.rel_y = 0;
                 }
                 if dev.rel_x != 0 || dev.rel_y != 0 {
                     let (dx, dy) = (dev.rel_x as f64, dev.rel_y as f64);
@@ -876,6 +894,7 @@ impl Inputs {
                 elm::send(&ToElm::Lid { closed });
             }
             EV_ABS if touchpad => self.touchpad_abs(i, ev.code, ev.value),
+            EV_ABS if has_abs && self.captured => {}
             EV_ABS if has_abs => {
                 // A tablet (QEMU's) spans every display.
                 let d = &self.devices[i];
@@ -1546,6 +1565,24 @@ mod tests {
         );
         let msgs = send(&mut t, &[(EV_ABS, ABS_Y, 300), syn]);
         assert_eq!(scrolled(&msgs), 150.0);
+    }
+
+    #[test]
+    fn a_captured_pointer_stays_and_its_motion_goes_to_elm() {
+        let _lock = queue_lock();
+        elm::take_queued();
+        let none = AbsInfo::default;
+        let mouse = Device::new(File::open("/dev/null").unwrap(), "mouse", false, false, none(), none(), 1);
+        let mut t = Inputs::new(&Area::single(1000, 600));
+        t.devices.push(mouse);
+        t.captured = true;
+        let (x, y) = (t.mouse_x, t.mouse_y);
+        let msgs = send(&mut t, &[(EV_REL, REL_X, 7), (EV_REL, REL_Y, -3), (EV_SYN, SYN_REPORT, 0)]);
+        assert_eq!(msgs, [ToElm::MouseMotion { dx: 7, dy: -3 }]);
+        assert_eq!((t.mouse_x, t.mouse_y), (x, y));
+        t.captured = false;
+        send(&mut t, &[(EV_REL, REL_X, 7), (EV_SYN, SYN_REPORT, 0)]);
+        assert!(t.mouse_x > x);
     }
 
     #[test]

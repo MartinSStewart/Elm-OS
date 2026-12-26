@@ -503,6 +503,8 @@ impl Host {
                     self.program = program;
                     // It sends the videos it shows from their start (VideoStream.elm).
                     self.videos = Videos::default();
+                    // It hasn't captured the pointer.
+                    self.inputs.captured = false;
                     if self.elm_started_at.is_none() && program == 1 {
                         self.elm_started_at = Some(now());
                         crate::audio::warm_up(elm::build());
@@ -613,6 +615,7 @@ impl Host {
                 }
                 Effect::UpdateInstall { disk, layout } => crate::install::update(disk, layout),
                 Effect::FollowDeployed => crate::update::follow_deployed(),
+                Effect::CapturePointer { on } => self.inputs.captured = on,
                 Effect::KeyboardLights { caps_lock } => self.inputs.set_caps_lock(caps_lock),
                 Effect::Async { id, job } => {
                     let build = elm::build();

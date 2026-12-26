@@ -165,7 +165,8 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::MicrophoneSound { .. }
         | ToElm::MicrophoneFailed { .. }
         | ToElm::MicrophoneUsed { .. }
-        | ToElm::MicrophoneHeard { .. } => return None,
+        | ToElm::MicrophoneHeard { .. }
+        | ToElm::MouseMotion { .. } => return None,
     })
 }
 
@@ -187,7 +188,7 @@ fn only_now(msg: &ToElm) -> bool {
 /// little slower than 60 a second queued more work than the program could do, and
 /// everything froze until the fingers lifted.
 fn coalesces(msg: &ToElm) -> bool {
-    matches!(msg, ToElm::Mouse { .. } | ToElm::Gesture { .. })
+    matches!(msg, ToElm::Mouse { .. } | ToElm::MouseMotion { .. } | ToElm::Gesture { .. })
 }
 
 /// Joins `msg` to the same kind of message waiting at the end of the queue (only
@@ -204,6 +205,10 @@ fn coalesce(queue: &mut VecDeque<Queued>, msg: &ToElm) -> bool {
             *dx += more_x;
             *dy += more_y;
             *pinch *= more_pinch;
+        }
+        (ToElm::MouseMotion { dx, dy }, ToElm::MouseMotion { dx: more_x, dy: more_y }) => {
+            *dx += more_x;
+            *dy += more_y;
         }
         (ToElm::Mouse { x, y }, ToElm::Mouse { x: x2, y: y2 }) => (*x, *y) = (*x2, *y2),
         _ => return false,

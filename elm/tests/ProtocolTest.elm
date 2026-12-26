@@ -104,6 +104,7 @@ effects =
     , Effect.ShowVideos []
     , Effect.Microphone True
     , Effect.SoundDriver { older = True }
+    , Effect.CapturePointer True
     , Effect.MicrophoneCleaned (byteList [ 1, 0, 255, 255 ])
     , Effect.VideoData
         { video = 7

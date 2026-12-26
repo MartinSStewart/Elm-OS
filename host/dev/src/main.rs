@@ -100,10 +100,10 @@ use common::raster;
 use protocol::{Display, Effect, PowerAction, Scene, ToElm, WifiState};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::platform::scancode::PhysicalKeyExtScancode;
-use winit::window::{CustomCursor, Window, WindowId};
+use winit::window::{CursorGrabMode, CustomCursor, Window, WindowId};
 
 use program::{Built, FromProgram, Watch};
 
@@ -238,6 +238,9 @@ struct Runner {
     /// Elm's last Effect::Cursor, and whether the windows show it yet.
     cursor: Option<(u32, u32, protocol::CursorImage)>,
     cursor_shown: bool,
+    /// Elm has captured the mouse (Effect::CapturePointer), and how far it moved since Elm heard.
+    captured: bool,
+    motion: (f64, f64),
     watch: Option<Watch>,
     watched_at: Instant,
     started: Instant,
@@ -340,6 +343,7 @@ impl Runner {
             let _ = r.child.wait();
         }
         elm::disconnect();
+        self.capture(false);
         self.switching = None;
         self.awaiting_frame = false;
     }
@@ -573,6 +577,7 @@ impl Runner {
             }),
             // The desktop's own keyboard handling lights its keys.
             Effect::KeyboardLights { .. } => {}
+            Effect::CapturePointer { on } => self.capture(on),
             // Workers are the program started again (host/init/src/workers.rs). A
             // rebuild is another build: its jobs go to new workers.
             Effect::Async { id, job } => {
@@ -648,6 +653,29 @@ impl Runner {
         if self.mouse_moved {
             self.mouse_moved = false;
             elm::send(&ToElm::Mouse { x: self.mouse.0, y: self.mouse.1 });
+        }
+        // Whole counts, the rest next time.
+        let (dx, dy) = (self.motion.0.trunc(), self.motion.1.trunc());
+        if dx != 0.0 || dy != 0.0 {
+            self.motion = (self.motion.0 - dx, self.motion.1 - dy);
+            elm::send(&ToElm::MouseMotion { dx: dx as i32, dy: dy as i32 });
+        }
+    }
+
+    /// Keeps the desktop's cursor in the windows while Elm has the mouse, or lets it go.
+    fn capture(&mut self, on: bool) {
+        self.captured = on;
+        self.motion = (0.0, 0.0);
+        for screen in self.screens.iter().filter(|s| !on || s.window.has_focus()) {
+            // X11 has no Locked, and Wayland and macOS can't always do Confined.
+            let grabbed = if on {
+                screen.window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| screen.window.set_cursor_grab(CursorGrabMode::Confined))
+            } else {
+                screen.window.set_cursor_grab(CursorGrabMode::None)
+            };
+            if let Err(e) = grabbed {
+                log!("dev", "can't hold the mouse: {e}");
+            }
         }
     }
 
@@ -758,6 +786,9 @@ impl Runner {
                     elm::send(&ToElm::DisplaysChanged { displays: self.displays() });
                 }
             }
+            // Another window had the mouse meanwhile.
+            WindowEvent::Focused(true) if self.captured => self.capture(true),
+            WindowEvent::CursorMoved { .. } if self.captured => {}
             WindowEvent::CursorMoved { position, .. } => {
                 // Sent once per turn of the loop (send_mouse), not for each of the
                 // many events a move makes: each is a Msg for Elm, logged to disk.
@@ -935,6 +966,15 @@ impl ApplicationHandler for Runner {
         }
     }
 
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
+            if self.captured {
+                self.motion.0 += dx;
+                self.motion.1 += dy;
+            }
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let next = self.tick();
         self.show_cursor(event_loop);
@@ -1022,6 +1062,8 @@ fn main() {
         ui_scale: 1.0,
         cursor: None,
         cursor_shown: false,
+        captured: false,
+        motion: (0.0, 0.0),
         watch,
         watched_at: Instant::now(),
         started: Instant::now(),

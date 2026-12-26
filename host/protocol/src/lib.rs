@@ -394,6 +394,11 @@ pub enum Effect {
         #[serde(with = "serde_bytes")]
         samples: Vec<u8>,
     },
+    /// While on, the pointer stays where it is and the mouse's motion comes as
+    /// `ToElm::MouseMotion` rather than `ToElm::Mouse`, for games. Buttons and the wheel come
+    /// as always. Elm hides the cursor itself (an empty picture). A new Elm program starts with
+    /// it off.
+    CapturePointer { on: bool },
 }
 
 /// A video on the screen.
@@ -841,6 +846,9 @@ pub enum ToElm {
         samples: Vec<u8>,
         played: Vec<PlayedSound>,
     },
+    /// While the pointer is captured (`Effect::CapturePointer`): how far the mouse moved, right
+    /// and down, in its own counts (neither accelerated nor scaled).
+    MouseMotion { dx: i32, dy: i32 },
 }
 
 /// A piece the sound card was given (`ToElm::MicrophoneHeard`): left and right, 16-bit
@@ -1104,6 +1112,7 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::Microphone { .. } => "Microphone",
         Effect::SoundDriver { .. } => "SoundDriver",
         Effect::MicrophoneCleaned { .. } => "MicrophoneCleaned",
+        Effect::CapturePointer { .. } => "CapturePointer",
     }
 }
 
@@ -1193,9 +1202,10 @@ mod tests {
             Effect::Microphone { .. } => "microphone",
             Effect::SoundDriver { .. } => "soundDriver",
             Effect::MicrophoneCleaned { .. } => "microphoneCleaned",
+            Effect::CapturePointer { .. } => "capturePointer",
         }
     }
-    const EFFECT_TAGS: usize = 46;
+    const EFFECT_TAGS: usize = 47;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -1260,9 +1270,10 @@ mod tests {
             ToElm::MicrophoneFailed { .. } => "microphoneFailed",
             ToElm::MicrophoneUsed { .. } => "microphoneUsed",
             ToElm::MicrophoneHeard { .. } => "microphoneHeard",
+            ToElm::MouseMotion { .. } => "mouseMotion",
         }
     }
-    const TO_ELM_TAGS: usize = 61;
+    const TO_ELM_TAGS: usize = 62;
 
     #[test]
     fn reads_the_render_example() {

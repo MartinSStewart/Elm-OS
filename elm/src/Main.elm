@@ -54,6 +54,9 @@ import Cursor exposing (Cursor)
 import DebugInfo
 import DebugInfo.Types
 import Display exposing (Display)
+import Doom
+import Doom.Types
+import Doom.Wads
 import Drawing
 import Duration exposing (Duration)
 import Editor
@@ -164,6 +167,8 @@ type Input
     | Frame Float Time.Posix
     | HttpResponse String (Result Effect.HttpError Effect.HttpResponse)
     | Mouse Int Int
+      -- How far the mouse moved while its cursor is captured (Effect.CapturePointer).
+    | MouseMotion Int Int
     | Button Int Bool
     | Wheel Int -- clicks, positive is up
     | Scroll Float Float Float -- touchpad scrolling: UI pixels across and down (positive is right and down), and the pinch ratio
@@ -260,6 +265,9 @@ toInput message =
 
         HostMessage.Mouse x y ->
             Ok (Mouse x y)
+
+        HostMessage.MouseMotion dx dy ->
+            Ok (MouseMotion dx dy)
 
         HostMessage.Button b down ->
             Ok (Button b down)
@@ -670,6 +678,9 @@ type alias Model =
       msgHistory : MsgHistory
     , calendar : Calendar.Model
     , youTube : YouTube.Model
+    , doom : Doom.Model
+    , -- What the last Effect.CapturePointer said.
+      pointerCaptured : Bool
     }
 
 
@@ -725,6 +736,7 @@ allApps =
     , UiId.AtChatApp
     , UiId.CalendarApp
     , UiId.YouTubeApp
+    , UiId.DoomApp
     ]
 
 
@@ -839,6 +851,8 @@ init =
     , msgHistory = MsgHistory.empty
     , calendar = Calendar.init
     , youTube = YouTube.init
+    , doom = Doom.init
+    , pointerCaptured = False
     }
 
 
@@ -866,8 +880,8 @@ update msg model =
 
 
 {-| The msgs so far, for the Code app's Msgs tab (Replay.elm), with `msg`, which made `after` of `before`. What the Models
-keep only for drawing is left out, as are the msgs before them: each would keep all those before it
-in memory. A frame that is slow to replay changes too much to keep one of each.
+keep only for drawing is left out, as are the game Doom plays and the msgs before them: each would keep all those
+before it in memory. A frame that is slow to replay changes too much to keep one of each.
 -}
 remember : Msg -> Model -> Model -> MsgHistory
 remember msg before after =
@@ -875,7 +889,7 @@ remember msg before after =
         let
             kept : Model -> Model
             kept model =
-                { model | msgHistory = MsgHistory.empty, lazyCache = Ui.noLazyCache, replay = Replay.init }
+                { model | msgHistory = MsgHistory.empty, lazyCache = Ui.noLazyCache, replay = Replay.init, doom = Doom.withoutMachine model.doom }
 
             keptBefore : Model
             keptBefore =
@@ -968,6 +982,9 @@ isRoutine msg =
         GotInput (Ok (Mouse _ _)) ->
             True
 
+        GotInput (Ok (MouseMotion _ _)) ->
+            True
+
         GotInput (Ok (Stats _ _)) ->
             True
 
@@ -993,11 +1010,11 @@ updateModel msg model =
         ( withTiles, mapEffects ) =
             fetchWorldMapTiles handled
 
-        updated =
-            scrollToChessMove model withTiles
+        ( updated, pointerEffects ) =
+            capturePointer (scrollToChessMove model withTiles)
 
         effects =
-            handledEffects ++ mapEffects
+            handledEffects ++ mapEffects ++ pointerEffects
     in
     -- A module's check also depends on the modules it imports: when one of them is saved
     -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
@@ -1012,6 +1029,30 @@ updateModel msg model =
         }
     , effects
     )
+
+
+{-| Hides the mouse cursor, and has only how far the mouse moves come from then on, or lets it go, when an app
+wants the other.
+-}
+capturePointer : Model -> ( Model, List Effect )
+capturePointer model =
+    let
+        isWanted : Bool
+        isWanted =
+            doomIsPlayed model && Doom.hasMouse model.doom
+    in
+    if isWanted == model.pointerCaptured then
+        ( model, [] )
+
+    else
+        ( { model | pointerCaptured = isWanted }, [ Effect.CapturePointer isWanted ] )
+
+
+{-| The Doom app's window has the focus, so keys and the mouse are its.
+-}
+doomIsPlayed : Model -> Bool
+doomIsPlayed model =
+    appIsOpen UiId.DoomApp model && hasFocus UiId.DoomApp model && not model.showAppList
 
 
 {-| The jobs for workers waiting for an answer, after `msg` and the effects it gave:
@@ -1550,6 +1591,12 @@ step event unnoted =
 
                             else
                                 model.gameBoy
+                        , doom =
+                            if appIsOpen UiId.DoomApp model then
+                                Doom.onFrame { elapsed = elapsedTime, now = posix, isFocused = doomIsPlayed model } model.doom
+
+                            else
+                                model.doom
                         , youTube = youTube
                         , chess = chess
                         , code =
@@ -1793,6 +1840,10 @@ step event unnoted =
                             in
                             ( { model | gameBoy = gameBoy }, List.map gameBoyEffect effects )
 
+                        DoomRequest number ->
+                            Doom.gotDownload number result model.doom
+                                |> Tuple.mapBoth (\doom -> { model | doom = doom }) (List.map doomEffect)
+
                         CodeRequest n ->
                             Code.httpResponse
                                 n
@@ -1912,75 +1963,15 @@ step event unnoted =
                 _ ->
                     ( model2, asciiEffects )
 
-        Button 0 True ->
-            pressLeft model
+        MouseMotion dx dy ->
+            ( { model | doom = Doom.onMouseMoved { right = dx, down = dy } model.doom }, [] )
 
-        Button 0 False ->
-            let
-                ( chess, chessEffects ) =
-                    Chess.mouseUp (timeMillis model) model.chess
+        Button button down ->
+            if doomIsPlayed model && Doom.takesMouseButtons model.doom then
+                ( { model | doom = Doom.onMouseButton { button = button, isDown = down } model.doom }, [] )
 
-                ( model2, asciiEffects ) =
-                    releaseAsciiCollab AsciiCollab.mouseUp
-                        { model
-                            | pressed = False
-                            , selectingText = False
-                            , uiState = Ui.onMouseUp model.uiState
-                            , mediaViewer = MediaViewer.stopDragging model.mediaViewer
-                            , pictureZoom = PictureZoom.release model.pictureZoom
-                            , paint = Paint.endStroke model.paint
-                            , worldMap = WorldMap.endDrag model.worldMap
-                            , vectorEditor =
-                                VectorEditor.mouseUp
-                                    (appUiSize UiId.VectorEditorApp model)
-                                    { ctrl = model.ctrl, shift = model.shift }
-                                    model.vectorEditor
-                            , chess = chess
-                        }
-            in
-            ( model2, chessEffects ++ asciiEffects )
-
-        Button 1 True ->
-            -- The right button on the paint canvas picks up the colour there.
-            case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
-                Just paint ->
-                    ( { model | paint = paint }, [] )
-
-                Nothing ->
-                    case asciiCollabUnderMouse model of
-                        Just ( AsciiCollab.Types.GridArea, position ) ->
-                            -- The right button on ascii-collab's grid asks who wrote what is there.
-                            pressAsciiCollab AsciiCollab.rightMouseDown position model
-
-                        _ ->
-                            ( { model | pressed = True }, [] )
-
-        Button 2 True ->
-            -- The middle button over the paint canvas, or ascii-collab's grid, moves it with the mouse.
-            case ( paintCanvasUnderMouse model, vectorCanvasUnderMouse model ) of
-                ( Just _, _ ) ->
-                    ( { model | paint = Paint.startPan model.paint }, [] )
-
-                ( Nothing, Just _ ) ->
-                    ( { model | vectorEditor = VectorEditor.startPan model.vectorEditor }, [] )
-
-                ( Nothing, Nothing ) ->
-                    case asciiCollabUnderMouse model of
-                        Just ( AsciiCollab.Types.GridArea, position ) ->
-                            pressAsciiCollab AsciiCollab.middleMouseDown position model
-
-                        _ ->
-                            ( model, [] )
-
-        Button 2 False ->
-            releaseAsciiCollab AsciiCollab.middleMouseUp
-                { model
-                    | paint = Paint.endPan model.paint
-                    , vectorEditor = VectorEditor.endPan model.vectorEditor
-                }
-
-        Button _ down ->
-            ( { model | pressed = down }, [] )
+            else
+                mouseButton button down model
 
         Wheel clicks ->
             case zoomUnderMouse model of
@@ -2021,12 +2012,22 @@ step event unnoted =
                         }
                         code
 
-                model2 =
+                typed : Model
+                typed =
                     if down && not repeat then
                         { model | lastPressedKeys = code :: List.take 4 model.lastPressedKeys }
 
                     else
                         model
+
+                -- What goes up does so for the game while its window is open, whatever has the focus, so no key stays pressed.
+                model2 : Model
+                model2 =
+                    if doomIsPlayed model || (not down && appIsOpen UiId.DoomApp model) then
+                        { typed | doom = Doom.onLinuxKey { code = code, isDown = down } typed.doom }
+
+                    else
+                        typed
             in
             if choosingAppListKey model2 && down && not (isModifier code) then
                 if repeat then
@@ -2197,6 +2198,8 @@ step event unnoted =
             ( { withCommits
                 | system = Just info
                 , uiState = Code.reloadShown codeUiState code
+                , pointerCaptured = False
+                , doom = Doom.programStarted model.doom
                 , install = Install.programStarted model.install
                 , network = Network.programStarted model.network
                 , notifications =
@@ -2640,6 +2643,9 @@ click model id =
         UiId.YouTube appId ->
             elementApp (youTubeApp model) Clicked appId model
 
+        UiId.Doom appId ->
+            elementApp (doomApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2882,6 +2888,9 @@ elementChanged elementEvent id model =
 
         UiId.YouTube appId ->
             elementApp (youTubeApp model) elementEvent appId model
+
+        UiId.Doom appId ->
+            elementApp (doomApp model) elementEvent appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -3198,6 +3207,9 @@ appOf id =
 
         UiId.YouTube _ ->
             Just UiId.YouTubeApp
+
+        UiId.Doom _ ->
+            Just UiId.DoomApp
 
         UiId.UiSourceMapLine _ ->
             Nothing
@@ -3788,6 +3800,8 @@ type AsyncRequestId
     | RedditJob Reddit.RequestId
       -- A game's picture in the Game Boy app, to decode.
     | GameBoyJob GameBoy.RequestId
+      -- A download of the Doom app's, to unpack.
+    | DoomJob Int
       -- The computer's move in the Chess app (Chess.Computer's id for it).
     | ChessJob Chess.Computer.JobId
       -- A picture in a blog post, to decode.
@@ -3833,6 +3847,9 @@ asyncRequestIdToString request =
 
         GameBoyJob picture ->
             "async_gameboy_" ++ GameBoy.requestIdToString picture
+
+        DoomJob number ->
+            "async_doom_" ++ String.fromInt number
 
         ChessJob job ->
             "async_" ++ Chess.Computer.jobIdToString job
@@ -3884,6 +3901,9 @@ asyncAnswered id result model =
                                 Ok (Workers.StudiedPicture _) ->
                                     Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
 
+                                Ok (Workers.WadUnpacked _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a WAD" ) ]
+
                                 Err error ->
                                     Json.Encode.object [ ( "error", Json.Encode.string error ) ]
                             )
@@ -3921,6 +3941,9 @@ asyncAnswered id result model =
                         Ok (Workers.StudiedPicture _) ->
                             typeChecked (Err "the answer wasn't a type check's")
 
+                        Ok (Workers.WadUnpacked _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
                         Err error ->
                             typeChecked (Err error)
               }
@@ -3950,11 +3973,52 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Err error ->
                     -- The picture is shown as its description, and fetched again by Refresh.
                     ( { model | reddit = Reddit.gotPicture picture (Err error) model.reddit }
                     , [ asyncBug id error ]
                     )
+
+        Just (DoomJob number) ->
+            let
+                got : Result String Bytes -> List Effect -> ( Model, List Effect )
+                got wad bugs =
+                    ( { model | doom = Doom.gotWad number wad model.doom }, bugs )
+
+                wrongAnswer : ( Model, List Effect )
+                wrongAnswer =
+                    got (Err "it couldn't be unpacked.") [ asyncBug id "the answer wasn't a WAD" ]
+            in
+            case result of
+                Ok (Workers.WadUnpacked wad) ->
+                    got wad []
+
+                Ok (Workers.SelfTestDone _) ->
+                    wrongAnswer
+
+                Ok (Workers.TypeChecked _) ->
+                    wrongAnswer
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    wrongAnswer
+
+                Ok (Workers.PictureDecoded _) ->
+                    wrongAnswer
+
+                Ok (Workers.StudiedPicture _) ->
+                    wrongAnswer
+
+                Ok (Workers.ChessMoved _) ->
+                    wrongAnswer
+
+                Ok (Workers.ShieldedFile _) ->
+                    wrongAnswer
+
+                Err error ->
+                    got (Err "it couldn't be unpacked.") [ asyncBug id error ]
 
         Just (GameBoyJob picture) ->
             let
@@ -3992,6 +4056,9 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     wrongAnswer
 
+                Ok (Workers.WadUnpacked _) ->
+                    wrongAnswer
+
                 Err error ->
                     got (Err error) [ asyncBug id error ]
 
@@ -4016,6 +4083,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4046,6 +4116,9 @@ asyncAnswered id result model =
                             wrong
 
                         Ok (Workers.StudiedPicture _) ->
+                            wrong
+
+                        Ok (Workers.WadUnpacked _) ->
                             wrong
 
                         Ok (Workers.ChessMoved _) ->
@@ -4096,6 +4169,9 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Err error ->
                     let
                         ( atChat, outMsg ) =
@@ -4127,6 +4203,9 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Err error ->
                     -- The picture is shown as its description, and fetched again by Refresh.
                     ( { model | bluesky = Bluesky.gotPicture picture (Err error) model.bluesky }
@@ -4154,6 +4233,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4185,6 +4267,9 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Err error ->
                     ( model, [ asyncBug id error ] )
 
@@ -4211,6 +4296,9 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
                 Err error ->
                     ( model, [ asyncBug id error ] )
 
@@ -4232,6 +4320,9 @@ asyncAnswered id result model =
                             ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.StudiedPicture _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.WadUnpacked _) ->
                             ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
@@ -4302,6 +4393,9 @@ asyncAnswered id result model =
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
                 Err error ->
                     -- The full-size file may be too much for the worker's memory: the
                     -- small one is tried next.
@@ -4331,6 +4425,9 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Err error ->
                     ( model, [ asyncBug id error ] )
 
@@ -4355,6 +4452,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4403,6 +4503,9 @@ stringToAsyncRequestId string =
 
         "async" :: "gameboy" :: rest ->
             GameBoy.stringToRequestId rest |> Maybe.map GameBoyJob
+
+        [ "async", "doom", number ] ->
+            String.toInt number |> Maybe.map DoomJob
 
         [ "async", "chess", n ] ->
             Just (ChessJob (Chess.Computer.jobId ("chess_" ++ n)))
@@ -4475,6 +4578,8 @@ type HttpRequestId
       -- A picture being saved (SavedPictures.elm).
     | SavePictureRequest Int
     | GameBoyRequest GameBoy.RequestId
+      -- A game for the Doom app, by the download's number.
+    | DoomRequest Int
     | MusicRequest Music.RequestId
     | VideoRequest Int
       -- The Code app's commits (Code.GitHub.requestId).
@@ -4545,6 +4650,9 @@ httpRequestIdToString request =
 
         GameBoyRequest request2 ->
             "gameboy_" ++ GameBoy.requestIdToString request2
+
+        DoomRequest number ->
+            "doom_" ++ String.fromInt number
 
         MusicRequest request2 ->
             "music_" ++ Music.requestIdToString request2
@@ -4639,6 +4747,9 @@ stringToHttpRequestId string =
 
         "gameboy" :: rest ->
             GameBoy.stringToRequestId rest |> Maybe.map GameBoyRequest
+
+        [ "doom", number ] ->
+            String.toInt number |> Maybe.map DoomRequest
 
         [ "code", n ] ->
             String.toInt n |> Maybe.map CodeRequest
@@ -5356,6 +5467,12 @@ dragSelect focus mouse position model =
         UiId.YouTube _ ->
             model
 
+        UiId.Doom Doom.Types.AddressInput ->
+            dragSelectSingleLine Doom.textInputStyle focus mouse position model
+
+        UiId.Doom _ ->
+            model
+
         UiId.UiSourceMapLine _ ->
             model
 
@@ -5440,7 +5557,10 @@ whatever the UI under the mouse asks for (`Ui.cursorAt`). `uis` is each display'
 -}
 cursorShape : Model -> List ( Display, Ui.Element UiId ) -> Cursor
 cursorShape model uis =
-    if model.paint.pickingColor then
+    if model.pointerCaptured then
+        Cursor.Hidden
+
+    else if model.paint.pickingColor then
         Cursor.Crosshair
 
     else
@@ -6260,6 +6380,82 @@ pressAsciiCollab press position model =
         { model | asciiCollab = press (appEvent (asciiCollabApp model) model) position model.asciiCollab }
 
 
+{-| A button of the mouse (0 left, 1 right, 2 middle) went down or up.
+-}
+mouseButton : Int -> Bool -> Model -> ( Model, List Effect )
+mouseButton button down model =
+    case ( button, down ) of
+        ( 0, True ) ->
+            pressLeft model
+
+        ( 0, False ) ->
+            let
+                ( chess, chessEffects ) =
+                    Chess.mouseUp (timeMillis model) model.chess
+
+                ( model2, asciiEffects ) =
+                    releaseAsciiCollab AsciiCollab.mouseUp
+                        { model
+                            | pressed = False
+                            , selectingText = False
+                            , uiState = Ui.onMouseUp model.uiState
+                            , mediaViewer = MediaViewer.stopDragging model.mediaViewer
+                            , pictureZoom = PictureZoom.release model.pictureZoom
+                            , paint = Paint.endStroke model.paint
+                            , worldMap = WorldMap.endDrag model.worldMap
+                            , vectorEditor =
+                                VectorEditor.mouseUp
+                                    (appUiSize UiId.VectorEditorApp model)
+                                    { ctrl = model.ctrl, shift = model.shift }
+                                    model.vectorEditor
+                            , chess = chess
+                        }
+            in
+            ( model2, chessEffects ++ asciiEffects )
+
+        ( 1, True ) ->
+            -- The right button on the paint canvas picks up the colour there.
+            case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                Just paint ->
+                    ( { model | paint = paint }, [] )
+
+                Nothing ->
+                    case asciiCollabUnderMouse model of
+                        Just ( AsciiCollab.Types.GridArea, position ) ->
+                            -- The right button on ascii-collab's grid asks who wrote what is there.
+                            pressAsciiCollab AsciiCollab.rightMouseDown position model
+
+                        _ ->
+                            ( { model | pressed = True }, [] )
+
+        ( 2, True ) ->
+            -- The middle button over the paint canvas, or ascii-collab's grid, moves it with the mouse.
+            case ( paintCanvasUnderMouse model, vectorCanvasUnderMouse model ) of
+                ( Just _, _ ) ->
+                    ( { model | paint = Paint.startPan model.paint }, [] )
+
+                ( Nothing, Just _ ) ->
+                    ( { model | vectorEditor = VectorEditor.startPan model.vectorEditor }, [] )
+
+                ( Nothing, Nothing ) ->
+                    case asciiCollabUnderMouse model of
+                        Just ( AsciiCollab.Types.GridArea, position ) ->
+                            pressAsciiCollab AsciiCollab.middleMouseDown position model
+
+                        _ ->
+                            ( model, [] )
+
+        ( 2, False ) ->
+            releaseAsciiCollab AsciiCollab.middleMouseUp
+                { model
+                    | paint = Paint.endPan model.paint
+                    , vectorEditor = VectorEditor.endPan model.vectorEditor
+                }
+
+        _ ->
+            ( { model | pressed = down }, [] )
+
+
 {-| The left mouse button went down. The app whose window that was in has the focus then, unless the
 press moved the focus somewhere else.
 -}
@@ -6456,6 +6652,14 @@ pressElement model =
                         ( model, [] )
 
             ( UiId.GameBoy GameBoy.Types.Link, { relativePositionToUi, ui } ) :: _ ->
+                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                    Just url ->
+                        openInWebViewer url model
+
+                    Nothing ->
+                        ( model, [] )
+
+            ( UiId.Doom Doom.Types.Link, { relativePositionToUi, ui } ) :: _ ->
                 case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                     Just url ->
                         openInWebViewer url model
@@ -7334,6 +7538,9 @@ signalApp signal app model =
         UiId.YouTubeApp ->
             runSignal (youTubeApp model) signal model
 
+        UiId.DoomApp ->
+            runSignal (doomApp model) signal model
+
 
 {-| What an app plays, if it is one that makes sound.
 -}
@@ -7438,6 +7645,9 @@ appAudio app model =
 
         UiId.YouTubeApp ->
             wiringAudio (youTubeApp model)
+
+        UiId.DoomApp ->
+            wiringAudio (doomApp model)
 
 
 wiringAudio : AppWiring appModel id outMsg -> App.AppAudio Model
@@ -8687,6 +8897,24 @@ gameBoyEffect effect =
             Async.run (asyncRequestIdToString (GameBoyJob request)) (Workers.DecodePicture maxSize body)
 
 
+doomEffect : Doom.Effect -> Effect
+doomEffect effect =
+    case effect of
+        Doom.HttpGet number url ->
+            Effect.Http
+                { id = httpRequestIdToString (DoomRequest number)
+                , method = "GET"
+                , url = url
+                , headers = []
+                , body = Effect.noBody
+                , timeoutMs = Just (Duration.minutes 10)
+                , maxBytes = Just Doom.Wads.maxBytes
+                }
+
+        Doom.Unpack number packed ->
+            Async.run (asyncRequestIdToString (DoomJob number)) (Workers.UnpackWad packed)
+
+
 gameBoyApp : Model -> AppWiring GameBoy.Model GameBoy.Types.UiId GameBoy.OutMsg
 gameBoyApp _ =
     { app = UiId.GameBoyApp
@@ -9400,6 +9628,47 @@ youTubeApp _ =
     }
 
 
+doomApp : Model -> AppWiring Doom.Model Doom.Types.UiId Doom.OutMsg
+doomApp _ =
+    { app = UiId.DoomApp
+    , frame = UiId.Doom Doom.Types.AppFrame
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Doom appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .doom
+    , set = \doom model -> { model | doom = doom }
+    , audio = Doom.audio
+    , noOutMsg = Doom.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Doom.NoOutMsg ->
+                    ( model, [] )
+
+                Doom.KeyUsed ->
+                    ( model, [] )
+
+                Doom.TakeFocus ->
+                    focusOn (Just (UiId.Doom Doom.Types.AppFrame)) model
+
+                Doom.Requests effects ->
+                    ( model, List.map doomEffect effects )
+    , handlers =
+        { onAppOpen = Doom.onAppOpen
+        , onAppClose = Doom.onAppClose
+        , onClick = Doom.onClick
+        , onKey = Doom.onKey
+        , onSlide = Doom.onSlide
+        , onTextInput = Doom.onTextInput
+        }
+    }
+
+
 {-| Where the at-chat app's conversation is scrolled to after a change: the model before the
 change is drawn too, to see how its height changed.
 -}
@@ -9781,6 +10050,12 @@ appConfig app model =
             , sizes = YouTube.windowSizes
             }
 
+        UiId.DoomApp ->
+            { name = "Doom"
+            , view = \size -> Doom.view size model.doom
+            , sizes = Doom.windowSizes
+            }
+
 
 {-| The program. The Model is kept on the data disk and comes back after a restart
 (Persist.elm). Its `main` is in build/wire/src/ElmOs.elm, which tools/wire writes along
@@ -9804,13 +10079,14 @@ persistConfig =
     }
 
 
-{-| Persist's isSlowToReplay: a frame of a Game Boy game takes the emulator milliseconds.
+{-| Persist's isSlowToReplay: a frame of a Game Boy game or of Doom takes milliseconds.
 -}
 isSlowToReplay : Msg -> Model -> Bool
 isSlowToReplay msg model =
     case msg of
         GotInput (Ok (Frame _ _)) ->
-            appIsOpen UiId.GameBoyApp model && GameBoy.isRunning model.gameBoy
+            (appIsOpen UiId.GameBoyApp model && GameBoy.isRunning model.gameBoy)
+                || (appIsOpen UiId.DoomApp model && Doom.isRunning model.doom)
 
         _ ->
             False

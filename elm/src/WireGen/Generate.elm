@@ -2487,7 +2487,7 @@ isLazyKey m name =
 {-| Types that are never saved, and what they come back as: `Ui.lazy`'s keys (see
 `isLazyKey`), Ui's `LazyCache`, last frame's lazy elements, which would be big and
 are only a cache, and `ImageCache.ImageCache`, where image chunks are in the image
-texture, which is empty after a reboot, and `VideoStream.VideoStreams`, which videos the host has. The rest of wire sees each as a type with one variant and nothing in
+texture, which is empty after a reboot, and `VideoStream.VideoStreams`, which videos the host has, and `Doom.Machine.Machine`, a game while it is played. The rest of wire sees each as a type with one variant and nothing in
 it (`unsavedBody`), so it has a fixed shape.
 -}
 unsavedValue : Module -> String -> Maybe String
@@ -2514,6 +2514,9 @@ unsavedCache ( moduleName, name ) =
 
     else if unfreezeAny moduleName == "VideoStream" && name == "VideoStreams" then
         Just "noStreams"
+
+    else if unfreezeAny moduleName == "Doom.Machine" && name == "Machine" then
+        Just "empty"
 
     else if unfreezeAny moduleName == "MsgHistory" && name == "MsgHistory" then
         Just "empty"
@@ -2665,7 +2668,7 @@ mentionsLargeData ty =
 
 unsavedBody : String -> Body
 unsavedBody name =
-    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "MsgHistory" || name == "Stepper" || name == "Declarations" || name == "VideoStreams" || name == "Text" then
+    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "MsgHistory" || name == "Stepper" || name == "Declarations" || name == "VideoStreams" || name == "Machine" || name == "Text" then
         Custom [ ( "Empty", [] ) ]
 
     else

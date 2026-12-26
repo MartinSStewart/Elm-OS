@@ -17,6 +17,7 @@ import AesGcm
 import Bytes exposing (Bytes)
 import Chess.Bot
 import Chess.Rules
+import Doom.Wads
 import LargeData exposing (LargeData)
 import TypeCheck.Run
 import WebViewer.Picture
@@ -47,6 +48,8 @@ type Job
       -- The computer's next move in a chess game. (Named to come last in the alphabet, as
       -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
     | WorkOutChessMove Chess.Bot.Job
+      -- A game's data out of what the Doom app downloaded. (Named to come after SelfTest.)
+    | UnpackWad Doom.Wads.Packed
 
 
 type Answer
@@ -58,6 +61,7 @@ type Answer
     | ChessMoved (Maybe Chess.Rules.Move)
       -- ShieldFile's file, encrypted, or Nothing for a key that isn't 32 bytes.
     | ShieldedFile (Maybe Bytes)
+    | WadUnpacked (Result String Bytes)
 
 
 run : Job -> Answer
@@ -74,6 +78,9 @@ run job =
 
         TypeCheckRules rules ->
             TypeCheckedRules (TypeCheck.Run.checkRules rules)
+
+        UnpackWad packed ->
+            WadUnpacked (Doom.Wads.unpack packed)
 
         DecodePicture limit body ->
             PictureDecoded (WebViewer.Picture.decode limit (LargeData.get body))

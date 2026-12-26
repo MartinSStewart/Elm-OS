@@ -199,6 +199,9 @@ type Effect
       -- Has a laptop's sound go through the older of the kernel's two drivers (True), which plays but has no built-in
       -- microphones. Nothing on other computers.
     | SoundDriver { older : Bool }
+      -- Hides the mouse cursor and keeps it where it is, or lets it go. Meanwhile the mouse's movement comes as
+      -- HostMessage.MouseMotion, and its buttons as always. A new program starts with the cursor let go.
+    | CapturePointer Bool
 
 
 {-| A video on the screen: `VideoData`'s number for it, the moment it shows, and which numbers its colours are
@@ -619,6 +622,9 @@ encode effect =
 
         MicrophoneCleaned samples ->
             Postcard.variant 45 [ Postcard.bytes samples ]
+
+        CapturePointer isCaptured ->
+            Postcard.variant 46 [ encodeBool isCaptured ]
 
 
 encodeBool : Bool -> Bytes.Encode.Encoder

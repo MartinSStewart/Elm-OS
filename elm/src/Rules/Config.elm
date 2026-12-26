@@ -220,7 +220,7 @@ tools/wire's, which the program doesn't use, and Assets is what tools/assets/gen
 -}
 notInOurStyle : List String
 notInOurStyle =
-    [ "Evergreen", "Generated", "Compiler", "Common", "Data", "Extra", "WireGen", "Assets", "AtChat" ]
+    [ "Evergreen", "Generated", "Compiler", "Common", "Data", "Extra", "WireGen", "Assets", "AtChat", "ElmDoom" ]
 
 
 isInOurStyle : String -> Bool

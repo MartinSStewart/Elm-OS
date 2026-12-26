@@ -23,6 +23,7 @@ import Calendar.Types
 import Chess.Types
 import Code.Types
 import DebugInfo.Types
+import Doom.Types
 import Editor.Types
 import Email.Types
 import FilePicker.Types
@@ -109,6 +110,7 @@ type UiId
       -- The file picker, over the window of the app that asked for a file (FilePicker.elm).
     | FilePicker FilePicker.Types.UiId
     | YouTube YouTube.Types.UiId
+    | Doom Doom.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -160,6 +162,7 @@ type App
     | AtChatApp
     | CalendarApp
     | YouTubeApp
+    | DoomApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

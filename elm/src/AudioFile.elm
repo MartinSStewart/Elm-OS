@@ -44,6 +44,7 @@ import Bytes.Decode
 import Bytes.Encode
 import Dict exposing (Dict)
 import Duration exposing (Duration)
+import ElmDoom.Audio.Music
 import FlatArray exposing (FlatArray)
 import LargeData exposing (LargeData)
 import Mp3
@@ -70,6 +71,7 @@ type Format
     | AacFormat AacTrack
     | OggFormat Vorbis.Info
     | XmFormat Xm.Info
+    | DoomFormat ElmDoom.Audio.Music.Info
     | AacPiecesFormat AacPieces
 
 
@@ -121,7 +123,7 @@ isSoundFile bytes =
             second >= 0xE0 && modBy 32 second // 8 /= 1 && modBy 8 second // 2 == 1
 
         _ ->
-            Mp4.isMp4 bytes || Ogg.isOgg (read bytes) || Xm.isXm bytes
+            Mp4.isMp4 bytes || Ogg.isOgg (read bytes) || Xm.isXm bytes || ElmDoom.Audio.Music.isSong (LargeData.slice 0 12 bytes)
 
 
 {-| What the names of the files that `fromBytes` reads end with, in small letters.
@@ -143,8 +145,8 @@ withoutEnding name =
             name
 
 
-{-| Checks a sound file: an MP3, an MP4 (`.m4a`, `.mp4`) with AAC sound, an Ogg file with Vorbis sound, or an XM (FastTracker 2's
-songs). This goes through all of it, without decoding it,
+{-| Checks a sound file: an MP3, an MP4 (`.m4a`, `.mp4`) with AAC sound, an Ogg file with Vorbis sound, an XM (FastTracker 2's
+songs), or a song of Doom's (ElmDoom.Audio.Music). This goes through all of it, without decoding it,
 which takes some milliseconds for a song. The error says what is wrong with it, as in "it isn't an MP3
 file".
 -}
@@ -162,6 +164,10 @@ fromBytes bytes =
     else if Xm.isXm bytes then
         Xm.info bytes
             |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = XmFormat info })
+
+    else if ElmDoom.Audio.Music.isSong (LargeData.slice 0 12 bytes) then
+        ElmDoom.Audio.Music.info (LargeData.get bytes)
+            |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = DoomFormat info })
 
     else
         Mp3.info (read bytes)
@@ -253,6 +259,9 @@ pieces (AudioFile file) =
         XmFormat _ ->
             Array.empty
 
+        DoomFormat _ ->
+            Array.empty
+
 
 {-| Changes which pieces are there. That makes it another file for the audio process, with another id, which
 goes on where the one before it was.
@@ -282,6 +291,9 @@ changePieces change (AudioFile file) =
             AudioFile file
 
         XmFormat _ ->
+            AudioFile file
+
+        DoomFormat _ ->
             AudioFile file
 
 
@@ -344,6 +356,9 @@ readyUntil time (AudioFile file) =
         XmFormat _ ->
             duration (AudioFile file)
 
+        DoomFormat _ ->
+            duration (AudioFile file)
+
 
 havePieces : AudioFile -> List Int
 havePieces (AudioFile file) =
@@ -361,6 +376,9 @@ havePieces (AudioFile file) =
             []
 
         XmFormat _ ->
+            []
+
+        DoomFormat _ ->
             []
 
 
@@ -402,6 +420,9 @@ tags (AudioFile file) =
         XmFormat _ ->
             -- Nothing in the file is meant for who made it.
             { title = Xm.title file.bytes, artist = "" }
+
+        DoomFormat _ ->
+            { title = "", artist = "" }
 
 
 {-| A number worked out from the file's length and 64 parts of it, evenly spread, by which the
@@ -451,6 +472,10 @@ contents (AudioFile data) =
 
             XmFormat _ ->
                 "audio/xm"
+
+            DoomFormat _ ->
+                -- A kind of our own.
+                "application/octet-stream"
     }
 
 
@@ -472,6 +497,9 @@ sampleRate (AudioFile file) =
         XmFormat _ ->
             Xm.sampleRate
 
+        DoomFormat _ ->
+            ElmDoom.Audio.Music.sampleRate
+
 
 channels : AudioFile -> Int
 channels (AudioFile file) =
@@ -490,6 +518,9 @@ channels (AudioFile file) =
 
         XmFormat _ ->
             2
+
+        DoomFormat _ ->
+            1
 
 
 {-| How many samples each channel has.
@@ -510,6 +541,9 @@ sampleCount (AudioFile file) =
             info.samples
 
         XmFormat info ->
+            info.samples
+
+        DoomFormat info ->
             info.samples
 
 
@@ -560,6 +594,9 @@ encode { onDisk } (AudioFile file) =
 
             XmFormat info ->
                 Postcard.variant 3 [ Postcard.unsigned info.samples ]
+
+            DoomFormat info ->
+                Postcard.variant 5 [ Postcard.unsigned info.samples ]
 
             AacPiecesFormat track ->
                 -- Where the pieces are in the file is only for downloading them.
@@ -637,6 +674,9 @@ decode =
                     else if tag == 3 then
                         Bytes.Decode.map (\samples -> Just (XmFormat { samples = samples })) Postcard.decodeUnsigned
 
+                    else if tag == 5 then
+                        Bytes.Decode.map (\samples -> Just (DoomFormat { samples = samples })) Postcard.decodeUnsigned
+
                     else if tag == 4 then
                         Bytes.Decode.map4
                             (\info skip samples have ->
@@ -688,6 +728,7 @@ type Decoder
     | AacDecoder Int Aac.State
     | OggDecoder Vorbis.Decoder
     | XmDecoder Xm.Decoder
+    | DoomDecoder ElmDoom.Audio.Music.Decoder
 
 
 {-| The block a sample is in, and where in it.
@@ -720,6 +761,9 @@ blockAt sample (AudioFile file) =
         XmFormat _ ->
             { block = sample // Xm.samplesPerBlock, index = modBy Xm.samplesPerBlock sample }
 
+        DoomFormat _ ->
+            { block = sample // ElmDoom.Audio.Music.samplesPerBlock, index = modBy ElmDoom.Audio.Music.samplesPerBlock sample }
+
 
 {-| A decoder whose next block is this one.
 -}
@@ -740,6 +784,9 @@ decoderAt block (AudioFile file) =
 
         XmFormat _ ->
             XmDecoder (Xm.startAt file.bytes block)
+
+        DoomFormat _ ->
+            DoomDecoder (ElmDoom.Audio.Music.startAt (LargeData.get file.bytes) block)
 
 
 {-| A frame has the end of the one before it in it.
@@ -794,6 +841,9 @@ nextBlock (AudioFile file) decoder =
                 XmDecoder _ ->
                     Nothing
 
+                DoomDecoder _ ->
+                    Nothing
+
         AacFormat track ->
             case decoder of
                 AacDecoder index state ->
@@ -812,6 +862,9 @@ nextBlock (AudioFile file) decoder =
                     Nothing
 
                 XmDecoder _ ->
+                    Nothing
+
+                DoomDecoder _ ->
                     Nothing
 
         AacPiecesFormat track ->
@@ -834,6 +887,9 @@ nextBlock (AudioFile file) decoder =
                 XmDecoder _ ->
                     Nothing
 
+                DoomDecoder _ ->
+                    Nothing
+
         OggFormat info ->
             case decoder of
                 OggDecoder ogg ->
@@ -848,10 +904,33 @@ nextBlock (AudioFile file) decoder =
                 XmDecoder _ ->
                     Nothing
 
+                DoomDecoder _ ->
+                    Nothing
+
         XmFormat _ ->
             case decoder of
                 XmDecoder xm ->
                     Xm.next xm |> Maybe.map (Tuple.mapSecond XmDecoder)
+
+                OggDecoder _ ->
+                    Nothing
+
+                Mp3Decoder _ ->
+                    Nothing
+
+                AacDecoder _ _ ->
+                    Nothing
+
+                DoomDecoder _ ->
+                    Nothing
+
+        DoomFormat _ ->
+            case decoder of
+                DoomDecoder song ->
+                    ElmDoom.Audio.Music.next song |> Maybe.map (Tuple.mapSecond DoomDecoder)
+
+                XmDecoder _ ->
+                    Nothing
 
                 OggDecoder _ ->
                     Nothing

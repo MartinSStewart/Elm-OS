@@ -37,6 +37,7 @@ module Sprite exposing
     , roundedRectangle
     , sampled
     , scaleAndMove
+    , stretchAndMove
     , text
     , textSize
     , toDevice
@@ -368,8 +369,15 @@ y \* factor + dy. The atlas pixels they show don't change, so scaling up makes t
 with `Nearest` and soft with `Linear`.
 -}
 scaleAndMove : Float -> ( Float, Float ) -> List (Triangle a) -> List (Triangle b)
-scaleAndMove factor ( dx, dy ) =
-    mapCorners (\v -> { v | x = v.x * factor + dx, y = v.y * factor + dy })
+scaleAndMove factor =
+    stretchAndMove { across = factor, down = factor }
+
+
+{-| `scaleAndMove`, by another factor `down` than `across`.
+-}
+stretchAndMove : { across : Float, down : Float } -> ( Float, Float ) -> List (Triangle a) -> List (Triangle b)
+stretchAndMove { across, down } ( dx, dy ) =
+    mapCorners (\v -> { v | x = v.x * across + dx, y = v.y * down + dy })
 
 
 {-| Leaves out the triangles that are smaller than `size` both ways: shapes scaled so far down that

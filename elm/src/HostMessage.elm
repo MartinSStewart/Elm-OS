@@ -37,6 +37,8 @@ type ToElm
       -- since the last frame), and the wall clock (it can jump when NTP sets the clock).
     | Frame Float Time.Posix
     | Mouse Int Int
+      -- While the cursor is captured (Effect.CapturePointer): how far the mouse moved right and down, as it counts itself.
+    | MouseMotion Int Int
     | Button Int Bool
       -- Wheel clicks, positive is up.
     | Wheel Int
@@ -494,6 +496,9 @@ decoder =
                                     Postcard.decodeBytes
                                 )
                             )
+
+                    61 ->
+                        Bytes.Decode.map2 MouseMotion Postcard.decodeInt Postcard.decodeInt
 
                     _ ->
                         Bytes.Decode.fail
