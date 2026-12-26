@@ -849,6 +849,7 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/elm $(BUILD)/rootfs/usr/lib/elmos/elm
 	! [ -d $(BUILD)/assets/assets ] || cp -r $(BUILD)/assets/assets $(BUILD)/rootfs/usr/lib/elmos/assets
 	cp $(BUILD)/commit $(BUILD)/rootfs/etc/elmos/commit
+	cp $(BUILD)/source-date $(BUILD)/rootfs/etc/elmos/build-date
 	cp $(BUILD)/host-version $(BUILD)/rootfs/etc/elmos/host-version
 	cp $(BUILD)/model-version $(BUILD)/rootfs/etc/elmos/model-version
 	cp $(BUILD)/wire/src/model-shape $(BUILD)/rootfs/etc/elmos/model-shape
@@ -856,6 +857,8 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/wire/src/version-structures $(BUILD)/rootfs/etc/elmos/version-structures
 	mkdir -p $(BUILD)/rootfs/usr/bin
 	cp $(BUILD)/elmos-video $(BUILD)/rootfs/usr/bin/
+	# All of the file system that elmos-video sees (host/video/src/main.rs).
+	mkdir -p $(BUILD)/rootfs/var/empty
 ifeq ($(GPU),1)
 	cp $(BUILD)/elmos-gpu $(BUILD)/rootfs/usr/bin/
 	STUB_DIR=$(BUILD)/llvm-stub tools/copy-libs.sh $(ALPINE)/root $(BUILD)/rootfs $(BUILD)/elmos-gpu

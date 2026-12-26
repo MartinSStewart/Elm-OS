@@ -887,9 +887,13 @@ pub enum BuildStatus {
 
 /// Whether the host writes this message in the log (on the data disk) before sending
 /// it, so that replaying the log gives back what the program did: every message but
-/// the ones about the log itself.
+/// the ones about the log itself, and what the microphone hears, which is nobody's to find
+/// on the disk. A replay leaves that out: it was sent on to the others in the call already.
 pub fn is_logged(msg: &ToElm) -> bool {
-    !matches!(msg, ToElm::DataDisk { .. } | ToElm::Snapshot { .. } | ToElm::ReplayDone { .. } | ToElm::AudioRestarted)
+    !matches!(
+        msg,
+        ToElm::DataDisk { .. } | ToElm::Snapshot { .. } | ToElm::ReplayDone { .. } | ToElm::AudioRestarted | ToElm::MicrophoneSound { .. }
+    )
 }
 
 /// What goes on the socket to the Elm program for one message: its number in the log

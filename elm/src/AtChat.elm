@@ -7,6 +7,7 @@ module AtChat exposing
     , Composing(..)
     , Connection
     , Content
+    , Decrypted
     , LoggedInData
     , LoginStep
     , MicrophoneState
@@ -167,9 +168,10 @@ type alias Model =
     , -- The AES key of each encrypted conversation, by the other person (HKDF of the X25519
       -- shared secret), so the key agreement runs once.
       dmKeys : SeqDict Int Bytes
-    , -- Encrypted messages decrypted, by Encryption.hash of their ciphertext; Nothing for one
-      -- that doesn't decrypt.
-      decrypted : SeqDict Int (Maybe Content)
+    , -- Encrypted messages decrypted, by the other person and the whole encrypted message;
+      -- Nothing for one that doesn't decrypt. By less than that, the server could have a message
+      -- of one conversation shown in another.
+      decrypted : SeqDict Int Decrypted
     , -- Counts the messages this app encrypted: each gets its own IV from it.
       ivCounter : Int
     , -- The attached pictures of the conversation that is open, and the servers' icons, by
@@ -2181,10 +2183,10 @@ startEditing utcOffsetMinutes id model =
                 text =
                     case opened data of
                         Just (OpenChannel _ conversation) ->
-                            messageText (zone utcOffsetMinutes) local model.decrypted id conversation
+                            messageText (zone utcOffsetMinutes) local (decryptedIn data model) id conversation
 
                         Just (OpenThread _ _ conversation) ->
-                            messageText (zone utcOffsetMinutes) local model.decrypted id conversation
+                            messageText (zone utcOffsetMinutes) local (decryptedIn data model) id conversation
 
                         Nothing ->
                             Nothing
@@ -2205,7 +2207,7 @@ startEditing utcOffsetMinutes id model =
             ( model, NoOutMsg )
 
 
-messageText : AtChat.Effect.Time.Zone -> AtChat.LocalState.LocalState -> SeqDict Int (Maybe Content) -> Int -> Conversation messageId -> Maybe String
+messageText : AtChat.Effect.Time.Zone -> AtChat.LocalState.LocalState -> Decrypted -> Int -> Conversation messageId -> Maybe String
 messageText timeZone local decrypted id conversation =
     case AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages |> Maybe.map (readable decrypted) of
         Just (AtChat.Message.UserTextMessage message) ->
@@ -2364,13 +2366,6 @@ deriveDmKey privateKeyText otherPublicKey =
             Nothing
 
 
-hashOf : AtChat.Encryption.EncryptedData a -> Int
-hashOf data =
-    case AtChat.Encryption.hash data of
-        AtChat.Encryption.BytesHash hash ->
-            hash
-
-
 decryptContent : Bytes -> AtChat.Encryption.EncryptedData Content -> Maybe Content
 decryptContent keyBytes (AtChat.Encryption.EncryptedData data) =
     AesGcm.key keyBytes
@@ -2378,16 +2373,37 @@ decryptContent keyBytes (AtChat.Encryption.EncryptedData data) =
         |> Maybe.andThen (\bytes -> AtChat.Serialize.decodeFromBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec bytes |> Result.toMaybe)
 
 
+{-| A conversation's encrypted messages decrypted.
+-}
+type alias Decrypted =
+    SeqDict (AtChat.Encryption.EncryptedData Content) (Maybe Content)
+
+
+{-| The open conversation's; none for a channel.
+-}
+decryptedIn : LoggedInData -> Model -> Decrypted
+decryptedIn data model =
+    opened data
+        |> Maybe.andThen openDm
+        |> Maybe.map (\otherUserId -> decryptedWith otherUserId model)
+        |> Maybe.withDefault SeqDict.empty
+
+
+decryptedWith : AtChat.Id.Id AtChat.Id.UserId -> Model -> Decrypted
+decryptedWith otherUserId model =
+    SeqDict.get (AtChat.Id.toInt otherUserId) model.decrypted |> Maybe.withDefault SeqDict.empty
+
+
 {-| An encrypted message as the plain one it decrypts to, once it has been.
 -}
 readable :
-    SeqDict Int (Maybe Content)
+    Decrypted
     -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
     -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
 readable decrypted message =
     case message of
         AtChat.Message.EncryptedUserTextMessage data ->
-            case SeqDict.get (hashOf data.content) decrypted of
+            case SeqDict.get data.content decrypted of
                 Just (Just content) ->
                     AtChat.Message.UserTextMessage
                         { createdAt = data.createdAt
@@ -2518,6 +2534,10 @@ withE2ee ( model, outMsg ) =
                     case dmKey local otherUserId model of
                         Just key ->
                             let
+                                before : Decrypted
+                                before =
+                                    decryptedWith otherUserId model
+
                                 encrypted : List (AtChat.Encryption.EncryptedData Content)
                                 encrypted =
                                     (case open of
@@ -2528,15 +2548,19 @@ withE2ee ( model, outMsg ) =
                                             (Maybe.andThen (\rootData -> encryptedContent rootData.message) root |> Maybe.map List.singleton |> Maybe.withDefault [])
                                                 ++ (AtChat.MessageArray.toList conversation.messages |> List.filterMap (\( _, message ) -> encryptedContent message))
                                     )
-                                        |> List.filter (\content -> not (SeqDict.member (hashOf content) model.decrypted))
+                                        |> List.filter (\content -> not (SeqDict.member content before))
                             in
                             ( { model
                                 | dmKeys = SeqDict.insert (AtChat.Id.toInt otherUserId) key model.dmKeys
                                 , decrypted =
-                                    List.foldl
-                                        (\content -> SeqDict.insert (hashOf content) (decryptContent key content))
+                                    if List.isEmpty encrypted then
                                         model.decrypted
-                                        encrypted
+
+                                    else
+                                        SeqDict.insert
+                                            (AtChat.Id.toInt otherUserId)
+                                            (List.foldl (\content -> SeqDict.insert content (decryptContent key content)) before encrypted)
+                                            model.decrypted
                               }
                             , outMsg
                             )
@@ -2742,7 +2766,7 @@ encryptedChange time timeZone local key otherUserId text files composing convers
             { content = richText
             , embeds = Array.empty
             , attachedFiles =
-                case Maybe.map (\( _, message ) -> readable model.decrypted message) editing of
+                case Maybe.map (\( _, message ) -> readable (decryptedWith otherUserId model) message) editing of
                     Just (AtChat.Message.UserTextMessage message) ->
                         message.content.attachedFiles
 
@@ -3241,9 +3265,13 @@ wantedPictures model =
     case model.state of
         LoggedIn data ->
             let
+                decrypted : Decrypted
+                decrypted =
+                    decryptedIn data model
+
                 pictures : AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId) -> List ( String, Maybe Bytes )
                 pictures message =
-                    attachedFiles (readable model.decrypted message)
+                    attachedFiles (readable decrypted message)
                         |> List.filterMap (\file -> Maybe.map (\url -> ( url, file.pictureKey )) file.pictureUrl)
 
                 fromConversation : Conversation messageId -> List ( String, Maybe Bytes )
@@ -3715,7 +3743,7 @@ onClick utcOffsetMinutes event id model =
                     case AtChat.User.privateKeyForAccount model.privateKeyDraft (AtChat.Local.model data.local).localUser.user of
                         Ok _ ->
                             withE2ee
-                                ( { model | privateKey = Just (String.trim model.privateKeyDraft), privateKeyDraft = "", privateKeyError = Nothing, dmKeys = SeqDict.empty }
+                                ( { model | privateKey = Just (String.trim model.privateKeyDraft), privateKeyDraft = "", privateKeyError = Nothing, dmKeys = SeqDict.empty, decrypted = SeqDict.empty }
                                 , NoOutMsg
                                 )
 
@@ -4965,7 +4993,7 @@ conversationView windowSize timeZone narrow data local model =
             , pictures = model.pictures
             , threads = threadCounts data
             , inThread = data.thread /= Nothing
-            , decrypted = model.decrypted
+            , decrypted = decryptedIn data model
             }
 
         scrolling : Ui.Element UiId -> Ui.Element UiId
@@ -5238,7 +5266,7 @@ type alias MessageContext =
     , pictures : SeqDict String { number : Int, state : PictureState, key : Maybe Bytes }
     , threads : SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) Int
     , inThread : Bool
-    , decrypted : SeqDict Int (Maybe Content)
+    , decrypted : Decrypted
     }
 
 

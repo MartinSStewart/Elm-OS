@@ -15,6 +15,7 @@ import AsciiCollab.Types
 import AtChat
 import AtChat.Call
 import AtChat.Embed
+import AtChat.Encryption
 import AtChat.FileName
 import AtChat.FileStatus
 import AtChat.Id
@@ -1053,6 +1054,10 @@ tree_AtChat_Content put value =
     tree_AtChat_Message_MessageContent tree_AtChat_Id_Id tree_AtChat_Id_Id put value
 
 
+tree_AtChat_Decrypted put value =
+    ModelTree.seqDict tree_AtChat_Encryption_EncryptedData (ModelTree.maybe tree_AtChat_Content) put value
+
+
 tree_AtChat_Model put value =
     ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId", "callVoices", "callSound", "callVideos", "callVideoCounter", "bigCallVideo", "microphone" ] (field_AtChat_Model put value)
 
@@ -1117,7 +1122,7 @@ field_AtChat_Model put value i =
             ModelTree.seqDict ModelTree.int ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | dmKeys = x })) value.dmKeys
 
         19 ->
-            ModelTree.seqDict ModelTree.int (ModelTree.maybe tree_AtChat_Content) (ModelTree.Put (\x -> ModelTree.apply put { value | decrypted = x })) value.decrypted
+            ModelTree.seqDict ModelTree.int tree_AtChat_Decrypted (ModelTree.Put (\x -> ModelTree.apply put { value | decrypted = x })) value.decrypted
 
         20 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | ivCounter = x })) value.ivCounter
@@ -1392,6 +1397,18 @@ choose_AtChat_Embed_EmbedImageFormat put i =
 
         _ ->
             ModelTree.apply put AtChat.Embed.Qoi
+
+
+tree_AtChat_Encryption_EncryptedData put value =
+    case value of
+        AtChat.Encryption.EncryptedData _ ->
+            ModelTree.variant "EncryptedData" 1 (args_AtChat_Encryption_EncryptedData put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Encryption_EncryptedData put value i =
+    case value of
+        AtChat.Encryption.EncryptedData a0 ->
+            ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Encryption.EncryptedData new))) a0
 
 
 tree_AtChat_FileName_FileName put value =

@@ -1,11 +1,13 @@
 module CryptoTest exposing (suite)
 
 import AesGcm
+import AtChat.Encryption
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Expect
 import Hex
 import Hkdf
+import SeqDict
 import Test exposing (Test)
 
 
@@ -80,5 +82,16 @@ suite =
 
                     Nothing ->
                         Expect.fail "no key"
+            )
+        , Test.test "encrypted messages that only begin the same are different keys (AtChat.Decrypted)"
+            (\_ ->
+                let
+                    message : String -> AtChat.Encryption.EncryptedData ()
+                    message hex =
+                        AtChat.Encryption.EncryptedData (fromHex hex)
+                in
+                SeqDict.fromList [ ( message "00010203040506", "hello" ) ]
+                    |> (\decrypted -> List.map (\hex -> SeqDict.get (message hex) decrypted) [ "00010203040506", "00010203040507", "000102030405" ])
+                    |> Expect.equal [ Just "hello", Nothing, Nothing ]
             )
         ]

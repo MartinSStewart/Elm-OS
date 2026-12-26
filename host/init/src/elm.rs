@@ -172,7 +172,10 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
 /// Only worth sending to the program running now.
 fn only_now(msg: &ToElm) -> bool {
     // AudioRestarted too: a program that starts later sends what it plays anyway.
-    matches!(msg, ToElm::Frame { .. } | ToElm::Stats { .. } | ToElm::Switching { .. } | ToElm::Tick { .. } | ToElm::AudioRestarted)
+    matches!(
+        msg,
+        ToElm::Frame { .. } | ToElm::Stats { .. } | ToElm::Switching { .. } | ToElm::Tick { .. } | ToElm::AudioRestarted | ToElm::MicrophoneSound { .. }
+    )
 }
 
 /// Pointer motion and touchpad scrolling come faster than the screen refreshes (a
@@ -345,7 +348,7 @@ pub fn send(msg: &ToElm) {
 /// replay can fill the queue by itself (a long log after the snapshot), and without
 /// its ReplayDone the program waits for it for ever.
 fn dropped(waiting: usize, msg: &ToElm) -> bool {
-    waiting >= MAX_QUEUE && http_answer(msg).is_none() && protocol::is_logged(msg)
+    waiting >= MAX_QUEUE && http_answer(msg).is_none() && (protocol::is_logged(msg) || matches!(msg, ToElm::MicrophoneSound { .. }))
 }
 
 /// The messages waiting for a program, taken off the queue: for tests.
