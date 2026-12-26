@@ -4041,7 +4041,7 @@ splitReach ctx ty seen =
                 else
                     case ( Dict.get key ctx.defs, args ) of
                         ( Just def, [] ) ->
-                            if Set.member key seen || isUnsaved key then
+                            if Set.member key seen || isUnsaved key || isInOnePiece key then
                                 seen
 
                             else
@@ -4064,6 +4064,14 @@ splitReach ctx ty seen =
 
             TUnknown _ ->
                 seen
+
+
+{-| Doom's own types but for its settings: a game it plays (half a megabyte). Its snapshots aren't split, and Inspect only names them.
+Splitters and Inspect for those records, with everything about a level in them, took eco several GB of memory.
+-}
+isInOnePiece : Key -> Bool
+isInOnePiece ( moduleName, _ ) =
+    String.startsWith "ElmDoom." (unfreezeAny moduleName) && unfreezeAny moduleName /= "ElmDoom.Config"
 
 
 {-| The packages' types that Pieces.elm splits, by the function that does.
@@ -4306,7 +4314,7 @@ splitterFor ctx m indent ty =
                         "Pieces.maybe" ++ nested item
 
                     ( _, [] ) ->
-                        if Dict.member key ctx.defs && not (isUnsaved key) then
+                        if Dict.member key ctx.defs && not (isUnsaved key || isInOnePiece key) then
                             "Pieces.splitter " ++ unchanged ++ " " ++ encoderArgument (encFn ctx m 1 ty) ++ " " ++ qualify m (Tuple.first key) (splitterName (Tuple.second key))
 
                         else
@@ -7715,7 +7723,7 @@ functions. But a module's text is just a string, and the Code app's code can't b
 -}
 isOpaque : Key -> Bool
 isOpaque key =
-    isUnsaved key && inspectedBody key (Custom []) == Custom []
+    (isUnsaved key && inspectedBody key (Custom []) == Custom []) || isInOnePiece key
 
 
 {-| What a type is made of, for Inspect to show. A type that is never saved doesn't have that from its module
