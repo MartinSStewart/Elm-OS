@@ -288,7 +288,7 @@ suite =
                     metadata =
                         """{"files":[{"name":"A.gbc"},{"name":"Hidden.gb","private":"true"},{"name":"Demo #1.gb"},{"name":"../Bad.gb"}]}"""
 
-                    listed =
+                    archiveList =
                         GameBoy.init
                             |> GameBoy.onTextInput TestEvent.event GameBoy.Types.AddressInput "https://archive.org/download/demo/"
                             |> Tuple.first
@@ -296,7 +296,7 @@ suite =
                             |> GameBoy.gotHttpRequest (GameBoy.RomRequest 0) (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string metadata)) })
                             |> Tuple.first
                 in
-                listed
+                archiveList
                     |> click (GameBoy.Types.DownloadButton 0)
                     |> GameBoy.gotHttpRequest (GameBoy.RomRequest 1) (Ok { status = 200, body = LargeData.set rom })
                     |> Tuple.first
@@ -445,6 +445,55 @@ suite =
                 soundAfterWrites 2 [ ( 0x12, 0x88 ), ( 0x14, 0x84 ), ( 0x12, 0x88 ) ]
                     |> loudness
                     |> Expect.equal 9
+            )
+        , Test.test "a saved state is gone back to"
+            (\() ->
+                let
+                    saved =
+                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 5 |> click GameBoy.Types.SaveStateButton
+
+                    machine model =
+                        Maybe.map .machine model.playing
+
+                    later =
+                        saved |> frames 5
+
+                    loadedAgain =
+                        later |> click GameBoy.Types.GamesButton |> click (GameBoy.Types.PlayButton 0) |> key (Keyboard.Character "l")
+                in
+                Expect.all
+                    [ \() -> machine later |> Expect.notEqual (machine saved)
+                    , \() -> machine loadedAgain |> Expect.equal (machine saved)
+                    , \() -> Maybe.map .stateNotice loadedAgain.playing |> Expect.equal (Just (GameBoy.StateLoaded 1))
+                    ]
+                    ()
+            )
+        , Test.test "each slot is on its own, and an empty one changes nothing"
+            (\() ->
+                let
+                    playing =
+                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 5 |> key (Keyboard.Character "s")
+
+                    other =
+                        playing |> frames 5 |> key (Keyboard.Character "2")
+
+                    pressed =
+                        other |> key (Keyboard.Character "l")
+                in
+                ( Maybe.map .machine pressed.playing == Maybe.map .machine other.playing
+                , Maybe.map .stateNotice pressed.playing
+                )
+                    |> Expect.equal ( True, Just (GameBoy.SlotEmpty 2) )
+            )
+        , Test.test "a game with a save state isn't taken out when its file is deleted"
+            (\() ->
+                downloaded rom
+                    |> click (GameBoy.Types.PlayButton 0)
+                    |> click GameBoy.Types.SaveStateButton
+                    |> GameBoy.removeFile "https://example.com/my-game.gb"
+                    |> .games
+                    |> List.length
+                    |> Expect.equal 1
             )
         , Test.test "closing the window pauses"
             (\() ->
