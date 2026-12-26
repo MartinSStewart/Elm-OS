@@ -6911,29 +6911,191 @@ field_Drawing_Saved put value i =
 
 
 tree_Editor_Model put value =
-    ModelTree.record [ "preview" ] (field_Editor_Model put value)
+    ModelTree.record [ "preview", "formatting", "files", "file", "savedText", "list", "question", "deleting" ] (field_Editor_Model put value)
 
 
-field_Editor_Model put value _ =
-    ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | preview = x })) value.preview
+field_Editor_Model put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | preview = x })) value.preview
+
+        1 ->
+            tree_Editor_Types_Formatting (ModelTree.Put (\x -> ModelTree.apply put { value | formatting = x })) value.formatting
+
+        2 ->
+            ModelTree.list tree_Editor_Types_TextFile (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
+
+        3 ->
+            ModelTree.maybe tree_Editor_Types_FileName (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
+
+        4 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | savedText = x })) value.savedText
+
+        5 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | list = x })) value.list
+
+        6 ->
+            ModelTree.maybe (ModelTree.opaqueTree "Editor.Question") (ModelTree.Put (\x -> ModelTree.apply put { value | question = x })) value.question
+
+        _ ->
+            ModelTree.maybe tree_Editor_Types_FileName (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
+
+
+tree_Editor_Types_FileName put value =
+    case value of
+        Editor.Types.FileName _ ->
+            ModelTree.variant "FileName" 1 (args_Editor_Types_FileName put value) [] (ModelTree.unchanged put value)
+
+
+args_Editor_Types_FileName put value i =
+    case value of
+        Editor.Types.FileName a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Editor.Types.FileName new))) a0
+
+
+tree_Editor_Types_Formatting put value =
+    case value of
+        Editor.Types.Plain ->
+            ModelTree.variant "Plain" 0 ModelTree.noChild names_Editor_Types_Formatting (choose_Editor_Types_Formatting put)
+
+        Editor.Types.Rich ->
+            ModelTree.variant "Rich" 0 ModelTree.noChild names_Editor_Types_Formatting (choose_Editor_Types_Formatting put)
+
+
+names_Editor_Types_Formatting =
+    [ "Plain"
+    , "Rich"
+    ]
+
+
+choose_Editor_Types_Formatting put i =
+    case i of
+        0 ->
+            ModelTree.apply put Editor.Types.Plain
+
+        _ ->
+            ModelTree.apply put Editor.Types.Rich
+
+
+tree_Editor_Types_TextFile put value =
+    ModelTree.record [ "name", "text" ] (field_Editor_Types_TextFile put value)
+
+
+field_Editor_Types_TextFile put value i =
+    case i of
+        0 ->
+            tree_Editor_Types_FileName (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
 
 
 tree_Editor_Types_UiId put value =
     case value of
         Editor.Types.Input ->
-            ModelTree.variant "Input" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+            ModelTree.variant "Input" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
 
         Editor.Types.AppFrame ->
-            ModelTree.variant "AppFrame" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+            ModelTree.variant "AppFrame" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.FormattingButton _ ->
+            ModelTree.variant "FormattingButton" 1 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
 
         Editor.Types.PreviewButton ->
-            ModelTree.variant "PreviewButton" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+            ModelTree.variant "PreviewButton" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
 
         Editor.Types.Preview ->
-            ModelTree.variant "Preview" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+            ModelTree.variant "Preview" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
 
         Editor.Types.PreviewText ->
-            ModelTree.variant "PreviewText" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+            ModelTree.variant "PreviewText" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.NameInput ->
+            ModelTree.variant "NameInput" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.SaveButton ->
+            ModelTree.variant "SaveButton" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.LoadButton ->
+            ModelTree.variant "LoadButton" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.NewButton ->
+            ModelTree.variant "NewButton" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.FilesViewport ->
+            ModelTree.variant "FilesViewport" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.FileButton _ ->
+            ModelTree.variant "FileButton" 1 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.DeleteButton _ ->
+            ModelTree.variant "DeleteButton" 1 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.SaveChangesButton ->
+            ModelTree.variant "SaveChangesButton" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.DiscardButton ->
+            ModelTree.variant "DiscardButton" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.ReplaceButton ->
+            ModelTree.variant "ReplaceButton" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+        Editor.Types.CancelButton ->
+            ModelTree.variant "CancelButton" 0 (args_Editor_Types_UiId put value) names_Editor_Types_UiId (choose_Editor_Types_UiId put)
+
+
+args_Editor_Types_UiId put value i =
+    case value of
+        Editor.Types.Input ->
+            ModelTree.noChild i
+
+        Editor.Types.AppFrame ->
+            ModelTree.noChild i
+
+        Editor.Types.FormattingButton a0 ->
+            tree_Editor_Types_Formatting (ModelTree.Put (\new -> ModelTree.apply put (Editor.Types.FormattingButton new))) a0
+
+        Editor.Types.PreviewButton ->
+            ModelTree.noChild i
+
+        Editor.Types.Preview ->
+            ModelTree.noChild i
+
+        Editor.Types.PreviewText ->
+            ModelTree.noChild i
+
+        Editor.Types.NameInput ->
+            ModelTree.noChild i
+
+        Editor.Types.SaveButton ->
+            ModelTree.noChild i
+
+        Editor.Types.LoadButton ->
+            ModelTree.noChild i
+
+        Editor.Types.NewButton ->
+            ModelTree.noChild i
+
+        Editor.Types.FilesViewport ->
+            ModelTree.noChild i
+
+        Editor.Types.FileButton a0 ->
+            tree_Editor_Types_FileName (ModelTree.Put (\new -> ModelTree.apply put (Editor.Types.FileButton new))) a0
+
+        Editor.Types.DeleteButton a0 ->
+            tree_Editor_Types_FileName (ModelTree.Put (\new -> ModelTree.apply put (Editor.Types.DeleteButton new))) a0
+
+        Editor.Types.SaveChangesButton ->
+            ModelTree.noChild i
+
+        Editor.Types.DiscardButton ->
+            ModelTree.noChild i
+
+        Editor.Types.ReplaceButton ->
+            ModelTree.noChild i
+
+        Editor.Types.CancelButton ->
+            ModelTree.noChild i
 
 
 names_Editor_Types_UiId =
@@ -6942,6 +7104,15 @@ names_Editor_Types_UiId =
     , "PreviewButton"
     , "Preview"
     , "PreviewText"
+    , "NameInput"
+    , "SaveButton"
+    , "LoadButton"
+    , "NewButton"
+    , "FilesViewport"
+    , "SaveChangesButton"
+    , "DiscardButton"
+    , "ReplaceButton"
+    , "CancelButton"
     ]
 
 
@@ -6959,8 +7130,35 @@ choose_Editor_Types_UiId put i =
         3 ->
             ModelTree.apply put Editor.Types.Preview
 
-        _ ->
+        4 ->
             ModelTree.apply put Editor.Types.PreviewText
+
+        5 ->
+            ModelTree.apply put Editor.Types.NameInput
+
+        6 ->
+            ModelTree.apply put Editor.Types.SaveButton
+
+        7 ->
+            ModelTree.apply put Editor.Types.LoadButton
+
+        8 ->
+            ModelTree.apply put Editor.Types.NewButton
+
+        9 ->
+            ModelTree.apply put Editor.Types.FilesViewport
+
+        10 ->
+            ModelTree.apply put Editor.Types.SaveChangesButton
+
+        11 ->
+            ModelTree.apply put Editor.Types.DiscardButton
+
+        12 ->
+            ModelTree.apply put Editor.Types.ReplaceButton
+
+        _ ->
+            ModelTree.apply put Editor.Types.CancelButton
 
 
 tree_Effect_HttpError put value =

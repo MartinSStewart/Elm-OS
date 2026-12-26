@@ -5393,6 +5393,42 @@ dragSelect focus mouse position model =
         UiId.Editor Editor.Types.PreviewText ->
             model
 
+        UiId.Editor Editor.Types.NameInput ->
+            dragSelectSingleLine Editor.nameStyle focus mouse position model
+
+        UiId.Editor (Editor.Types.FormattingButton _) ->
+            model
+
+        UiId.Editor Editor.Types.SaveButton ->
+            model
+
+        UiId.Editor Editor.Types.LoadButton ->
+            model
+
+        UiId.Editor Editor.Types.NewButton ->
+            model
+
+        UiId.Editor Editor.Types.FilesViewport ->
+            model
+
+        UiId.Editor (Editor.Types.FileButton _) ->
+            model
+
+        UiId.Editor (Editor.Types.DeleteButton _) ->
+            model
+
+        UiId.Editor Editor.Types.SaveChangesButton ->
+            model
+
+        UiId.Editor Editor.Types.DiscardButton ->
+            model
+
+        UiId.Editor Editor.Types.ReplaceButton ->
+            model
+
+        UiId.Editor Editor.Types.CancelButton ->
+            model
+
         UiId.SystemInfo _ ->
             model
 
@@ -8000,8 +8036,60 @@ editorApp _ =
                 Editor.NoOutMsg ->
                     ( model, [] )
 
-                Editor.FocusText ->
-                    focusOn (Just (UiId.Editor Editor.Types.Input)) model
+                Editor.Focus id ->
+                    focusOn (Just (UiId.Editor id)) model
+
+                Editor.FocusName ->
+                    let
+                        nameId : UiId
+                        nameId =
+                            UiId.Editor Editor.Types.NameInput
+
+                        selectAll : TextInput.State -> TextInput.State
+                        selectAll state =
+                            { state | cursorPosition = String.length state.text, cursorSize = -(String.length state.text) }
+                    in
+                    focusOn
+                        (Just nameId)
+                        { model
+                            | uiState =
+                                Ui.insertElement
+                                    nameId
+                                    (Ui.TextInputState (TextInput.replaceState selectAll (Ui.getTextInput nameId model.uiState)))
+                                    model.uiState
+                        }
+
+                Editor.Show shown ->
+                    let
+                        withName : Ui.Model UiId
+                        withName =
+                            Ui.insertElement
+                                (UiId.Editor Editor.Types.NameInput)
+                                (Ui.TextInputState (TextInput.withText shown.name))
+                                model.uiState
+                    in
+                    focusOn
+                        (Just (UiId.Editor shown.focus))
+                        { model
+                            | uiState =
+                                case shown.text of
+                                    Just text ->
+                                        Ui.insertElement
+                                            (UiId.Editor Editor.Types.Input)
+                                            (Ui.TextInputMultilineState (TextInputMultiline.withText text))
+                                            withName
+
+                                    Nothing ->
+                                        withName
+                        }
+
+                Editor.ShowRow span ->
+                    focusOn
+                        (Just (UiId.Editor Editor.Types.AppFrame))
+                        { model | uiState = Ui.scrollToShow (UiId.Editor Editor.Types.FilesViewport) span model.uiState }
+
+                Editor.KeyUsed ->
+                    ( model, [] )
     , handlers =
         { onAppOpen = Editor.onAppOpen
         , onAppClose = Editor.onAppClose
@@ -9208,6 +9296,7 @@ filePickerSources model =
     , paintings = model.paint.saved
     , vectorDrawings = model.vectorEditor.saved
     , songs = model.music.songs
+    , textFiles = model.editor.files
     , syncthing = model.syncthing
     }
 
@@ -9296,19 +9385,20 @@ syncthingAction action model =
         Syncthing.OpenText file bytes ->
             case Effect.bodyToString bytes of
                 Just text ->
-                    { model
-                        | uiState =
-                            Ui.updateElement
-                                (UiId.Editor Editor.Types.Input)
-                                (\_ ->
-                                    Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState
-                                        |> TextInputMultiline.replaceText (String.replace "\u{000D}" "" text)
-                                        |> Ui.TextInputMultilineState
-                                        |> Just
-                                )
-                                model.uiState
-                    }
-                        |> ensureOpen UiId.EditorApp
+                    let
+                        ( editor, outMsg ) =
+                            Editor.openText
+                                { name = file.name, text = String.replace "\u{000D}" "" text }
+                                (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState).input.current.text
+                                model.editor
+
+                        ( opened, openEffects ) =
+                            ensureOpen UiId.EditorApp { model | editor = editor }
+
+                        ( shown, showEffects ) =
+                            (editorApp opened).perform outMsg opened
+                    in
+                    ( shown, openEffects ++ showEffects )
 
                 Nothing ->
                     ( { model | syncthing = Syncthing.rejected file "It isn't text" model.syncthing }, [] )
