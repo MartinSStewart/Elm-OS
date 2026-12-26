@@ -5476,7 +5476,7 @@ loginView windowSize step model =
         (heading "at-chat"
             :: (case step of
                     EnterEmail error ->
-                        form "Log in with your email address: at-chat sends you a code." AtChat.Types.EmailInput "Send code" error
+                        form "Log in with your email address: at-chat sends you a code." AtChat.Types.EmailInput "Login" error
 
                     EnterCode email error ->
                         form
