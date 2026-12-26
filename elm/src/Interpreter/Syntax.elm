@@ -598,7 +598,7 @@ global home name =
             Interpreter.Types.Literal (Interpreter.Types.Bool False)
 
         _ ->
-            Interpreter.Types.Global home name
+            Interpreter.Types.Global { module_ = home, name = name, fullName = home ++ "." ++ name }
 
 
 
@@ -779,7 +779,7 @@ mentions expression_ found =
         Interpreter.Types.Local name ->
             Set.insert name found
 
-        Interpreter.Types.Global _ _ ->
+        Interpreter.Types.Global _ ->
             found
 
         Interpreter.Types.Lambda { body } ->
@@ -1004,7 +1004,7 @@ operatorFunction symbol =
             Interpreter.Types.Literal (Interpreter.Types.Function (Interpreter.Types.Builtin native) [])
 
         Nothing ->
-            Interpreter.Types.Global
+            global
                 (if symbol == "|." || symbol == "|=" then
                     "Parser.Advanced"
 

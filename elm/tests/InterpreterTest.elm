@@ -18,6 +18,7 @@ import Main
 import MsgHistory
 import Replay.Stepper
 import Replay.Types
+import Set
 import Test exposing (Test)
 
 
@@ -237,7 +238,7 @@ openedAnswer declarations =
                 |> .opened
 
         _ ->
-            { values = Dict.empty, calls = Dict.empty, inner = Dict.empty }
+            { values = Dict.empty, calls = Dict.empty, inner = Dict.empty, branches = Set.empty }
 
 
 {-| What a LargeData kept that is gone: only what is worked out from it is gone too.
@@ -287,6 +288,136 @@ steppingIn =
                     |> Dict.toList
                     |> List.map (\( key, made ) -> ( key, List.length made ))
                     |> Expect.equal [ ( ( ( 3, 21 ), ( 3, 26 ) ), 2 ) ]
+            )
+        ]
+
+
+{-| What a click on each part of the code of Test.answer is about: the part, and the text of what it is about.
+-}
+aboutParts : List String -> List ( String, String )
+aboutParts declarations =
+    let
+        text : String
+        text =
+            String.join "\n" ("module Test exposing (..)" :: declarations)
+
+        source : String -> Maybe String
+        source name =
+            if name == "Test" then
+                Just text
+
+            else
+                Generated.PackageSources.source name
+
+        textOf : Interpreter.Machine.Key -> String
+        textOf ( ( row, column ), ( endRow, endColumn ) ) =
+            String.lines text
+                |> List.drop (row - 1)
+                |> List.take (endRow - row + 1)
+                |> List.indexedMap
+                    (\i line ->
+                        String.slice
+                            (if i == 0 then
+                                column - 1
+
+                             else
+                                0
+                            )
+                            (if row + i == endRow then
+                                endColumn - 1
+
+                             else
+                                String.length line
+                            )
+                            line
+                            |> String.trim
+                    )
+                |> String.join " "
+    in
+    case Interpreter.Program.global "Test" "answer" (Interpreter.Program.program source) of
+        Interpreter.Program.Known _ (Interpreter.Types.Function (Interpreter.Types.Closure { code }) _) ->
+            Replay.Stepper.linesOf text code (Replay.Stepper.spotsOf code)
+                |> List.concatMap .pieces
+                |> List.filterMap
+                    (\{ runs, spot } ->
+                        Maybe.map
+                            (\found ->
+                                ( String.concat (List.map Tuple.second runs)
+                                , case found of
+                                    Replay.Types.ValueAt key ->
+                                        textOf key
+
+                                    Replay.Types.FunctionAt key _ ->
+                                        "function: " ++ textOf key
+                                )
+                            )
+                            spot
+                    )
+
+        _ ->
+            []
+
+
+clicking : Test
+clicking =
+    Test.describe "what a click on the code is about"
+        [ Test.test "a call and the fields in it"
+            (\_ ->
+                aboutParts [ "answer model =", "    not model.paint.isOn -- why" ]
+                    |> Expect.equal
+                        [ ( "not ", "not model.paint.isOn" )
+                        , ( "model", "model" )
+                        , ( ".paint", "model.paint" )
+                        , ( ".isOn", "model.paint.isOn" )
+                        ]
+            )
+        , Test.test "operators, as they bind"
+            (\_ ->
+                aboutParts [ "answer a b =", "    a + b * 2 |> negate" ]
+                    |> Expect.equal
+                        [ ( "a", "a" )
+                        , ( " + ", "a + b * 2" )
+                        , ( "b", "b" )
+                        , ( " * ", "b * 2" )
+                        , ( "2", "2" )
+                        , ( " |> negate", "a + b * 2 |> negate" )
+                        ]
+            )
+        , Test.test "names in a let, in another order than they are needed"
+            (\_ ->
+                aboutParts [ "answer a =", "    let", "        b =", "            c a", "", "        c n =", "            n", "    in", "    b" ]
+                    |> List.filter (\( part, _ ) -> String.trim part /= "")
+                    |> Expect.equal
+                        [ ( "let", "let b = c a  c n = n in b" )
+                        , ( "b =", "c a" )
+                        , ( "c ", "c a" )
+                        , ( "a", "a" )
+                        , ( "c n =", "function: c n = n" )
+                        , ( "n", "n" )
+                        , ( "in", "let b = c a  c n = n in b" )
+                        , ( "b", "b" )
+                        ]
+            )
+        , Test.test "a pattern is about what is compared with it"
+            (\_ ->
+                aboutParts [ "answer a =", "    case a of", "        Just b ->", "            b", "", "        Nothing ->", "            1" ]
+                    |> List.map (Tuple.mapFirst String.trim)
+                    |> List.filter (\( part, _ ) -> part /= "")
+                    |> Expect.equal
+                        [ ( "case", "case a of Just b -> b  Nothing -> 1" )
+                        , ( "a of", "a" )
+                        , ( "Just b ->", "a" )
+                        , ( "b", "b" )
+                        , ( "Nothing ->", "a" )
+                        , ( "1", "1" )
+                        ]
+            )
+        , Test.test "else if, and a function"
+            (\_ ->
+                aboutParts [ "answer a b =", "    if a then", "        1", "", "    else if b then", "        .x", "", "    else", "        \\c -> c" ]
+                    |> List.map (Tuple.mapFirst String.trim)
+                    |> List.filter (\( part, _ ) -> List.member part [ "b", ".x", "\\c ->", "c" ])
+                    |> Expect.equal [ ( "b", "b" ), ( ".x", "function: .x" ), ( "\\c ->", "function: \\c -> c" ), ( "c", "c" ) ]
             )
         ]
 
@@ -434,9 +565,55 @@ realMsgs =
                     [] ->
                         Expect.fail "no msgs"
             )
+        , Test.test "a call can be stepped into before the one around it is done, which then goes on"
+            (\_ ->
+                case List.reverse session of
+                    last :: _ ->
+                        let
+                            stepAt : List Replay.Types.Place -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
+                            stepAt places =
+                                Replay.Stepper.step { search = Nothing, call = Just { entry = last, start = Replay.Types.AtRoot Replay.Types.UpdateRoot, places = places } }
+
+                            started : Replay.Stepper.Stepper
+                            started =
+                                stepAt [] Replay.Stepper.empty |> stepAt []
+
+                            updateHelp : List Replay.Types.Place
+                            updateHelp =
+                                Replay.Stepper.current started
+                                    |> Maybe.map (\level -> Dict.toList level.machine.opened.calls)
+                                    |> Maybe.withDefault []
+                                    |> List.filter (\( _, call ) -> Replay.Stepper.functionName call == "Main.updateHelp")
+                                    |> List.map (\( key, _ ) -> Replay.Types.CallAt key)
+
+                            inside : Replay.Stepper.Stepper
+                            inside =
+                                stepAt updateHelp started
+                        in
+                        ( Replay.Stepper.levels inside |> List.map (\level -> ( Replay.Stepper.functionName level.call, isRunning level ))
+                        , finish 1000 last (stepAt [] inside) |> differences
+                        )
+                            |> Expect.equal ( [ ( "Main.updateModel", True ), ( "Main.updateHelp", True ) ], Just [] )
+
+                    [] ->
+                        Expect.fail "no msgs"
+            )
         ]
+
+
+isRunning : Replay.Stepper.Level -> Bool
+isRunning level =
+    case level.machine.status of
+        Interpreter.Machine.Running _ ->
+            True
+
+        Interpreter.Machine.Finished _ ->
+            False
+
+        Interpreter.Machine.Stuck _ ->
+            False
 
 
 suite : Test
 suite =
-    Test.describe "Interpreter" [ programs, unavailable, steppingIn, search, searchingMsgs, realMsgs ]
+    Test.describe "Interpreter" [ programs, unavailable, steppingIn, clicking, search, searchingMsgs, realMsgs ]

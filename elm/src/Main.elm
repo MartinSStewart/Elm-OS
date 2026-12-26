@@ -9243,6 +9243,18 @@ atChatApp main_ =
     }
 
 
+{-| The id if it is of the Msgs tab.
+-}
+replayId : UiId -> Maybe Replay.Types.UiId
+replayId id =
+    case id of
+        UiId.Replay replay ->
+            Just replay
+
+        _ ->
+            Nothing
+
+
 {-| The Code app's msgs (Replay.elm): a part of it with its own Model and ids, as it needs what only Main has.
 -}
 replayApp : Model -> AppWiring Replay.Model Replay.Types.UiId Replay.OutMsg
@@ -9895,7 +9907,10 @@ draw msg beforeDraw =
                                 |> clamp 0 1000
                                 |> Duration.milliseconds
                     in
-                    { unfaded | uiState = Ui.fadeScrollbars elapsed mouse hovered unfaded.uiState }
+                    { unfaded
+                        | uiState = Ui.fadeScrollbars elapsed mouse hovered unfaded.uiState
+                        , replay = Replay.hover (List.head hovered |> Maybe.andThen (\( id, _ ) -> replayId id)) unfaded.replay
+                    }
 
                 cursor =
                     cursorShape model uis

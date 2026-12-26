@@ -1,4 +1,4 @@
-module Replay.Types exposing (Key, Place(..), Root(..), Start(..), UiId(..))
+module Replay.Types exposing (Key, Place(..), Root(..), Spot(..), Start(..), UiId(..))
 
 {-| The ids of the elements that show the msgs in the Code app: here rather than in Replay.elm, as
 UiId.elm imports them and can't import a module that imports it.
@@ -27,10 +27,11 @@ type UiId
       -- A call around the one shown, by how many are around that.
     | LevelButton Int
     | CodeViewport
-      -- A function's name in the code, or one of the calls of a function written in it: steps into it.
+    | StackViewport
+      -- Part of the code: shows what it gave.
+    | SpotButton Spot
+      -- Steps into a call that is made there.
     | PlaceButton Place
-      -- A line of the code, by its number: shows the values in it.
-    | LineButton Int
     | ValuesViewport
       -- The row of the value the path leads to: opens or closes it.
     | ValueButton (List Int)
@@ -41,8 +42,16 @@ type UiId
 type Place
     = -- The call of the function at this place in the source.
       CallAt Key
-      -- One of the calls of a function written inside, by its place and how many calls came after it.
+      -- One of the calls of a function written inside, by the place of its body and how many calls came before it.
     | InnerCall Key Int
+
+
+{-| What a part of the code is about.
+-}
+type Spot
+    = ValueAt Key
+      -- A function written inside the one looked at: where it is, and its body.
+    | FunctionAt Key Key
 
 
 {-| What the program ran: the `update` of a msg, or the drawing of a display after it, counted from 0.

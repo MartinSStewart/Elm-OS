@@ -1,4 +1,4 @@
-module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, keepsLargeData, newestNumber, record, setRecording, shorten, snapshotSaved)
+module MsgHistory exposing (Entry, MsgHistory, empty, entries, find, isRecording, keepsLargeData, newest, newestNumber, record, setRecording, shorten, snapshotSaved)
 
 {-| The msgs the program got lately, each with the Model from just before it, for the Code
 app's Msgs tab (Replay.elm). Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
@@ -110,11 +110,11 @@ shorten (MsgHistory history) =
         halfFull =
             max 50 (history.halfFull // 10)
 
-        newest : List Entry
-        newest =
+        kept : List Entry
+        kept =
             List.take halfFull (history.recent ++ List.take halfFull history.older)
     in
-    MsgHistory { history | recent = newest, recentCount = List.length newest, older = [], halfFull = halfFull }
+    MsgHistory { history | recent = kept, recentCount = List.length kept, older = [], halfFull = halfFull }
 
 
 setRecording : Bool -> MsgHistory -> MsgHistory
@@ -155,27 +155,73 @@ newestNumber (MsgHistory history) =
 {-| Newest first.
 -}
 entries : MsgHistory -> List Entry
-entries (MsgHistory history) =
-    List.map
-        (\entry ->
-            if entry.number < history.afterOlderSnapshot then
-                { entry
-                    | msg = Inspect.withoutLargeData entry.msg
-                    , updateMsg = Inspect.withoutLargeData entry.updateMsg
-                    , before = Inspect.withoutLargeData entry.before
-                    , after = Inspect.withoutLargeData entry.after
-                    , changes =
-                        \() ->
-                            entry.changes ()
-                                |> List.map (\change -> { change | before = Inspect.withoutLargeData change.before, after = Inspect.withoutLargeData change.after })
-                }
+entries history =
+    List.map (readable history) (all history)
+
+
+all : MsgHistory -> List Entry
+all (MsgHistory history) =
+    history.recent ++ history.older
+
+
+{-| The entry without the LargeData that is gone.
+-}
+readable : MsgHistory -> Entry -> Entry
+readable history entry =
+    if keepsLargeData entry.number history then
+        entry
+
+    else
+        { entry
+            | msg = Inspect.withoutLargeData entry.msg
+            , updateMsg = Inspect.withoutLargeData entry.updateMsg
+            , before = Inspect.withoutLargeData entry.before
+            , after = Inspect.withoutLargeData entry.after
+            , changes =
+                \() ->
+                    entry.changes ()
+                        |> List.map (\change -> { change | before = Inspect.withoutLargeData change.before, after = Inspect.withoutLargeData change.after })
+        }
+
+
+{-| The newest `count` of them, newest first.
+-}
+newest : { count : Int, withRoutine : Bool } -> MsgHistory -> List Entry
+newest { count, withRoutine } history =
+    newestHelp count withRoutine (all history) [] |> List.map (readable history)
+
+
+newestHelp : Int -> Bool -> List Entry -> List Entry -> List Entry
+newestHelp count withRoutine left found =
+    case left of
+        entry :: rest ->
+            if count <= 0 then
+                List.reverse found
+
+            else if withRoutine || not entry.isRoutine then
+                newestHelp (count - 1) withRoutine rest (entry :: found)
 
             else
-                entry
-        )
-        (history.recent ++ history.older)
+                newestHelp count withRoutine rest found
+
+        [] ->
+            List.reverse found
 
 
 find : Int -> MsgHistory -> Maybe Entry
 find number history =
-    entries history |> List.filter (\entry -> entry.number == number) |> List.head
+    findHelp number (all history) |> Maybe.map (readable history)
+
+
+findHelp : Int -> List Entry -> Maybe Entry
+findHelp number left =
+    case left of
+        entry :: rest ->
+            if entry.number == number then
+                Just entry
+
+            else
+                findHelp number rest
+
+        [] ->
+            Nothing

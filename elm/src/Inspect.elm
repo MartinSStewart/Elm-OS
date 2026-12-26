@@ -36,6 +36,7 @@ module Inspect exposing
     , set
     , string
     , unavailable
+    , withRecordsMade
     , withoutLargeData
     )
 
@@ -140,6 +141,24 @@ force value =
 
         _ ->
             value
+
+
+{-| SkipHaltCheck: a record has only so many in each other.
+
+The value with the records in it, and in those, and the keys of collections made already, for when much of it
+is looked at again and again: what is `Lazy` is made each time.
+-}
+withRecordsMade : Value -> Value
+withRecordsMade value =
+    case force value of
+        RecordValue fields ->
+            RecordValue (List.map (Tuple.mapSecond withRecordsMade) fields)
+
+        EntriesValue kind pairs ->
+            EntriesValue kind (List.map (Tuple.mapFirst withRecordsMade) pairs)
+
+        made ->
+            made
 
 
 {-| What a text editor knows of the code in it isn't looked into, as it is never saved (WireGen.Generate), but

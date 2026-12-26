@@ -1,4 +1,4 @@
-module Replay.Stepper exposing (FoundCall, Job, Level, SearchFor, Stepper, current, displays, empty, foundCalls, functionName, levels, lines, opened, place, shownMsg, skippedRows, startOver, step)
+module Replay.Stepper exposing (FoundCall, Job, Level, Line, Piece, SearchFor, Stepper, about, callsAround, callsAt, current, displays, empty, foundCalls, functionName, levels, linesOf, place, shownMsg, skippedRows, spotsOf, startOver, step)
 
 {-| Steps into the msg the Code app shows (Replay.elm): the interpreter's runs of `update` for it, and
 of the calls opened inside that, one in the other. And finds the calls of a function in all the msgs.
@@ -9,6 +9,7 @@ again from the msg and the places opened.
 -}
 
 import Dict exposing (Dict)
+import ElmSyntax
 import Generated.PackageSources
 import Inspect
 import Interpreter.Machine
@@ -19,6 +20,7 @@ import Interpreter.Types
 import MsgHistory
 import Replay.Types
 import SeqDict
+import Set
 import SourceCode
 
 
@@ -29,12 +31,19 @@ type Stepper
 type alias Stepping =
     { -- The msg it is about, by its number (MsgHistory.Entry), and what of it.
       shown : Maybe ( Int, Replay.Types.Start )
+    , about : About
     , program : Interpreter.Program.Program
 
     -- The innermost call first.
     , levels : List Level
     , search : Maybe Search
     }
+
+
+{-| What the view shows of the msg: here, as it takes a while to work out.
+-}
+type alias About =
+    { displayCount : Int, changes : List Inspect.Change }
 
 
 {-| What to look for: the calls of the function with this name, such as "Paint.onClick", in all that
@@ -78,14 +87,36 @@ type alias Level =
     , call : Interpreter.Machine.Call
     , machine : Interpreter.Machine.Machine
 
+    -- What it gave, if the call around it was run that far before.
+    , known : Maybe Interpreter.Types.Value
+    , spots : Spots
+    , lines : List Line
+
     -- For `update`, once it is done: how its Model differs from the real one.
     , differences : Maybe (List Inspect.Change)
     }
 
 
+{-| A line of its code.
+-}
+type alias Line =
+    { row : Int, pieces : List Piece }
+
+
+{-| Part of a line, from this column on. `spot` is what it is about, if anything.
+-}
+type alias Piece =
+    { column : Int, runs : List ( ElmSyntax.Kind, String ), spot : Maybe Replay.Types.Spot }
+
+
 empty : Stepper
 empty =
-    Stepper { shown = Nothing, program = Interpreter.Program.program source, levels = [], search = Nothing }
+    Stepper { shown = Nothing, about = nothingAbout, program = Interpreter.Program.program source, levels = [], search = Nothing }
+
+
+nothingAbout : About
+nothingAbout =
+    { displayCount = 0, changes = [] }
 
 
 {-| Forgets the msg, but not the modules it has read.
@@ -116,7 +147,7 @@ source name =
 -}
 budget : Int
 budget =
-    100000
+    50000
 
 
 {-| A frame's worth of work: on the call at the last of `places`, each of which is in the call of the one
@@ -144,13 +175,17 @@ step wanted (Stepper before) =
                             { searching | levels = keepOpen shown.places (List.reverse searching.levels) }
 
                         else
-                            { searching | shown = Just ( shown.entry.number, shown.start ), levels = [] }
+                            { searching
+                                | shown = Just ( shown.entry.number, shown.start )
+                                , about = { displayCount = List.length (displays shown.entry), changes = Inspect.refine (shown.entry.changes ()) }
+                                , levels = []
+                            }
                 in
                 case stepper.levels of
                     [] ->
                         case startCall shown.entry shown.start stepper of
                             Just ( program, call ) ->
-                                { stepper | program = program, levels = [ open program Nothing call ] }
+                                { stepper | program = program, levels = [ open program Nothing Nothing call ] }
 
                             Nothing ->
                                 -- The search started over, and hasn't found it again yet.
@@ -305,8 +340,19 @@ allFound search =
 
 stepLevel : { a | entry : MsgHistory.Entry, start : Replay.Types.Start, places : List Replay.Types.Place } -> Level -> List Level -> Stepping -> Stepping
 stepLevel shown level around stepper =
-    case level.machine.status of
-        Interpreter.Machine.Running _ ->
+    let
+        -- A call can be stepped into as soon as it is made. The one around it goes on when it is shown again.
+        next : Maybe ( Replay.Types.Place, Interpreter.Machine.Call )
+        next =
+            List.drop (List.length around) shown.places
+                |> List.head
+                |> Maybe.andThen (\wanted -> callAt wanted level.machine.opened |> Maybe.map (Tuple.pair wanted))
+    in
+    case ( next, level.machine.status ) of
+        ( Just ( wanted, call ), _ ) ->
+            { stepper | levels = open stepper.program (Just wanted) (knownResult wanted level) call :: level :: around }
+
+        ( Nothing, Interpreter.Machine.Running _ ) ->
             let
                 machine : Interpreter.Machine.Machine
                 machine =
@@ -317,18 +363,44 @@ stepLevel shown level around stepper =
                 , levels = { level | machine = machine, differences = compareWith shown.entry shown.start level machine } :: around
             }
 
+        ( Nothing, _ ) ->
+            stepper
+
+
+{-| What the call at the place gave, if it is done.
+-}
+knownResult : Replay.Types.Place -> Level -> Maybe Interpreter.Types.Value
+knownResult wanted level =
+    case ( wanted, spotAt (startOf wanted) level ) of
+        ( Replay.Types.CallAt called, Just (Replay.Types.ValueAt key) ) ->
+            if key == called then
+                Nothing
+
+            else
+                Dict.get key level.machine.opened.values |> Maybe.andThen notFunction
+
         _ ->
-            case List.drop (List.length around) shown.places of
-                next :: _ ->
-                    case callAt next level.machine.opened of
-                        Just call ->
-                            { stepper | levels = open stepper.program (Just next) call :: level :: around }
+            Nothing
 
-                        Nothing ->
-                            stepper
 
-                [] ->
-                    stepper
+startOf : Replay.Types.Place -> ( Int, Int )
+startOf wanted =
+    case wanted of
+        Replay.Types.CallAt ( start, _ ) ->
+            start
+
+        Replay.Types.InnerCall ( start, _ ) _ ->
+            start
+
+
+notFunction : Interpreter.Types.Value -> Maybe Interpreter.Types.Value
+notFunction value =
+    case value of
+        Interpreter.Types.Function _ _ ->
+            Nothing
+
+        _ ->
+            Just value
 
 
 startCall : MsgHistory.Entry -> Replay.Types.Start -> Stepping -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
@@ -407,12 +479,22 @@ withStartingValues model start =
                         Nothing ->
                             ( program, found )
                 )
-                ( start, fields )
+                ( start, Dict.map (\_ value -> recordsMade value) fields )
                 startingValues
                 |> Tuple.mapSecond Interpreter.Types.Record
 
         _ ->
             ( start, Interpreter.Types.Shared model )
+
+
+recordsMade : Interpreter.Types.Value -> Interpreter.Types.Value
+recordsMade value =
+    case value of
+        Interpreter.Types.Shared shared ->
+            Interpreter.Types.Shared (Inspect.withRecordsMade shared)
+
+        _ ->
+            value
 
 
 {-| The displays there are after the msg.
@@ -425,9 +507,21 @@ displays entry =
         |> List.map Tuple.second
 
 
-open : Interpreter.Program.Program -> Maybe Replay.Types.Place -> Interpreter.Machine.Call -> Level
-open program openedFrom call =
-    { place = openedFrom, call = call, machine = Interpreter.Machine.open program call, differences = Nothing }
+open : Interpreter.Program.Program -> Maybe Replay.Types.Place -> Maybe Interpreter.Types.Value -> Interpreter.Machine.Call -> Level
+open program openedFrom known call =
+    let
+        spots : Spots
+        spots =
+            codeOf call |> Maybe.map spotsOf |> Maybe.withDefault Dict.empty
+    in
+    { place = openedFrom
+    , call = call
+    , machine = Interpreter.Machine.open program call
+    , known = known
+    , spots = spots
+    , lines = codeOf call |> Maybe.map (\code -> linesOf (source code.module_ |> Maybe.withDefault "") code spots) |> Maybe.withDefault []
+    , differences = Nothing
+    }
 
 
 {-| The levels that are still to be shown, the innermost first. Takes them outermost first.
@@ -468,7 +562,7 @@ callAt wanted seen =
             Dict.get key seen.calls
 
         Replay.Types.InnerCall key index ->
-            Dict.get key seen.inner |> Maybe.withDefault [] |> List.drop index |> List.head
+            Dict.get key seen.inner |> Maybe.withDefault [] |> List.reverse |> List.drop index |> List.head
 
 
 {-| Whether the interpreter got the Model the program got: only the parts that either of the two changed.
@@ -572,9 +666,11 @@ current (Stepper stepper) =
     List.head stepper.levels
 
 
-opened : Level -> Interpreter.Machine.Opened
-opened level =
-    level.machine.opened
+{-| About the msg that is looked at.
+-}
+about : Stepper -> About
+about (Stepper stepper) =
+    stepper.about
 
 
 functionName : Interpreter.Machine.Call -> String
@@ -599,70 +695,444 @@ place call =
             Nothing
 
 
-{-| The function's lines, with their numbers.
--}
-lines : Interpreter.Machine.Call -> List ( Int, String )
-lines call =
+codeOf : Interpreter.Machine.Call -> Maybe Interpreter.Types.Code
+codeOf call =
     case call.function of
         Interpreter.Types.Function (Interpreter.Types.Closure { code }) _ ->
-            source code.module_
-                |> Maybe.withDefault ""
-                |> String.lines
-                |> List.drop (code.row - 1)
-                |> List.take (code.body.region.endRow - code.row + 1)
-                |> List.indexedMap (\i line -> ( code.row + i, line ))
+            Just code
 
         _ ->
+            Nothing
+
+
+{-| The function's lines, from the text of its module.
+-}
+linesOf : String -> Interpreter.Types.Code -> Spots -> List Line
+linesOf moduleText code spots =
+    let
+        texts : List String
+        texts =
+            String.lines moduleText
+                |> List.drop (code.row - 1)
+                |> List.take (code.body.region.endRow - code.row + 1)
+    in
+    List.map2
+        (\text state -> ElmSyntax.highlightLine state text |> Tuple.first)
+        texts
+        (ElmSyntax.startStates texts)
+        |> List.foldl
+            (\runs made ->
+                let
+                    ( pieces, here ) =
+                        piecesOf made.row runs made.here
+                in
+                { row = made.row + 1, here = here, lines = { row = made.row, pieces = pieces } :: made.lines }
+            )
+            { row = code.row, here = { spot = Nothing, left = Dict.toList spots }, lines = [] }
+        |> .lines
+        |> List.reverse
+
+
+{-| What the code is about at some place in it, and what it is about from later places on.
+-}
+type alias Here =
+    { spot : Maybe Replay.Types.Spot, left : List ( ( Int, Int ), Maybe Replay.Types.Spot ) }
+
+
+moveTo : ( Int, Int ) -> Here -> Here
+moveTo position here =
+    case here.left of
+        ( from, spot ) :: rest ->
+            if from <= position then
+                moveTo position { spot = spot, left = rest }
+
+            else
+                here
+
+        [] ->
+            here
+
+
+{-| A line in pieces that are each about one thing.
+-}
+piecesOf : Int -> List ( ElmSyntax.Kind, String ) -> Here -> ( List Piece, Here )
+piecesOf row runs start =
+    let
+        add : ElmSyntax.Kind -> String -> { column : Int, here : Here, pieces : List Piece } -> { column : Int, here : Here, pieces : List Piece }
+        add kind text { column, here, pieces } =
+            let
+                now : Here
+                now =
+                    moveTo ( row, column ) here
+
+                spot : Maybe Replay.Types.Spot
+                spot =
+                    if kind == ElmSyntax.Comment || (column == 1 && String.trim text == "") then
+                        Nothing
+
+                    else
+                        now.spot
+
+                new : Piece
+                new =
+                    { column = column, runs = [ ( kind, text ) ], spot = spot }
+            in
+            { column = column + String.length text
+            , here = now
+            , pieces =
+                case pieces of
+                    last :: before ->
+                        if last.spot == spot then
+                            { last | runs = ( kind, text ) :: last.runs } :: before
+
+                        else
+                            new :: pieces
+
+                    [] ->
+                        [ new ]
+            }
+
+        made : { column : Int, here : Here, pieces : List Piece }
+        made =
+            List.foldl
+                (\( kind, text ) soFar ->
+                    if kind == ElmSyntax.Comment || kind == ElmSyntax.StringLiteral then
+                        add kind text soFar
+
+                    else
+                        List.foldl (add kind) soFar (words text)
+                )
+                { column = 1, here = start, pieces = [] }
+                runs
+    in
+    ( List.foldl (\piece found -> { piece | runs = List.reverse piece.runs } :: found) [] made.pieces, made.here )
+
+
+{-| The text in parts that are each in one expression: names, spaces, and each sign by itself. `a.b` is `a`
+and `.b`.
+-}
+words : String -> List String
+words text =
+    let
+        kindOf : Char -> Int
+        kindOf char =
+            if Char.isAlphaNum char || char == '_' then
+                0
+
+            else if char == ' ' then
+                1
+
+            else
+                2
+    in
+    String.foldr
+        (\char parts ->
+            case parts of
+                ( kind, part ) :: rest ->
+                    if (kind == kindOf char && kind < 2) || (kind == 0 && char == '.') then
+                        ( kindOf char, String.cons char part ) :: rest
+
+                    else
+                        ( kindOf char, String.fromChar char ) :: parts
+
+                [] ->
+                    [ ( kindOf char, String.fromChar char ) ]
+        )
+        []
+        text
+        |> List.map Tuple.second
+
+
+{-| Where the code starts to be about something else than before: about the smallest expression that is there.
+The name of a function that is called is about the call.
+-}
+type alias Spots =
+    Dict ( Int, Int ) (Maybe Replay.Types.Spot)
+
+
+spotsOf : Interpreter.Types.Code -> Spots
+spotsOf code =
+    addSpots code.body []
+        |> List.map (Tuple.mapSecond Just)
+        |> (::) ( Interpreter.Machine.keyOf code.body.region |> Tuple.second, Nothing )
+        |> List.reverse
+        |> Dict.fromList
+
+
+{-| SkipHaltCheck: an expression has only so many inside each other.
+
+Takes and gives the last one first.
+-}
+addSpots : Interpreter.Types.Expression -> List ( ( Int, Int ), Replay.Types.Spot ) -> List ( ( Int, Int ), Replay.Types.Spot )
+addSpots expression before =
+    let
+        ( start, _ ) =
+            Interpreter.Machine.keyOf expression.region
+
+        whole : Replay.Types.Spot
+        whole =
+            case expression.node of
+                Interpreter.Types.Lambda code ->
+                    Replay.Types.FunctionAt (Interpreter.Machine.keyOf expression.region) (Interpreter.Machine.keyOf code.body.region)
+
+                _ ->
+                    Replay.Types.ValueAt (Interpreter.Machine.keyOf expression.region)
+    in
+    List.foldl
+        (\part found ->
+            let
+                key : Interpreter.Machine.Key
+                key =
+                    Interpreter.Machine.keyOf part.expression.region
+
+                inside : List ( ( Int, Int ), Replay.Types.Spot )
+                inside =
+                    case part.kind of
+                        Called ->
+                            addSpots part.expression []
+                                |> List.map
+                                    (Tuple.mapSecond
+                                        (\spot ->
+                                            if spot == Replay.Types.ValueAt key then
+                                                whole
+
+                                            else
+                                                spot
+                                        )
+                                    )
+                                |> (\added -> added ++ found)
+
+                        After from spot ->
+                            addSpots part.expression (( from, spot ) :: found)
+
+                        Other ->
+                            addSpots part.expression found
+            in
+            ( Tuple.second key, whole ) :: inside
+        )
+        (( start, whole ) :: before)
+        (partsIn expression)
+
+
+endOf : Interpreter.Types.Expression -> ( Int, Int )
+endOf expression =
+    Tuple.second (Interpreter.Machine.keyOf expression.region)
+
+
+{-| An expression in another.
+-}
+type alias Part =
+    { kind : PartKind, expression : Interpreter.Types.Expression }
+
+
+type PartKind
+    = -- The function of a call.
+      Called
+      -- The text before it, from this place on, is about this: a name in a `let` about what it is, and the
+      -- pattern in a `case` about what it is compared with.
+    | After ( Int, Int ) Replay.Types.Spot
+    | Other
+
+
+{-| What an expression is made of, in the order of the text.
+-}
+partsIn : Interpreter.Types.Expression -> List Part
+partsIn expression =
+    let
+        inOrder : List Interpreter.Types.Expression -> List Part
+        inOrder expressions =
+            List.map (Part Other) expressions |> List.sortBy startOfPart
+
+        startOfPart : Part -> ( Int, Int )
+        startOfPart part =
+            ( part.expression.region.row, part.expression.region.column )
+    in
+    case expression.node of
+        Interpreter.Types.Call called arguments ->
+            -- An operator that is called has the place of the call or of what is before it.
+            if called.region == expression.region || List.any (\argument -> argument.region == called.region) arguments then
+                inOrder arguments
+
+            else
+                Part Called called :: List.map (Part Other) arguments |> List.sortBy startOfPart
+
+        Interpreter.Types.Let definitions body ->
+            definedIn expression.region definitions ++ [ Part Other body ]
+
+        Interpreter.Types.Lambda code ->
+            -- For `.field` they are the same.
+            if code.body.region == expression.region then
+                []
+
+            else
+                [ Part Other code.body ]
+
+        Interpreter.Types.Operator _ left right ->
+            inOrder [ left, right ]
+
+        Interpreter.Types.And left right ->
+            inOrder [ left, right ]
+
+        Interpreter.Types.Or left right ->
+            inOrder [ left, right ]
+
+        Interpreter.Types.If condition then_ else_ ->
+            -- `else if` has the place of the whole.
+            if else_.region == expression.region then
+                inOrder [ condition, then_ ] ++ partsIn else_
+
+            else
+                inOrder [ condition, then_, else_ ]
+
+        Interpreter.Types.Case value branches ->
+            Part Other value
+                :: (List.foldl
+                        (\( _, body ) ( after, found ) ->
+                            ( endOf body
+                            , Part (After after (Replay.Types.ValueAt (Interpreter.Machine.keyOf value.region))) body :: found
+                            )
+                        )
+                        ( endOf value, [] )
+                        branches
+                        |> Tuple.second
+                        |> List.reverse
+                   )
+
+        Interpreter.Types.Access record _ ->
+            if record.region == expression.region then
+                []
+
+            else
+                inOrder [ record ]
+
+        Interpreter.Types.Update record fields ->
+            inOrder (record :: List.map Tuple.second fields)
+
+        Interpreter.Types.RecordOf fields ->
+            inOrder (List.map Tuple.second fields)
+
+        Interpreter.Types.TupleOf items ->
+            inOrder items
+
+        Interpreter.Types.ListOf items ->
+            inOrder items
+
+        Interpreter.Types.Literal _ ->
             []
+
+        Interpreter.Types.Local _ ->
+            []
+
+        Interpreter.Types.Global _ ->
+            []
+
+        Interpreter.Types.Broken _ ->
+            []
+
+
+{-| The definitions of a `let`, which the interpreter has in the order it needs them.
+-}
+definedIn : Interpreter.Types.Region -> List Interpreter.Types.LetPart -> List Part
+definedIn around definitions =
+    List.concatMap
+        (\definition ->
+            case definition of
+                Interpreter.Types.LetValue _ value ->
+                    [ ( value, Nothing ) ]
+
+                Interpreter.Types.LetFunctions functions ->
+                    List.map (\( _, code ) -> ( code.body, Just code )) functions
+        )
+        definitions
+        |> List.sortBy (\( { region }, _ ) -> ( region.row, region.column ))
+        |> List.foldl
+            (\( value, function ) ( after, found ) ->
+                let
+                    key : Interpreter.Machine.Key
+                    key =
+                        Interpreter.Machine.keyOf value.region
+
+                    spot : Replay.Types.Spot
+                    spot =
+                        case function of
+                            Just code ->
+                                Replay.Types.FunctionAt ( ( code.row, 1 ), endOf value ) key
+
+                            Nothing ->
+                                Replay.Types.ValueAt key
+                in
+                ( endOf value, Part (After after spot) value :: found )
+            )
+            ( ( around.row, around.column + String.length "let" ), [] )
+        |> Tuple.second
+        |> List.reverse
+
+
+{-| What the code is about at the start of an expression in it.
+-}
+spotAt : ( Int, Int ) -> Level -> Maybe Replay.Types.Spot
+spotAt position level =
+    Dict.get position level.spots |> Maybe.andThen identity
+
+
+{-| The calls to step into that the part of the code makes, or that were made of the function that it is.
+-}
+callsAt : Replay.Types.Spot -> Level -> List ( Replay.Types.Place, Interpreter.Machine.Call )
+callsAt spot level =
+    case spot of
+        Replay.Types.ValueAt wanted ->
+            Dict.toList level.machine.opened.calls
+                |> List.filter
+                    (\( called, call ) ->
+                        Interpreter.Machine.canOpen call && (called == wanted || spotAt (Tuple.first called) level == Just spot)
+                    )
+                |> List.map (\( called, call ) -> ( Replay.Types.CallAt called, call ))
+
+        Replay.Types.FunctionAt _ body ->
+            Dict.get body level.machine.opened.inner
+                |> Maybe.withDefault []
+                |> List.reverse
+                |> List.indexedMap (\i call -> ( Replay.Types.InnerCall body i, call ))
+
+
+{-| The calls that were made of the innermost function that the expression is written in, if that is one inside
+the function looked at. The values kept are from the first of them.
+-}
+callsAround : Interpreter.Machine.Key -> Level -> List Interpreter.Machine.Call
+callsAround ( from, to ) level =
+    Dict.toList level.machine.opened.inner
+        |> List.filter (\( ( start, end ), _ ) -> start <= from && to <= end)
+        |> List.reverse
+        |> List.head
+        |> Maybe.map Tuple.second
+        |> Maybe.withDefault []
 
 
 {-| The rows of what didn't run: the branches of `case` and `if` that weren't taken.
 -}
 skippedRows : Level -> List { from : Int, to : Int }
 skippedRows level =
-    case level.call.function of
-        Interpreter.Types.Function (Interpreter.Types.Closure { code }) _ ->
-            skipped (\expression -> Dict.member (Interpreter.Machine.keyOf expression.region) level.machine.opened.values) code.body []
+    case codeOf level.call of
+        Just code ->
+            skipped (\expression -> Set.member (Interpreter.Machine.keyOf expression.region) level.machine.opened.branches) code.body []
 
-        _ ->
+        Nothing ->
             []
 
 
 skipped : (Interpreter.Types.Expression -> Bool) -> Interpreter.Types.Expression -> List { from : Int, to : Int } -> List { from : Int, to : Int }
-skipped hasRun expression found =
+skipped hasTaken expression found =
     let
         all : List Interpreter.Types.Expression -> List { from : Int, to : Int }
         all expressions =
-            List.foldl (skipped hasRun) found expressions
+            List.foldl (skipped hasTaken) found expressions
     in
     case expression.node of
         Interpreter.Types.If condition then_ else_ ->
-            List.foldl
-                (\branch soFar ->
-                    if hasRun branch then
-                        skipped hasRun branch soFar
-
-                    else
-                        { from = branch.region.row, to = branch.region.endRow } :: soFar
-                )
-                (skipped hasRun condition found)
-                [ then_, else_ ]
+            branchesSkipped hasTaken condition [ then_, else_ ] found
 
         Interpreter.Types.Case value branches ->
-            List.foldl
-                (\( _, body ) ( previousEnd, soFar ) ->
-                    ( body.region.endRow
-                    , if hasRun body then
-                        skipped hasRun body soFar
-
-                      else
-                        -- With the blank line and the pattern before it.
-                        { from = previousEnd + 1, to = body.region.endRow } :: soFar
-                    )
-                )
-                ( value.region.endRow, skipped hasRun value found )
-                branches
-                |> Tuple.second
+            branchesSkipped hasTaken value (List.map Tuple.second branches) found
 
         Interpreter.Types.Let parts body ->
             all
@@ -683,7 +1153,7 @@ skipped hasRun expression found =
                                     []
 
                                 Interpreter.Types.LetFunctions functions ->
-                                    List.map (\( _, code ) -> code.body) functions |> List.filter hasRun
+                                    List.map (\( _, code ) -> code.body) functions
                         )
                         parts
                     ++ [ body ]
@@ -717,11 +1187,7 @@ skipped hasRun expression found =
             all items
 
         Interpreter.Types.Lambda code ->
-            if hasRun code.body then
-                skipped hasRun code.body found
-
-            else
-                found
+            skipped hasTaken code.body found
 
         Interpreter.Types.Literal _ ->
             found
@@ -729,8 +1195,26 @@ skipped hasRun expression found =
         Interpreter.Types.Local _ ->
             found
 
-        Interpreter.Types.Global _ _ ->
+        Interpreter.Types.Global _ ->
             found
 
         Interpreter.Types.Broken _ ->
             found
+
+
+branchesSkipped : (Interpreter.Types.Expression -> Bool) -> Interpreter.Types.Expression -> List Interpreter.Types.Expression -> List { from : Int, to : Int } -> List { from : Int, to : Int }
+branchesSkipped hasTaken decides branches found =
+    List.foldl
+        (\body ( previousEnd, soFar ) ->
+            ( body.region.endRow
+            , if hasTaken body then
+                skipped hasTaken body soFar
+
+              else
+                -- With the blank line and the pattern or `else` before it.
+                { from = previousEnd + 1, to = body.region.endRow } :: soFar
+            )
+        )
+        ( decides.region.endRow, skipped hasTaken decides found )
+        branches
+        |> Tuple.second

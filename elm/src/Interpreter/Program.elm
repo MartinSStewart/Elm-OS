@@ -89,7 +89,7 @@ global moduleName name before =
                                 known after
                                     (Interpreter.Types.Function
                                         (Interpreter.Types.Closure
-                                            { name = fullName, code = code, scope = { locals = Dict.empty, isOpened = False }, siblings = [] }
+                                            { name = fullName, code = code, scope = { locals = Dict.empty, isOpened = False }, siblings = [], loop = loopOf fullName }
                                         )
                                         []
                                     )
@@ -107,6 +107,31 @@ global moduleName name before =
 
                                 Nothing ->
                                     Missing ("The debugger can't run " ++ fullName)
+
+
+loopOf : String -> Maybe Interpreter.Types.Loop
+loopOf fullName =
+    case fullName of
+        "List.map" ->
+            Just Interpreter.Types.MapLoop
+
+        "List.map2" ->
+            Just Interpreter.Types.MapLoop
+
+        "List.foldl" ->
+            Just Interpreter.Types.FoldLoop
+
+        "List.foldr" ->
+            Just Interpreter.Types.FoldFromEndLoop
+
+        "List.filter" ->
+            Just Interpreter.Types.FilterLoop
+
+        "List.any" ->
+            Just Interpreter.Types.AnyLoop
+
+        _ ->
+            Nothing
 
 
 {-| How many modules can import one another in a row, more than there are.
