@@ -392,18 +392,15 @@ sizeIndex size =
     else if size <= 48 then
         3
 
-    else if size <= 64 then
-        4
-
     else
-        5
+        4
 
 
 {-| The sizes of `Sprite.FontSize` at UI scale 1 and 2, in the order `sizeIndex` has them.
 -}
 textSizes : List Int
 textSizes =
-    [ 16, 24, 32, 48, 64, 128 ]
+    [ 16, 24, 32, 48, 64 ]
 
 
 {-| Each style at each of the `textSizes`, in the order `sized` looks for them.

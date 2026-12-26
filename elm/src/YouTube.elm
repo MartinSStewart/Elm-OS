@@ -2649,18 +2649,7 @@ subtitlesView size time model player =
 
         width : Int
         width =
-            min
-                (case fontSize of
-                    Sprite.Small ->
-                        1000
-
-                    Sprite.Big ->
-                        1000
-
-                    Sprite.VeryBig ->
-                        1600
-                )
-                (Coord.xRaw size * 9 // 10)
+            min 1000 (Coord.xRaw size * 9 // 10)
 
         line : List Sprite.Segment -> Ui.Element UiId
         line segments =
