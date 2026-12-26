@@ -1,8 +1,9 @@
 module ElmDoom.Shell exposing
     ( Shell, Options, defaultOptions, init
     , Output, iteration, wiping, wipeStep
-    , screen, game, menuSettings, savedGames, saveCount, setSavedGames, resume, finished
+    , screen, game, menuSettings, savedGames, saveCount, setSavedGames, finished
     , menuActive, bindings, setBindings
+    , withoutWad, restore
     )
 
 {-| The game shell (d\_main.c, with g\_game.c's G\_Responder and the parts of G\_Ticker
@@ -27,8 +28,9 @@ D\_Display's wipe loop does (the first step moves the melt by 2 tics, the others
 
 @docs Shell, Options, defaultOptions, init
 @docs Output, iteration, wiping, wipeStep
-@docs screen, game, menuSettings, savedGames, saveCount, setSavedGames, resume, finished
+@docs screen, game, menuSettings, savedGames, saveCount, setSavedGames, finished
 @docs menuActive, bindings, setBindings
+@docs withoutWad, restore
 
 -}
 
@@ -39,7 +41,7 @@ import Dict exposing (Dict)
 import ElmDoom.Audio exposing (Command)
 import ElmDoom.Audio.Sound as Sound
 import ElmDoom.Automap as Automap
-import ElmDoom.Data exposing (Data)
+import ElmDoom.Data as Data exposing (Data)
 import ElmDoom.Defs exposing (GameMode(..), PlayerState(..), Skill(..))
 import ElmDoom.Demo as Demo
 import ElmDoom.Event as Event exposing (Event(..))
@@ -399,7 +401,7 @@ menuSettings (Shell m) =
 -}
 savedGames : Shell -> Dict Int Bytes
 savedGames (Shell m) =
-    Dict.remove resumeSlot m.slots
+    m.slots
 
 
 {-| How many games have been saved so far (G\_DoSaveGame): a host stores the slots
@@ -417,19 +419,32 @@ setSavedGames slots (Shell m) =
     Shell { m | slots = slots }
 
 
-{-| Loads a game that isn't in one of the menu's slots.
+{-| What Elm OS saves of it: without what is made from the WAD, and the functions.
 -}
-resume : Bytes -> Shell -> Shell
-resume saved (Shell m) =
-    -- Without the title page it was about to show.
-    Shell { m | slots = Dict.insert resumeSlot saved m.slots, loadgame = Just resumeSlot, advancedemo = False }
+withoutWad : Shell -> Shell
+withoutWad (Shell m) =
+    Shell
+        { m
+            | wad = Wad.noWad
+            , data = Data.empty
+            , gfx = Gfx.empty
+            , renderData = Maybe.map (RenderData.restore Wad.noWad Data.empty) m.renderData
+            , game = Game.withoutWad m.game
+        }
 
 
-{-| The menu's are 0 to 5.
+{-| After `withoutWad`: the same frames follow as without it.
 -}
-resumeSlot : Int
-resumeSlot =
-    6
+restore : Wad -> Data -> Shell -> Shell
+restore wad data (Shell m) =
+    Shell
+        { m
+            | wad = wad
+            , data = data
+            , gfx = Gfx.load wad
+            , renderData = Maybe.map (RenderData.restore wad data) m.renderData
+            , game = Game.restore wad data m.game
+        }
 
 
 {-| menuactive: the menu (or one of its messages) is on the screen.

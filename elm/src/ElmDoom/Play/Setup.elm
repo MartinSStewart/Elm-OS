@@ -1,5 +1,5 @@
 module ElmDoom.Play.Setup exposing
-    ( setupLevel, mapName, newWorld
+    ( setupLevel, mapName, newWorld, restoreEnv
     , BodyQue, emptyBodyQue, checkSpot, deathMatchSpawnPlayer, playerStart
     )
 
@@ -10,7 +10,7 @@ G\_DoReborn both use).
     Setup.setupLevel wad data params bodyque world
         |> Result.map (\( env, newWorld, _ ) -> StateHash.line newWorld)
 
-@docs setupLevel, mapName, newWorld
+@docs setupLevel, mapName, newWorld, restoreEnv
 @docs BodyQue, emptyBodyQue, checkSpot, deathMatchSpawnPlayer, playerStart
 
 -}
@@ -120,6 +120,18 @@ newWorld playeringame =
     , bmap = { orgx = 0, orgy = 0, width = 0, height = 0 }
     , gametic = 0
     }
+
+
+{-| After it was saved, which leaves out what is made from the WAD, and the functions.
+-}
+restoreEnv : Wad -> Data -> Env -> Env
+restoreEnv wad data env =
+    case Load.load data (mapName env.params.gameMode env.params.episode env.params.map) wad of
+        Ok loaded ->
+            { env | level = loaded.level, data = data, hooks = Action.hooks }
+
+        Err _ ->
+            env
 
 
 {-| P\_SetupLevel for the episode, map and skill in `params`: clear the level's state,

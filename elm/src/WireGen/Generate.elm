@@ -1923,7 +1923,13 @@ projectionDef ctx ( oldKey, newKey ) =
                 body =
                     case ( od.body, nd.body ) of
                         ( Custom ovs, Custom nvs ) ->
-                            "Bytes.Decode.unsignedInt8\n        |> Bytes.Decode.andThen\n            (\\tag ->\n                case tag of\n"
+                            (if isLargeCustom nvs then
+                                "Bytes.Decode.unsignedInt16 Bytes.BE"
+
+                             else
+                                "Bytes.Decode.unsignedInt8"
+                            )
+                                ++ "\n        |> Bytes.Decode.andThen\n            (\\tag ->\n                case tag of\n"
                                 ++ String.concat
                                     (List.map
                                         (\( c, us ) ->
@@ -1935,7 +1941,9 @@ projectionDef ctx ( oldKey, newKey ) =
                                                 [ ( _, ts ) ] ->
                                                     "                    "
                                                         ++ String.fromInt newTag
-                                                        ++ " ->\n                        Bytes.Decode.map (Wire.encodeCustom "
+                                                        ++ " ->\n                        Bytes.Decode.map (Wire."
+                                                        ++ customEncoder ovs
+                                                        ++ " "
                                                         ++ String.fromInt (tagOf ovs c)
                                                         ++ ") (decodeAll [ "
                                                         ++ String.join ", " (List.map2 (projTy ctx) ts us)
@@ -2143,10 +2151,10 @@ fuzzDef ctx modules def =
                         let
                             fuzzer ( ctor, tys ) =
                                 if List.isEmpty tys then
-                                    "Fuzz.constant (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ " [])"
+                                    "Fuzz.constant (Wire." ++ customEncoder variants ++ " " ++ String.fromInt (tagOf variants ctor) ++ " [])"
 
                                 else
-                                    "Fuzz.map (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ ") (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) tys) ++ " ])"
+                                    "Fuzz.map (Wire." ++ customEncoder variants ++ " " ++ String.fromInt (tagOf variants ctor) ++ ") (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) tys) ++ " ])"
 
                             -- A variant that holds a Never (such as one whose type
                             -- argument is Never) has no values, so it is left out.
@@ -2487,7 +2495,7 @@ isLazyKey m name =
 {-| Types that are never saved, and what they come back as: `Ui.lazy`'s keys (see
 `isLazyKey`), Ui's `LazyCache`, last frame's lazy elements, which would be big and
 are only a cache, and `ImageCache.ImageCache`, where image chunks are in the image
-texture, which is empty after a reboot, and `VideoStream.VideoStreams`, which videos the host has, and `Doom.Machine.Machine`, a game while it is played. The rest of wire sees each as a type with one variant and nothing in
+texture, which is empty after a reboot, and `VideoStream.VideoStreams`, which videos the host has, and what Doom makes from its WAD (`unsavedInDoom`). The rest of wire sees each as a type with one variant and nothing in
 it (`unsavedBody`), so it has a fixed shape.
 -}
 unsavedValue : Module -> String -> Maybe String
@@ -2515,8 +2523,8 @@ unsavedCache ( moduleName, name ) =
     else if unfreezeAny moduleName == "VideoStream" && name == "VideoStreams" then
         Just "noStreams"
 
-    else if unfreezeAny moduleName == "Doom.Machine" && name == "Machine" then
-        Just "empty"
+    else if String.startsWith "ElmDoom." (unfreezeAny moduleName) then
+        unsavedInDoom (unfreezeAny moduleName) name
 
     else if unfreezeAny moduleName == "MsgHistory" && name == "MsgHistory" then
         Just "empty"
@@ -2532,6 +2540,45 @@ unsavedCache ( moduleName, name ) =
 
     else
         Nothing
+
+
+{-| What a game of Doom has made from the WAD, and its functions: ElmDoom.Engine.restore makes them again.
+-}
+unsavedInDoom : String -> String -> Maybe String
+unsavedInDoom moduleName name =
+    case ( moduleName, name ) of
+        ( "ElmDoom.Wad", "Wad" ) ->
+            Just "noWad"
+
+        ( "ElmDoom.Data", "Data" ) ->
+            Just "empty"
+
+        ( "ElmDoom.Gfx", "Gfx" ) ->
+            Just "empty"
+
+        ( "ElmDoom.Level", "Level" ) ->
+            Just "empty"
+
+        ( "ElmDoom.Play.Env", "Hooks" ) ->
+            Just "noHooks"
+
+        ( "ElmDoom.Render.Internal", "Static" ) ->
+            Just "noStatic"
+
+        ( "ElmDoom.Render.Internal", "Lumps" ) ->
+            Just "noLumps"
+
+        ( "ElmDoom.Render.Internal", "Textures" ) ->
+            Just "noTextures"
+
+        ( "ElmDoom.Render.Internal", "Flats" ) ->
+            Just "noFlats"
+
+        ( "ElmDoom.Render.Internal", "View" ) ->
+            Just "noView"
+
+        _ ->
+            Nothing
 
 
 bodyMentionsLargeData : Body -> Bool
@@ -2668,7 +2715,7 @@ mentionsLargeData ty =
 
 unsavedBody : String -> Body
 unsavedBody name =
-    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "MsgHistory" || name == "Stepper" || name == "Declarations" || name == "VideoStreams" || name == "Machine" || name == "Text" then
+    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "MsgHistory" || name == "Stepper" || name == "Declarations" || name == "VideoStreams" || name == "Text" then
         Custom [ ( "Empty", [] ) ]
 
     else
@@ -3731,7 +3778,7 @@ encoder ctx m def =
                                         "        "
                                             ++ String.join " " (ctor :: vars)
                                             ++ " ->\n            "
-                                            ++ layoutList 12 ("Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor)) (List.map2 (encApply ctx m 1) tys vars)
+                                            ++ layoutList 12 ("Wire." ++ customEncoder variants ++ " " ++ String.fromInt (tagOf variants ctor)) (List.map2 (encApply ctx m 1) tys vars)
                                     )
                                     variants
                                 )
@@ -3791,7 +3838,13 @@ decoder ctx m def =
                             customDecoder variants
 
         customDecoder variants =
-            "    Wire.decodeCustom\n        (\\w3_tag ->\n            case w3_tag of\n"
+            (if isLargeCustom variants then
+                "    Wire.decodeLargeCustom"
+
+             else
+                "    Wire.decodeCustom"
+            )
+                ++ "\n        (\\w3_tag ->\n            case w3_tag of\n"
                 ++ String.concat
                     (List.indexedMap
                         (\i ( ctor, tys ) ->
@@ -4110,7 +4163,7 @@ splitVariant ctx m variants ( ctor, tys ) =
                                     List.map (\( ( i, _ ), ty ) -> encApply ctx m 1 ty (var i)) small
                             in
                             if index == 0 then
-                                "Pieces.fixed (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ " [ " ++ String.join ", " encoded ++ " ])"
+                                "Pieces.fixed (Wire." ++ customEncoder variants ++ " " ++ String.fromInt (tagOf variants ctor) ++ " [ " ++ String.join ", " encoded ++ " ])"
 
                             else
                                 "Pieces.fixed (Wire.encodeRecord [ " ++ String.join ", " encoded ++ " ])"
@@ -4542,6 +4595,22 @@ tagOf variants ctor =
         |> List.head
         |> Maybe.map Tuple.second
         |> Maybe.withDefault 0
+
+
+{-| A byte can't tell more variants apart (Wire.encodeLargeCustom).
+-}
+isLargeCustom : List variant -> Bool
+isLargeCustom variants =
+    List.length variants > 256
+
+
+customEncoder : List variant -> String
+customEncoder variants =
+    if isLargeCustom variants then
+        "encodeLargeCustom"
+
+    else
+        "encodeCustom"
 
 
 {-| `f [ a, b ]`, on one line if it's short, otherwise one item per line.

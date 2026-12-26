@@ -16,6 +16,7 @@ module Wire exposing
     , decodeInterner
     , decodeJson
     , decodeKv
+    , decodeLargeCustom
     , decodeLargeData
     , decodeList
     , decodeMaybe
@@ -45,6 +46,7 @@ module Wire exposing
     , encodeInterner
     , encodeJson
     , encodeKv
+    , encodeLargeCustom
     , encodeLargeData
     , encodeList
     , encodeMaybe
@@ -112,7 +114,8 @@ transcription of it) writes each kind of value:
     0 and its Rata Die
   - Time.Posix is its milliseconds, as an Int
 
-Snapshots (Persist.elm) differ in one way: an Int past 32 bits is 255 and the Int as
+Snapshots (Persist.elm) differ in two ways. The number of a variant is two bytes, big-endian, in a type with more
+than 256 of them (`encodeLargeCustom`). And an Int past 32 bits is 255 and the Int as
 a big-endian 64-bit integer (`encodeSnapshotInt`), since eco's Ints are 64-bit and a
 float would round those past 2^53. Every other Int is written the same either way.
 tools/wire writes snapshot codecs (`w3_encode_T`) for the Model's types, and Lamdera
@@ -411,6 +414,14 @@ encodeRecord =
 encodeCustom : Int -> List Value -> Value
 encodeCustom tag args =
     Bytes.Encode.sequence (Bytes.Encode.unsignedInt8 tag :: args)
+
+
+{-| Of a type with more than 256 variants: the number is two bytes, big-endian. (Lamdera's Wire3 writes only the
+lower byte, so it can't read those back.)
+-}
+encodeLargeCustom : Int -> List Value -> Value
+encodeLargeCustom tag args =
+    Bytes.Encode.sequence (Bytes.Encode.unsignedInt16 Bytes.BE tag :: args)
 
 
 
@@ -833,6 +844,11 @@ decodeJson =
 decodeCustom : (Int -> Decoder a) -> Decoder a
 decodeCustom forTag =
     Bytes.Decode.unsignedInt8 |> Bytes.Decode.andThen forTag
+
+
+decodeLargeCustom : (Int -> Decoder a) -> Decoder a
+decodeLargeCustom forTag =
+    Bytes.Decode.unsignedInt16 Bytes.BE |> Bytes.Decode.andThen forTag
 
 
 succeed : a -> Decoder a

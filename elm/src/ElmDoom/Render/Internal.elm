@@ -1,5 +1,7 @@
 module ElmDoom.Render.Internal exposing
     ( Cache
+    , Flats
+    , Lumps
     , RenderData(..)
     , Source
     , SpriteFrame
@@ -7,6 +9,8 @@ module ElmDoom.Render.Internal exposing
     , Static
     , TexInfo
     , TexPatch
+    , Textures
+    , View
     , ViewSize
     , flat
     , lightLevels
@@ -14,6 +18,11 @@ module ElmDoom.Render.Internal exposing
     , lumpMem
     , maxLightScale
     , maxLightZ
+    , noFlats
+    , noLumps
+    , noStatic
+    , noTextures
+    , noView
     , numColormaps
     , texture
     , viewSize
@@ -32,7 +41,7 @@ The original reads lumps and builds composite textures the first time it needs t
 import Array exposing (Array)
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
-import ElmDoom.Defs exposing (GameMode)
+import ElmDoom.Defs exposing (GameMode(..))
 import ElmDoom.Fixed as Fixed
 import ElmDoom.Int32 as Int32
 import ElmDoom.Render.Mem as Mem exposing (Mem)
@@ -127,14 +136,68 @@ type alias SpriteFrame =
 
 -}
 type alias Cache =
-    { lumps : Dict Int Mem
-    , textures : Dict Int (Array Source)
-    , flats : Dict Int (Array Int)
+    { lumps : Lumps
+    , textures : Textures
+    , flats : Flats
     , fuzzpos : Int
     , cachedDistance : Array Int
     , cachedXstep : Array Int
     , cachedYstep : Array Int
-    , view : Maybe ViewSize
+    , view : View
+    }
+
+
+{-| What is made from the WAD again when it is needed has names here, and what each is before that: Elm OS
+doesn't save those types with the game (tools/wire).
+-}
+type alias Lumps =
+    Dict Int Mem
+
+
+noLumps : Lumps
+noLumps =
+    Dict.empty
+
+
+type alias Textures =
+    Dict Int (Array Source)
+
+
+noTextures : Textures
+noTextures =
+    Dict.empty
+
+
+type alias Flats =
+    Dict Int (Array Int)
+
+
+noFlats : Flats
+noFlats =
+    Dict.empty
+
+
+type alias View =
+    Maybe ViewSize
+
+
+noView : View
+noView =
+    Nothing
+
+
+noStatic : Static
+noStatic =
+    { wad = Wad.noWad
+    , gameMode = Shareware
+    , colormaps = Array.empty
+    , textures = Array.empty
+    , firstFlat = 0
+    , spriteLumps = Array.empty
+    , sprites = Array.empty
+    , zlight = Array.empty
+    , backFlat = Nothing
+    , borderPatches = []
     }
 
 

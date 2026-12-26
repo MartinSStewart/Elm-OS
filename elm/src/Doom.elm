@@ -35,8 +35,7 @@ module Doom exposing
 The first page lists the games downloaded, and where to get more (Doom.Wads). The other page is the game being played,
 with a page over it to change the controls.
 
-The game itself isn't saved, as it is far too big (Doom.Machine): after a restart it goes on from the last checkpoint,
-which is Doom's own saved game, made every few seconds. Until then a click on it is needed.
+Each game is kept as it was left (Doom.Machine), so it goes on from there, also after a restart.
 
 While it is played the mouse is the game's, so its cursor is hidden and it stays where it is (`hasMouse`, for
 Effect.CapturePointer), until a menu shows, the game is paused, or the window loses the focus.
@@ -80,12 +79,6 @@ type alias Model =
       games : List Game
     , -- Where the one being played is from.
       playing : Maybe String
-    , machine : Doom.Machine.Machine
-    , -- `machine` was started since the program was. When the Model is saved during a game, and the msgs after that
-      -- come again (Persist), they find no machine, and mustn't start another one.
-      isStarted : Bool
-    , -- What `machine` plays.
-      sounds : Doom.Sounds.Sounds
     , -- As the game's own menus have left them.
       settings : ElmDoom.Config.Settings
     , bindings : ElmDoom.Config.Bindings
@@ -102,14 +95,15 @@ type alias Model =
 
 
 {-| `address` is where it is from, which also tells it apart from the others. `saves` are the player's own, by their
-place in Doom's menu, and `checkpoint` is where to go on.
+place in Doom's menu. `machine` is the game as it is now, or was when it was left, and `sounds` is what it plays.
 -}
 type alias Game =
     { name : String
     , address : String
     , wad : LargeData Bytes
     , saves : Dict Int Bytes
-    , checkpoint : Maybe Bytes
+    , machine : Doom.Machine.Machine
+    , sounds : Doom.Sounds.Sounds
     }
 
 
@@ -158,9 +152,6 @@ init =
     { address = ""
     , games = []
     , playing = Nothing
-    , machine = Doom.Machine.empty
-    , isStarted = False
-    , sounds = Doom.Sounds.none
     , settings = ElmDoom.Config.defaultSettings
     , bindings = Doom.Controls.modern
     , controls = ControlsClosed
@@ -182,19 +173,18 @@ onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-{-| Elm OS started, or went over to a new build: the game goes on from its checkpoint, unless the msgs that came again
-started it, and the mouse isn't the game's.
+{-| Elm OS started, or went over to a new build: the game goes on, without the mouse until it is clicked.
 -}
 programStarted : Model -> Model
 programStarted model =
-    { model | machine = Doom.Machine.wait model.machine, isStarted = Doom.Machine.isRunning model.machine }
+    changeMachine Doom.Machine.wait model
 
 
 {-| For keeping the Model of a moment ago: the machine is big, and no two are alike.
 -}
 withoutMachine : Model -> Model
 withoutMachine model =
-    { model | machine = Doom.Machine.empty }
+    { model | games = List.map (\game -> { game | machine = Doom.Machine.empty }) model.games }
 
 
 {-| The window closed: the game waits until it is opened again.
@@ -261,22 +251,20 @@ onClick event id before =
             downloadTyped model
 
         Doom.Types.Screen ->
-            case playedGame model of
-                Just game ->
-                    if Doom.Machine.isRunning model.machine then
-                        ( { model | machine = Doom.Machine.takeMouse model.machine }, TakeFocus )
-
-                    else if model.isStarted then
-                        ( model, TakeFocus )
-
-                    else
-                        ( play (now event) game model, TakeFocus )
+            case model.playing of
+                Just _ ->
+                    ( changeMachine Doom.Machine.takeMouse model, TakeFocus )
 
                 Nothing ->
                     ( model, NoOutMsg )
 
         Doom.Types.GamesButton ->
-            ( { model | playing = Nothing, machine = Doom.Machine.empty, sounds = Doom.Sounds.none, controls = ControlsClosed }, NoOutMsg )
+            let
+                left : Model
+                left =
+                    wait (now event) model |> changeMachine Doom.Machine.leave
+            in
+            ( { left | playing = Nothing, controls = ControlsClosed }, NoOutMsg )
 
         Doom.Types.ControlsButton ->
             ( { model
@@ -347,7 +335,7 @@ onLinuxKey { code, isDown } model =
         Just key ->
             case model.controls of
                 ControlsClosed ->
-                    { model | machine = Doom.Machine.key { code = key, isDown = isDown } model.machine }
+                    changeMachine (Doom.Machine.key { code = key, isDown = isDown }) model
 
                 ControlsOpen (Just action) ->
                     if not isDown then
@@ -379,14 +367,14 @@ onLinuxKey { code, isDown } model =
 -}
 hasMouse : Model -> Bool
 hasMouse model =
-    Doom.Machine.hasMouse model.machine
+    Doom.Machine.hasMouse (machineOf model)
 
 
 {-| The mouse moved while it is the game's.
 -}
 onMouseMoved : { right : Int, down : Int } -> Model -> Model
 onMouseMoved by model =
-    { model | machine = Doom.Machine.mouseMoved by model.machine }
+    changeMachine (Doom.Machine.mouseMoved by) model
 
 
 {-| Whether the mouse's buttons are the game's, or the new one of an action.
@@ -418,7 +406,7 @@ onMouseButton { button, isDown } model =
             model
 
         ControlsClosed ->
-            { model | machine = Doom.Machine.mouseButton { button = button, isDown = isDown } model.machine }
+            changeMachine (Doom.Machine.mouseButton { button = button, isDown = isDown }) model
 
 
 bind : Doom.Types.Action -> Doom.Controls.Input -> Model -> Model
@@ -428,9 +416,10 @@ bind action input model =
 
 setBindings : ElmDoom.Config.Bindings -> Model -> Model
 setBindings bindings model =
+    -- The games that were left too.
     { model
         | bindings = bindings
-        , machine = Doom.Machine.setBindings bindings model.machine
+        , games = List.map (\game -> { game | machine = Doom.Machine.setBindings bindings game.machine }) model.games
         , controls = ControlsOpen Nothing
     }
 
@@ -444,52 +433,79 @@ playedGame model =
     List.filter (\game -> Just game.address == model.playing) model.games |> List.head
 
 
+{-| The machine of the game being played.
+-}
+machineOf : Model -> Doom.Machine.Machine
+machineOf model =
+    playedGame model |> Maybe.map .machine |> Maybe.withDefault Doom.Machine.empty
+
+
+changeMachine : (Doom.Machine.Machine -> Doom.Machine.Machine) -> Model -> Model
+changeMachine change model =
+    updatePlayed (\game -> { game | machine = change game.machine }) model
+
+
+{-| Goes on with the game, or starts it.
+-}
 play : Time.Posix -> Game -> Model -> Model
 play time game model =
-    case
-        Doom.Machine.start
-            { wad = LargeData.get game.wad
-            , settings = model.settings
-            , bindings = model.bindings
-            , saves = game.saves
-            , checkpoint = game.checkpoint
-            , now = time
-            }
-    of
-        Ok { machine, sounds } ->
-            { model | playing = Just game.address, machine = machine, isStarted = True, sounds = sounds, notice = NoNotice, controls = ControlsClosed }
+    if Doom.Machine.isRunning game.machine then
+        { model | playing = Just game.address, notice = NoNotice, controls = ControlsClosed }
 
-        Err problem ->
-            { model | playing = Nothing, machine = Doom.Machine.empty, sounds = Doom.Sounds.none, notice = Problem ("Couldn't start " ++ game.name ++ ": " ++ problem) }
+    else
+        case
+            Doom.Machine.start
+                { wad = LargeData.get game.wad
+                , settings = model.settings
+                , bindings = model.bindings
+                , saves = game.saves
+                , now = time
+                }
+        of
+            Ok { machine, sounds } ->
+                updatePlayed (\played -> { played | machine = machine, sounds = sounds })
+                    { model | playing = Just game.address, notice = NoNotice, controls = ControlsClosed }
+
+            Err problem ->
+                { model | playing = Nothing, notice = Problem ("Couldn't start " ++ game.name ++ ": " ++ problem) }
 
 
 {-| Whether a frame takes the game further.
 -}
 isRunning : Model -> Bool
 isRunning model =
-    Doom.Machine.isRunning model.machine && model.controls == ControlsClosed
+    Doom.Machine.isRunning (machineOf model) && model.controls == ControlsClosed
 
 
 {-| Each frame, while the window is open. The game waits while the window doesn't have the focus.
 -}
 onFrame : { elapsed : Duration, now : Time.Posix, isFocused : Bool } -> Model -> Model
 onFrame frame model =
-    if frame.isFocused && isRunning model then
-        let
-            { machine, sounds, settings, news } =
-                Doom.Machine.frame { elapsed = frame.elapsed, now = frame.now } model.machine model.sounds
-        in
-        List.foldl gotNews { model | machine = machine, sounds = sounds, settings = Maybe.withDefault model.settings settings } news
+    case playedGame model of
+        Just game ->
+            if frame.isFocused && isRunning model then
+                let
+                    { machine, sounds, settings, news } =
+                        Doom.Machine.frame { elapsed = frame.elapsed, now = frame.now, wad = game.wad } game.machine game.sounds
 
-    else
-        wait frame.now model
+                    updated : Model
+                    updated =
+                        updatePlayed (\played -> { played | machine = machine, sounds = sounds }) model
+                in
+                List.foldl gotNews { updated | settings = Maybe.withDefault model.settings settings } news
+
+            else
+                wait frame.now model
+
+        Nothing ->
+            model
 
 
 {-| The game waits, in silence, until the next frame.
 -}
 wait : Time.Posix -> Model -> Model
 wait time model =
-    { model | machine = Doom.Machine.wait model.machine, sounds = Doom.Sounds.wait time model.sounds }
+    updatePlayed (\game -> { game | machine = Doom.Machine.wait game.machine, sounds = Doom.Sounds.wait time game.sounds }) model
 
 
 gotNews : Doom.Machine.News -> Model -> Model
@@ -498,19 +514,13 @@ gotNews news model =
         Doom.Machine.Saved saves ->
             updatePlayed (\game -> { game | saves = saves }) model
 
-        Doom.Machine.Checkpoint checkpoint ->
-            updatePlayed (\game -> { game | checkpoint = Just checkpoint }) model
-
-        Doom.Machine.NotInGame ->
-            updatePlayed (\game -> { game | checkpoint = Nothing }) model
-
         Doom.Machine.Quit ->
             let
                 updated : Model
                 updated =
-                    updatePlayed (\game -> { game | checkpoint = Nothing }) model
+                    updatePlayed (\game -> { game | machine = Doom.Machine.empty, sounds = Doom.Sounds.none }) model
             in
-            { updated | playing = Nothing, machine = Doom.Machine.empty, sounds = Doom.Sounds.none }
+            { updated | playing = Nothing }
 
 
 updatePlayed : (Game -> Game) -> Model -> Model
@@ -533,12 +543,12 @@ audio : App.AppAudio Model
 audio =
     App.AppAudio
         (\model ->
-            -- After a restart there is no machine to play them.
-            if Doom.Machine.isRunning model.machine then
-                Doom.Sounds.audio model.sounds
+            case playedGame model of
+                Just game ->
+                    Doom.Sounds.audio game.sounds
 
-            else
-                Audio.silence
+                Nothing ->
+                    Audio.silence
         )
 
 
@@ -639,7 +649,7 @@ gotWad number result model =
                         | download = Nothing
                         , notice = Downloaded wanted.name
                         , games =
-                            { name = wanted.name, address = wanted.address, wad = LargeData.set wad, saves = Dict.empty, checkpoint = Nothing }
+                            { name = wanted.name, address = wanted.address, wad = LargeData.set wad, saves = Dict.empty, machine = Doom.Machine.empty, sounds = Doom.Sounds.none }
                                 :: model.games
                     }
 
@@ -739,7 +749,7 @@ screenView scale size model =
         , style = Ui.FillOnly Color.black
         , borderAndFillFocus = Ui.FillOnly Color.black
         }
-        (case Doom.Machine.picture model.machine of
+        (case Doom.Machine.picture (machineOf model) of
             Just picture ->
                 Ui.stretchedImage
                     { size = size
@@ -749,7 +759,8 @@ screenView scale size model =
                     }
 
             Nothing ->
-                Ui.center { size = size } (Ui.colorText Color.white "Click to go on")
+                -- Not while a game is played.
+                Ui.colorText Color.white ""
         )
 
 
@@ -770,7 +781,7 @@ hint model =
             if hasMouse model then
                 "Escape opens the menu and lets go of the mouse."
 
-            else if Doom.Machine.wantsMouse model.machine then
+            else if Doom.Machine.wantsMouse (machineOf model) then
                 "Click the game to play with the mouse."
 
             else
@@ -865,12 +876,11 @@ gameRow model index game =
         gap
         [ Ui.ellipsisText2 { color = Color.textColor, font = App.sans } game.name
         , textButton (Doom.Types.PlayButton index)
-            (case game.checkpoint of
-                Just _ ->
-                    "Continue"
+            (if Doom.Machine.isRunning game.machine then
+                "Continue"
 
-                Nothing ->
-                    "Play"
+             else
+                "Play"
             )
         , textButton (Doom.Types.RemoveButton index)
             (if model.removing == Just game.address then

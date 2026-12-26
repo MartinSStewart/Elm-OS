@@ -1,5 +1,5 @@
 module ElmDoom.Play.Env exposing
-    ( Env, Params, Hooks(..), HookFunctions
+    ( Env, Params, Hooks(..), HookFunctions, noHooks
     , stateDef, mobjInfo
     , setMobjState, setPsprite, crossSpecialLine, shootSpecialLine, useSpecialLine
     )
@@ -23,7 +23,7 @@ through `Hooks`, which `ElmDoom.Play.Action` fills in with the real ones:
 
 Call them through the functions of the same name here.
 
-@docs Env, Params, Hooks, HookFunctions
+@docs Env, Params, Hooks, HookFunctions, noHooks
 @docs stateDef, mobjInfo
 @docs setMobjState, setPsprite, crossSpecialLine, shootSpecialLine, useSpecialLine
 
@@ -86,6 +86,19 @@ type alias HookFunctions =
     , shootSpecialLine : Env -> ThinkerId -> LineId -> World -> World
     , useSpecialLine : Env -> ThinkerId -> LineId -> Int -> World -> ( Bool, World )
     }
+
+
+{-| They do nothing: functions can't be saved, so Elm OS doesn't save them with the game (tools/wire).
+-}
+noHooks : Hooks
+noHooks =
+    Hooks
+        { setMobjState = \_ _ _ world -> ( False, world )
+        , setPsprite = \_ _ _ _ world -> world
+        , crossSpecialLine = \_ _ _ _ world -> world
+        , shootSpecialLine = \_ _ _ world -> world
+        , useSpecialLine = \_ _ _ _ world -> ( False, world )
+        }
 
 
 {-| `states[s]`, with the changes G\_InitNew makes for fast monsters (the demon's

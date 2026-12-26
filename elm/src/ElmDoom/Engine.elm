@@ -4,7 +4,7 @@ module ElmDoom.Engine exposing
     , view, frames, settings, savedGames, saveCount, finished
     , inGame, paused, wad, error
     , menuActive, bindings, setBindings
-    , checkpoint, resume
+    , withoutWad, needsWad, restore
     )
 
 {-| Doom (linuxdoom-1.10) as an Elm program, frame for frame the original: give it a
@@ -73,9 +73,9 @@ False makes it end the game (`finished`) as I\_Quit does.
 @docs menuActive, bindings, setBindings
 
 
-# Leaving it and going on later (added for Elm OS)
+# Saving all of it (added for Elm OS)
 
-@docs checkpoint, resume
+@docs withoutWad, needsWad, restore
 
 -}
 
@@ -87,11 +87,9 @@ import ElmDoom.Data.Load as DataLoad
 import ElmDoom.Defs as Defs
 import ElmDoom.Event exposing (Event)
 import ElmDoom.Game as Game exposing (Game)
-import ElmDoom.Save as Save
 import ElmDoom.Screen exposing (Screen)
 import ElmDoom.Shell as Shell exposing (Shell)
 import ElmDoom.Wad as Wad exposing (Wad)
-import ElmDoom.World as World
 
 
 {-| The running program, the events waiting for the next pass, the time that
@@ -432,24 +430,28 @@ setBindings b (Model m) =
     Model { m | shell = Shell.setBindings b m.shell }
 
 
-{-| The game as a saved game that isn't in any of the player's slots, for `resume`. Nothing outside a level, or
-once the player has died.
+{-| What Elm OS keeps of it while it isn't played: without what is made from the WAD, and the functions. That is
+also what is left after it was saved.
 -}
-checkpoint : Model -> Maybe Bytes
-checkpoint model =
-    let
-        g =
-            game model
-    in
-    if inGame model && (World.player g.params.consoleplayer g.world |> Maybe.map (\player -> player.health > 0)) == Just True then
-        Save.save "" g |> Result.toMaybe
-
-    else
-        Nothing
+withoutWad : Model -> Model
+withoutWad (Model m) =
+    Model { m | shell = Shell.withoutWad m.shell }
 
 
-{-| Goes on from a `checkpoint`, with the next tic.
+{-| Whether it has no WAD, so it can't go on before `restore`.
 -}
-resume : Bytes -> Model -> Model
-resume saved (Model m) =
-    Model { m | shell = Shell.resume saved m.shell }
+needsWad : Model -> Bool
+needsWad model =
+    Wad.numLumps (wad model) == 0
+
+
+{-| Makes what is missing again, from the bytes of the same WAD. The same frames follow as if it was never gone.
+-}
+restore : Bytes -> Model -> Model
+restore bytes (Model m) =
+    case Wad.fromBytes bytes |> Result.andThen (\w -> DataLoad.fromWad w |> Result.map (Tuple.pair w)) of
+        Ok ( w, data ) ->
+            Model { m | shell = Shell.restore w data m.shell }
+
+        Err _ ->
+            Model m

@@ -6,6 +6,7 @@ module Doom.Machine exposing
     , hasMouse
     , isRunning
     , key
+    , leave
     , mouseButton
     , mouseMoved
     , picture
@@ -19,8 +20,8 @@ module Doom.Machine exposing
 {-| The game while it is played (ElmDoom.Engine), and its picture. The app keeps its sounds (Doom.Sounds), as they
 have LargeData.
 
-All of it is far too big to save, so it never is (tools/wire saves it as `empty`): after a restart the app starts
-the game again from its last checkpoint, which `frame` gives every few seconds.
+All of it is saved but for what is made from the WAD, which is most of it and never changes (tools/wire's
+`unsavedInDoom`). `frame` makes that again when it is missing: after a restart, and after `leave`.
 
 -}
 
@@ -35,7 +36,7 @@ import ElmDoom.Config
 import ElmDoom.Engine
 import ElmDoom.Event
 import Image exposing (Image)
-import Quantity
+import LargeData exposing (LargeData)
 import Time
 
 
@@ -56,7 +57,6 @@ type alias Running =
       isWaiting : Bool
     , -- How many times the player had saved.
       saveCount : Int
-    , sinceCheckpoint : Duration
     }
 
 
@@ -65,10 +65,6 @@ type alias Running =
 type News
     = -- All of the player's saved games.
       Saved (Dict Int Bytes)
-      -- The game now, to go on from after a restart.
-    | Checkpoint Bytes
-      -- The player isn't in a game (any more).
-    | NotInGame
       -- With Quit in the game's menu.
     | Quit
 
@@ -83,11 +79,10 @@ start :
     , settings : ElmDoom.Config.Settings
     , bindings : ElmDoom.Config.Bindings
     , saves : Dict Int Bytes
-    , checkpoint : Maybe Bytes
     , now : Time.Posix
     }
     -> Result String { machine : Machine, sounds : Doom.Sounds.Sounds }
-start { wad, settings, bindings, saves, checkpoint, now } =
+start { wad, settings, bindings, saves, now } =
     let
         options : ElmDoom.Engine.Options
         options =
@@ -95,17 +90,8 @@ start { wad, settings, bindings, saves, checkpoint, now } =
     in
     ElmDoom.Engine.start { options | settings = settings, bindings = bindings, savedGames = saves, quitToTitle = False } wad
         |> Result.map
-            (\( started, commands ) ->
+            (\( doom, commands ) ->
                 let
-                    doom : ElmDoom.Engine.Model
-                    doom =
-                        case checkpoint of
-                            Just saved ->
-                                ElmDoom.Engine.resume saved started
-
-                            Nothing ->
-                                started
-
                     colors : Doom.Screen.Colors
                     colors =
                         Doom.Screen.colors (ElmDoom.Engine.wad doom) (ElmDoom.Engine.view doom)
@@ -121,7 +107,6 @@ start { wad, settings, bindings, saves, checkpoint, now } =
                             , buttons = 0
                             , isWaiting = False
                             , saveCount = 0
-                            , sinceCheckpoint = Quantity.zero
                             }
                         )
                 , sounds = play now doom commands Doom.Sounds.none
@@ -154,22 +139,27 @@ update change (Machine machine) =
     Machine (Maybe.map change machine)
 
 
-checkpointEvery : Duration
-checkpointEvery =
-    Duration.seconds 5
-
-
+{-| `wad` is the one it was started with.
+-}
 frame :
-    { elapsed : Duration, now : Time.Posix }
+    { elapsed : Duration, now : Time.Posix, wad : LargeData Bytes }
     -> Machine
     -> Doom.Sounds.Sounds
     -> { machine : Machine, sounds : Doom.Sounds.Sounds, settings : Maybe ElmDoom.Config.Settings, news : List News }
-frame { elapsed, now } (Machine machine) before =
+frame { elapsed, now, wad } (Machine machine) before =
     case machine of
         Just running ->
             let
+                whole : ElmDoom.Engine.Model
+                whole =
+                    if ElmDoom.Engine.needsWad running.doom then
+                        ElmDoom.Engine.restore (LargeData.get wad) running.doom
+
+                    else
+                        running.doom
+
                 ( doom, commands ) =
-                    ElmDoom.Engine.update (ElmDoom.Engine.Tick (Duration.inMilliseconds elapsed)) running.doom
+                    ElmDoom.Engine.update (ElmDoom.Engine.Tick (Duration.inMilliseconds elapsed)) whole
 
                 sounds : Doom.Sounds.Sounds
                 sounds =
@@ -182,14 +172,6 @@ frame { elapsed, now } (Machine machine) before =
                         |> play now doom commands
                         |> Doom.Sounds.frame now
 
-                sinceCheckpoint : Duration
-                sinceCheckpoint =
-                    Quantity.plus running.sinceCheckpoint elapsed
-
-                isTimeForCheckpoint : Bool
-                isTimeForCheckpoint =
-                    Quantity.greaterThanOrEqualTo checkpointEvery sinceCheckpoint
-
                 next : Running
                 next =
                     { running
@@ -197,12 +179,6 @@ frame { elapsed, now } (Machine machine) before =
                         , isWaiting = False
                         , hasMouse = running.hasMouse && takesMouse doom
                         , saveCount = ElmDoom.Engine.saveCount doom
-                        , sinceCheckpoint =
-                            if isTimeForCheckpoint then
-                                Quantity.zero
-
-                            else
-                                sinceCheckpoint
                     }
             in
             { machine = Machine (Just (draw (letGoOfButtons running next)))
@@ -212,15 +188,6 @@ frame { elapsed, now } (Machine machine) before =
                 List.concat
                     [ if ElmDoom.Engine.saveCount doom /= running.saveCount then
                         [ Saved (ElmDoom.Engine.savedGames doom) ]
-
-                      else
-                        []
-                    , if isTimeForCheckpoint then
-                        if ElmDoom.Engine.inGame doom then
-                            ElmDoom.Engine.checkpoint doom |> Maybe.map Checkpoint |> maybeToList
-
-                        else
-                            [ NotInGame ]
 
                       else
                         []
@@ -234,16 +201,6 @@ frame { elapsed, now } (Machine machine) before =
 
         Nothing ->
             { machine = Machine Nothing, sounds = before, settings = Nothing, news = [] }
-
-
-maybeToList : Maybe a -> List a
-maybeToList maybe =
-    case maybe of
-        Just value ->
-            [ value ]
-
-        Nothing ->
-            []
 
 
 {-| Makes the picture again if Doom has drawn a new one.
@@ -271,6 +228,13 @@ draw running =
             , colors = colors
             , picture = Doom.Screen.toImage colors screen.pixels
         }
+
+
+{-| For a game that isn't played now: without what is made from the WAD.
+-}
+leave : Machine -> Machine
+leave machine =
+    update (\running -> { running | doom = ElmDoom.Engine.withoutWad running.doom }) (wait machine)
 
 
 {-| The game stands still, and lets go of the mouse, until the next `frame`.

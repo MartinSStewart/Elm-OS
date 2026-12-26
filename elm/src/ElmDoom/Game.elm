@@ -1,6 +1,7 @@
 module ElmDoom.Game exposing
     ( Game, GameState(..), GameAction(..), Tic
     , new, newGame, playDemo, tick, initNew
+    , withoutWad, restore
     , playing, consolePlayer, gametic, playerNames
     )
 
@@ -26,19 +27,21 @@ sounds go into `Tic.sounds` with no origin, and the finale's F\_Responder is
 
 @docs Game, GameState, GameAction, Tic
 @docs new, newGame, playDemo, tick, initNew
+@docs withoutWad, restore
 @docs playing, consolePlayer, gametic, playerNames
 
 -}
 
 import Array exposing (Array)
 import Bitwise
-import ElmDoom.Data exposing (Data)
+import ElmDoom.Data as Data exposing (Data)
 import ElmDoom.Defs as Defs exposing (GameMode(..), PlayerState(..), Skill(..))
 import ElmDoom.Demo as Demo exposing (Demo)
 import ElmDoom.Finale as Finale
 import ElmDoom.Flags as Flags
 import ElmDoom.Intermission as Intermission exposing (Intermission, WbStart)
-import ElmDoom.Play.Env exposing (Env, Params)
+import ElmDoom.Level as Level
+import ElmDoom.Play.Env as Env exposing (Env, Params)
 import ElmDoom.Play.Setup as Setup exposing (BodyQue)
 import ElmDoom.Play.Spawn as Spawn
 import ElmDoom.Play.Tick as Tick
@@ -90,6 +93,24 @@ type alias Game =
     , wiStatics : Intermission.Statics
     , error : Maybe String
     }
+
+
+{-| What Elm OS saves of it: without what is made from the WAD, and the functions.
+-}
+withoutWad : Game -> Game
+withoutWad game =
+    { game
+        | wad = Wad.noWad
+        , data = Data.empty
+        , env = Maybe.map (\env -> { env | level = Level.empty, data = Data.empty, hooks = Env.noHooks }) game.env
+    }
+
+
+{-| After `withoutWad`.
+-}
+restore : Wad -> Data -> Game -> Game
+restore wad data game =
+    { game | wad = wad, data = data, env = Maybe.map (Setup.restoreEnv wad data) game.env }
 
 
 {-| gamestate\_t. `DemoScreen` is where the game is before anything starts and after a

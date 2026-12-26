@@ -6,6 +6,7 @@ module ElmDoom.Level exposing
     , line, sector, side, seg, subsector, node, vertex
     , blockmapLines, rejected
     , mtfEasy, mtfNormal, mtfHard, mtfAmbush
+    , empty
     )
 
 {-| A map as the WAD describes it (p\_setup.c, r\_defs.h): everything about it that
@@ -22,6 +23,7 @@ uses pointers.
 @docs line, sector, side, seg, subsector, node, vertex
 @docs blockmapLines, rejected
 @docs mtfEasy, mtfNormal, mtfHard, mtfAmbush
+@docs empty
 
 -}
 
@@ -73,6 +75,24 @@ type alias Level =
     , blockmap : Blockmap
     , reject : Array Int
     , things : List MapThing
+    }
+
+
+{-| No map: Elm OS doesn't save it with the game (tools/wire).
+-}
+empty : Level
+empty =
+    { name = ""
+    , vertexes = Array.empty
+    , sectors = Array.empty
+    , sides = Array.empty
+    , lines = Array.empty
+    , segs = Array.empty
+    , subsectors = Array.empty
+    , nodes = Array.empty
+    , blockmap = { orgx = 0, orgy = 0, width = 0, height = 0, cells = Array.empty }
+    , reject = Array.empty
+    , things = []
     }
 
 

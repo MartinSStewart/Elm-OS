@@ -1,6 +1,7 @@
 module ElmDoom.Data exposing
     ( Data, Texture, TexturePatch, Anim
     , textureNumForName, checkTextureNumForName, flatNumForName, textureHeight
+    , empty
     )
 
 {-| The WAD's wall textures and flats, by number (r\_data.c's tables): the game refers
@@ -13,12 +14,13 @@ to them by these numbers, and the renderer draws them.
 
 @docs Data, Texture, TexturePatch, Anim
 @docs textureNumForName, checkTextureNumForName, flatNumForName, textureHeight
+@docs empty
 
 -}
 
 import Array exposing (Array)
 import Dict exposing (Dict)
-import ElmDoom.Defs exposing (GameMode)
+import ElmDoom.Defs exposing (GameMode(..))
 import ElmDoom.Fixed as Fixed exposing (Fixed)
 
 
@@ -36,6 +38,21 @@ type alias Data =
     , skyFlatNum : Int
     , switchList : Array Int
     , anims : List Anim
+    }
+
+
+{-| `Wad.noWad`'s: Elm OS doesn't save it with the game (tools/wire).
+-}
+empty : Data
+empty =
+    { gameMode = Shareware
+    , textures = Array.empty
+    , textureNums = Dict.empty
+    , flats = Array.empty
+    , flatNums = Dict.empty
+    , skyFlatNum = 0
+    , switchList = Array.empty
+    , anims = []
     }
 
 

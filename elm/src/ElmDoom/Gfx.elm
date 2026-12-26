@@ -1,6 +1,7 @@
 module ElmDoom.Gfx exposing
     ( Gfx, load, patch, draw, drawPatch
     , fontStart, fontSize, fontChar, fontHeight, stringWidth, stringHeight, writeText
+    , empty
     )
 
 {-| The 2D pictures the game shell draws (the menus, the title pages, the pause sign)
@@ -10,6 +11,7 @@ past an edge of the screen is not drawn at all ("Patch at ... exceeds LFB").
 
 @docs Gfx, load, patch, draw, drawPatch
 @docs fontStart, fontSize, fontChar, fontHeight, stringWidth, stringHeight, writeText
+@docs empty
 
 -}
 
@@ -26,6 +28,13 @@ type Gfx
         { patches : Dict String Patch
         , font : Array (Maybe Patch)
         }
+
+
+{-| None: Elm OS doesn't save them with the game (tools/wire).
+-}
+empty : Gfx
+empty =
+    Gfx { patches = Dict.empty, font = Array.empty }
 
 
 {-| Decode the shell's pictures and the font from the WAD. Lumps the WAD doesn't have

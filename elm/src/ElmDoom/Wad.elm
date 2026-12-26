@@ -4,6 +4,7 @@ module ElmDoom.Wad exposing
     , between, MapLumps, mapLumps
     , patch, toBytes
     , name8
+    , noWad
     )
 
 {-| A WAD file (w\_wad.c): a directory of named lumps.
@@ -27,6 +28,7 @@ file, in file order, so that no lump read goes back over the bytes.
 @docs between, MapLumps, mapLumps
 @docs patch, toBytes
 @docs name8
+@docs noWad
 
 -}
 
@@ -68,6 +70,13 @@ type alias Entry =
     , size : Int
     , name : String
     }
+
+
+{-| No lumps: Elm OS doesn't save the WAD with the game (tools/wire).
+-}
+noWad : Wad
+noWad =
+    Wad { kind = Iwad, lumps = Array.empty, numsByName = Dict.empty }
 
 
 {-| Read a WAD file. Fails if the header isn't IWAD or PWAD, or the directory or a lump

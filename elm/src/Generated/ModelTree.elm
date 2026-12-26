@@ -7008,7 +7008,7 @@ field_Doom_Download put value i =
 
 
 tree_Doom_Game put value =
-    ModelTree.record [ "name", "address", "wad", "saves", "checkpoint" ] (field_Doom_Game put value)
+    ModelTree.record [ "name", "address", "wad", "saves", "machine", "sounds" ] (field_Doom_Game put value)
 
 
 field_Doom_Game put value i =
@@ -7025,12 +7025,15 @@ field_Doom_Game put value i =
         3 ->
             ModelTree.dict ModelTree.int ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | saves = x })) value.saves
 
+        4 ->
+            ModelTree.opaqueTree "Doom.Machine.Machine" (ModelTree.Put (\x -> ModelTree.apply put { value | machine = x })) value.machine
+
         _ ->
-            ModelTree.maybe ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | checkpoint = x })) value.checkpoint
+            tree_Doom_Sounds_Sounds (ModelTree.Put (\x -> ModelTree.apply put { value | sounds = x })) value.sounds
 
 
 tree_Doom_Model put value =
-    ModelTree.record [ "address", "games", "playing", "machine", "isStarted", "sounds", "settings", "bindings", "controls", "download", "requestCount", "notice", "removing" ] (field_Doom_Model put value)
+    ModelTree.record [ "address", "games", "playing", "settings", "bindings", "controls", "download", "requestCount", "notice", "removing" ] (field_Doom_Model put value)
 
 
 field_Doom_Model put value i =
@@ -7045,30 +7048,21 @@ field_Doom_Model put value i =
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | playing = x })) value.playing
 
         3 ->
-            ModelTree.opaqueTree "Doom.Machine.Machine (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | machine = x })) value.machine
-
-        4 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isStarted = x })) value.isStarted
-
-        5 ->
-            tree_Doom_Sounds_Sounds (ModelTree.Put (\x -> ModelTree.apply put { value | sounds = x })) value.sounds
-
-        6 ->
             tree_ElmDoom_Config_Settings (ModelTree.Put (\x -> ModelTree.apply put { value | settings = x })) value.settings
 
-        7 ->
+        4 ->
             tree_ElmDoom_Config_Bindings (ModelTree.Put (\x -> ModelTree.apply put { value | bindings = x })) value.bindings
 
-        8 ->
+        5 ->
             tree_Doom_Controls (ModelTree.Put (\x -> ModelTree.apply put { value | controls = x })) value.controls
 
-        9 ->
+        6 ->
             ModelTree.maybe tree_Doom_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
 
-        10 ->
+        7 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
 
-        11 ->
+        8 ->
             tree_Doom_Notice (ModelTree.Put (\x -> ModelTree.apply put { value | notice = x })) value.notice
 
         _ ->

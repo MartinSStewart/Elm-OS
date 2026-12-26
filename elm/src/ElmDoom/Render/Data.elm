@@ -1,5 +1,5 @@
 module ElmDoom.Render.Data exposing
-    ( RenderData, load, prepareView
+    ( RenderData, load, prepareView, restore
     , Precache, precacheLevel, precacheWeight, precache
     )
 
@@ -10,7 +10,7 @@ patches, the first time a frame needs it; a `RenderData` carries what it has rea
 far from frame to frame (`ElmDoom.Render.View.render` gives back the new one), with the
 little the original keeps between frames (`fuzzpos`, the plane row caches).
 
-@docs RenderData, load, prepareView
+@docs RenderData, load, prepareView, restore
 
 
 # Reading ahead
@@ -114,6 +114,21 @@ otherwise have to make.
 prepareView : Int -> Int -> RenderData -> RenderData
 prepareView blocks detail (Internal.RenderData static cache) =
     Internal.RenderData static { cache | view = Just (Internal.viewSize (clamp 3 11 blocks) (clamp 0 1 detail)) }
+
+
+{-| After it was saved, which leaves out what is made from the WAD.
+-}
+restore : Wad -> Data -> RenderData -> RenderData
+restore wad data (Internal.RenderData _ cache) =
+    case load wad data of
+        Internal.RenderData static _ ->
+            Internal.RenderData static
+                { cache
+                    | lumps = Internal.noLumps
+                    , textures = Internal.noTextures
+                    , flats = Internal.noFlats
+                    , view = Internal.noView
+                }
 
 
 {-| texturewidthmask: the biggest power of two no wider than the texture, less one.
