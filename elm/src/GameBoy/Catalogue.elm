@@ -71,7 +71,7 @@ decodeArchive identifier =
                 (Json.Decode.oneOf [ Json.Decode.field "private" Json.Decode.bool, Json.Decode.field "private" (Json.Decode.map ((/=) "false") Json.Decode.string), Json.Decode.succeed False ])
     in
     Json.Decode.field "files" (Json.Decode.list file)
-        |> Json.Decode.map (List.filterMap identity >> byTitle)
+        |> Json.Decode.map (\files -> byTitle (List.filterMap identity files))
 
 
 homebrewHub : String

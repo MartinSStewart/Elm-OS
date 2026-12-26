@@ -12,8 +12,10 @@ module GameBoy exposing
     , PictureState(..)
     , Playing
     , RequestId(..)
+    , SaveState
     , Search
     , SoundChunk
+    , StateNotice(..)
     , addFile
     , audio
     , fullAddress
@@ -48,6 +50,9 @@ games on Homebrew Hub (<https://hh.gbdev.io>, games people made themselves; Game
 A game goes on where it was left, also after a restart: all of the Game Boy is in the Model. The
 game itself (its ROM) isn't in the Game Boy that is saved, but next to it as LargeData, as it
 never changes and can be megabytes: `emulate` puts it in for a frame at a time.
+
+A save state is a copy of the whole Game Boy, the cartridge's RAM included, so loading one also
+takes what the game itself has saved back to how it was then. Each game has `slotCount` of them.
 
 -}
 
@@ -92,6 +97,8 @@ type alias Model =
       brightness : Float
     , contrast : Float
     , catalogue : Catalogue
+    , -- Where Save state puts the game, and where Load state takes it from: 1 to slotCount.
+      slot : Int
     , -- What is typed to search it.
       search : Search
     , -- How many of the games found are shown.
@@ -117,7 +124,24 @@ type alias Game =
     , address : String
     , rom : LargeData (Array Int)
     , machine : Maybe Machine
+    , -- By slot. Only the list's copy of the game is kept up to date, not `Playing.game`.
+      saveStates : SeqDict Int SaveState
     }
+
+
+{-| The Game Boy at the moment Save state was pressed, and what was on its screen.
+-}
+type alias SaveState =
+    { machine : Machine, screen : Maybe Elmboy.GameBoyScreen }
+
+
+{-| What the last press of Save state or Load state did, and to which slot.
+-}
+type StateNotice
+    = NoStateNotice
+    | StateSaved Int
+    | StateLoaded Int
+    | SlotEmpty Int
 
 
 {-| A Game Boy with a cartridge whose ROM is taken out (`withRom`).
@@ -137,6 +161,7 @@ type alias Playing =
     , -- Samples not yet enough for a SoundChunk, newest first.
       samples : List Float
     , sounds : List SoundChunk
+    , stateNotice : StateNotice
     }
 
 
@@ -217,6 +242,7 @@ init =
     , brightness = 0.5
     , contrast = 0.5
     , catalogue = NotLoaded
+    , slot = 1
     , search = noSearch
     , shownCount = morePerClick
     , pictures = SeqDict.empty
@@ -323,6 +349,15 @@ onClick _ id before =
         GameBoy.Types.StartOverButton ->
             ( updatePlaying startOver model, TakeFocus )
 
+        GameBoy.Types.SlotButton slot ->
+            ( pickSlot slot model, TakeFocus )
+
+        GameBoy.Types.SaveStateButton ->
+            ( saveState model, TakeFocus )
+
+        GameBoy.Types.LoadStateButton ->
+            ( loadState model, TakeFocus )
+
         GameBoy.Types.Slider _ ->
             ( model, NoOutMsg )
 
@@ -366,11 +401,7 @@ onKey event { key, repeat } model =
                     Nothing ->
                         case key of
                             Keyboard.Character character ->
-                                if String.toLower character == "p" then
-                                    ( updatePlaying togglePause model, NoOutMsg )
-
-                                else
-                                    ( model, NoOutMsg )
+                                ( pressHotkey (String.toLower character) model, NoOutMsg )
 
                             _ ->
                                 ( model, NoOutMsg )
@@ -381,6 +412,33 @@ onKey event { key, repeat } model =
 
             else
                 ( model, NoOutMsg )
+
+
+{-| P pauses, S and L save and load a state, and a digit picks its slot.
+-}
+pressHotkey : String -> Model -> Model
+pressHotkey character model =
+    case character of
+        "p" ->
+            updatePlaying togglePause model
+
+        "s" ->
+            saveState model
+
+        "l" ->
+            loadState model
+
+        _ ->
+            case String.toInt character of
+                Just slot ->
+                    if slot >= 1 && slot <= slotCount then
+                        pickSlot slot model
+
+                    else
+                        model
+
+                Nothing ->
+                    model
 
 
 {-| A key was let go of, whatever has the focus now, so no button stays pressed.
@@ -452,6 +510,15 @@ onSlide _ id level model =
             ( model, NoOutMsg )
 
         GameBoy.Types.StartOverButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.SlotButton _ ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.SaveStateButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.LoadStateButton ->
             ( model, NoOutMsg )
 
         GameBoy.Types.Link ->
@@ -592,6 +659,7 @@ start game machine =
     , cyclesLeft = 0
     , samples = []
     , sounds = []
+    , stateNotice = NoStateNotice
     }
 
 
@@ -606,7 +674,78 @@ startOver playing =
     , cyclesLeft = 0
     , samples = []
     , sounds = []
+    , stateNotice = NoStateNotice
     }
+
+
+
+-- SAVE STATES
+
+
+slotCount : Int
+slotCount =
+    4
+
+
+pickSlot : Int -> Model -> Model
+pickSlot slot model =
+    updatePlaying (\playing -> { playing | stateNotice = NoStateNotice }) { model | slot = slot }
+
+
+{-| Puts the game being played in the slot, over what was there.
+-}
+saveState : Model -> Model
+saveState model =
+    case model.playing of
+        Just playing ->
+            let
+                state : SaveState
+                state =
+                    { machine = releaseButtons playing.machine, screen = Maybe.map .drawn playing.screen }
+            in
+            { model
+                | playing = Just { playing | stateNotice = StateSaved model.slot }
+                , games =
+                    List.map
+                        (\game ->
+                            if game.address == playing.game.address then
+                                { game | saveStates = SeqDict.insert model.slot state game.saveStates }
+
+                            else
+                                game
+                        )
+                        model.games
+            }
+
+        Nothing ->
+            model
+
+
+{-| The game being played goes back to how it was saved in the slot. Paused stays paused.
+-}
+loadState : Model -> Model
+loadState model =
+    updatePlaying
+        (\playing ->
+            case
+                List.filter (\game -> game.address == playing.game.address) model.games
+                    |> List.head
+                    |> Maybe.andThen (\game -> SeqDict.get model.slot game.saveStates)
+            of
+                Just state ->
+                    { playing
+                        | machine = state.machine
+                        , screen = Maybe.map (picture model) state.screen
+                        , cyclesLeft = 0
+                        , samples = []
+                        , sounds = []
+                        , stateNotice = StateLoaded model.slot
+                    }
+
+                Nothing ->
+                    { playing | stateNotice = SlotEmpty model.slot }
+        )
+        model
 
 
 {-| Back to the list of games, where the game is kept as it is now.
@@ -1266,7 +1405,12 @@ gotRom wanted result model =
         Ok rom ->
             { model
                 | games =
-                    { title = wanted.title, address = wanted.address, rom = LargeData.set rom, machine = Nothing }
+                    { title = wanted.title
+                    , address = wanted.address
+                    , rom = LargeData.set rom
+                    , machine = Nothing
+                    , saveStates = SeqDict.empty
+                    }
                         :: model.games
                 , notice = Downloaded wanted.title
             }
@@ -1285,7 +1429,12 @@ addFile { address, title } bytes model =
             (\rom ->
                 { model
                     | games =
-                        { title = title, address = address, rom = LargeData.set rom, machine = Nothing }
+                        { title = title
+                        , address = address
+                        , rom = LargeData.set rom
+                        , machine = Nothing
+                        , saveStates = SeqDict.empty
+                        }
                             :: List.filter (\game -> game.address /= address) model.games
                 }
             )
@@ -1296,7 +1445,12 @@ someone got in it is only here.
 -}
 removeFile : String -> Model -> Model
 removeFile address model =
-    { model | games = List.filter (\game -> game.address /= address || game.machine /= Nothing) model.games }
+    { model
+        | games =
+            List.filter
+                (\game -> game.address /= address || game.machine /= Nothing || not (SeqDict.isEmpty game.saveStates))
+                model.games
+    }
 
 
 {-| The biggest Game Boy games there are.
@@ -1453,6 +1607,13 @@ playingView model playing size =
                 , slider GameBoy.Types.Brightness 100 model.brightness
                 , Ui.text "Contrast"
                 , slider GameBoy.Types.Contrast 100 model.contrast
+                , Ui.text "  State"
+                , Ui.radioRow (Ui.padXY 6 0) (List.map (slotOption model) (List.range 1 slotCount))
+                , Ui.button { id = UiId.GameBoy GameBoy.Types.SaveStateButton, pad = Ui.padXY 6 0 }
+                    (App.hotkeyLabel "" "S" "ave")
+                , Ui.button { id = UiId.GameBoy GameBoy.Types.LoadStateButton, pad = Ui.padXY 6 0 }
+                    (App.hotkeyLabel "" "L" "oad")
+                , Ui.colorText Color.dimTextColor (stateNoticeText playing.stateNotice)
                 ]
             )
         , Ui.fixed2
@@ -1470,6 +1631,30 @@ playingView model playing size =
         , dimText "Arrow keys, X is A, Z is B, Enter is Start, Backspace is Select"
         ]
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
+
+
+slotOption : Model -> Int -> Ui.RadioOption UiId
+slotOption model slot =
+    { id = UiId.GameBoy (GameBoy.Types.SlotButton slot)
+    , isSelected = model.slot == slot
+    , label = Ui.text (String.fromInt slot)
+    }
+
+
+stateNoticeText : StateNotice -> String
+stateNoticeText notice =
+    case notice of
+        NoStateNotice ->
+            ""
+
+        StateSaved slot ->
+            "Saved to " ++ String.fromInt slot
+
+        StateLoaded slot ->
+            "Loaded " ++ String.fromInt slot
+
+        SlotEmpty slot ->
+            "Nothing saved in " ++ String.fromInt slot
 
 
 slider : GameBoy.Types.Slider -> Int -> Float -> Ui.Element UiId
@@ -1590,7 +1775,7 @@ gameRow model index game =
             , appButton (GameBoy.Types.RemoveButton index)
                 (Ui.text
                     (if model.removing == Just game.address then
-                        "Remove it and its save?"
+                        "Remove it and its saves?"
 
                      else
                         "Remove"

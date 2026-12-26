@@ -25,6 +25,10 @@ type UiId
     | GamesButton
     | PauseButton
     | StartOverButton
+      -- One of the places a save state goes, from 1.
+    | SlotButton Int
+    | SaveStateButton
+    | LoadStateButton
     | Slider Slider
     | Link
 
