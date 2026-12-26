@@ -274,6 +274,14 @@ suite =
                     |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "example.com/my-game.gb" )
             )
         , refuses "a web page isn't a game" (Bytes.Encode.encode (Bytes.Encode.string "<html></html>")) "it isn't a Game Boy game."
+        , Test.test "Browse Archive opens the built-in collection without typing"
+            (\() ->
+                GameBoy.init
+                    |> click GameBoy.Types.DownloadAddressButton
+                    |> .download
+                    |> Maybe.map .address
+                    |> Expect.equal (Just "https://archive.org/download/game-boy-and-game-boy-color-complete-collection")
+            )
         , Test.test "an Archive item lists public .gb files and downloads the selected game"
             (\() ->
                 let

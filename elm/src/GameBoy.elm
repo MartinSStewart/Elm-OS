@@ -865,7 +865,16 @@ repaint model =
 
 downloadTyped : Model -> ( Model, OutMsg )
 downloadTyped model =
-    case fullAddress model.address of
+    let
+        source : String
+        source =
+            if String.isEmpty (String.trim model.address) then
+                "https://archive.org/download/game-boy-and-game-boy-color-complete-collection"
+
+            else
+                model.address
+    in
+    case fullAddress source of
         Just address ->
             case GameBoy.Catalogue.archiveId address of
                 Just identifier ->
@@ -1495,13 +1504,8 @@ gamesView model =
                 (Ui.column2
                     gap
                     (bold "Your games"
-                        :: (if List.isEmpty model.games then
-                                [ dimText "None yet. Paste a .gb or Internet Archive item URL:" ]
-
-                            else
-                                List.indexedMap (gameRow model) model.games
-                                    ++ [ dimText "Paste a .gb or Internet Archive item URL:" ]
-                           )
+                        :: List.indexedMap (gameRow model) model.games
+                        ++ [ dimText "Browse the archive or enter a .gb or item URL:" ]
                         ++ [ Ui.rowFromLeft
                                 gap
                                 [ Ui.fixed2
@@ -1514,7 +1518,14 @@ gamesView model =
                                 , \_ ->
                                     appButton
                                         GameBoy.Types.DownloadAddressButton
-                                        (Ui.text "Download")
+                                        (Ui.text
+                                            (if String.isEmpty (String.trim model.address) then
+                                                "Browse Archive"
+
+                                             else
+                                                "Download"
+                                            )
+                                        )
                                         { width = Nothing, height = Nothing }
                                 ]
                            ]
