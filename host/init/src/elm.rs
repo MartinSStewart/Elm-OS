@@ -42,7 +42,9 @@
 //! (persist::stop_saving): it may not read the newer build's Model, and mustn't save over it.
 //!
 //! A program that leaves a frame unanswered for 30 seconds (ELMOS_HANG_SECS) has hung,
-//! and is stopped like one that crashed. A program that hangs or crashes after drawing
+//! and is stopped like one that crashed. Its first frame can take 5 minutes: it reads the
+//! Model and the logged messages before it draws, and that isn't a hang however much there
+//! is. One that takes longer isn't tried again by itself, as it would do the same. A program that hangs or crashes after drawing
 //! most likely did so on one of the messages it got since its last frame (a click that
 //! sets off an endless loop, say), and would do it again on the replay, then again for
 //! ever: those messages are left out of every replay from then on (persist::skip), so
@@ -85,19 +87,20 @@ const SUSPECT_AFTER: Duration = Duration::from_secs(5);
 /// Quick exits in a row (each within RAN_WELL, or before drawing a frame) that make a
 /// crash loop.
 const CRASH_LOOP: u32 = 5;
+/// A program that ends without a frame after this long isn't started again by itself.
+const SLOW_START: Duration = Duration::from_secs(60);
 /// Lines of the program's output kept for the error screen.
 const OUTPUT_LINES: usize = 15;
 /// How long pointer motion and scrolling wait for the program to answer a frame
 /// (see `coalesces`), at most.
 const HOLD_INPUT_MAX: Duration = Duration::from_millis(100);
 
-/// How long a frame can go unanswered before the program counts as hung.
-fn hang_after() -> Duration {
-    static AFTER: OnceLock<Duration> = OnceLock::new();
-    *AFTER.get_or_init(|| {
-        let secs = std::env::var("ELMOS_HANG_SECS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(30);
-        Duration::from_secs(secs.max(1))
-    })
+/// How long a frame can go unanswered before the program counts as hung: longer for its
+/// first one, before which it reads what it saved.
+fn hang_after(drawn: bool) -> Duration {
+    static SET: OnceLock<Option<u64>> = OnceLock::new();
+    let set = *SET.get_or_init(|| std::env::var("ELMOS_HANG_SECS").ok().and_then(|v| v.parse::<u64>().ok()));
+    Duration::from_secs(set.unwrap_or(if drawn { 30 } else { 300 }).max(1))
 }
 
 /// The messages that describe how things are, of which only the newest matters, in
@@ -535,7 +538,7 @@ pub fn start() {
         .expect("start the thread that watches Elm");
 }
 
-/// Stops a program that has left a frame unanswered for hang_after() (not while
+/// Stops a program that has left a frame unanswered for hang_after (not while
 /// switching, which has time limits of its own).
 fn watchdog() {
     loop {
@@ -545,7 +548,7 @@ fn watchdog() {
         if s.switch.is_some() || s.to_elm.is_none() {
             continue;
         }
-        if !s.suspects_noted && s.drawn && since.elapsed() >= SUSPECT_AFTER.min(hang_after()) {
+        if !s.suspects_noted && s.drawn && since.elapsed() >= SUSPECT_AFTER.min(hang_after(true)) {
             // As skip_suspects would leave out if it hangs; if the computer goes off
             // first, the next boot does (persist.rs).
             let seqs: Vec<u64> = s.sent_since.iter().filter_map(|m| m.seq).collect();
@@ -555,10 +558,11 @@ fn watchdog() {
                 crate::persist::note_suspects(seqs);
             }
         }
-        if since.elapsed() < hang_after() {
+        let limit = hang_after(s.drawn);
+        if since.elapsed() < limit {
             continue;
         }
-        log!("host", "the Elm program hasn't answered a frame for {} s; stopping it", hang_after().as_secs());
+        log!("host", "the Elm program hasn't answered a frame for {} s; stopping it", limit.as_secs());
         s.hung = Some(s.program);
         s.unanswered_since = None;
         stop(&s);
@@ -602,9 +606,9 @@ fn forward_stderr(stderr: std::process::ChildStderr, done: std::sync::mpsc::Send
 }
 
 /// How a program ended, in words.
-fn describe_exit(status: &std::io::Result<std::process::ExitStatus>, hung: bool) -> String {
+fn describe_exit(status: &std::io::Result<std::process::ExitStatus>, hung: bool, drawn: bool) -> String {
     if hung {
-        return format!("hung (no answer to a frame for {} s), so stopped", hang_after().as_secs());
+        return format!("hung (no answer to a frame for {} s), so stopped", hang_after(drawn).as_secs());
     }
     match status {
         Ok(s) => match (s.code(), s.signal()) {
@@ -710,7 +714,7 @@ fn supervise() {
                     let limit = crate::memory::elm_limit_mib().map_or(String::new(), |m| format!(" of {m} MiB"));
                     format!("ran out of memory (its limit{limit}), so the kernel stopped it")
                 } else {
-                    describe_exit(&status, hung)
+                    describe_exit(&status, hung, drawn)
                 };
                 log!("host", "the Elm program exited ({how}) after {ran:.1} s");
                 note_restart(&how, ran, hung || !status.as_ref().is_ok_and(|s| s.success()));
@@ -735,9 +739,11 @@ fn supervise() {
             undrawn = 0;
             continue; // start the other build at once
         }
+        // It had minutes to draw its first frame: another try would only take as long.
+        let too_slow = !drawn && started.elapsed() >= SLOW_START;
         undrawn = if drawn { 0 } else { undrawn + 1 };
-        if undrawn >= 3 && build.is_some() {
-            log!("host", "{} didn't draw a frame three times running; running the built-in build until the next boot", programs::describe(&build));
+        if (undrawn >= 3 || too_slow) && build.is_some() {
+            log!("host", "{} didn't draw a frame, three times running or for minutes; running the built-in build until the next boot", programs::describe(&build));
             // The built-in build is older: it may not read the Model that build saved, and
             // would start afresh and save over it, so nothing is saved until the next boot.
             crate::persist::stop_saving(format!(
@@ -753,8 +759,8 @@ fn supervise() {
         // One that never drew a frame failed however long it ran: a hang at start (a
         // log replay longer than the hang limit, say) would otherwise restart for ever.
         failures = if drawn && started.elapsed() >= RAN_WELL { 0 } else { failures + 1 };
-        if failures >= CRASH_LOOP {
-            log!("host", "{} crashed {CRASH_LOOP} times running; not starting it again until Enter is pressed", programs::describe(&build));
+        if failures >= CRASH_LOOP || too_slow {
+            log!("host", "{} crashed {failures} times running; not starting it again until Enter is pressed", programs::describe(&build));
             show_and_wait(crash_loop_screen(&build, &exits));
             log!("host", "Enter pressed: starting {} again", programs::describe(&build));
             failures = 0;
@@ -1001,9 +1007,9 @@ fn capitalized(s: &str) -> String {
 fn crash_loop_screen(build: &Build, exits: &VecDeque<String>) -> crate::error_screen::Screen {
     let mut body = vec![
         format!(
-            "{} ended {} times in a row, each within {} s of starting or before drawing anything, so the host stopped starting it.",
+            "{} ended {}, each time within {} s of starting or before drawing anything, so the host stopped starting it.",
             capitalized(&programs::describe(build)),
-            exits.len(),
+            if exits.len() == 1 { "once".to_owned() } else { format!("{} times in a row", exits.len()) },
             RAN_WELL.as_secs()
         ),
         String::new(),

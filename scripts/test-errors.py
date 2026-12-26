@@ -319,7 +319,7 @@ debugfs_write(["mkdir programs", "mkdir programs/bad", "write {} programs/bad/el
                "rm snapshot", "write {} snapshot".format(os.path.join(tmp, "snapshot")),
                "mkdir large", "write {} large/keepme".format(os.path.join(tmp, "keepme"))])
 boot("ELMOS_TEST=1")
-wait_for("build bad didn't draw a frame three times running")
+wait_for("build bad didn't draw a frame, three times running")
 wait_for("not writing to the data disk again until the next boot")
 wait_for("[host] running the built-in build")
 wait_for("Nothing is being saved until the next restart", timeout=240)

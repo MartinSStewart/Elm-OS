@@ -22,7 +22,7 @@ The details behind the short overview in the [README](../README.md).
 - When something goes wrong that the Elm program can't show, the host draws an error screen
   itself (`host/init/src/error_screen.rs`, in the pixel font):
   - The Elm program ends five times in a row within 30 s of starting (a crash loop), or hangs
-    (a frame unanswered for 30 s, `ELMOS_HANG_SECS`; the host stops it): the host stops
+    (a frame unanswered for 30 s, or 5 minutes for the first one, `ELMOS_HANG_SECS`; the host stops it): the host stops
     starting it and shows how each run ended (exit status or signal, or hung) and the last
     lines it wrote on stderr or `Effect.Log`. Enter starts it again. The program's stderr goes
     through the host, line by line, to the console as before.
