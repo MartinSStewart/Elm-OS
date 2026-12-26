@@ -394,11 +394,13 @@ outside where they were meant to.
 -}
 clipTo : { left : Float, top : Float, right : Float, bottom : Float } -> List (Triangle units) -> List (Triangle units)
 clipTo area triangles =
-    List.concatMap (clipTriangle area) triangles
+    List.foldr (clipTriangle area) [] triangles
 
 
-clipTriangle : { left : Float, top : Float, right : Float, bottom : Float } -> Triangle units -> List (Triangle units)
-clipTriangle area (Triangle t) =
+{-| The parts of a triangle inside `area`, in front of `acc`.
+-}
+clipTriangle : { left : Float, top : Float, right : Float, bottom : Float } -> Triangle units -> List (Triangle units) -> List (Triangle units)
+clipTriangle area ((Triangle t) as whole) acc =
     let
         -- Not with lists of the corners: this runs for every triangle on screen, every frame.
         smallest : Float -> Float -> Float -> Float
@@ -426,10 +428,10 @@ clipTriangle area (Triangle t) =
             largest t.a.y t.b.y t.c.y
     in
     if right <= area.left || left >= area.right || bottom <= area.top || top >= area.bottom then
-        []
+        acc
 
     else if left >= area.left && right <= area.right && top >= area.top && bottom <= area.bottom then
-        [ Triangle t ]
+        whole :: acc
 
     else
         case
@@ -455,9 +457,10 @@ clipTriangle area (Triangle t) =
                     )
                     (second :: rest)
                     rest
+                    ++ acc
 
             _ ->
-                []
+                acc
 
 
 {-| Cuts a polygon at one side of a rectangle, keeping the corners at or beyond `limit`
