@@ -2308,7 +2308,7 @@ lazy6 _ func a b c d e f =
 {-| `f a b c`, built only when `a`, `b` or `c` has changed since the last frame; like
 `Html.Lazy.lazy3`, for parts of the UI that are slow to build and seldom change, such
 as a long list of wrapped text. (`lazy` and `lazy7` and so on can join it once something
-uses them: elm-review allows no unused exports.)
+uses them: the code rules allow no unused exports.)
 
 This is what you write; as it stands it just calls `f`. At build time tools/wire
 (elm/src/WireGen/Lazy.elm) turns each call into a `lazyKeyed` whose key is a variant

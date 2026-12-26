@@ -2176,7 +2176,7 @@ removedPictures model =
 
 
 {-| Whether some module has `Assets.Drawings.name`. A plain search, as the views ask: imports
-have no aliases or exposed values (elm-review), so every use is written so.
+have no aliases or exposed values (Rules.QualifiedImports), so every use is written so.
 -}
 drawingUsed : String -> Model -> Bool
 drawingUsed name model =

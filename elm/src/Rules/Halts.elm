@@ -72,7 +72,7 @@ while.
 rule : (String -> Bool) -> Rules.Rule.Rule () Collected Rules.Ast.Region Rules.Ast.Typed
 rule isChecked =
     { name = "Halts"
-    , collectImports = \_ -> ()
+    , collectHeader = \_ -> ()
     , collectDeclaration =
         \moduleName declaration ->
             if isChecked moduleName then

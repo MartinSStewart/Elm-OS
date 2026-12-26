@@ -56,7 +56,7 @@ type alias Use =
 
 rule : List SystemIds -> Rules.Rule.Rule () Collected Rules.Ast.Region Rules.Ast.Typed
 rule systemIds =
-    { name = "OnlyOwnUiIds", collectImports = \_ -> (), collectDeclaration = collect, check = check systemIds }
+    { name = "OnlyOwnUiIds", collectHeader = \_ -> (), collectDeclaration = collect, check = check systemIds }
 
 
 {-| The module every id's type is in, and the type's name.

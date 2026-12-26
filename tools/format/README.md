@@ -43,7 +43,7 @@ The licences: `licenses/eco-compiler-LICENSE` (eco, from Elm and Guida) and
 - Nothing crashes: eco's `System.Crash` calls (on cases that can't happen) return
   something harmless instead, since a crash would take down Elm OS's main program.
   Modules nothing reaches (`Utils.*`, `Prelude`, `StringTable`) are gone.
-- elm-review doesn't check it (elm/review/src/ReviewConfig.elm), so it stays close to
+- The code rules leave it alone (elm/src/Rules/Config.elm), so it stays close to
   eco's code and fixes can be copied across.
 
 - Doc comments are kept exactly as written. eco's port re-prints their Markdown (as

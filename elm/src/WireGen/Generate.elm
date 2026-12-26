@@ -7823,7 +7823,7 @@ addInspection inspections modules files =
 
 
 {-| Where `modelTreeModule` is written, in the source directory: it is checked in, as
-it is a source like any other (elm-review sees what it uses), and `make` writes it again.
+it is a source like any other (the code rules see what it uses), and `make` writes it again.
 -}
 modelTreePath : String
 modelTreePath =

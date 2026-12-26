@@ -42,7 +42,7 @@ port saveToFile : Bytes -> Cmd msg
 
 
 type alias Model =
-    { project : Rules.Project.Project Rules.Config.FromImports Rules.Config.FromDeclaration
+    { project : Rules.Project.Project Rules.Config.FromHeader Rules.Config.FromDeclaration
 
     -- What was found in each module the last time, and in those added now, without the ones that
     -- have type errors, in the order they were added.
@@ -59,6 +59,7 @@ type Msg
 type Command
     = -- `importsChanged`: whether what it imports gives it something else than the last time.
       Add { name : String, text : String, importsChanged : Bool }
+    | AddTest String
     | Reports
     | Fix (List String)
     | Save
@@ -69,7 +70,7 @@ main =
     Platform.worker
         { init =
             \() ->
-                ( { project = Rules.Project.empty Rules.Config.rules TypeCheck.Packages.interfaces
+                ( { project = Rules.Project.empty Rules.Config.inMake TypeCheck.Packages.interfaces
                   , before = Dict.empty
                   , checked = []
                   }
@@ -91,6 +92,9 @@ decodeCommand =
                             (Json.Decode.field "name" Json.Decode.string)
                             (Json.Decode.field "text" Json.Decode.string)
                             (Json.Decode.field "importsChanged" Json.Decode.bool)
+
+                    "addTest" ->
+                        Json.Decode.map AddTest (Json.Decode.field "text" Json.Decode.string)
 
                     "reports" ->
                         Json.Decode.succeed Reports
@@ -140,6 +144,9 @@ update msg model =
                             ]
                         )
                     )
+
+                Ok (AddTest text) ->
+                    ( { model | project = Rules.Project.addTest text model.project }, fromElm (Json.Encode.object []) )
 
                 Ok Reports ->
                     ( model, fromElm (Json.Encode.list encodeReport (Rules.Project.reports model.project)) )
@@ -204,7 +211,7 @@ check :
     -> { model : Model, problems : List Rules.Check.Problem, interfaceChanged : Bool }
 check { name, text } model =
     let
-        added : { project : Rules.Project.Project Rules.Config.FromImports Rules.Config.FromDeclaration, problems : List Rules.Check.Problem, interfaceChanged : Bool }
+        added : { project : Rules.Project.Project Rules.Config.FromHeader Rules.Config.FromDeclaration, problems : List Rules.Check.Problem, interfaceChanged : Bool }
         added =
             Rules.Project.add text model.project
 

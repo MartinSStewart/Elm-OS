@@ -1,22 +1,32 @@
-module RulesTest exposing (fixes, halts, onlyOwnUiIds, qualifiedImports)
+module RulesTest exposing (codeInOneDeclaration, fixes, halts, onlyOwnUiIds, qualifiedImports, simplify, testModules, wholeModules)
 
 import Compiler.Elm.ModuleName
 import Compiler.IR.Canonical
 import Expect
+import Rules.AllConstructors
+import Rules.AllRecordFields
 import Rules.Ast
 import Rules.Check
+import Rules.CodecNames
 import Rules.Halts
+import Rules.Local
+import Rules.ModuleHeaders
+import Rules.NoDebug
 import Rules.OnlyOwnUiIds
+import Rules.Operators
 import Rules.Project
 import Rules.QualifiedImports
 import Rules.Rule
+import Rules.Simplify
+import Rules.SimplifyUi
+import Rules.StaleReferences
+import Rules.UnusedCode
+import Rules.UnusedExports
 import Test exposing (Test)
 import TypeCheck.Packages
 
 
-{-| The code rules (elm/src/Rules), on small projects. The first two suites have the same cases
-as the tests of elm-review's versions of the rules (elm/review/tests).
--}
+{-| The code rules (elm/src/Rules), on small projects. -}
 onlyOwnUiIds : Test
 onlyOwnUiIds =
     let
@@ -459,6 +469,325 @@ inside n =
         ]
 
 
+{-| The rules that look at one declaration at a time. Each case is the code of `a`, and what is reported
+in it.
+-}
+codeInOneDeclaration : Test
+codeInOneDeclaration =
+    let
+        parsed : Rules.Local.LocalRule () -> Rules.Rule.AnyRule () (List Rules.Local.Problem)
+        parsed rule =
+            Rules.Rule.ParsedRule (Rules.Local.rule rule)
+
+        typed : Rules.Local.LocalRule Rules.Ast.Typed -> Rules.Rule.AnyRule () (List Rules.Local.Problem)
+        typed rule =
+            Rules.Rule.CheckedRule (Rules.Local.rule rule)
+
+        unused : String -> String -> List String -> Test
+        unused =
+            finds (Rules.Rule.ParsedRule Rules.UnusedCode.rule)
+    in
+    Test.describe "Rules that look at one declaration"
+        [ finds (parsed Rules.StaleReferences.rule)
+            "an older version of a name"
+            "a model =\n    let\n        model2 =\n            model + 1\n\n        model3 =\n            model * 2\n    in\n    model3"
+            [ "10:13 `model` is an older version of `model2`" ]
+        , finds (parsed Rules.StaleReferences.rule)
+            "versions out of order"
+            "a =\n    let\n        x2 =\n            1\n\n        x1 =\n            2\n    in\n    x2"
+            [ "9:9 `x1` is defined after `x2`" ]
+        , finds (parsed Rules.StaleReferences.rule)
+            "each version from the one before, and a branch's own, are fine"
+            "a model maybe =\n    let\n        model2 =\n            model + 1\n    in\n    case maybe of\n        Just model3 ->\n            model3\n\n        Nothing ->\n            model2"
+            []
+        , finds (typed Rules.AllRecordFields.rule)
+            "an argument that leaves out a field"
+            "a : { name : String, age : Int } -> String\na { name } =\n    name"
+            [ "5:3 This leaves out some of the record's fields: age" ]
+        , finds (typed Rules.AllRecordFields.rule)
+            "one of a type alias"
+            "a : Person Int -> String\na { name } =\n    name\n\n\ntype alias Person age =\n    { name : String, age : age }"
+            [ "5:3 This leaves out some of the record's fields: age" ]
+        , finds (typed Rules.AllRecordFields.rule)
+            "all fields, and the ones an extensible record names, are fine"
+            "a : { name : String, age : Int } -> { b | c : Int } -> Int\na { name, age } { c } =\n    String.length name + age + c"
+            []
+        , finds (parsed Rules.CodecNames.rule)
+            "a decoder's name"
+            "aThingDecoder =\n    1"
+            [ "4:1 Name this `decodeAThing`" ]
+        , finds (parsed Rules.CodecNames.rule) "a name that is only `encoder` is fine" "encoder =\n    1" []
+        , finds (typed Rules.NoDebug.rule)
+            "Debug.toString and Debug.todo"
+            "a x =\n    if x == 1 then\n        Debug.toString x\n\n    else\n        Debug.todo \"\""
+            [ "6:9 `Debug.toString` can't be used", "9:9 `Debug.todo` can't be used" ]
+        , finds (typed Rules.NoDebug.rule) "another toString is fine" "a =\n    toString 1\n\n\ntoString x =\n    x" []
+        , unused "arguments"
+            "a x y =\n    List.map (\\z -> y) [ 1 ]"
+            [ "4:3 The argument `x` isn't used", "5:16 The argument `z` isn't used" ]
+        , unused "an argument that is only passed on"
+            "a x n =\n    if n <= 0 then\n        0\n\n    else\n        a x (n - 1)"
+            [ "4:3 The argument `x` is only passed on when the function calls itself" ]
+        , unused "one that is changed on the way is used, as it is read" "a x n =\n    if n <= 0 then\n        0\n\n    else\n        a (x + 1) (n - 1)" []
+        , unused "definitions in a let, and what they take apart"
+            "a =\n    let\n        b =\n            1\n\n        c x =\n            c x\n\n        ( d, e ) =\n            ( 1, 2 )\n    in\n    d"
+            [ "6:9 `b` isn't used", "9:9 `c` isn't used", "9:11 The argument `x` is only passed on when the function calls itself", "12:14 `e` isn't used" ]
+        , unused "a name used in one branch isn't used in another"
+            "a m =\n    case m of\n        Ok x ->\n            x\n\n        Err x ->\n            0"
+            [ "9:13 `x` isn't used" ]
+        , unused "a record that is updated is used" "a r =\n    { r | x = 1 }" []
+        , unused "patterns that say nothing"
+            "a ( _, _ ) =\n    case ( 1, 2 ) of\n        ( _, _ ) ->\n            3"
+            [ "4:3 This pattern gives nothing a name", "6:9 This pattern gives nothing a name" ]
+        , finds (parsed Rules.Operators.rule)
+            "compositions"
+            "a =\n    List.map (negate >> abs) [ 1 ]"
+            [ "5:22 `>>` isn't used in Elm OS" ]
+        , finds (parsed Rules.Operators.rule)
+            "an operator that is easy to read the wrong way round"
+            "a =\n    List.map ((-) 1) [ 1 ]"
+            [ "5:15 `(-)` with one argument is easy to read the wrong way round" ]
+        , finds (parsed Rules.Operators.rule) "one whose order doesn't matter is fine" "a =\n    List.map ((+) 1) [ 1 ]" []
+        , becomes (parsed Rules.Operators.rule) "a <|" "String.concat <| List.map String.fromInt <| [ 1 ] ++ [ 2 ]" "String.concat (List.map String.fromInt ([ 1 ] ++ [ 2 ]))"
+        ]
+
+
+{-| Reports `code`, written as `a`.
+-}
+finds : Rules.Rule.AnyRule header declaration -> String -> String -> List String -> Test
+finds rule description code expected =
+    Test.test description
+        (\() ->
+            project rule [ "module A exposing (..)\n\n\n" ++ code ++ "\n" ]
+                |> Result.map
+                    (\checked ->
+                        Rules.Project.reports checked
+                            |> List.map
+                                (\{ error } ->
+                                    String.fromInt error.region.start.row ++ ":" ++ String.fromInt error.region.start.column ++ " " ++ error.message
+                                )
+                    )
+                |> Expect.equal (Ok expected)
+        )
+
+
+{-| The body of `a` in one line, and what one round of fixes makes of it.
+-}
+becomes : Rules.Rule.AnyRule header declaration -> String -> String -> String -> Test
+becomes rule description before after =
+    Test.test description
+        (\() ->
+            let
+                around : String -> String
+                around body =
+                    "module A exposing (..)\n\n\na x f list record =\n    " ++ body ++ "\n"
+            in
+            fixAll rule [ around before ] |> Result.map .text |> Expect.equal (Ok (around after))
+        )
+
+
+simplify : Test
+simplify =
+    let
+        ui : String -> String -> String -> Test
+        ui description before after =
+            Test.test description
+                (\() ->
+                    let
+                        around : String -> String
+                        around body =
+                            moduleText "A exposing (a)" [ "Ui" ] ("a child =\n    " ++ body)
+                    in
+                    fixAll (Rules.Rule.ParsedRule (Rules.Local.rule Rules.SimplifyUi.rule)) [ uiModule, around before ]
+                        |> Result.map .text
+                        |> Expect.equal (Ok (around after))
+                )
+    in
+    Test.describe "Simplify"
+        (List.map
+            (\( before, after ) -> becomes (Rules.Rule.ParsedRule (Rules.Local.rule Rules.Simplify.rule)) before before after)
+            [ ( "identity x", "x" )
+            , ( "List.map identity list", "list" )
+            , ( "list |> List.map identity |> List.reverse", "list |> List.reverse" )
+            , ( "list |> List.map f |> List.concat", "list |> List.concatMap f" )
+            , ( "List.concat (List.map f list)", "List.concatMap f list" )
+            , ( "List.filterMap identity (List.map f list)", "List.filterMap f list" )
+            , ( "List.head (List.map f list)", "List.head list |> Maybe.map f" )
+            , ( "List.foldl f x (List.reverse list)", "List.foldr f x list" )
+            , ( "list |> List.reverse |> List.foldr f x", "list |> List.foldl f x" )
+            , ( "List.foldl (::) [] list", "List.reverse list" )
+            , ( "String.join \"\" list", "String.concat list" )
+            , ( "String.fromInt 3", "\"3\"" )
+            , ( "Maybe.withDefault x (Just f)", "f" )
+            , ( "not (not x)", "x" )
+            , ( "not (x == f + 1)", "x /= f + 1" )
+            , ( "list == [] && f 1", "List.isEmpty list && f 1" )
+            , ( "f 1 && True || x", "f 1 || x" )
+            , ( "x == True", "x" )
+            , ( "x * 1 + f 2 * 3", "x + f 2 * 3" )
+            , ( "(x + 0) * 2", "x * 2" )
+            , ( "list ++ [] ++ [ x ]", "list ++ [ x ]" )
+            , ( "{ record | x = record.x, y = x }", "{ record | y = x }" )
+            , ( "{ record | x = record.x }", "record" )
+
+            -- Left as they are.
+            , ( "not (x < 1)", "not (x < 1)" )
+            , ( "x - 0 - 1", "x - 1" )
+            , ( "x - (0 - 1)", "x - (0 - 1)" )
+            , ( "x |> f 1 |> List.map x", "x |> f 1 |> List.map x" )
+            ]
+            ++ [ finds (Rules.Rule.ParsedRule (Rules.Local.rule Rules.Simplify.rule))
+                    "ifs, cases and lets"
+                    "a x f =\n    let\n        b =\n            if x then\n                True\n\n            else\n                False\n\n        c =\n            case x of\n                True ->\n                    b\n\n                False ->\n                    f\n    in\n    c"
+                    [ "5:5 Write what `c` is after `in`, without the name", "7:13 Write the condition alone", "14:13 Write this with `if`" ]
+               , ui "an el that does nothing" "Ui.el { pad = Ui.noPadding, style = Ui.NoBorderOrFill } child" "child"
+               , ui "an el that only adds padding"
+                    "Ui.el { pad = Ui.padXY 8 8, style = Ui.Filled } (Ui.el { pad = Ui.padXY 4 0, style = Ui.NoBorderOrFill } child)"
+                    "Ui.el { pad = Ui.padXY 12 8, style = Ui.Filled }\n        child"
+               , ui "a padding with other sides"
+                    "Ui.el { pad = Ui.padXY 8 8, style = Ui.Filled } (Ui.el { pad = { top = 1, bottom = 0, left = 0, right = 0 }, style = Ui.NoBorderOrFill } child)"
+                    "Ui.el { pad = { top = 9, bottom = 8, left = 8, right = 8 }, style = Ui.Filled }\n        child"
+               , ui "an el with a style is needed" "Ui.el { pad = Ui.noPadding, style = Ui.Filled } child" "Ui.el { pad = Ui.noPadding, style = Ui.Filled } child"
+               , ui "a row of one" "Ui.row 8 [ child ]" "child"
+               ]
+        )
+
+
+uiModule : String
+uiModule =
+    moduleText "Ui exposing (Style(..), el, noPadding, padXY, row)" [] "type Style\n    = NoBorderOrFill\n    | Filled\n\n\nnoPadding =\n    padXY 0 0\n\n\npadXY x y =\n    { top = y, bottom = y, left = x, right = x }\n\n\nel : { pad : { top : Int, bottom : Int, left : Int, right : Int }, style : Style } -> Int -> Int\nel _ child =\n    child\n\n\nrow : Int -> List Int -> Int\nrow _ children =\n    List.sum children"
+
+
+{-| The rules that need all of a module, or several.
+-}
+wholeModules : Test
+wholeModules =
+    let
+        check : Rules.Rule.AnyRule header declaration -> String -> List String -> List String -> Test
+        check rule description texts expected =
+            Test.test description
+                (\() ->
+                    project rule texts
+                        |> Result.map (\checked -> Rules.Project.reports checked |> List.map summary)
+                        |> Expect.equal (Ok expected)
+                )
+
+        unusedCode : String -> List String -> List String -> Test
+        unusedCode =
+            check (Rules.Rule.ParsedRule Rules.UnusedCode.rule)
+
+        unusedExports : String -> List String -> List String -> Test
+        unusedExports =
+            check (Rules.Rule.CheckedRule Rules.UnusedExports.rule)
+
+        headers : String -> List String -> List String -> Test
+        headers =
+            check (Rules.Rule.ParsedRule Rules.ModuleHeaders.rule)
+
+        allColors : String -> List String -> List String -> Test
+        allColors =
+            check (Rules.Rule.CheckedRule Rules.AllConstructors.rule)
+
+        colors : String
+        colors =
+            moduleText "Colors exposing (Color(..))" [] "type Color\n    = Red\n    | Other Int"
+    in
+    Test.describe "Rules that look at modules"
+        [ unusedCode "a value and types that aren't used or exposed"
+            [ moduleText "A exposing (a)" [] "a : Used -> Int\na _ =\n    1\n\n\nb n =\n    b n\n\n\ntype alias Used =\n    Int\n\n\ntype Unused\n    = Unused Int" ]
+            [ "A:9:1 `b` isn't used", "A:9:3 The argument `n` is only passed on when the function calls itself", "A:17:6 `Unused` isn't used" ]
+        , unusedCode "a type is used if its constructor is"
+            [ moduleText "A exposing (a)" [] "a =\n    case B of\n        B ->\n            1\n\n\ntype T\n    = B" ]
+            []
+        , Test.test "an import that isn't used, and the fix"
+            (\() ->
+                fixAll (Rules.Rule.ParsedRule Rules.UnusedCode.rule)
+                    [ moduleText "A exposing (a)" [ "Dict exposing (Dict)", "Json.Encode", "Set exposing (Set)" ] "a : Dict Int Int -> Int\na _ =\n    Set.size (Set.fromList [ 1 ])" ]
+                    |> Expect.equal
+                        (Ok
+                            { reports = [ "A:4:8 `Json.Encode` is imported but not used" ]
+                            , text = moduleText "A exposing (a)" [ "Dict exposing (Dict)", "Set exposing (Set)" ] "a : Dict Int Int -> Int\na _ =\n    Set.size (Set.fromList [ 1 ])"
+                            }
+                        )
+            )
+        , unusedExports "what no other module uses"
+            [ moduleText "B exposing (T, U(..), used, unused)" [] "type alias T =\n    Int\n\n\ntype U\n    = V\n    | W\n\n\nused : T -> U\nused _ =\n    V\n\n\nunused =\n    1"
+            , moduleText "Main exposing (main)" [ "B" ] "main =\n    B.used 1"
+            ]
+            [ "B:1:36 No other module uses `B.unused`", "B:10:7 Nothing makes a `W`" ]
+        , unusedExports "a module nothing imports"
+            [ moduleText "B exposing (b)" [] "b =\n    1" ]
+            [ "B:1:20 Nothing imports the module `B`" ]
+        , headers "exposing everything, no annotation, and a hidden type"
+            [ "module A exposing (..)\n\n\na =\n    1\n"
+            , moduleText "B exposing (T(..), b)" [] "type T\n    = T U\n\n\ntype U\n    = U\n\n\nb : U -> Int\nb _ =\n    1"
+            ]
+            [ "A:1:19 List what the module exposes"
+            , "A:4:1 `a` has no type annotation"
+            , "B:5:9 `T` is exposed, but its type names `U`, which isn't"
+            , "B:12:5 `b` is exposed, but its type names `U`, which isn't"
+            ]
+        , headers "a type that keeps its constructors to itself can hold a hidden one"
+            [ moduleText "B exposing (T)" [] "type T\n    = T U\n\n\ntype U\n    = U" ]
+            []
+        , headers "names that aren't in the comment"
+            [ "module A exposing (a, b)\n\n{-| Things.\n\n@docs a\n\n-}\n\n\na : Int\na =\n    1\n\n\nb : Int\nb =\n    1\n" ]
+            [ "A:1:23 `b` isn't after `@docs` in the module's comment" ]
+        , allColors "a list named all that leaves out a constructor"
+            [ colors, moduleText "A exposing (allColors)" [ "Colors" ] "allColors : List Colors.Color\nallColors =\n    [ Colors.Red ]" ]
+            [ "A:7:1 `allColors` leaves out Other" ]
+        , allColors "one that has them all, and one of another type"
+            [ colors, moduleText "A exposing (allColors, allNames)" [ "Colors" ] "allColors : List Colors.Color\nallColors =\n    [ Colors.Red, Colors.Other 1 ]\n\n\nallNames : List String\nallNames =\n    [ \"a\" ]" ]
+            []
+        ]
+
+
+{-| The tests (elm/tests) are only parsed.
+-}
+testModules : Test
+testModules =
+    let
+        reports : Rules.Rule.AnyRule header declaration -> List String -> String -> Result (List String) (List String)
+        reports rule others test =
+            project rule others
+                |> Result.map (\checked -> Rules.Project.addTest test checked |> Rules.Project.reports |> List.map summary)
+    in
+    Test.describe "Rules in elm/tests"
+        [ Test.test "what a test uses is used, and a Test needs no one to use it"
+            (\() ->
+                moduleText "BTest exposing (helper, tests)" [ "B exposing (B)", "Test exposing (Test)" ] "tests : Test\ntests =\n    Test.test B.used (B.X Own)\n\n\ntype Own\n    = Own\n    | Other\n\n\nhelper : B\nhelper =\n    1"
+                    |> reports (Rules.Rule.CheckedRuleAndTests Rules.UnusedExports.rule Rules.UnusedExports.testsCollector)
+                        [ moduleText "B exposing (B, T(..), unused, used)" [] "type alias B =\n    Int\n\n\ntype T\n    = X\n    | Y\n\n\nused : T\nused =\n    Y\n\n\nunused =\n    1" ]
+                    |> Expect.equal
+                        (Ok
+                            [ "B:1:30 No other module uses `B.unused`"
+                            , "BTest:1:24 No other module uses `BTest.helper`"
+                            , "BTest:14:7 Nothing makes a `Other`"
+                            ]
+                        )
+            )
+        , Test.test "imports are written the same way"
+            (\() ->
+                moduleText "BTest exposing (a)" [ "Dict exposing (Dict)", "Json.Encode as E", "Set" ] "a : Dict Int Set.Set\na =\n    E.int"
+                    |> reports (Rules.Rule.CheckedRuleAndTests Rules.QualifiedImports.rule Rules.QualifiedImports.testsCollector) []
+                    |> Expect.equal
+                        (Ok
+                            [ "BTest:4:8 Write `import Json.Encode`, and what it gives qualified"
+                            , "BTest:5:8 Write `import Set exposing (Set)`, and what it gives qualified"
+                            ]
+                        )
+            )
+        , Test.test "Debug.todo"
+            (\() ->
+                moduleText "BTest exposing (a)" [] "a =\n    Debug.todo \"\""
+                    |> reports
+                        (Rules.Rule.CheckedRuleAndTests (Rules.Local.rule Rules.NoDebug.rule) (Rules.Local.testsCollector Rules.NoDebug.inTests))
+                        []
+                    |> Expect.equal (Ok [ "BTest:5:5 `Debug.todo` can't be used" ])
+            )
+        ]
+
+
 {-| Fixes of single declarations, and rules that need no types.
 -}
 fixes : Test
@@ -469,7 +798,7 @@ fixes =
         noPizza =
             Rules.Rule.ParsedRule
                 { name = "NoPizza"
-                , collectImports = \_ -> ()
+                , collectHeader = \_ -> ()
                 , collectDeclaration = \_ declaration -> List.concatMap pizzas (Rules.Ast.expressions declaration)
                 , check =
                     List.concatMap
@@ -538,7 +867,7 @@ fixes =
                     toText =
                         Rules.Rule.CheckedRule
                             { name = "ToText"
-                            , collectImports = \_ -> ()
+                            , collectHeader = \_ -> ()
                             , collectDeclaration = \_ _ -> ()
                             , check =
                                 List.map

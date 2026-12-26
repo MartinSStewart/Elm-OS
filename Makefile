@@ -28,9 +28,6 @@
 #                   QEMU, and boot that disk without the stick (scripts/test-install.py)
 #   make atlas      build/atlas.png, the texture atlas as Elm makes it at the start (pixel font, sprites) to look at
 #   make format     format every Elm source (tools/format); make format-check fails if one isn't formatted
-#   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx, so
-#                   it isn't part of make check: its rules are moving to make rules)
-#   make review-tests  run the tests of the custom review rules
 #   make rules      check Elm OS's own code rules (elm/src/Rules, tools/rules/README.md); make rules-fix
 #                   also applies their fixes
 #   make elm-tests  run the Elm program's unit tests (elm/tests, e.g. the calculator)
@@ -52,7 +49,7 @@
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
 #   make host-tests  /init's unit tests (host/init: touchpad scrolling, error screen text)
 #   make check      the tests that don't boot anything: check-migration, format-check, test-format, test-typecheck,
-#                   rules, test-new-app, review, review-tests,
+#                   rules, test-new-app,
 #                   elm-tests, test-wire, same-messages, protocol-tests, host-tests, dev-check (CI runs these, then test
 #                   and test-persist)
 #   make refresh    move the kernel, wpa_supplicant, packages and crates to their newest releases
@@ -80,7 +77,7 @@ include versions.mk
 # /mnt/project-files/eco-cache, so only the first checkout of a given set of patches builds it
 # (ECO_PATCHED_CACHE, see that script). Your own eco, if you have one, isn't replaced or used:
 # other projects may need another version. Every rule here runs this copy, and it goes first on
-# PATH for the tools they start (elm-review, elm-test-rs). `make ECO=/path/to/eco` uses another eco
+# PATH for the tools they start (elm-test-rs). `make ECO=/path/to/eco` uses another eco
 # instead and builds nothing; `make ECO_PATCHED=0` builds and uses that eco commit unpatched.
 ECO_PATCHED ?= 1
 ECO_DIR    ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/elm-os/eco-$(ECO_VER)$(if $(filter 1,$(ECO_PATCHED)),-patched)
@@ -114,11 +111,11 @@ $(shell tools/build-patched-eco.sh $(ECO_DIR) $(if $(filter 1,$(ECO_PATCHED)),,-
 ifneq ($(.SHELLSTATUS),0)
 $(error Couldn't build eco into $(ECO_DIR); see above)
 endif
-# eco/kernel (Eco.GC, in Persist.elm) where elm-review and elm-test-rs look for packages.
+# eco/kernel (Eco.GC, in Persist.elm) where elm-test-rs looks for packages.
 # Nothing else needs it there, so a failure (a package download, say) doesn't stop the build.
 $(shell tools/elm-home-eco-kernel.sh $(ECO_DIR))
 ifneq ($(.SHELLSTATUS),0)
-$(warning Couldn't put eco/kernel into Elm's package cache; see above. Only elm-review and the Elm tests need it, and the next make tries again)
+$(warning Couldn't put eco/kernel into Elm's package cache; see above. Only the Elm tests need it, and the next make tries again)
 endif
 endif
 endif
@@ -160,7 +157,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -345,8 +342,8 @@ $(BUILD)/wire/.done: $(BUILD)/wire-tool elm/elm.json $(shell find elm/src -name 
 	find elm/src/Assets -newer $@.started -exec touch -r $@.started {} +
 	cmp -s elm/elm.json $(BUILD)/wire/elm.json || cp elm/elm.json $(BUILD)/wire/elm.json
 	$(call WIRE,$(BUILD)/wire,--src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --draft yes --cache $(BUILD)/wire-cache)
-	@# The Model viewer's tree (elm/src/Generated/ModelTree.elm) is checked in, so elm-review
-	@# sees what it uses: copied back when the Model's types change it, with .started's time
+	@# The Model viewer's tree (elm/src/Generated/ModelTree.elm) is checked in, so the code
+	@# rules see what it uses: copied back when the Model's types change it, with .started's time
 	@# so it doesn't count as a change to elm/src.
 	cmp -s $(BUILD)/wire/src/Generated/ModelTree.elm elm/src/Generated/ModelTree.elm || \
 	  (cp $(BUILD)/wire/src/Generated/ModelTree.elm elm/src/Generated/ModelTree.elm && \
@@ -1148,7 +1145,7 @@ bench-echo: $(BUILD)/wire/.done
 # written in Elm (it writes what elm-format 0.8.8 writes, without parentheses that change
 # nothing; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/rules/cli tools/new-app/cli tools/atlas/src
+ELM_DIRS := elm/src elm/tests elm/bench tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/rules/cli tools/new-app/cli tools/atlas/src
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -1194,11 +1191,11 @@ test-typecheck: $(BUILD)/typecheck.js
 	$(TYPECHECK) --check
 	@echo "passed: test-typecheck" $(SAY)
 
-# ---- code rules: Elm OS's own, which are to replace elm-review's (elm/src/Rules, see
+# ---- code rules: Elm OS's own (elm/src/Rules, see
 # tools/rules/README.md), run in node over elm/src. They use the type checker, so this
 # takes a few minutes, but only the first time: after that only what changed is checked again.
 
-RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src --saved=$(CHECKED_CODE)
+RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src --tests=elm/tests --saved=$(CHECKED_CODE)
 
 # From build/wire, where the encoders of what the rules collect are.
 $(BUILD)/rules.js: tools/rules/elm.json $(wildcard tools/rules/cli/*.elm) $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
@@ -1247,20 +1244,7 @@ test-new-app: $(BUILD)/new-app.js $(BUILD)/format.js $(BUILD)/wire-tool
 	cd $(BUILD)/new-app-test && $(ECO) make src/ElmOs.elm --output=/dev/null
 	@echo "passed: test-new-app" $(SAY)
 
-# ---- elm-review (rules in elm/review). From npm, so only run by hand, and not in CI, which
-# publishes what computers download: its rules are moving to elm/src/Rules (make rules).
-ELM_REVIEW := npx --yes elm-review@2.13.5 --compiler $(ECO_BIN)
-
-review: $(BUILD)/wire/.done
-	cd elm && $(ELM_REVIEW)
-	@echo "passed: review" $(SAY)
-
-review-fix:
-	cd elm && $(ELM_REVIEW) --fix-all
-
-review-tests:
-	cd elm/review && $(ELM_TEST)
-	@echo "passed: review-tests" $(SAY)
+# ---- tests that don't boot
 
 # Unit tests of the Elm program's pure logic (elm/tests), run in node with elm-test-rs.
 # They run on the build/wire copy, so they can use the generated encoders and decoders.
@@ -1284,15 +1268,15 @@ host-tests:
 	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p elmos-host -p common -p elmos-video --target-dir $(abspath $(BUILD)/cargo-tools)
 	@echo "passed: host-tests" $(SAY)
 
-# One after the other: they share npx's and eco's caches.
 # That the dev runner (host/dev) still compiles: it stands in for /init, so a new
 # message in host/protocol must be handled there too.
 dev-check:
 	$(CARGO) check -q --locked --manifest-path host/Cargo.toml -p elmos-dev --target-dir $(abspath $(BUILD)/cargo-tools)
 	@echo "passed: dev-check" $(SAY)
 
+# One after the other: they share eco's caches.
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app review-tests elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. Elm makes it as each program starts (elm/src/Atlas.elm)

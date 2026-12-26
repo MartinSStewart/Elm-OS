@@ -19,11 +19,11 @@ import Set
 and a change to its type needs a migration.
 -}
 type alias Collected =
-    Rules.Project.Collected Rules.Config.FromImports Rules.Config.FromDeclaration
+    Rules.Project.Collected Rules.Config.FromHeader Rules.Config.FromDeclaration
 
 
-{-| `modules`: what `collect` gave for each module. The errors wanted are those in all of them,
-or only those in the module `shown`, which is fixed too if it can be: its name, its text (in
+{-| `modules`: what `collect` gave for each module. The errors wanted are those in all of them
+that stop a build, or only those in the module `shown`, which is fixed too if it can be: its name, its text (in
 one piece) and the interfaces its check needs.
 -}
 type alias Job =
@@ -42,12 +42,12 @@ type alias Found =
 
 
 type alias Project =
-    Rules.Project.Project Rules.Config.FromImports Rules.Config.FromDeclaration
+    Rules.Project.Project Rules.Config.FromHeader Rules.Config.FromDeclaration
 
 
 collect : Rules.Ast.CheckedModule -> Collected
 collect tree =
-    Rules.Project.collect Rules.Config.rules tree
+    Rules.Project.collect Rules.Config.inCodeApp tree
 
 
 run : Job -> Found
@@ -57,7 +57,13 @@ run job =
         project =
             List.foldl
                 (\( name, collected ) acc -> Rules.Project.addCollected name collected acc)
-                (Rules.Project.empty Rules.Config.rules
+                (Rules.Project.empty
+                    (if job.shown == Nothing then
+                        Rules.Config.inBuild
+
+                     else
+                        Rules.Config.inCodeApp
+                    )
                     (Maybe.map .interfaces job.shown |> Maybe.withDefault Dict.empty)
                 )
                 job.modules

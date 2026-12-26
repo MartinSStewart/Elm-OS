@@ -6,7 +6,8 @@
 //       module Generated.PackageInterfaces that the Code app's checker starts from, and
 //       PackageSources.elm next to it, the modules the interpreter of the Code app's Msgs tab runs
 //   node typecheck.js ELMJS PACKAGES --check
-//       check the packages, then every module in elm/src; list the problems, exit 1 if any
+//       check the packages, then every module in elm/src; list the problems, exit 1 if any.
+//       Also fails if elm/elm.json lists a package no module uses
 //   node typecheck.js ELMJS PACKAGES --fields [MODULE]
 //       as --check, and also find the record fields each module of elm/src names, with
 //       their records' types (Checker.fieldSites, the Code app's Ctrl+click on a field),
@@ -78,6 +79,17 @@ if (mode === '--check' || mode === '--fields') {
 } else if (mode !== '--package-interfaces') {
   console.error('usage: node typecheck.js ELMJS PACKAGES (--package-interfaces OUT | --check | --fields [MODULE])');
   process.exit(2);
+}
+
+// A package elm.json lists as used that no module imports would be downloaded for nothing.
+if (mode === '--check') {
+  const importedIn = dir => new Set(moduleNames(dir, dir, []).flatMap(m => importsOf(fs.readFileSync(path.join(dir, ...m.split('.')) + '.elm', 'utf8'))));
+  const imported = importedIn(path.join(elmDir, 'src'));
+  // elm/core has the modules every module imports by itself.
+  const unused = Object.keys(elmJson.dependencies.direct)
+    .filter(name => name !== 'elm/core' && !order.some(m => m.package === name && imported.has(m.name)));
+  for (const name of unused) console.error(`elm/elm.json: no module in elm/src imports anything from ${name}: remove it, or move it to "indirect" if another package needs it`);
+  if (unused.length) process.exit(1);
 }
 
 const warn = console.warn;

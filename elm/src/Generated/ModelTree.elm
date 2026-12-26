@@ -13257,6 +13257,38 @@ choose_Replay_Types_UiId put i =
             ModelTree.apply put Replay.Types.ValuesViewport
 
 
+tree_Rules_AllConstructors_FromDeclaration put value =
+    ModelTree.record [ "constructors", "listed" ] (field_Rules_AllConstructors_FromDeclaration put value)
+
+
+field_Rules_AllConstructors_FromDeclaration put value i =
+    case i of
+        0 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | constructors = x })) value.constructors
+
+        _ ->
+            ModelTree.maybe tree_Rules_AllConstructors_Listed (ModelTree.Put (\x -> ModelTree.apply put { value | listed = x })) value.listed
+
+
+tree_Rules_AllConstructors_Listed put value =
+    ModelTree.record [ "region", "moduleName", "typeName", "constructors" ] (field_Rules_AllConstructors_Listed put value)
+
+
+field_Rules_AllConstructors_Listed put value i =
+    case i of
+        0 ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moduleName = x })) value.moduleName
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | typeName = x })) value.typeName
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | constructors = x })) value.constructors
+
+
 tree_Rules_Ast_Region put value =
     ModelTree.record [ "start", "end" ] (field_Rules_Ast_Region put value)
 
@@ -13281,6 +13313,21 @@ tree_Rules_Config_FromDeclaration put value =
         Rules.Config.QualifiedImports _ ->
             ModelTree.variant "QualifiedImports" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
 
+        Rules.Config.Local _ ->
+            ModelTree.variant "Local" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
+        Rules.Config.UnusedCode _ ->
+            ModelTree.variant "UnusedCode" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
+        Rules.Config.UnusedExports _ ->
+            ModelTree.variant "UnusedExports" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
+        Rules.Config.ModuleHeaders _ ->
+            ModelTree.variant "ModuleHeaders" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
+        Rules.Config.AllConstructors _ ->
+            ModelTree.variant "AllConstructors" 1 (args_Rules_Config_FromDeclaration put value) [] (ModelTree.unchanged put value)
+
 
 args_Rules_Config_FromDeclaration put value i =
     case value of
@@ -13293,44 +13340,65 @@ args_Rules_Config_FromDeclaration put value i =
         Rules.Config.QualifiedImports a0 ->
             tree_Rules_QualifiedImports_FromDeclaration (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.QualifiedImports new))) a0
 
+        Rules.Config.Local a0 ->
+            ModelTree.list tree_Rules_Local_Problem (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.Local new))) a0
 
-tree_Rules_Config_FromImports put value =
+        Rules.Config.UnusedCode a0 ->
+            tree_Rules_UnusedCode_FromDeclaration (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.UnusedCode new))) a0
+
+        Rules.Config.UnusedExports a0 ->
+            tree_Rules_UnusedExports_FromDeclaration (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.UnusedExports new))) a0
+
+        Rules.Config.ModuleHeaders a0 ->
+            tree_Rules_ModuleHeaders_FromDeclaration (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.ModuleHeaders new))) a0
+
+        Rules.Config.AllConstructors a0 ->
+            tree_Rules_AllConstructors_FromDeclaration (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.AllConstructors new))) a0
+
+
+tree_Rules_Config_FromHeader put value =
     case value of
-        Rules.Config.HaltsImports ->
-            ModelTree.variant "HaltsImports" 0 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
+        Rules.Config.NoHeader ->
+            ModelTree.variant "NoHeader" 0 (args_Rules_Config_FromHeader put value) names_Rules_Config_FromHeader (choose_Rules_Config_FromHeader put)
 
-        Rules.Config.OnlyOwnUiIdsImports ->
-            ModelTree.variant "OnlyOwnUiIdsImports" 0 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
+        Rules.Config.QualifiedImportsHeader _ ->
+            ModelTree.variant "QualifiedImportsHeader" 1 (args_Rules_Config_FromHeader put value) names_Rules_Config_FromHeader (choose_Rules_Config_FromHeader put)
 
-        Rules.Config.QualifiedImportsImports _ ->
-            ModelTree.variant "QualifiedImportsImports" 1 (args_Rules_Config_FromImports put value) names_Rules_Config_FromImports (choose_Rules_Config_FromImports put)
+        Rules.Config.UnusedCodeHeader _ ->
+            ModelTree.variant "UnusedCodeHeader" 1 (args_Rules_Config_FromHeader put value) names_Rules_Config_FromHeader (choose_Rules_Config_FromHeader put)
+
+        Rules.Config.UnusedExportsHeader _ ->
+            ModelTree.variant "UnusedExportsHeader" 1 (args_Rules_Config_FromHeader put value) names_Rules_Config_FromHeader (choose_Rules_Config_FromHeader put)
+
+        Rules.Config.ModuleHeadersHeader _ ->
+            ModelTree.variant "ModuleHeadersHeader" 1 (args_Rules_Config_FromHeader put value) names_Rules_Config_FromHeader (choose_Rules_Config_FromHeader put)
 
 
-args_Rules_Config_FromImports put value i =
+args_Rules_Config_FromHeader put value i =
     case value of
-        Rules.Config.HaltsImports ->
+        Rules.Config.NoHeader ->
             ModelTree.noChild i
 
-        Rules.Config.OnlyOwnUiIdsImports ->
-            ModelTree.noChild i
+        Rules.Config.QualifiedImportsHeader a0 ->
+            ModelTree.list tree_Rules_QualifiedImports_FromImport (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.QualifiedImportsHeader new))) a0
 
-        Rules.Config.QualifiedImportsImports a0 ->
-            ModelTree.list tree_Rules_QualifiedImports_FromImport (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.QualifiedImportsImports new))) a0
+        Rules.Config.UnusedCodeHeader a0 ->
+            tree_Rules_UnusedCode_Header (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.UnusedCodeHeader new))) a0
+
+        Rules.Config.UnusedExportsHeader a0 ->
+            tree_Rules_UnusedExports_Header (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.UnusedExportsHeader new))) a0
+
+        Rules.Config.ModuleHeadersHeader a0 ->
+            tree_Rules_ModuleHeaders_Header (ModelTree.Put (\new -> ModelTree.apply put (Rules.Config.ModuleHeadersHeader new))) a0
 
 
-names_Rules_Config_FromImports =
-    [ "HaltsImports"
-    , "OnlyOwnUiIdsImports"
+names_Rules_Config_FromHeader =
+    [ "NoHeader"
     ]
 
 
-choose_Rules_Config_FromImports put i =
-    case i of
-        0 ->
-            ModelTree.apply put Rules.Config.HaltsImports
-
-        _ ->
-            ModelTree.apply put Rules.Config.OnlyOwnUiIdsImports
+choose_Rules_Config_FromHeader put _ =
+    ModelTree.apply put Rules.Config.NoHeader
 
 
 tree_Rules_Halts_Collected put value =
@@ -13459,6 +13527,60 @@ choose_Rules_Halts_SizeChange_Kind put i =
             ModelTree.apply put Rules.Halts.SizeChange.Limit
 
 
+tree_Rules_Local_Problem put value =
+    ModelTree.record [ "region", "message", "details", "fixable" ] (field_Rules_Local_Problem put value)
+
+
+field_Rules_Local_Problem put value i =
+    case i of
+        0 ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | message = x })) value.message
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | details = x })) value.details
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fixable = x })) value.fixable
+
+
+tree_Rules_ModuleHeaders_FromDeclaration put value =
+    ModelTree.record [ "unannotated", "isCustomType", "shown", "inConstructors" ] (field_Rules_ModuleHeaders_FromDeclaration put value)
+
+
+field_Rules_ModuleHeaders_FromDeclaration put value i =
+    case i of
+        0 ->
+            ModelTree.maybe tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | unannotated = x })) value.unannotated
+
+        1 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isCustomType = x })) value.isCustomType
+
+        2 ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "region", \() -> tree_Rules_Ast_Region (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | region = x1 })) value1.region ), ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x })) value.shown
+
+        _ ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "region", \() -> tree_Rules_Ast_Region (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | region = x1 })) value1.region ), ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | inConstructors = x })) value.inConstructors
+
+
+tree_Rules_ModuleHeaders_Header put value =
+    ModelTree.record [ "exposesAll", "exposes", "documented" ] (field_Rules_ModuleHeaders_Header put value)
+
+
+field_Rules_ModuleHeaders_Header put value i =
+    case i of
+        0 ->
+            ModelTree.maybe tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | exposesAll = x })) value.exposesAll
+
+        1 ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "region", \() -> tree_Rules_Ast_Region (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | region = x1 })) value1.region ), ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ), ( "withConstructors", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | withConstructors = x1 })) value1.withConstructors ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | exposes = x })) value.exposes
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | documented = x })) value.documented
+
+
 tree_Rules_OnlyOwnUiIds_Collected put value =
     ModelTree.record [ "apps", "uses" ] (field_Rules_OnlyOwnUiIds_Collected put value)
 
@@ -13491,14 +13613,14 @@ field_Rules_OnlyOwnUiIds_Use put value i =
             tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
 
 
-tree_Rules_Project_Collected tree_imports tree_declaration put value =
-    ModelTree.record [ "imports", "declarations" ] (field_Rules_Project_Collected tree_imports tree_declaration put value)
+tree_Rules_Project_Collected tree_header tree_declaration put value =
+    ModelTree.record [ "header", "declarations" ] (field_Rules_Project_Collected tree_header tree_declaration put value)
 
 
-field_Rules_Project_Collected tree_imports tree_declaration put value i =
+field_Rules_Project_Collected tree_header tree_declaration put value i =
     case i of
         0 ->
-            ModelTree.list (ModelTree.maybe tree_imports) (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+            ModelTree.list (ModelTree.maybe tree_header) (ModelTree.Put (\x -> ModelTree.apply put { value | header = x })) value.header
 
         _ ->
             ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ), ( "moved", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | moved = x1 })) value1.moved ), ( "found", \() -> ModelTree.list (ModelTree.maybe tree_declaration) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | found = x1 })) value1.found ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | declarations = x })) value.declarations
@@ -13543,7 +13665,112 @@ field_Rules_QualifiedImports_FromImport put value i =
 
 
 tree_Rules_Run_Collected put value =
-    tree_Rules_Project_Collected tree_Rules_Config_FromImports tree_Rules_Config_FromDeclaration put value
+    tree_Rules_Project_Collected tree_Rules_Config_FromHeader tree_Rules_Config_FromDeclaration put value
+
+
+tree_Rules_UnusedCode_FromDeclaration put value =
+    ModelTree.record [ "region", "constructors", "values", "types", "modules", "problems" ] (field_Rules_UnusedCode_FromDeclaration put value)
+
+
+field_Rules_UnusedCode_FromDeclaration put value i =
+    case i of
+        0 ->
+            ModelTree.maybe tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+        1 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | constructors = x })) value.constructors
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | values = x })) value.values
+
+        3 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | types = x })) value.types
+
+        4 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
+
+        _ ->
+            ModelTree.list tree_Rules_UnusedCode_Problem (ModelTree.Put (\x -> ModelTree.apply put { value | problems = x })) value.problems
+
+
+tree_Rules_UnusedCode_Header put value =
+    ModelTree.record [ "exposesAll", "exposes", "imports" ] (field_Rules_UnusedCode_Header put value)
+
+
+field_Rules_UnusedCode_Header put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | exposesAll = x })) value.exposesAll
+
+        1 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | exposes = x })) value.exposes
+
+        _ ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "region", \() -> tree_Rules_Ast_Region (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | region = x1 })) value1.region ), ( "moduleName", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | moduleName = x1 })) value1.moduleName ), ( "names", \() -> ModelTree.list ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | names = x1 })) value1.names ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+
+tree_Rules_UnusedCode_Problem put value =
+    ModelTree.record [ "region", "name", "kind" ] (field_Rules_UnusedCode_Problem put value)
+
+
+field_Rules_UnusedCode_Problem put value i =
+    case i of
+        0 ->
+            tree_Rules_Ast_Region (ModelTree.Put (\x -> ModelTree.apply put { value | region = x })) value.region
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        _ ->
+            ModelTree.opaqueTree "Rules.UnusedCode.Kind" (ModelTree.Put (\x -> ModelTree.apply put { value | kind = x })) value.kind
+
+
+tree_Rules_UnusedExports_FromDeclaration put value =
+    ModelTree.record [ "constructors", "uses", "shown", "isTest" ] (field_Rules_UnusedExports_FromDeclaration put value)
+
+
+field_Rules_UnusedExports_FromDeclaration put value i =
+    case i of
+        0 ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "region", \() -> tree_Rules_Ast_Region (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | region = x1 })) value1.region ), ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | constructors = x })) value.constructors
+
+        1 ->
+            ModelTree.list tree_Rules_UnusedExports_Uses (ModelTree.Put (\x -> ModelTree.apply put { value | uses = x })) value.uses
+
+        2 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x })) value.shown
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isTest = x })) value.isTest
+
+
+tree_Rules_UnusedExports_Header put value =
+    ModelTree.record [ "exposes", "imports" ] (field_Rules_UnusedExports_Header put value)
+
+
+field_Rules_UnusedExports_Header put value i =
+    case i of
+        0 ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "region", \() -> tree_Rules_Ast_Region (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | region = x1 })) value1.region ), ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | exposes = x })) value.exposes
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+
+tree_Rules_UnusedExports_Uses put value =
+    ModelTree.record [ "moduleName", "values", "others" ] (field_Rules_UnusedExports_Uses put value)
+
+
+field_Rules_UnusedExports_Uses put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moduleName = x })) value.moduleName
+
+        1 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | values = x })) value.values
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | others = x })) value.others
 
 
 tree_SavedPictures_Model put value =

@@ -190,7 +190,7 @@ LargeData.get Assets.Midi.cave_story_piano_mid
 ```
 
 `make` (`tools/assets/gen.js`) writes those modules into `elm/src/Assets` (checked in, like
-`Generated/ModelTree.elm`, so the Code app and elm-review see them) and the files, named by
+`Generated/ModelTree.elm`, so the Code app and the code rules see them) and the files, named by
 their SHA-256, into `build/assets/assets`. Each build has its own copy (`/usr/lib/elmos/assets`,
 or a build's `assets` beside its program on the data disk). A snapshot that reaches one
 copies its file to `/data/large`, so a later build without it still reads the Model. A build

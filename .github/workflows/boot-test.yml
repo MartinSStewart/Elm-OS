@@ -91,7 +91,7 @@ jobs:
         with:
           # The pinned eco's own package cache (see tools/build-patched-eco.sh).
           path: ~/.cache/elm-os/eco-*/home/.eco/0.3.0/packages
-          key: eco-packages-${{ hashFiles('elm/elm.json', 'elm/review/elm.json', 'tools/wire/elm.json') }}
+          key: eco-packages-${{ hashFiles('elm/elm.json', 'tools/wire/elm.json') }}
           restore-keys: eco-packages-
 
       - name: Restore the kernel tree
@@ -149,7 +149,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/elm-os/eco-*/home/.eco/0.3.0/packages
-          key: eco-packages-${{ hashFiles('elm/elm.json', 'elm/review/elm.json', 'tools/wire/elm.json') }}
+          key: eco-packages-${{ hashFiles('elm/elm.json', 'tools/wire/elm.json') }}
 
       - name: Boot in QEMU and check the screen
         run: make test

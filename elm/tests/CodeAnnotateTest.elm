@@ -103,10 +103,11 @@ suite =
             of
                 Just found ->
                     let
-                        -- `B` imports `Shape` by name, which that code rule doesn't allow.
+                        -- Type errors. The code rules' problems, which are named like `ModuleHeaders`, are
+                        -- expected: `B` has no annotations yet.
                         problems : List TypeCheck.Problem
                         problems =
-                            List.filter (\problem -> problem.title /= "QualifiedImports") found.problems
+                            List.filter (\problem -> problem.title == String.toUpper problem.title) found.problems
                     in
                     if List.isEmpty problems then
                         Ok found.inferred

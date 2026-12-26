@@ -1,6 +1,6 @@
 module Opus exposing
     ( Decoder, init, decode
-    , Allocation, BandInfo, Ec, allocationFor, at, atF, band, bits2pulses, bitexactCos, bitexactLog2tan
+    , Allocation, allocationFor, at, atF, band, bits2pulses, bitexactCos, bitexactLog2tan
     , cacheAt, caps, computeQn, eMeans, energyModel, fitPulses, forwardMdct, fracMul16, getI, getPulses, ilog, logN, over, overlap, pow2, pulses2bits, rotateForward, tellFrac, u
     )
 
@@ -17,7 +17,7 @@ Each packet also depends on the ones before it, so they must be given in order t
 
 # For Opus/Encoder.elm
 
-@docs Allocation, BandInfo, Ec, allocationFor, at, atF, band, bits2pulses, bitexactCos, bitexactLog2tan
+@docs Allocation, allocationFor, at, atF, band, bits2pulses, bitexactCos, bitexactLog2tan
 @docs cacheAt, caps, computeQn, eMeans, energyModel, fitPulses, forwardMdct, fracMul16, getI, getPulses, ilog, logN, over, overlap, pow2, pulses2bits, rotateForward, tellFrac, u
 
 -}

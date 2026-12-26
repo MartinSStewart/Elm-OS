@@ -1,4 +1,4 @@
-module Rules.QualifiedImports exposing (ExposesOwnType, FromDeclaration, FromImport, rule)
+module Rules.QualifiedImports exposing (ExposesOwnType, FromDeclaration, FromImport, rule, testsCollector)
 
 {-| Reports imports with an alias or an exposing list. Everything another module gives is
 written with that module's full name (`Json.Encode.string`, `Maybe.Extra.withDefault`), but
@@ -50,10 +50,53 @@ type ExposesOwnType
 rule : Rules.Rule.Rule (List FromImport) FromDeclaration Rules.Ast.Region Rules.Ast.Typed
 rule =
     { name = "QualifiedImports"
-    , collectImports = List.map collectImport
+    , collectHeader = \header -> List.map collectImport header.imports
     , collectDeclaration = collectDeclaration
     , check = List.concatMap check
     }
+
+
+{-| The tests are only parsed, so this goes by how names are written: one without a module in front
+that starts with a capital letter may be a type named like its module.
+-}
+testsCollector : Rules.Rule.TestsCollector (List FromImport) FromDeclaration
+testsCollector =
+    { collectHeader = rule.collectHeader
+    , collectDeclaration =
+        \_ declaration ->
+            let
+                uses : List (Rules.Ast.NameUse Rules.Ast.Region ())
+                uses =
+                    Rules.Ast.declarationNames declaration
+
+                named : (Rules.Ast.NameUse Rules.Ast.Region () -> Bool) -> List String
+                named isWanted =
+                    List.filter isWanted uses
+                        |> List.map (\{ reference } -> reference.name)
+                        |> Set.fromList
+                        |> Set.toList
+
+                unqualified : Rules.Ast.Reference -> Bool
+                unqualified { qualifier, name } =
+                    qualifier == "" && not (List.member name importedByDefault)
+
+                -- `Dict.Dict`
+                wrong : Rules.Ast.NameUse Rules.Ast.Region () -> Bool
+                wrong { kind, reference } =
+                    kind == Rules.Ast.TypeUse && reference.qualifier == reference.name
+            in
+            { wrong = named wrong
+            , types = named (\use -> wrong use || (use.kind == Rules.Ast.TypeUse && unqualified use.reference))
+            , constructors = named (\use -> use.kind /= Rules.Ast.TypeUse && unqualified use.reference)
+            }
+    }
+
+
+{-| The types Elm imports by default that are named like their modules.
+-}
+importedByDefault : List String
+importedByDefault =
+    [ "List", "Maybe", "Result", "String", "Char" ]
 
 
 type alias Use =
@@ -100,7 +143,7 @@ collectDeclaration moduleName declaration =
 {-| The imports to change.
 -}
 check : ( String, Rules.Rule.Collected (List FromImport) FromDeclaration ) -> List (Rules.Rule.Found Rules.Ast.Region Rules.Ast.Typed)
-check ( name, { imports, declarations } ) =
+check ( name, { header, declarations } ) =
     let
         all : (FromDeclaration -> List String) -> Set String
         all get =
@@ -116,7 +159,7 @@ check ( name, { imports, declarations } ) =
 
         fixable : Bool
         fixable =
-            not (List.any .exposesOperator imports)
+            not (List.any .exposesOperator header)
     in
     List.filterMap
         (\import_ ->
@@ -135,7 +178,7 @@ check ( name, { imports, declarations } ) =
             else
                 Just (found name { region = import_.region, moduleName = import_.moduleName, wanted = wanted, fixable = fixable })
         )
-        imports
+        header
 
 
 {-| The modules whose type of the same name is used, and those whose constructor is.

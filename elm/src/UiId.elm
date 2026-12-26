@@ -9,7 +9,7 @@ So this module imports the modules of the types the ids hold, and of the argumen
 every `Ui.lazy` call (see `LazyKey`), and those modules mustn't import this one: an
 app keeps such types in `<App>/Types.elm`, not in `<App>.elm`.
 
-An app can only make its own ids: the elm-review rule OnlyOwnUiIds checks that.
+An app can only make its own ids: the code rule OnlyOwnUiIds checks that.
 
 -}
 

@@ -41,7 +41,7 @@ X25519.privateKeyFromString X25519.toPublicKey X25519.sharedSecret X25519.shared
 User.privateKeyForAccount"
 # at-chat modules Elm OS has its own module for, used in place of a copy (at-chat's module =
 # Elm OS's): redundant ones, and general ones moved out of elm/src/AtChat for every app to use.
-# Those hold only what some code uses (elm-review's NoUnused), so a new at-chat version
+# Those hold only what some code uses (the code rule UnusedExports), so a new at-chat version
 # that needs more of one fails to compile: add the function to the Elm OS module by hand.
 SHARED="List.Nonempty=Nonempty Coord=Coord
 NonemptyDict=NonemptyDict NonemptySet=NonemptySet OneOrGreater=OneOrGreater OneToOne=OneToOne
