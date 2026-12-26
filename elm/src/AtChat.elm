@@ -133,6 +133,8 @@ import NonemptyString exposing (NonemptyString)
 import OneOrGreater
 import Opus
 import Opus.Encoder
+import Quantity
+import Scrollbar
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Sha256
@@ -5128,7 +5130,7 @@ gap =
 
 sidebarWidth : Int
 sidebarWidth =
-    200
+    280
 
 
 {-| Narrower than this, the list and the conversation take turns.
@@ -5163,7 +5165,7 @@ formInputStyle =
 messageInput : String -> Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId
 messageInput placeholder windowSize local text =
     { id = UiId.AtChat AtChat.Types.MessageInput
-    , width = Units.ui (max 60 (conversationWidth windowSize - 2 * sendButtonWidth - 2 * gap))
+    , width = Units.ui (max 60 (conversationWidth windowSize - 2 * buttonWidth - 2 * gap))
     , fontSize = Sprite.Small
     , minLines = 1
     , maxLines = 8
@@ -5262,9 +5264,39 @@ jumpTo utcOffsetMinutes event number model =
             loadOlder marked
 
 
-sendButtonWidth : Int
-sendButtonWidth =
-    36
+{-| The size of the buttons beside the message box, in the title row and over a hovered message.
+-}
+buttonWidth : Int
+buttonWidth =
+    40
+
+
+{-| As tall as the message box with one line in it, which is 4 UI pixels around that line.
+-}
+buttonHeight : Int
+buttonHeight =
+    Quantity.unwrap (Sprite.lineHeight Sprite.Small) + 8
+
+
+buttonIconSize : Int
+buttonIconSize =
+    22
+
+
+{-| A button `buttonWidth` wide, or wider if what it shows needs it, with that in its middle.
+-}
+sizedButton : AtChat.Types.UiId -> Ui.Element UiId -> Ui.Element UiId
+sizedButton id content =
+    Ui.button
+        { id = UiId.AtChat id, pad = Ui.noPadding }
+        (Ui.center { size = Coord.xy (max buttonWidth (Coord.xRaw (Ui.size content) + 16)) buttonHeight } content)
+
+
+{-| A button of that size showing an icon.
+-}
+bigIconButton : Maybe DrawnOn -> AtChat.Types.UiId -> Color -> AtChat.Types.Icon -> Ui.Element UiId
+bigIconButton screen id color icon =
+    sizedButton id (iconOf screen buttonIconSize color icon)
 
 
 innerWidth : Coord Units.UiPixels -> Int
@@ -6474,7 +6506,7 @@ callButtons screen data model =
                 ]
 
             else
-                [ iconButton screen AtChat.Types.CallButton 16 Color.textColor AtChat.Types.PhoneIcon ]
+                [ bigIconButton screen AtChat.Types.CallButton Color.textColor AtChat.Types.PhoneIcon ]
 
         Nothing ->
             []
@@ -6482,7 +6514,7 @@ callButtons screen data model =
 
 callButton : Maybe DrawnOn -> AtChat.Types.UiId -> AtChat.Types.Icon -> Color -> String -> Ui.Element UiId
 callButton screen id icon color text =
-    Ui.button { id = UiId.AtChat id, pad = Ui.padXY 6 0 } (Ui.row 4 [ iconOf screen 14 color icon, Ui.text text ])
+    sizedButton id (Ui.row 4 [ iconOf screen buttonIconSize color icon, Ui.text text ])
 
 
 {-| The cameras and screens in the open conversation's call, in as much of this width and height as they need: all of
@@ -6806,7 +6838,7 @@ conversationParts screen windowSize timeZone narrow data local model =
             Ui.row
                 gap
                 ((if narrow || data.thread /= Nothing then
-                    [ iconButton screen AtChat.Types.BackButton 16 Color.textColor AtChat.Types.ArrowLeftIcon ]
+                    [ bigIconButton screen AtChat.Types.BackButton Color.textColor AtChat.Types.ArrowLeftIcon ]
 
                   else
                     []
@@ -6997,25 +7029,11 @@ composerView screen windowSize data local open typists model =
                , Ui.rowBottom
                     gap
                     [ Ui.richTextInput (messageInput placeholder windowSize local composer.draft)
-                    , composerButton screen AtChat.Types.AttachButton AtChat.Types.AttachmentIcon
-                    , composerButton screen AtChat.Types.SendButton AtChat.Types.SendIcon
+                    , bigIconButton screen AtChat.Types.AttachButton Color.textColor AtChat.Types.AttachmentIcon
+                    , bigIconButton screen AtChat.Types.SendButton Color.textColor AtChat.Types.SendIcon
                     ]
                ]
         )
-
-
-{-| A button beside the message box, `sendButtonWidth` wide.
--}
-composerButton : Maybe DrawnOn -> AtChat.Types.UiId -> AtChat.Types.Icon -> Ui.Element UiId
-composerButton screen id icon =
-    Ui.button
-        { id = UiId.AtChat id, pad = Ui.padXY ((sendButtonWidth - composerIconSize) // 2) 2 }
-        (iconOf screen composerIconSize Color.textColor icon)
-
-
-composerIconSize : Int
-composerIconSize =
-    18
 
 
 {-| Shown once a message is close to the longest the server takes, as at-chat shows it.
@@ -7604,17 +7622,15 @@ messageView context number lookUp message =
 
         toolButton : AtChat.Types.UiId -> AtChat.Types.Icon -> Ui.Element UiId
         toolButton id icon =
-            iconButton context.screen id 16 Color.textColor icon
+            bigIconButton context.screen id Color.textColor icon
 
         buttons : Ui.Element UiId
         buttons =
             Ui.el
-                { pad = Ui.padXY 2 1
-                , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.outlineColor, fillColor = Color.fillColor }
-                }
+                { pad = Ui.noPadding, style = Ui.FillOnly Color.fillColor }
                 (Ui.row
-                    2
-                    (List.indexedMap (\index emoji -> smallButton (AtChat.Types.QuickReaction number index) emoji) quickReactions
+                    0
+                    (List.indexedMap (\index emoji -> sizedButton (AtChat.Types.QuickReaction number index) (Ui.text emoji)) quickReactions
                         ++ (if isText then
                                 [ toolButton (AtChat.Types.ReplyButton number) AtChat.Types.ReplyIcon ]
 
@@ -7643,10 +7659,10 @@ messageView context number lookUp message =
                         ++ [ toolButton (AtChat.Types.UnreadButton number) AtChat.Types.BackwardIcon ]
                         ++ (if isMine && isText then
                                 [ if context.data.confirmingDelete == Just number then
-                                    smallButton (AtChat.Types.DeleteButton number) "Really delete?"
+                                    sizedButton (AtChat.Types.DeleteButton number) (Ui.text "Really delete?")
 
                                   else
-                                    iconButton context.screen (AtChat.Types.DeleteButton number) 16 Color.errorColor AtChat.Types.DeleteIcon
+                                    bigIconButton context.screen (AtChat.Types.DeleteButton number) Color.errorColor AtChat.Types.DeleteIcon
                                 ]
 
                             else
@@ -7701,7 +7717,7 @@ messageView context number lookUp message =
     else
         Ui.showOnHover
             (UiId.AtChat (AtChat.Types.MessageHover number))
-            ( Coord.xy (max 0 (context.width - Coord.xRaw (Ui.size buttons))) 0, buttons )
+            ( Coord.xy (max 0 (context.width - Coord.xRaw (Ui.size buttons) - Scrollbar.width)) 0, buttons )
             marked
 
 
