@@ -8153,7 +8153,7 @@ field_GameBoy_Game put value i =
             ModelTree.maybe tree_GameBoy_Machine (ModelTree.Put (\x -> ModelTree.apply put { value | machine = x })) value.machine
 
         _ ->
-            ModelTree.seqDict ModelTree.int tree_GameBoy_SaveState (ModelTree.Put (\x -> ModelTree.apply put { value | saveStates = x })) value.saveStates
+            ModelTree.seqDict tree_GameBoy_Types_Slot tree_GameBoy_SaveState (ModelTree.Put (\x -> ModelTree.apply put { value | saveStates = x })) value.saveStates
 
 
 tree_GameBoy_Machine put value =
@@ -8185,7 +8185,7 @@ field_GameBoy_Model put value i =
             tree_GameBoy_Catalogue (ModelTree.Put (\x -> ModelTree.apply put { value | catalogue = x })) value.catalogue
 
         6 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | slot = x })) value.slot
+            tree_GameBoy_Types_Slot (ModelTree.Put (\x -> ModelTree.apply put { value | slot = x })) value.slot
 
         7 ->
             tree_GameBoy_Search (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
@@ -8398,13 +8398,13 @@ args_GameBoy_StateNotice put value i =
             ModelTree.noChild i
 
         GameBoy.StateSaved a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.StateSaved new))) a0
+            tree_GameBoy_Types_Slot (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.StateSaved new))) a0
 
         GameBoy.StateLoaded a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.StateLoaded new))) a0
+            tree_GameBoy_Types_Slot (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.StateLoaded new))) a0
 
         GameBoy.SlotEmpty a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.SlotEmpty new))) a0
+            tree_GameBoy_Types_Slot (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.SlotEmpty new))) a0
 
 
 names_GameBoy_StateNotice =
@@ -8460,6 +8460,44 @@ choose_GameBoy_Types_Slider put i =
 
         _ ->
             ModelTree.apply put GameBoy.Types.Contrast
+
+
+tree_GameBoy_Types_Slot put value =
+    case value of
+        GameBoy.Types.Slot1 ->
+            ModelTree.variant "Slot1" 0 ModelTree.noChild names_GameBoy_Types_Slot (choose_GameBoy_Types_Slot put)
+
+        GameBoy.Types.Slot2 ->
+            ModelTree.variant "Slot2" 0 ModelTree.noChild names_GameBoy_Types_Slot (choose_GameBoy_Types_Slot put)
+
+        GameBoy.Types.Slot3 ->
+            ModelTree.variant "Slot3" 0 ModelTree.noChild names_GameBoy_Types_Slot (choose_GameBoy_Types_Slot put)
+
+        GameBoy.Types.Slot4 ->
+            ModelTree.variant "Slot4" 0 ModelTree.noChild names_GameBoy_Types_Slot (choose_GameBoy_Types_Slot put)
+
+
+names_GameBoy_Types_Slot =
+    [ "Slot1"
+    , "Slot2"
+    , "Slot3"
+    , "Slot4"
+    ]
+
+
+choose_GameBoy_Types_Slot put i =
+    case i of
+        0 ->
+            ModelTree.apply put GameBoy.Types.Slot1
+
+        1 ->
+            ModelTree.apply put GameBoy.Types.Slot2
+
+        2 ->
+            ModelTree.apply put GameBoy.Types.Slot3
+
+        _ ->
+            ModelTree.apply put GameBoy.Types.Slot4
 
 
 tree_GameBoy_Types_UiId put value =
@@ -8579,7 +8617,7 @@ args_GameBoy_Types_UiId put value i =
             ModelTree.noChild i
 
         GameBoy.Types.SlotButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Types.SlotButton new))) a0
+            tree_GameBoy_Types_Slot (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Types.SlotButton new))) a0
 
         GameBoy.Types.SaveStateButton ->
             ModelTree.noChild i

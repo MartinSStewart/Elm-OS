@@ -52,7 +52,7 @@ game itself (its ROM) isn't in the Game Boy that is saved, but next to it as Lar
 never changes and can be megabytes: `emulate` puts it in for a frame at a time.
 
 A save state is a copy of the whole Game Boy, the cartridge's RAM included, so loading one also
-takes what the game itself has saved back to how it was then. Each game has `slotCount` of them.
+takes what the game itself has saved back to how it was then. Each game has a few, one a `Slot`.
 
 -}
 
@@ -97,8 +97,8 @@ type alias Model =
       brightness : Float
     , contrast : Float
     , catalogue : Catalogue
-    , -- Where Save state puts the game, and where Load state takes it from: 1 to slotCount.
-      slot : Int
+    , -- Where Save state puts the game, and where Load state takes it from.
+      slot : GameBoy.Types.Slot
     , -- What is typed to search it.
       search : Search
     , -- How many of the games found are shown.
@@ -124,8 +124,8 @@ type alias Game =
     , address : String
     , rom : LargeData (Array Int)
     , machine : Maybe Machine
-    , -- By slot. Only the list's copy of the game is kept up to date, not `Playing.game`.
-      saveStates : SeqDict Int SaveState
+    , -- Only the list's copy of the game is kept up to date, not `Playing.game`.
+      saveStates : SeqDict GameBoy.Types.Slot SaveState
     }
 
 
@@ -139,9 +139,9 @@ type alias SaveState =
 -}
 type StateNotice
     = NoStateNotice
-    | StateSaved Int
-    | StateLoaded Int
-    | SlotEmpty Int
+    | StateSaved GameBoy.Types.Slot
+    | StateLoaded GameBoy.Types.Slot
+    | SlotEmpty GameBoy.Types.Slot
 
 
 {-| A Game Boy with a cartridge whose ROM is taken out (`withRom`).
@@ -242,7 +242,7 @@ init =
     , brightness = 0.5
     , contrast = 0.5
     , catalogue = NotLoaded
-    , slot = 1
+    , slot = GameBoy.Types.Slot1
     , search = noSearch
     , shownCount = morePerClick
     , pictures = SeqDict.empty
@@ -428,17 +428,20 @@ pressHotkey character model =
         "l" ->
             loadState model
 
+        "1" ->
+            pickSlot GameBoy.Types.Slot1 model
+
+        "2" ->
+            pickSlot GameBoy.Types.Slot2 model
+
+        "3" ->
+            pickSlot GameBoy.Types.Slot3 model
+
+        "4" ->
+            pickSlot GameBoy.Types.Slot4 model
+
         _ ->
-            case String.toInt character of
-                Just slot ->
-                    if slot >= 1 && slot <= slotCount then
-                        pickSlot slot model
-
-                    else
-                        model
-
-                Nothing ->
-                    model
+            model
 
 
 {-| A key was let go of, whatever has the focus now, so no button stays pressed.
@@ -682,12 +685,30 @@ startOver playing =
 -- SAVE STATES
 
 
-slotCount : Int
-slotCount =
-    4
+slots : List GameBoy.Types.Slot
+slots =
+    [ GameBoy.Types.Slot1, GameBoy.Types.Slot2, GameBoy.Types.Slot3, GameBoy.Types.Slot4 ]
 
 
-pickSlot : Int -> Model -> Model
+{-| What the player calls a slot.
+-}
+slotName : GameBoy.Types.Slot -> String
+slotName slot =
+    case slot of
+        GameBoy.Types.Slot1 ->
+            "1"
+
+        GameBoy.Types.Slot2 ->
+            "2"
+
+        GameBoy.Types.Slot3 ->
+            "3"
+
+        GameBoy.Types.Slot4 ->
+            "4"
+
+
+pickSlot : GameBoy.Types.Slot -> Model -> Model
 pickSlot slot model =
     updatePlaying (\playing -> { playing | stateNotice = NoStateNotice }) { model | slot = slot }
 
@@ -1608,7 +1629,7 @@ playingView model playing size =
                 , Ui.text "Contrast"
                 , slider GameBoy.Types.Contrast 100 model.contrast
                 , Ui.text "  State"
-                , Ui.radioRow (Ui.padXY 6 0) (List.map (slotOption model) (List.range 1 slotCount))
+                , Ui.radioRow (Ui.padXY 6 0) (List.map (slotOption model) slots)
                 , Ui.button { id = UiId.GameBoy GameBoy.Types.SaveStateButton, pad = Ui.padXY 6 0 }
                     (App.hotkeyLabel "" "S" "ave")
                 , Ui.button { id = UiId.GameBoy GameBoy.Types.LoadStateButton, pad = Ui.padXY 6 0 }
@@ -1633,11 +1654,11 @@ playingView model playing size =
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
-slotOption : Model -> Int -> Ui.RadioOption UiId
+slotOption : Model -> GameBoy.Types.Slot -> Ui.RadioOption UiId
 slotOption model slot =
     { id = UiId.GameBoy (GameBoy.Types.SlotButton slot)
     , isSelected = model.slot == slot
-    , label = Ui.text (String.fromInt slot)
+    , label = Ui.text (slotName slot)
     }
 
 
@@ -1648,13 +1669,13 @@ stateNoticeText notice =
             ""
 
         StateSaved slot ->
-            "Saved to " ++ String.fromInt slot
+            "Saved to " ++ slotName slot
 
         StateLoaded slot ->
-            "Loaded " ++ String.fromInt slot
+            "Loaded " ++ slotName slot
 
         SlotEmpty slot ->
-            "Nothing saved in " ++ String.fromInt slot
+            "Nothing saved in " ++ slotName slot
 
 
 slider : GameBoy.Types.Slider -> Int -> Float -> Ui.Element UiId
