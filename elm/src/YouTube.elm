@@ -2637,7 +2637,11 @@ subtitlesView size time model player =
     let
         fontSize : Sprite.FontSize
         fontSize =
-            if Coord.xRaw size >= 900 then
+            -- Only a video that fills the screen is this wide: others that have subtitles are next to more videos.
+            if Coord.xRaw size >= 1800 then
+                Sprite.VeryBig
+
+            else if Coord.xRaw size >= 900 then
                 Sprite.Big
 
             else
@@ -2645,7 +2649,18 @@ subtitlesView size time model player =
 
         width : Int
         width =
-            min 1000 (Coord.xRaw size * 9 // 10)
+            min
+                (case fontSize of
+                    Sprite.Small ->
+                        1000
+
+                    Sprite.Big ->
+                        1000
+
+                    Sprite.VeryBig ->
+                        1600
+                )
+                (Coord.xRaw size * 9 // 10)
 
         line : List Sprite.Segment -> Ui.Element UiId
         line segments =

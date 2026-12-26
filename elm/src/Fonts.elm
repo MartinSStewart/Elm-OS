@@ -366,7 +366,7 @@ sized file size =
         style =
             fileNumber file
     in
-    case Array.get (style * 4 + sizeIndex size) allSized of
+    case Array.get (style * List.length textSizes + sizeIndex size) allSized of
         Just made ->
             if made.size == size then
                 made
@@ -389,15 +389,28 @@ sizeIndex size =
     else if size <= 32 then
         2
 
-    else
+    else if size <= 48 then
         3
 
+    else if size <= 64 then
+        4
 
-{-| Each style at the sizes of `Sprite.FontSize`, at UI scale 1 and 2, in the order `sized` looks for them.
+    else
+        5
+
+
+{-| The sizes of `Sprite.FontSize` at UI scale 1 and 2, in the order `sizeIndex` has them.
+-}
+textSizes : List Int
+textSizes =
+    [ 16, 24, 32, 48, 64, 128 ]
+
+
+{-| Each style at each of the `textSizes`, in the order `sized` looks for them.
 -}
 allSized : Array Sized
 allSized =
-    List.concatMap (\file -> List.map (makeSized file) [ 16, 24, 32, 48 ]) [ Regular, Bold, Italic, BoldItalic ]
+    List.concatMap (\file -> List.map (makeSized file) textSizes) [ Regular, Bold, Italic, BoldItalic ]
         |> Array.fromList
 
 
@@ -564,7 +577,7 @@ asciiKerning file =
 -}
 fit : File -> Int -> GlyphDraw.Fit
 fit file size =
-    case Array.get (fileNumber file * 4 + sizeIndex size) allFits of
+    case Array.get (fileNumber file * List.length textSizes + sizeIndex size) allFits of
         Just made ->
             if made.size == size then
                 made.fit
@@ -579,7 +592,7 @@ fit file size =
 allFits : Array { size : Int, fit : GlyphDraw.Fit }
 allFits =
     List.concatMap
-        (\file -> List.map (\size -> { size = size, fit = makeFit file size }) [ 16, 24, 32, 48 ])
+        (\file -> List.map (\size -> { size = size, fit = makeFit file size }) textSizes)
         [ Regular, Bold, Italic, BoldItalic, Chinese, Korean ]
         |> Array.fromList
 

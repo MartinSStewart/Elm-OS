@@ -1051,16 +1051,16 @@ atlasRectangle color position size atlasTopLeft =
 takes up the same line height at a given size, so fonts can be mixed on one line
 (`customText`) without the line changing height.
 
-  - `Sans` is Noto Sans (what at-chat uses) in a `Style`, 16 UI pixels (`Small`) or 24
-    (`Big`), drawn natively at that many device pixels times the UI scale, with
+  - `Sans` is Noto Sans (what at-chat uses) in a `Style`, 16 UI pixels (`Small`), 24
+    (`Big`) or 64 (`VeryBig`), drawn natively at that many device pixels times the UI scale, with
     antialiasing and kerning.
   - `Mono` is town-collab's 10 x 18 pixel font, a monospace "Courier New", one font
-    pixel per UI pixel (`Small`) or two (`Big`). The debug overlay uses it.
+    pixel per UI pixel (`Small`), two (`Big`) or four (`VeryBig`). The debug overlay uses it.
 
 Both sit on the same baseline in a line as tall as the taller of the two needs (see
 `lineMetrics`). Their letters still differ in size, since the pixel font only scales by
 whole numbers: capitals are 9 UI pixels tall in `Mono Small` and 12 in `Sans Small`,
-18 in `Mono Big` and 17 in `Sans Big`.
+18 in `Mono Big` and 17 in `Sans Big`, 36 in `Mono VeryBig` and 46 in `Sans VeryBig`.
 
 -}
 type Font
@@ -1083,6 +1083,7 @@ type Style
 type FontSize
     = Small
     | Big
+    | VeryBig
 
 
 {-| A run of text in one font and colour, for `customText`, with lines drawn across it.
@@ -1112,6 +1113,9 @@ monoScale fontSize =
         Big ->
             2
 
+        VeryBig ->
+            4
+
 
 {-| In UI pixels.
 -}
@@ -1123,6 +1127,9 @@ sansSize fontSize =
 
         Big ->
             24
+
+        VeryBig ->
+            64
 
 
 {-| How many UI pixels across and down emoji are: 1.4 times the text's size, as in at-chat
@@ -1136,6 +1143,9 @@ emojiSize fontSize =
 
         Big ->
             32
+
+        VeryBig ->
+            90
 
 
 {-| How far an emoji moves the pen in Noto Sans, in font units (1/1000 of the text's size).
@@ -1326,7 +1336,7 @@ unitsTo64 size units =
 {-| How far a line's baseline is below its top, and how far its bottom is below the
 baseline, in UI pixels: enough for both Noto Sans (all its styles share these) and the
 pixel font. 18 and 5 at `Small` (Noto Sans's), 28 and 8 at `Big` (the pixel font's
-ascent, Noto Sans's descent).
+ascent, Noto Sans's descent), 69 and 19 at `VeryBig` (Noto Sans's).
 -}
 lineMetrics : FontSize -> { ascent : Int, descent : Int }
 lineMetrics fontSize =

@@ -14130,10 +14130,14 @@ tree_Sprite_FontSize put value =
         Sprite.Big ->
             ModelTree.variant "Big" 0 ModelTree.noChild names_Sprite_FontSize (choose_Sprite_FontSize put)
 
+        Sprite.VeryBig ->
+            ModelTree.variant "VeryBig" 0 ModelTree.noChild names_Sprite_FontSize (choose_Sprite_FontSize put)
+
 
 names_Sprite_FontSize =
     [ "Small"
     , "Big"
+    , "VeryBig"
     ]
 
 
@@ -14142,8 +14146,11 @@ choose_Sprite_FontSize put i =
         0 ->
             ModelTree.apply put Sprite.Small
 
-        _ ->
+        1 ->
             ModelTree.apply put Sprite.Big
+
+        _ ->
+            ModelTree.apply put Sprite.VeryBig
 
 
 tree_Sprite_Sampling put value =
