@@ -10,6 +10,7 @@ module Ui exposing
     , NodeId
     , Padding
     , RadioOption
+    , RichTextInput
     , RowColumn
     , ScreenRecording
     , Screenshot
@@ -92,6 +93,8 @@ module Ui exposing
     , radioRow
     , radioRows
     , recordingLength
+    , richTextInput
+    , richTextInputState
     , right
     , row
     , row2
@@ -1757,6 +1760,34 @@ textInput data =
 textInputMultiline : { id : id, style : TextInputMultiline.Style } -> Element id
 textInputMultiline data =
     TextInputMultiline data
+
+
+{-| A text box with many lines that shows its text styled as it is typed. `segments` is the box's
+text (from `getTextInputMultiline`) cut up into looks: every character is in one, markup such as
+the stars around \*bold\* too. The box is as tall as its text, `maxLines` at most, and shows
+`placeholder` while it is empty. Its state is a `textInputMultiline`'s.
+-}
+richTextInput : RichTextInput id -> Element id
+richTextInput data =
+    TextInputMultiline { id = data.id, style = TextInputMultiline.rich data }
+
+
+type alias RichTextInput id =
+    { id : id
+    , width : Quantity Int Units.UiPixels
+    , fontSize : Sprite.FontSize
+    , maxLines : Int
+    , placeholder : String
+    , segments : List TextInputMultiline.Segment
+    }
+
+
+{-| The state of a `richTextInput` that the app puts text in, scrolled to its cursor. `segments` are
+that text's.
+-}
+richTextInputState : RichTextInput id -> TextInput.State -> ElementState
+richTextInputState data state =
+    TextInputMultilineState (TextInputMultiline.withState (TextInputMultiline.rich data) state)
 
 
 {-| The Code app's text box (CodeEditor.elm).
@@ -3876,6 +3907,7 @@ hoverHelper model hovers point position element =
 type InputType id
     = ButtonType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | TextInputType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
+    | TextInputMultilineType { position : Coord Units.UiPixels, style : TextInputMultiline.Style }
     | SliderType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | ViewportType { position : Coord Units.UiPixels, viewportHeight : Quantity Int Units.UiPixels, contentSize : Coord Units.UiPixels }
 
@@ -3897,7 +3929,7 @@ findInputHelper model id position element =
 
         TextInputMultiline data ->
             if data.id == id then
-                Just (TextInputType { position = position, size = TextInputMultiline.size data.style })
+                Just (TextInputMultilineType { position = position, style = data.style })
 
             else
                 Nothing

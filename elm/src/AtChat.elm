@@ -25,7 +25,6 @@ module AtChat exposing
     , callClosed
     , callPacket
     , callSocketId
-    , editInputStyle
     , filePicked
     , formInputStyle
     , gotPicture
@@ -34,7 +33,7 @@ module AtChat exposing
     , gotShieldedFile
     , gotUploadResponse
     , init
-    , messageInputStyle
+    , inputSegments
     , messagesScrolled
     , microphoneFailed
     , microphoneSound
@@ -101,6 +100,7 @@ import AtChat.Protocol
 import AtChat.RichText
 import AtChat.Serialize
 import AtChat.SetViewing
+import AtChat.Sticker
 import AtChat.Thread
 import AtChat.Types
 import AtChat.Url
@@ -824,21 +824,38 @@ textAtEnd text =
 
 {-| What a text box of this app holds after `setText`, at this window size.
 -}
-textBoxState : Coord Units.UiPixels -> AtChat.Types.UiId -> TextInput.State -> Ui.ElementState
-textBoxState windowSize id state =
+textBoxState : Coord Units.UiPixels -> Model -> AtChat.Types.UiId -> TextInput.State -> Ui.ElementState
+textBoxState windowSize model id state =
+    let
+        rich : (Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId) -> Ui.ElementState
+        rich input =
+            case model.state of
+                LoggedIn data ->
+                    Ui.richTextInputState (input windowSize (AtChat.Local.model data.local) state.text) state
+
+                CheckingLogin ->
+                    oneLine
+
+                LoginForm _ ->
+                    oneLine
+
+        oneLine : Ui.ElementState
+        oneLine =
+            let
+                empty : TextInput.Model
+                empty =
+                    TextInput.init
+            in
+            Ui.TextInputState { empty | current = state }
+    in
     if id == AtChat.Types.MessageInput then
-        Ui.TextInputMultilineState (TextInputMultiline.withState (messageInputStyle windowSize state.text) state)
+        rich (messageInput "")
 
     else if id == AtChat.Types.EditInput then
-        Ui.TextInputMultilineState (TextInputMultiline.withState (editInputStyle windowSize state.text) state)
+        rich editInput
 
     else
-        let
-            empty : TextInput.Model
-            empty =
-                TextInput.init
-        in
-        Ui.TextInputState { empty | current = state }
+        oneLine
 
 
 {-| `host`, and the conversation moves as `scroll` says.
@@ -4817,7 +4834,7 @@ typedInBox event box text model =
                 -- conversation then keeps showing the newest message.
                 moved : Bool
                 moved =
-                    rowsOf event.size box before /= rowsOf event.size box (composerOf typed) || data.mention /= typed.mention
+                    boxSize event.size data box before /= boxSize event.size typed box (composerOf typed) || data.mention /= typed.mention
 
                 editedNumber : Maybe Int
                 editedNumber =
@@ -4843,13 +4860,21 @@ typedInBox event box text model =
             ( model, NoOutMsg )
 
 
-rowsOf : Coord Units.UiPixels -> AtChat.Types.UiId -> Composer -> Int
-rowsOf windowSize box composer =
-    if box == AtChat.Types.EditInput then
-        (editInputStyle windowSize (Maybe.map .text composer.editing |> Maybe.withDefault "")).lines
+boxSize : Coord Units.UiPixels -> LoggedInData -> AtChat.Types.UiId -> Composer -> Coord Units.UiPixels
+boxSize windowSize data box composer =
+    let
+        local : AtChat.LocalState.LocalState
+        local =
+            AtChat.Local.model data.local
+    in
+    (if box == AtChat.Types.EditInput then
+        editInput windowSize local (Maybe.map .text composer.editing |> Maybe.withDefault "")
 
-    else
-        (messageInputStyle windowSize composer.draft).lines
+     else
+        messageInput "" windowSize local composer.draft
+    )
+        |> Ui.richTextInput
+        |> Ui.size
 
 
 
@@ -5133,30 +5158,28 @@ formInputStyle =
 {-| The box messages are written in: beside its buttons, and as tall as what is in it, up to
 8 lines.
 -}
-messageInputStyle : Coord Units.UiPixels -> String -> TextInputMultiline.Style
-messageInputStyle windowSize text =
-    growingStyle (conversationWidth windowSize - 2 * sendButtonWidth - 2 * gap) 8 text
+messageInput : String -> Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId
+messageInput placeholder windowSize local text =
+    { id = UiId.AtChat AtChat.Types.MessageInput
+    , width = Units.ui (max 60 (conversationWidth windowSize - 2 * sendButtonWidth - 2 * gap))
+    , fontSize = Sprite.Small
+    , maxLines = 8
+    , placeholder = placeholder
+    , segments = inputSegments (AtChat.User.allUsers local.localUser) (channelNames local) text
+    }
 
 
 {-| The box a message is edited in, in the message's place.
 -}
-editInputStyle : Coord Units.UiPixels -> String -> TextInputMultiline.Style
-editInputStyle windowSize text =
-    growingStyle (conversationWidth windowSize - messageIconSize - 8) 16 text
-
-
-growingStyle : Int -> Int -> String -> TextInputMultiline.Style
-growingStyle width mostLines text =
-    let
-        oneLine : TextInputMultiline.Style
-        oneLine =
-            { font = Sprite.Sans Sprite.Regular
-            , fontSize = Sprite.Small
-            , width = Units.ui (max 60 width)
-            , lines = 1
-            }
-    in
-    { oneLine | lines = clamp 1 mostLines (TextInputMultiline.rowCount oneLine text) }
+editInput : Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId
+editInput windowSize local text =
+    { id = UiId.AtChat AtChat.Types.EditInput
+    , width = Units.ui (max 60 (conversationWidth windowSize - messageIconSize - 8))
+    , fontSize = Sprite.Small
+    , maxLines = 16
+    , placeholder = ""
+    , segments = inputSegments (AtChat.User.allUsers local.localUser) (channelNames local) text
+    }
 
 
 {-| Where a message is in the list of the open conversation, and how tall the view of the list
@@ -6879,10 +6902,6 @@ composerView screen windowSize data local open typists model =
         composer =
             composerOf data
 
-        style : TextInputMultiline.Style
-        style =
-            messageInputStyle windowSize composer.draft
-
         newMessagesLine : List (Ui.Element UiId)
         newMessagesLine =
             if data.newBelow > 0 then
@@ -6973,9 +6992,7 @@ composerView screen windowSize data local open typists model =
             ++ [ typingRow
                , Ui.row
                     gap
-                    [ withPlaceholder (String.isEmpty composer.draft)
-                        placeholder
-                        (Ui.textInputMultiline { id = UiId.AtChat AtChat.Types.MessageInput, style = style })
+                    [ Ui.richTextInput (messageInput placeholder windowSize local composer.draft)
                     , composerButton screen AtChat.Types.AttachButton AtChat.Types.AttachmentIcon
                     , composerButton screen AtChat.Types.SendButton AtChat.Types.SendIcon
                     ]
@@ -7849,7 +7866,7 @@ messageBody context number lookUp message =
 
         editBox : Edit -> List (Ui.Element UiId)
         editBox edit =
-            Ui.textInputMultiline { id = UiId.AtChat AtChat.Types.EditInput, style = editInputStyle context.windowSize edit.text }
+            Ui.richTextInput (editInput context.windowSize local edit.text)
                 :: (case context.data.mention of
                         Just mention ->
                             if mention.box == AtChat.Types.EditInput then
@@ -8196,6 +8213,210 @@ richTextSegments timeZone local style list =
 
                 AtChat.RichText.Timestamp time ->
                     [ styled style (AtChat.RichText.dateAndTimeToString timeZone time) ]
+        )
+        list
+
+
+{-| The text of the message box or the in-place editor, cut up as it looks while it is typed (Ui.richTextInput):
+the formatting it will have when it is sent, with the markup that makes it dimmed. The time zone doesn't matter:
+a time in the text is read and written back in the same one.
+-}
+inputSegments :
+    SeqDict (AtChat.Id.Id AtChat.Id.UserId) { a | name : AtChat.PersonName.PersonName }
+    -> SeqDict ( AtChat.Id.Id AtChat.Id.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) { name : String }
+    -> String
+    -> List TextInputMultiline.Segment
+inputSegments users channels text =
+    case NonemptyString.fromString text of
+        Just nonempty ->
+            AtChat.RichText.fromNonemptyString AtChat.Effect.Time.utc users channels nonempty
+                |> Nonempty.toList
+                |> richInputSegments
+                    { user = \userId -> SeqDict.get userId users |> Maybe.map (\user -> AtChat.PersonName.toString user.name)
+                    , channel = \channel -> SeqDict.get channel channels |> Maybe.map .name
+                    }
+                    plain
+                    Nothing
+
+        Nothing ->
+            []
+
+
+{-| `inputSegments` of a part of the text, with the look and background around it. Unlike `richTextSegments`,
+it keeps every character that was typed (AtChat.RichText.toString gives the same text).
+-}
+richInputSegments :
+    { user : AtChat.Id.Id AtChat.Id.UserId -> Maybe String
+    , channel : ( AtChat.Id.Id AtChat.Id.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) -> Maybe String
+    }
+    -> TextStyle
+    -> Maybe Color
+    -> List (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+    -> List TextInputMultiline.Segment
+richInputSegments names style background list =
+    let
+        typed : TextStyle -> String -> TextInputMultiline.Segment
+        typed style2 text =
+            { text = text
+            , shown = Nothing
+            , font = styleFont style2
+            , color = style2.color
+            , background = background
+            , decorations = style2.decorations
+            }
+
+        markup : String -> TextInputMultiline.Segment
+        markup text =
+            typed { plain | color = Color.dimTextColor } text
+
+        -- What is sent as a code, which would be invisible characters if it was shown.
+        picture : String -> String -> TextInputMultiline.Segment
+        picture shown text =
+            let
+                typedSegment : TextInputMultiline.Segment
+                typedSegment =
+                    markup text
+            in
+            { typedSegment | shown = Just shown }
+
+        code : String -> TextInputMultiline.Segment
+        code text =
+            let
+                typedSegment : TextInputMultiline.Segment
+                typedSegment =
+                    typed style text
+            in
+            { typedSegment | font = Sprite.Mono, background = Just Color.inputCodeColor }
+
+        mention : String -> TextInputMultiline.Segment
+        mention text =
+            let
+                typedSegment : TextInputMultiline.Segment
+                typedSegment =
+                    typed { style | color = Color.linkColor } text
+            in
+            { typedSegment | background = Just Color.inputMentionColor }
+
+        between : String -> TextStyle -> Maybe Color -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)) -> List TextInputMultiline.Segment
+        between symbol style2 background2 nonempty =
+            markup symbol :: richInputSegments names style2 background2 (Nonempty.toList nonempty) ++ [ markup symbol ]
+
+        lineBreak : AtChat.RichText.HasLeadingLineBreak -> String
+        lineBreak hasLeadingLineBreak =
+            case hasLeadingLineBreak of
+                AtChat.RichText.HasLeadingLineBreak ->
+                    "\n"
+
+                AtChat.RichText.NoLeadingLineBreak ->
+                    ""
+    in
+    List.concatMap
+        (\richText ->
+            case richText of
+                AtChat.RichText.NormalText char rest ->
+                    [ typed style (String.cons char rest) ]
+
+                AtChat.RichText.UserMention userId ->
+                    case names.user userId of
+                        Just name ->
+                            [ mention ("@" ++ name) ]
+
+                        Nothing ->
+                            []
+
+                AtChat.RichText.ChannelMention channelId thread ->
+                    case names.channel ( channelId, thread ) of
+                        Just name ->
+                            [ mention ("#" ++ name) ]
+
+                        Nothing ->
+                            []
+
+                AtChat.RichText.Bold a ->
+                    between "*" { style | bold = True } background a
+
+                AtChat.RichText.Italic a ->
+                    between "_" { style | italic = True } background a
+
+                AtChat.RichText.Underline a ->
+                    between "__" { style | decorations = Sprite.Underline :: style.decorations } background a
+
+                AtChat.RichText.Strikethrough a ->
+                    between "~~" { style | decorations = Sprite.Strikethrough :: style.decorations } background a
+
+                AtChat.RichText.Spoiler a ->
+                    between "||" style (Just Color.inputSpoilerColor) a
+
+                AtChat.RichText.BlockQuote hasLeadingLineBreak a ->
+                    markup (lineBreak hasLeadingLineBreak ++ "> ")
+                        :: List.concatMap
+                            (\typedSegment ->
+                                -- Every line of the quote starts with the marker.
+                                String.split "\n" typedSegment.text
+                                    |> List.map (\line -> { typedSegment | text = line })
+                                    |> List.intersperse (markup "\n> ")
+                            )
+                            (richInputSegments names style background a)
+
+                AtChat.RichText.Heading level hasLeadingLineBreak a ->
+                    markup (lineBreak hasLeadingLineBreak ++ AtChat.RichText.headingLevelToMarker level)
+                        :: richInputSegments names { style | bold = True } background (Nonempty.toList a)
+
+                AtChat.RichText.Hyperlink address ->
+                    [ typed { style | color = Color.linkColor } (AtChat.Url.toString address) ]
+
+                AtChat.RichText.MarkdownLink label address ->
+                    [ markup "["
+                    , typed { style | color = Color.linkColor } (NonemptyString.toString label)
+                    , markup ("](" ++ AtChat.Url.toString address ++ ")")
+                    ]
+
+                AtChat.RichText.InlineCode char rest ->
+                    [ markup "`", code (String.cons char rest), markup "`" ]
+
+                AtChat.RichText.CodeBlock language text ->
+                    [ markup
+                        (case language of
+                            AtChat.RichText.Language language2 ->
+                                "```" ++ NonemptyString.toString language2 ++ "\n"
+
+                            AtChat.RichText.NoLanguage ->
+                                "```"
+                        )
+                    , code text
+                    , markup "```"
+                    ]
+
+                AtChat.RichText.AttachedFile fileId ->
+                    [ markup (AtChat.RichText.attachedFilePrefix ++ AtChat.Id.toString fileId ++ AtChat.RichText.attachedFileSuffix) ]
+
+                AtChat.RichText.EscapedChar escaped ->
+                    [ markup "\\", typed style (AtChat.RichText.escapedCharToString escaped) ]
+
+                AtChat.RichText.Sticker id ->
+                    -- On a line of its own, with an empty one after it.
+                    [ markup "\n", picture "[sticker]" (AtChat.Sticker.toBase4 (AtChat.Id.toInt id)), markup "\n\n" ]
+
+                AtChat.RichText.CustomEmoji id ->
+                    [ picture "❓" (AtChat.CustomEmoji.idToString id) ]
+
+                AtChat.RichText.BulletPoint hasLeadingLineBreak items ->
+                    Nonempty.toList items
+                        |> List.indexedMap
+                            (\index item ->
+                                markup
+                                    (if index == 0 then
+                                        lineBreak hasLeadingLineBreak ++ "* "
+
+                                     else
+                                        "\n* "
+                                    )
+                                    :: richInputSegments names style background item
+                            )
+                        |> List.concat
+
+                AtChat.RichText.Timestamp time ->
+                    [ markup (AtChat.RichText.dateAndTimeToString AtChat.Effect.Time.utc time) ]
         )
         list
 

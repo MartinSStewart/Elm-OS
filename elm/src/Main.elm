@@ -1891,6 +1891,9 @@ step event unnoted =
                             -- The mouse in that display's UI pixels, even once it has left it.
                             ( dragSelect focus (uiMouseOn display model2.mouse) position model2, asciiEffects )
 
+                        Just ( display, Ui.TextInputMultilineType { position, style } ) ->
+                            ( dragSelectMultiline focus style (uiMouseOn display model2.mouse) position model2, asciiEffects )
+
                         Just ( _, Ui.ButtonType _ ) ->
                             ( model2, asciiEffects )
 
@@ -5049,7 +5052,8 @@ dragSelectMultiline id style mouse position model =
     }
 
 
-{-| The mouse moved with its button down after going down in the text box `focus`, at
+{-| The mouse moved with its button down after going down in the text box `focus` (with one line, or the
+Code app's), at
 `position` on its display: select from there to the mouse (`mouse`, in that display's
 UI pixels).
 -}
@@ -5080,12 +5084,8 @@ dragSelect focus mouse position model =
             }
 
         UiId.Editor Editor.Types.Input ->
-            dragSelectMultiline
-                (UiId.Editor Editor.Types.Input)
-                (Editor.style (appUiSize UiId.EditorApp model))
-                mouse
-                position
-                model
+            -- Boxes with many lines are `dragSelectMultiline`'s.
+            model
 
         UiId.Code Code.Types.Input ->
             dragSelectCode (codeStyle model) mouse position model
@@ -5314,22 +5314,6 @@ dragSelect focus mouse position model =
 
         UiId.Syncthing _ ->
             model
-
-        UiId.AtChat AtChat.Types.MessageInput ->
-            dragSelectMultiline
-                focus
-                (AtChat.messageInputStyle (appUiSize UiId.AtChatApp model) (Ui.getTextInputMultiline focus model.uiState).input.current.text)
-                mouse
-                position
-                model
-
-        UiId.AtChat AtChat.Types.EditInput ->
-            dragSelectMultiline
-                focus
-                (AtChat.editInputStyle (appUiSize UiId.AtChatApp model) (Ui.getTextInputMultiline focus model.uiState).input.current.text)
-                mouse
-                position
-                model
 
         UiId.AtChat AtChat.Types.EmailInput ->
             dragSelectSingleLine AtChat.formInputStyle focus mouse position model
@@ -6580,6 +6564,9 @@ pressElement model =
                                 click model2 id
 
                             Just ( _, Ui.TextInputType _ ) ->
+                                click model2 id
+
+                            Just ( _, Ui.TextInputMultilineType _ ) ->
                                 click model2 id
 
                             Just ( _, Ui.ViewportType _ ) ->
@@ -9243,7 +9230,7 @@ atChatApp main_ =
                                         | uiState =
                                             Ui.insertElement
                                                 (UiId.AtChat id)
-                                                (AtChat.textBoxState (appUiSize UiId.AtChatApp built) id state)
+                                                (AtChat.textBoxState (appUiSize UiId.AtChatApp built) built.atChat id state)
                                                 built.uiState
                                     }
                                 )

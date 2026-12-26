@@ -1,5 +1,6 @@
 module TextInputMultilineTest exposing (suite)
 
+import Color
 import Coord
 import Duration
 import Expect
@@ -16,7 +17,7 @@ import Units
 
 style : TextInputMultiline.Style
 style =
-    { font = Sprite.Mono, fontSize = Sprite.Small, width = Units.ui 400, lines = 10 }
+    { content = TextInputMultiline.Plain Sprite.Mono, fontSize = Sprite.Small, width = Units.ui 400, lines = 10 }
 
 
 {-| Types `text` (one key per character, '\\n' as Enter), then presses `keys`.
@@ -341,7 +342,7 @@ suite =
                 let
                     sans : TextInputMultiline.Style
                     sans =
-                        { style | font = Sprite.Sans Sprite.Regular }
+                        { style | content = TextInputMultiline.Plain (Sprite.Sans Sprite.Regular) }
 
                     downs : String -> List Int
                     downs text =
@@ -377,7 +378,7 @@ suite =
         , Test.test "a line that fits, or ends in many spaces, stays on one row"
             (\_ ->
                 TextInputMultiline.keyMsg
-                    { style | font = Sprite.Sans Sprite.Regular }
+                    { style | content = TextInputMultiline.Plain (Sprite.Sans Sprite.Regular) }
                     False
                     False
                     Keyboard.ArrowDown
@@ -446,5 +447,154 @@ suite =
                 , (TextInput.keyMsg True False (Keyboard.Character "z") joined.input |> Tuple.first).current.text
                 )
                     |> Expect.equal ( "a b c\nd", "a\nb\nc\nd" )
+            )
+        , richSuite
+        ]
+
+
+{-| "say *hi* 😀" with the bold drawn bold, then an emoji code that is drawn as "[smile]".
+-}
+richSegments : List TextInputMultiline.Segment
+richSegments =
+    [ part (Sprite.Sans Sprite.Regular) "say *"
+    , part (Sprite.Sans Sprite.Bold) "hi"
+    , part (Sprite.Sans Sprite.Regular) "* "
+    , { smile | text = "CODE" }
+    , part Sprite.Mono "end"
+    ]
+
+
+part : Sprite.Font -> String -> TextInputMultiline.Segment
+part font text =
+    { text = text, shown = Nothing, font = font, color = Color.white, background = Nothing, decorations = [] }
+
+
+smile : TextInputMultiline.Segment
+smile =
+    { text = "", shown = Just "[smile]", font = Sprite.Sans Sprite.Regular, color = Color.white, background = Nothing, decorations = [] }
+
+
+richText : List TextInputMultiline.Segment -> String
+richText segments =
+    List.map .text segments |> String.concat
+
+
+richStyle : Int -> List TextInputMultiline.Segment -> TextInputMultiline.Style
+richStyle width segments =
+    TextInputMultiline.rich
+        { segments = segments
+        , placeholder = ""
+        , fontSize = Sprite.Small
+        , width = Units.ui width
+        , maxLines = 5
+        }
+
+
+{-| The box's text and cursor after these keys, each with whether Ctrl is down, from the cursor
+at the text's start.
+-}
+richKeys : Int -> List TextInputMultiline.Segment -> List ( Bool, Keyboard.Key ) -> ( String, Int )
+richKeys width segments keys =
+    let
+        model : TextInputMultiline.Model
+        model =
+            List.foldl
+                (\( ctrl, key ) m -> TextInputMultiline.keyMsg (richStyle width segments) ctrl False key m |> Tuple.first)
+                (TextInputMultiline.withText (richText segments))
+                keys
+    in
+    ( model.input.current.text, model.input.current.cursorPosition )
+
+
+boxLines : Int -> List TextInputMultiline.Segment -> Int
+boxLines width segments =
+    (Coord.yRaw (TextInputMultiline.size (richStyle width segments)) - 8) // textLineHeight
+
+
+{-| Where a click this far right in the first row puts the cursor.
+-}
+clickAt : Int -> Int
+clickAt x =
+    (TextInputMultiline.withText (richText richSegments)
+        |> TextInputMultiline.mouseDown (Time.millisToPosix 0) False (richStyle 400 richSegments) (Coord.xy x 10) Coord.origin
+    ).input.current.cursorPosition
+
+
+{-| How wide "ab" and then "mmmm" in bold are drawn.
+-}
+boldWidth : Int
+boldWidth =
+    Sprite.customTextSize Sprite.Small
+        [ { text = "ab", color = Color.white, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing }
+        , { text = "mmmm", color = Color.white, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
+        ]
+        |> Coord.xRaw
+
+
+richSuite : Test
+richSuite =
+    Test.describe "Rich"
+        [ Test.test "the cursor goes over a segment drawn as something else whole"
+            (\_ ->
+                ( richKeys 400 richSegments (List.repeat 10 ( False, Keyboard.ArrowRight ))
+                , richKeys 400 richSegments (List.repeat 10 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.ArrowLeft ) ])
+                )
+                    |> Expect.equal ( ( "say *hi* CODEend", 13 ), ( "say *hi* CODEend", 9 ) )
+            )
+        , Test.test "Backspace and Delete take it away whole"
+            (\_ ->
+                ( richKeys 400 richSegments (List.repeat 10 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.Backspace ) ])
+                , richKeys 400 richSegments (List.repeat 9 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.Delete ) ])
+                )
+                    |> Expect.equal ( ( "say *hi* end", 9 ), ( "say *hi* end", 9 ) )
+            )
+        , Test.test "clicks never land inside it"
+            (\_ -> List.range 0 400 |> List.map clickAt |> List.filter (\at -> at > 9 && at < 13) |> Expect.equal [])
+        , Test.test "a click past the end goes to the end" (\_ -> clickAt 390 |> Expect.equal 16)
+        , Test.test "bold text takes the room bold letters do"
+            (\_ ->
+                -- Carets are on the nearest pixel, sizes are rounded up.
+                Sprite.caretPositionsInParts Sprite.Small
+                    [ { text = "ab", shown = Nothing, font = Sprite.Sans Sprite.Regular }
+                    , { text = "mmmm", shown = Nothing, font = Sprite.Sans Sprite.Bold }
+                    ]
+                    |> List.map Quantity.unwrap
+                    |> List.maximum
+                    |> Maybe.withDefault 0
+                    |> Expect.all
+                        [ Expect.atMost boldWidth
+                        , Expect.atLeast (boldWidth - 1)
+                        ]
+            )
+        , Test.test "the box is as tall as its text, up to its most lines"
+            (\_ ->
+                [ boxLines 400 []
+                , boxLines 400 [ part Sprite.Mono "a" ]
+                , boxLines 400 [ part Sprite.Mono "a\nb", part (Sprite.Sans Sprite.Bold) "\nc" ]
+                , boxLines 400 [ part Sprite.Mono (String.repeat 20 "a\n") ]
+                ]
+                    |> Expect.equal [ 1, 1, 3, 5 ]
+            )
+        , Test.test "a word in two looks isn't broken between them"
+            (\_ ->
+                -- Down goes to the start of the second row, which is the start of the word.
+                richKeys 100 [ part Sprite.Mono "aaaa bb", part (Sprite.Sans Sprite.Bold) "bb" ] [ ( False, Keyboard.ArrowDown ) ]
+                    |> Tuple.second
+                    |> Expect.equal 5
+            )
+        , Test.test "typing works before the app has given new segments"
+            (\_ ->
+                richKeys 400
+                    richSegments
+                    [ ( False, Keyboard.ArrowRight )
+                    , ( False, Keyboard.Character "😀" )
+                    , ( False, Keyboard.Character "x" )
+                    , ( False, Keyboard.End )
+                    , ( False, Keyboard.Enter )
+                    , ( False, Keyboard.Character "y" )
+                    , ( False, Keyboard.ArrowUp )
+                    , ( False, Keyboard.Home )
+                    ]
+                    |> Expect.equal ( "s😀xay *hi* CODEend\ny", 0 )
             )
         ]

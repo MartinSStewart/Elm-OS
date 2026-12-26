@@ -28,6 +28,9 @@ levelAt mouse =
         Just (Ui.TextInputType _) ->
             Nothing
 
+        Just (Ui.TextInputMultilineType _) ->
+            Nothing
+
         Just (Ui.ViewportType _) ->
             Nothing
 

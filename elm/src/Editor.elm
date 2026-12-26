@@ -1,4 +1,4 @@
-module Editor exposing (OutMsg(..), audio, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, style, view, windowSizes)
+module Editor exposing (OutMsg(..), audio, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, view, windowSizes)
 
 {-| The text editor: a title, the text, and where the cursor is. The
 text stays when the window closes and when Elm OS restarts.
@@ -31,7 +31,7 @@ style windowSize =
         ( windowWidth, windowHeight ) =
             Coord.toTuple windowSize
     in
-    { font = App.sans
+    { content = TextInputMultiline.Plain App.sans
     , fontSize = App.bodySize
     , width = Units.ui (windowWidth - 16)
     , lines = max 1 ((windowHeight - chrome) // Quantity.unwrap (Sprite.lineHeight App.bodySize))

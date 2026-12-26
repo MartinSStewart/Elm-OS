@@ -43,6 +43,7 @@ functions =
         , ( "customTextWrapped", 3 )
         , ( "textInput", 1 )
         , ( "textInputMultiline", 1 )
+        , ( "richTextInput", 1 )
         , ( "button", 2 )
         , ( "customButton", 2 )
         , ( "selectableButton", 3 )

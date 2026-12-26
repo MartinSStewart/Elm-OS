@@ -1,5 +1,7 @@
 module TextInputMultiline exposing
-    ( Model
+    ( Content(..)
+    , Model
+    , Segment
     , Style
     , init
     , keyMsg
@@ -10,7 +12,7 @@ module TextInputMultiline exposing
     , overScrollbar
     , paste
     , replaceText
-    , rowCount
+    , rich
     , scroll
     , size
     , view
@@ -36,11 +38,16 @@ selection go straight past it. In Noto Sans long lines wrap between words, with 
 Up, Down, Page Up and Page Down move by rows on screen; Home and End still go to the ends
 of the whole line.
 
+A box can also show its text styled (`Rich`, for Ui.richTextInput): the app gives the text
+again in segments, each with its own font, colours and lines across it, worked out from the
+text each time the box is drawn. The text itself stays a plain String.
+
 -}
 
 import Bounds exposing (Bounds)
-import Color
+import Color exposing (Color)
 import Coord exposing (Coord)
+import Emoji
 import Keyboard
 import Quantity exposing (Quantity)
 import Scroll
@@ -71,13 +78,61 @@ type alias Model =
     }
 
 
-{-| How the box looks: its font and size, its width, and how many lines tall it is.
+{-| How the box looks: how its text is shown and its size, its width, and how many lines tall
+it is (a `Rich` one at most: it is as tall as its text).
 -}
 type alias Style =
-    { font : Sprite.Font
+    { content : Content
     , fontSize : Sprite.FontSize
     , width : Quantity Int Units.UiPixels
     , lines : Int
+    }
+
+
+{-| How the text is shown: all in one font, or in segments, with `placeholder` while there is no
+text (made with `rich`). `rowCount` is how many rows the segments take: working it out measures them
+all, and laying out a window asks for the box's size many times.
+-}
+type Content
+    = Plain Sprite.Font
+    | Rich { segments : List Segment, placeholder : String, rowCount : Int }
+
+
+{-| The style of a box that shows its text in segments, as tall as they are, `maxLines` at most.
+-}
+rich :
+    { a
+        | segments : List Segment
+        , placeholder : String
+        , fontSize : Sprite.FontSize
+        , width : Quantity Int Units.UiPixels
+        , maxLines : Int
+    }
+    -> Style
+rich data =
+    let
+        style : Int -> Style
+        style rowCount =
+            { content = Rich { segments = data.segments, placeholder = data.placeholder, rowCount = rowCount }
+            , fontSize = data.fontSize
+            , width = data.width
+            , lines = data.maxLines
+            }
+    in
+    style (List.length (rows (style 1) (segmentsText data.segments)))
+
+
+{-| A run of the text in one look. Every character of the text belongs in a segment, markup
+too. With `shown`, that is drawn in place of `text`, and the cursor and Backspace go over it
+whole, as over a character.
+-}
+type alias Segment =
+    { text : String
+    , shown : Maybe String
+    , font : Sprite.Font
+    , color : Color
+    , background : Maybe Color
+    , decorations : List Sprite.Decoration
     }
 
 
@@ -108,14 +163,6 @@ withState : Style -> TextInput.State -> Model
 withState style state =
     { init | input = { current = state, undoHistory = [], redoHistory = [], lastClick = Nothing } }
         |> scrollToCursor style
-
-
-{-| How many rows on screen `text` takes, so that a box can be made as tall as it (the
-`lines` of the style don't matter).
--}
-rowCount : Style -> String -> Int
-rowCount style text =
-    List.length (rows style text)
 
 
 {-| The box with `text` in it instead, the cursor at its start. Undo brings back what was there.
@@ -200,9 +247,15 @@ type alias Row =
     , start : Int
     , column : Int
     , text : String
+    , segments : List Segment
     , indent : Int
     , last : Bool
     }
+
+
+emptyRow : Row
+emptyRow =
+    { line = 0, start = 0, column = 0, text = "", segments = [], indent = 0, last = True }
 
 
 {-| Every row of the text, from the top.
@@ -210,77 +263,327 @@ type alias Row =
 rows : Style -> String -> List Row
 rows style text =
     let
-        ls : List String
-        ls =
-            lines text
+        plain : Sprite.Font -> String -> List Segment
+        plain font l =
+            [ { text = l, shown = Nothing, font = font, color = Color.textColor, background = Nothing, decorations = [] } ]
 
-        whole : Int -> Int -> String -> List Row
-        whole n start l =
-            [ { line = n, start = start, column = 0, text = l, indent = 0, last = True } ]
+        whole : Int -> Int -> List Segment -> String -> List Row
+        whole n start segments l =
+            [ { line = n, start = start, column = 0, text = l, segments = segments, indent = 0, last = True } ]
 
-        perLine : Int -> Int -> String -> List Row
-        perLine =
-            case style.font of
-                Sprite.Mono ->
-                    let
-                        markerWidth : Int
-                        markerWidth =
-                            Coord.xRaw (Sprite.textSize style.fontSize Sprite.Mono Sprite.wrapMarker)
+        betweenWords : Int -> Int -> List Segment -> String -> List Row
+        betweenWords n start segments l =
+            Sprite.wrapWords style.fontSize (innerWidth style) (List.map editedPart segments)
+                |> List.map
+                    (\( from, to ) ->
+                        { line = n
+                        , start = start + from
+                        , column = from
+                        , text = String.slice from to l
+                        , segments = sliceSegments from to segments
+                        , indent = 0
+                        , last = to == String.length l
+                        }
+                    )
 
-                        columns : Int
-                        columns =
-                            max 2 (innerWidth style // max 1 markerWidth)
-                    in
-                    \n start l ->
-                        let
-                            length : Int
-                            length =
-                                String.length l
-                        in
-                        if length <= columns then
-                            whole n start l
-
-                        else
-                            wrapColumns columns l
-                                |> List.indexedMap
-                                    (\index ( from, to ) ->
-                                        { line = n
-                                        , start = start + from
-                                        , column = from
-                                        , text = String.slice from to l
-                                        , indent =
-                                            if index == 0 then
-                                                0
-
-                                            else
-                                                markerWidth
-                                        , last = to == length
-                                        }
-                                    )
-
-                Sprite.Sans sansStyle ->
-                    \n start l ->
-                        -- No character is wider than a line is tall, so most lines needn't be
-                        -- measured.
-                        if String.length l * lineHeight style <= innerWidth style then
-                            whole n start l
-
-                        else
-                            Sprite.wrapWords style.fontSize sansStyle (innerWidth style) l
-                                |> List.map
-                                    (\( from, to ) ->
-                                        { line = n
-                                        , start = start + from
-                                        , column = from
-                                        , text = String.slice from to l
-                                        , indent = 0
-                                        , last = to == String.length l
-                                        }
-                                    )
+        perLine : (Int -> Int -> String -> List Row) -> List Row
+        perLine toRows =
+            let
+                ls : List String
+                ls =
+                    lines text
+            in
+            List.map2 Tuple.pair (lineStarts ls) ls
+                |> List.indexedMap (\n ( start, l ) -> toRows n start l)
+                |> List.concat
     in
-    List.map2 Tuple.pair (lineStarts ls) ls
-        |> List.indexedMap (\n ( start, l ) -> perLine n start l)
-        |> List.concat
+    case style.content of
+        Plain Sprite.Mono ->
+            let
+                markerWidth : Int
+                markerWidth =
+                    Coord.xRaw (Sprite.textSize style.fontSize Sprite.Mono Sprite.wrapMarker)
+
+                columns : Int
+                columns =
+                    max 2 (innerWidth style // max 1 markerWidth)
+            in
+            perLine
+                (\n start l ->
+                    let
+                        length : Int
+                        length =
+                            String.length l
+                    in
+                    if length <= columns then
+                        whole n start (plain Sprite.Mono l) l
+
+                    else
+                        wrapColumns columns l
+                            |> List.indexedMap
+                                (\index ( from, to ) ->
+                                    let
+                                        rowText : String
+                                        rowText =
+                                            String.slice from to l
+                                    in
+                                    { line = n
+                                    , start = start + from
+                                    , column = from
+                                    , text = rowText
+                                    , segments = plain Sprite.Mono rowText
+                                    , indent =
+                                        if index == 0 then
+                                            0
+
+                                        else
+                                            markerWidth
+                                    , last = to == length
+                                    }
+                                )
+                )
+
+        Plain (Sprite.Sans sansStyle) ->
+            perLine
+                (\n start l ->
+                    let
+                        segments : List Segment
+                        segments =
+                            plain (Sprite.Sans sansStyle) l
+                    in
+                    -- No character is wider than a line is tall, so most lines needn't be
+                    -- measured.
+                    if String.length l * lineHeight style <= innerWidth style then
+                        whole n start segments l
+
+                    else
+                        betweenWords n start segments l
+                )
+
+        Rich { segments } ->
+            segmentLines (fitSegments text segments)
+                |> List.foldl
+                    (\line ( n, start, done ) ->
+                        let
+                            l : String
+                            l =
+                                segmentsText line
+                        in
+                        ( n + 1, start + String.length l + 1, betweenWords n start line l :: done )
+                    )
+                    ( 0, 0, [] )
+                |> (\( _, _, done ) -> List.concat (List.reverse done))
+
+
+{-| How many lines tall the box is with these rows in it.
+-}
+shownLines : Style -> List Row -> Int
+shownLines style rs =
+    case style.content of
+        Plain _ ->
+            style.lines
+
+        Rich _ ->
+            richLines style (List.length rs)
+
+
+richLines : Style -> Int -> Int
+richLines style rowCount =
+    clamp 1 (max 1 style.lines) rowCount
+
+
+
+-- SEGMENTS
+
+
+editedPart : Segment -> Sprite.EditedPart
+editedPart segment =
+    { text = segment.text, shown = segment.shown, font = segment.font }
+
+
+segmentsText : List Segment -> String
+segmentsText segments =
+    String.concat (List.map .text segments)
+
+
+{-| The segments of a line from `from` to `to`. A segment cut in two shows its text.
+-}
+sliceSegments : Int -> Int -> List Segment -> List Segment
+sliceSegments from to segments =
+    List.foldl
+        (\segment ( start, done ) ->
+            let
+                length : Int
+                length =
+                    String.length segment.text
+
+                end : Int
+                end =
+                    start + length
+            in
+            ( end
+            , if end <= from || start >= to then
+                done
+
+              else if start >= from && end <= to then
+                segment :: done
+
+              else
+                { segment | text = String.slice (max 0 (from - start)) (min length (to - start)) segment.text, shown = Nothing } :: done
+            )
+        )
+        ( 0, [] )
+        segments
+        |> Tuple.second
+        |> List.reverse
+
+
+{-| Segments broken into lines at each '\\n'.
+-}
+segmentLines : List Segment -> List (List Segment)
+segmentLines segments =
+    let
+        ( current, done ) =
+            List.foldl
+                (\segment state ->
+                    case String.split "\n" segment.text of
+                        [ _ ] ->
+                            Tuple.mapFirst ((::) segment) state
+
+                        first :: rest ->
+                            List.foldl
+                                (\part ( line, finished ) ->
+                                    ( [ { segment | text = part, shown = Nothing } ], List.reverse line :: finished )
+                                )
+                                (Tuple.mapFirst ((::) { segment | text = first, shown = Nothing }) state)
+                                rest
+
+                        [] ->
+                            state
+                )
+                ( [], [] )
+                segments
+    in
+    List.reverse (List.reverse current :: done)
+
+
+{-| The segments for `text`. The app made them from the text the box had when it was drawn, and
+a key may have changed it since: then what changed looks as what it is next to, until the app
+gives segments for the new text.
+-}
+fitSegments : String -> List Segment -> List Segment
+fitSegments text segments =
+    let
+        before : String
+        before =
+            segmentsText segments
+    in
+    if before == text then
+        segments
+
+    else
+        let
+            chars : List Char
+            chars =
+                String.toList text
+
+            charsBefore : List Char
+            charsBefore =
+                String.toList before
+
+            sameStart : Int
+            sameStart =
+                commonLength (min (String.length text) (String.length before)) chars charsBefore 0
+
+            sameEnd : Int
+            sameEnd =
+                commonLength
+                    (min (String.length text) (String.length before) - sameStart)
+                    (List.reverse chars)
+                    (List.reverse charsBefore)
+                    0
+
+            start : List Segment
+            start =
+                sliceSegments 0 sameStart segments
+
+            end : List Segment
+            end =
+                sliceSegments (String.length before - sameEnd) (String.length before) segments
+
+            changed : String
+            changed =
+                String.slice sameStart (String.length text - sameEnd) text
+
+            look : Segment
+            look =
+                (List.reverse start ++ end)
+                    |> List.filter (\segment -> segment.shown == Nothing)
+                    |> List.head
+                    |> Maybe.withDefault
+                        { text = ""
+                        , shown = Nothing
+                        , font = Sprite.Sans Sprite.Regular
+                        , color = Color.textColor
+                        , background = Nothing
+                        , decorations = []
+                        }
+        in
+        start ++ { look | text = changed } :: end
+
+
+{-| How long the start that two texts share is, `most` at most.
+-}
+commonLength : Int -> List Char -> List Char -> Int -> Int
+commonLength most listA listB length =
+    case listA of
+        a :: restA ->
+            case listB of
+                b :: restB ->
+                    if a == b && length + Emoji.charLength a <= most then
+                        commonLength most restA restB (length + Emoji.charLength a)
+
+                    else
+                        length
+
+                [] ->
+                    length
+
+        [] ->
+            length
+
+
+{-| The caret at or before `index` (or after it) that isn't inside a segment with `shown`.
+-}
+snap : Style -> String -> { forward : Bool } -> Int -> Int
+snap style text { forward } index =
+    case style.content of
+        Plain _ ->
+            index
+
+        Rich { segments } ->
+            List.foldl
+                (\segment ( start, snapped ) ->
+                    let
+                        end : Int
+                        end =
+                            start + String.length segment.text
+                    in
+                    ( end
+                    , if segment.shown /= Nothing && start < index && index < end then
+                        if forward then
+                            end
+
+                        else
+                            start
+
+                      else
+                        snapped
+                    )
+                )
+                ( 0, index )
+                (fitSegments text segments)
+                |> Tuple.second
 
 
 {-| Where (start, end) a line `columns` characters wide wraps: wherever a row is full,
@@ -329,19 +632,19 @@ rowOfHelper index n rs =
                 rowOfHelper index (n + 1) rest
 
         [] ->
-            ( n, { line = 0, start = 0, column = 0, text = "", indent = 0, last = True } )
+            ( n, emptyRow )
 
 
 rowAt : List Row -> Int -> Row
 rowAt rs n =
-    List.drop n rs |> List.head |> Maybe.withDefault { line = 0, start = 0, column = 0, text = "", indent = 0, last = True }
+    List.drop n rs |> List.head |> Maybe.withDefault emptyRow
 
 
 {-| How far caret `index` (on `row`) is from the left of the text, in UI pixels.
 -}
 rowX : Style -> Row -> Int -> Int
 rowX style row index =
-    row.indent + caretX (carets style row.text) (index - row.start)
+    row.indent + caretX (carets style row) (index - row.start)
 
 
 {-| The caret on `row` nearest `x` UI pixels from the left of the text. Not the end of a
@@ -353,19 +656,20 @@ indexAtX style row x =
         positions : List Int
         positions =
             if row.last then
-                carets style row.text
+                carets style row
 
             else
-                carets style row.text |> List.take (String.length row.text)
+                carets style row |> List.take (String.length row.text)
     in
     row.start + nearestCaret positions (x - row.indent)
 
 
-{-| Where the cursor goes before each character of a line and after the last, in UI pixels.
+{-| Where the cursor goes before each character of a row and after the last, in UI pixels
+from where its text starts.
 -}
-carets : Style -> String -> List Int
-carets style line =
-    Sprite.caretPositions style.fontSize style.font line |> List.map Quantity.unwrap
+carets : Style -> Row -> List Int
+carets style row =
+    Sprite.caretPositionsInParts style.fontSize (List.map editedPart row.segments) |> List.map Quantity.unwrap
 
 
 caretX : List Int -> Int -> Int
@@ -526,9 +830,18 @@ keyMsg style ctrl shift key model =
             move position |> Tuple.mapFirst (\moved -> { moved | goalX = Just x })
 
         page =
-            max 1 (style.lines - 1)
+            max 1 (shownLines style rs - 1)
 
-        byWord to =
+        -- Where a step to the left or right of the cursor ends.
+        left : (String -> Int -> Int) -> Int
+        left step =
+            step state.text state.cursorPosition |> snap style state.text { forward = False }
+
+        right : (String -> Int -> Int) -> Int
+        right step =
+            step state.text state.cursorPosition |> min (String.length state.text) |> snap style state.text { forward = True }
+
+        deleteTo to =
             if state.cursorSize /= 0 then
                 edit TextInput.deleteSelection
 
@@ -578,16 +891,36 @@ keyMsg style ctrl shift key model =
             move (String.length state.text)
 
         ( True, Keyboard.ArrowLeft ) ->
-            move (TextInput.wordStart state.text state.cursorPosition)
+            move (left TextInput.wordStart)
 
         ( True, Keyboard.ArrowRight ) ->
-            move (TextInput.wordEnd state.text state.cursorPosition)
+            move (right TextInput.wordEnd)
 
         ( True, Keyboard.Backspace ) ->
-            byWord (TextInput.wordStart state.text state.cursorPosition)
+            deleteTo (left TextInput.wordStart)
 
         ( True, Keyboard.Delete ) ->
-            byWord (TextInput.wordEnd state.text state.cursorPosition)
+            deleteTo (right TextInput.wordEnd)
+
+        ( False, Keyboard.ArrowLeft ) ->
+            if state.cursorSize /= 0 && not shift then
+                move (TextInput.selectionMin state)
+
+            else
+                move (left Emoji.stepBack)
+
+        ( False, Keyboard.ArrowRight ) ->
+            if state.cursorSize /= 0 && not shift then
+                move (TextInput.selectionMax state)
+
+            else
+                move (right Emoji.stepForward)
+
+        ( False, Keyboard.Backspace ) ->
+            deleteTo (left Emoji.stepBack)
+
+        ( False, Keyboard.Delete ) ->
+            deleteTo (right Emoji.stepForward)
 
         _ ->
             let
@@ -639,8 +972,14 @@ scrollToCursor style model =
         state =
             model.input.current
 
+        rs =
+            rows style state.text
+
         ( row, _ ) =
-            rowOf (rows style state.text) state.cursorPosition
+            rowOf rs state.cursorPosition
+
+        boxHeight =
+            height * toFloat (shownLines style rs)
 
         height =
             toFloat (lineHeight style)
@@ -654,8 +993,8 @@ scrollToCursor style model =
     if top < shown then
         scrollToPixels style top model
 
-    else if top + height > shown + toFloat (lineHeight style * style.lines) then
-        scrollToPixels style (top + height - toFloat (lineHeight style * style.lines)) model
+    else if top + height > shown + boxHeight then
+        scrollToPixels style (top + height - boxHeight) model
 
     else
         model
@@ -665,7 +1004,7 @@ scrollToCursor style model =
 -}
 maxScroll : Style -> List Row -> Quantity Float Units.UiPixels
 maxScroll style rs =
-    Units.ui (toFloat (lineHeight style * (List.length rs - style.lines)))
+    Units.ui (toFloat (lineHeight style * (List.length rs - shownLines style rs)))
 
 
 {-| The mouse wheel or a touchpad scrolled the text, as a viewport scrolls.
@@ -811,7 +1150,7 @@ overScrollbar style point model =
 -}
 scrollbarGeometry : Style -> List Row -> Scrollbar.Geometry
 scrollbarGeometry style rs =
-    { track = lineHeight style * style.lines
+    { track = lineHeight style * shownLines style rs
     , content = lineHeight style * List.length rs
     }
 
@@ -866,7 +1205,17 @@ width style =
 
 size : Style -> Coord Units.UiPixels
 size style =
-    Coord.xy (width style) (lineHeight style * style.lines + pad * 2)
+    case style.content of
+        Plain _ ->
+            sizeWithLines style style.lines
+
+        Rich { rowCount } ->
+            sizeWithLines style (richLines style rowCount)
+
+
+sizeWithLines : Style -> Int -> Coord Units.UiPixels
+sizeWithLines style count =
+    Coord.xy (width style) (lineHeight style * count + pad * 2)
 
 
 {-| The pixels between the box's pad that text shows in (the scroll bar lies over it).
@@ -884,6 +1233,14 @@ view scale viewport style offset hasFocus model =
 
         rs =
             rows style state.text
+
+        shownCount : Int
+        shownCount =
+            shownLines style rs
+
+        boxSize : Coord Units.UiPixels
+        boxSize =
+            sizeWithLines style shownCount
 
         scrolled : Float
         scrolled =
@@ -910,7 +1267,7 @@ view scale viewport style offset hasFocus model =
         textArea =
             Bounds.fromTopLeftAndSize
                 (Coord.xy (x + pad) (y + pad))
-                (Coord.xy (width style - 2 * pad) (height * style.lines))
+                (Coord.xy (width style - 2 * pad) (height * shownCount))
                 |> Bounds.intersection viewport
                 |> Maybe.withDefault (Bounds.fromTopLeftAndSize offset Coord.origin)
 
@@ -920,17 +1277,18 @@ view scale viewport style offset hasFocus model =
         selectionEnd =
             TextInput.selectionMax state
 
-        visible : List ( Int, Row )
+        -- With where the carets of each go.
+        visible : List ( Int, Row, List Int )
         visible =
             List.drop first rs
-                |> List.take (style.lines + 1)
-                |> List.indexedMap (\n row -> ( first + n, row ))
+                |> List.take (shownCount + 1)
+                |> List.indexedMap (\n row -> ( first + n, row, carets style row ))
 
         top n =
             y + pad + n * height - round scrolled
 
         ( boxWidth, boxHeight ) =
-            Coord.toTuple (size style)
+            Coord.toTuple boxSize
 
         box =
             Sprite.rectangle
@@ -942,7 +1300,7 @@ view scale viewport style offset hasFocus model =
                 )
                 viewport
                 offset
-                (size style)
+                boxSize
                 ++ Sprite.rectangle
                     (if hasFocus then
                         Color.focusedInputColor
@@ -955,11 +1313,8 @@ view scale viewport style offset hasFocus model =
                     (Coord.xy (boxWidth - 2 * pad) (boxHeight - 2 * pad))
 
         -- From `from` to `to` on a row, cut off at the sides of the text area.
-        band color n row from to extra =
+        band color ( n, row, positions ) from to extra =
             let
-                positions =
-                    carets style row.text
-
                 left =
                     textLeft + row.indent + caretX positions (from - row.start)
 
@@ -972,6 +1327,32 @@ view scale viewport style offset hasFocus model =
                 (Coord.xy (max clip.left left) (top n))
                 (Coord.xy (max 0 (min clip.right right - max clip.left left)) height)
 
+        -- Behind the segments that have one, and behind the selection.
+        backgrounds =
+            visible
+                |> List.concatMap
+                    (\(( _, row, _ ) as line) ->
+                        List.foldl
+                            (\segment ( from, done ) ->
+                                let
+                                    to =
+                                        from + String.length segment.text
+                                in
+                                ( to
+                                , case segment.background of
+                                    Just color ->
+                                        band color line from to 0 :: done
+
+                                    Nothing ->
+                                        done
+                                )
+                            )
+                            ( row.start, [] )
+                            row.segments
+                            |> Tuple.second
+                            |> List.concat
+                    )
+
         -- Each row's part of the selection, with a bit more past the end of a line when
         -- the selection goes on to the next line, so a selected empty line shows.
         selection =
@@ -981,7 +1362,7 @@ view scale viewport style offset hasFocus model =
             else
                 visible
                     |> List.concatMap
-                        (\( n, row ) ->
+                        (\(( _, row, _ ) as line) ->
                             let
                                 end =
                                     rowEnd row
@@ -998,8 +1379,7 @@ view scale viewport style offset hasFocus model =
                             else
                                 band
                                     Color.selectionColor
-                                    n
-                                    row
+                                    line
                                     from
                                     to
                                     (if row.last && selectionEnd > end then
@@ -1014,7 +1394,7 @@ view scale viewport style offset hasFocus model =
             rowOf rs state.cursorPosition
 
         caret =
-            if hasFocus && cursorRow >= first && cursorRow <= first + style.lines then
+            if hasFocus && cursorRow >= first && cursorRow <= first + shownCount then
                 Sprite.rectangle
                     Color.textColor
                     textArea
@@ -1033,14 +1413,47 @@ view scale viewport style offset hasFocus model =
 
         rowSegments row =
             let
-                segment =
-                    { text = row.text, color = Color.textColor, font = style.font, decorations = [], link = Nothing }
+                segments : List Sprite.Segment
+                segments =
+                    List.map
+                        (\segment ->
+                            { text = Maybe.withDefault segment.text segment.shown
+                            , color = segment.color
+                            , font = segment.font
+                            , decorations = segment.decorations
+                            , link = Nothing
+                            }
+                        )
+                        row.segments
             in
             if row.indent > 0 then
-                [ marker, segment ]
+                marker :: segments
 
             else
-                [ segment ]
+                segments
+
+        placeholderText =
+            case style.content of
+                Plain _ ->
+                    []
+
+                Rich { placeholder } ->
+                    if state.text == "" then
+                        let
+                            font =
+                                Sprite.Sans Sprite.Regular
+                        in
+                        Sprite.text
+                            scale
+                            Color.dimTextColor
+                            style.fontSize
+                            font
+                            textArea
+                            (Sprite.ellipsis style.fontSize font (Units.ui (innerWidth style)) placeholder)
+                            (Coord.xy textLeft (top 0))
+
+                    else
+                        []
 
         scrollBar =
             Scrollbar.view
@@ -1050,9 +1463,10 @@ view scale viewport style offset hasFocus model =
                 scrolled
                 model
     in
-    Sprite.toDevice scale (box ++ selection)
+    Sprite.toDevice scale (box ++ backgrounds ++ selection)
+        ++ placeholderText
         ++ List.concatMap
-            (\( n, row ) ->
+            (\( n, row, _ ) ->
                 Sprite.customText
                     scale
                     style.fontSize

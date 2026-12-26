@@ -49,6 +49,9 @@ module Color exposing
     , gitRunningRowColor
     , gitSelectedRowColor
     , highlightColor
+    , inputCodeColor
+    , inputMentionColor
+    , inputSpoilerColor
     , lineNumberColor
     , linkColor
     , microphoneLevelColor
@@ -824,6 +827,23 @@ asciiCollabShade =
 atChatHighlightColor : Color
 atChatHighlightColor =
     rgb255 58 70 92
+
+
+{-| Behind code, spoilers and mentions while a message is typed in at-chat.
+-}
+inputCodeColor : Color
+inputCodeColor =
+    rgb255 44 42 50
+
+
+inputSpoilerColor : Color
+inputSpoilerColor =
+    rgb255 72 67 62
+
+
+inputMentionColor : Color
+inputMentionColor =
+    rgb255 38 46 92
 
 
 {-| Behind an at-chat message that mentions this user.
