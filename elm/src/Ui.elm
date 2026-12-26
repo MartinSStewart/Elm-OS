@@ -2706,6 +2706,60 @@ columnSize gap children =
         )
 
 
+{-| Like childPositions, but only allocate positions for children that can
+intersect the clip along the layout axis. Keep scanning after the far edge:
+a negative gap can bring later children back into view.
+-}
+visibleChildPositions :
+    (child -> Coord Units.UiPixels)
+    -> Bool
+    -> Int
+    -> Coord Units.UiPixels
+    -> Bounds Units.UiPixels
+    -> List child
+    -> List ( Coord Units.UiPixels, child )
+visibleChildPositions sizeOf isRow gap position clip children =
+    let
+        along =
+            if isRow then
+                Coord.xRaw
+
+            else
+                Coord.yRaw
+
+        start =
+            along clip.topLeft
+
+        end =
+            along clip.bottomRight
+
+        walk at remaining acc =
+            case remaining of
+                [] ->
+                    List.reverse acc
+
+                child :: rest ->
+                    let
+                        after =
+                            at + along (sizeOf child)
+                    in
+                    if at < end && after > start then
+                        let
+                            point =
+                                if isRow then
+                                    Coord.xy at (Coord.yRaw position)
+
+                                else
+                                    Coord.xy (Coord.xRaw position) at
+                        in
+                        walk (after + gap) rest (( point, child ) :: acc)
+
+                    else
+                        walk (after + gap) rest acc
+    in
+    walk (along position) children []
+
+
 {-| Where each child of a row or column goes, from the size of each.
 -}
 childPositions :
@@ -4315,12 +4369,12 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                             data.inFront
 
                 Row data children ->
-                    childPositions sizeHelper True data.gap position children
+                    visibleChildPositions sizeHelper True data.gap position viewport3 children
                         |> List.concatMap
                             (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
 
                 Column data children ->
-                    childPositions sizeHelper False data.gap position children
+                    visibleChildPositions sizeHelper False data.gap position viewport3 children
                         |> List.concatMap
                             (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
 
