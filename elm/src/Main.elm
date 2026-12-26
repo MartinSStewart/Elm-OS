@@ -85,7 +85,6 @@ import MediaViewer
 import MediaViewer.Types
 import MediaViewer.Videos
 import MidiViewer
-import MidiViewer.Songs
 import MidiViewer.Types
 import ModelTree
 import ModelViewer
@@ -99,7 +98,6 @@ import Network.Types
 import News
 import News.Types
 import NonemptyArray
-import NotificationSound
 import Notifications
 import Paint
 import Paint.Types
@@ -1113,7 +1111,7 @@ updateHelp msg model =
                 , startupSound = StartupSound.at time model.startupSound
                 , notificationSoundAt =
                     if model.lidClosed && noOtherScreen model && not (List.isEmpty reminders) then
-                        Just (Duration.addTo time NotificationSound.headStart)
+                        Just (Duration.addTo time StartupSound.notificationHeadStart)
 
                     else
                         model.notificationSoundAt
@@ -9979,7 +9977,7 @@ audio model =
         , StartupSound.audio model.startupSound
         , case model.notificationSoundAt of
             Just at ->
-                Audio.audio NotificationSound.source at
+                Audio.audio StartupSound.notificationSound at
 
             Nothing ->
                 Audio.silence
@@ -10114,7 +10112,7 @@ testFacts model uis =
       -- sprite's 2x picture (pixels) (scripts/test-persist.py).
       json "assets"
         (Json.Encode.list Json.Encode.int
-            (List.map (\song -> Bytes.width (LargeData.get song.file)) MidiViewer.Songs.builtIn
+            (List.map (\song -> Bytes.width (LargeData.get song.file)) MidiViewer.builtInSongs
                 ++ List.map
                     (\( name, _ ) -> String.length (SpritePictures.get 2 name).rgba // 8)
                     (List.take 1 SpritePictures.all)

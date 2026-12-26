@@ -54,6 +54,7 @@ never changes and can be megabytes: `emulate` puts it in for a frame at a time.
 import App
 import Array exposing (Array)
 import Audio exposing (Audio)
+import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Color exposing (Color)
@@ -62,7 +63,6 @@ import Duration exposing (Duration)
 import Effect
 import Elmboy
 import GameBoy.Catalogue
-import GameBoy.Screen
 import GameBoy.Types
 import Image exposing (Image)
 import Json.Decode
@@ -704,7 +704,7 @@ longestFrame =
 
 picture : Model -> Elmboy.GameBoyScreen -> Picture
 picture model drawn =
-    { drawn = drawn, image = GameBoy.Screen.toImage model drawn }
+    { drawn = drawn, image = screenImage model drawn }
 
 
 emulate : (Elmboy.GameBoyScreen -> Picture) -> Duration -> Playing -> Playing
@@ -1376,13 +1376,13 @@ playingView model playing size =
         scale : Int
         scale =
             min
-                (Coord.xRaw size // GameBoy.Screen.width)
-                ((Coord.yRaw size - 90) // GameBoy.Screen.height)
+                (Coord.xRaw size // screenWidth)
+                ((Coord.yRaw size - 90) // screenHeight)
                 |> max 1
 
         screenSize : Coord Units.UiPixels
         screenSize =
-            Coord.xy (scale * GameBoy.Screen.width) (scale * GameBoy.Screen.height)
+            Coord.xy (scale * screenWidth) (scale * screenHeight)
     in
     Ui.columnFromTop
         gap
@@ -1768,3 +1768,65 @@ credits target =
         ]
         target
         |> Ui.links (UiId.GameBoy GameBoy.Types.Link)
+
+
+screenWidth : Int
+screenWidth =
+    160
+
+
+screenHeight : Int
+screenHeight =
+    144
+
+
+{-| Elmboy gives the screen as Ints of 16 pixels, two bits each, the first pixel in the
+highest bits. The chunks of the last row reach under the screen: those pixels are transparent. The look is Color.gameBoyShade's.
+-}
+screenImage : { a | brightness : Float, contrast : Float } -> Elmboy.GameBoyScreen -> Image
+screenImage look screen =
+    let
+        -- Lightest first, as an Image has them.
+        shades : Array Int
+        shades =
+            Array.fromList (List.map (\shade -> Color.toInt (Color.gameBoyShade look shade)) [ 0, 1, 2, 3 ])
+
+        batches : Array Int
+        batches =
+            Array.fromList (Elmboy.serializePixelBatches screen)
+
+        pixelAt : Int -> Int -> Int
+        pixelAt x y =
+            case Array.get (y * (screenWidth // 16) + x // 16) batches of
+                Just batch ->
+                    Array.get
+                        (Bitwise.and 3 (Bitwise.shiftRightZfBy (30 - 2 * modBy 16 x) batch))
+                        shades
+                        |> Maybe.withDefault 0
+
+                Nothing ->
+                    0
+
+        across : Int
+        across =
+            screenWidth // Image.chunkSize
+
+        down : Int
+        down =
+            (screenHeight + Image.chunkSize - 1) // Image.chunkSize
+    in
+    { across = across
+    , chunks =
+        Array.initialize (across * down)
+            (\index ->
+                Image.chunkFromPixels
+                    (Array.initialize
+                        (Image.chunkSize * Image.chunkSize)
+                        (\i ->
+                            pixelAt
+                                (modBy across index * Image.chunkSize + modBy Image.chunkSize i)
+                                (index // across * Image.chunkSize + i // Image.chunkSize)
+                        )
+                    )
+            )
+    }

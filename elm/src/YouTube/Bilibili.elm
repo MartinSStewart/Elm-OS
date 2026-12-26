@@ -26,7 +26,7 @@ import Clock
 import Hex
 import Json.Decode
 import YouTube.Api
-import YouTube.VideoId
+import YouTube.Types
 
 
 {-| What is known about a video before its streams.
@@ -359,7 +359,7 @@ videos decoder =
 
 video : String -> String -> String -> String -> String -> Int -> Int -> YouTube.Api.Video
 video id title channel picture length views published =
-    { id = YouTube.VideoId.BilibiliVideo id
+    { id = YouTube.Types.BilibiliVideo id
     , title = plainText title
     , channel = channel
     , channelId = Nothing

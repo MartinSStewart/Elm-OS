@@ -53,8 +53,7 @@ import HtmlParser
 import Json.Decode
 import Json.Encode
 import SeqDict exposing (SeqDict)
-import YouTube.ChannelId
-import YouTube.VideoId
+import YouTube.Types
 
 
 {-| For Main's Effect.Http.
@@ -64,10 +63,10 @@ type alias Request =
 
 
 type alias Video =
-    { id : YouTube.VideoId.VideoId
+    { id : YouTube.Types.VideoId
     , title : String
     , channel : String
-    , channelId : Maybe YouTube.ChannelId.ChannelId
+    , channelId : Maybe YouTube.Types.ChannelId
     , -- The address of its picture; empty if it isn't known.
       thumbnail : String
     , -- As YouTube writes them: "10:35", "23M views". Empty when it isn't said.
@@ -87,7 +86,7 @@ type Age
 
 
 type alias Channel =
-    { id : YouTube.ChannelId.ChannelId
+    { id : YouTube.Types.ChannelId
     , name : String
     , -- How many subscribers it has, or a description.
       about : String
@@ -112,7 +111,7 @@ type alias Page =
 type alias Info =
     { title : String
     , channel : String
-    , channelId : Maybe YouTube.ChannelId.ChannelId
+    , channelId : Maybe YouTube.Types.ChannelId
     , thumbnail : String
     , description : String
     , views : Int
@@ -339,8 +338,8 @@ errorText error =
 
 
 type Target
-    = VideoTarget YouTube.VideoId.VideoId
-    | ChannelTarget YouTube.ChannelId.ChannelId
+    = VideoTarget YouTube.Types.VideoId
+    | ChannelTarget YouTube.Types.ChannelId
 
 
 {-| What an address on YouTube, Vimeo or bilibili leads to; Nothing for any other.
@@ -373,7 +372,7 @@ target url =
         video : String -> Maybe Target
         video id =
             if isVideoId id then
-                Just (VideoTarget (YouTube.VideoId.YouTubeVideo id))
+                Just (VideoTarget (YouTube.Types.YouTubeVideo id))
 
             else
                 Nothing
@@ -386,7 +385,7 @@ target url =
             parameter "v" |> Maybe.andThen video
 
         "youtube.com" :: "channel" :: id :: _ ->
-            Just (ChannelTarget (YouTube.ChannelId.YouTubeChannel id))
+            Just (ChannelTarget (YouTube.Types.YouTubeChannel id))
 
         "youtube.com" :: kind :: id :: _ ->
             if List.member kind [ "shorts", "embed", "live", "v" ] then
@@ -397,7 +396,7 @@ target url =
 
         "bilibili.com" :: "video" :: id :: _ ->
             if String.startsWith "BV" id && String.all Char.isAlphaNum id then
-                Just (VideoTarget (YouTube.VideoId.BilibiliVideo id))
+                Just (VideoTarget (YouTube.Types.BilibiliVideo id))
 
             else
                 Nothing
@@ -419,7 +418,7 @@ vimeoTarget path =
     let
         channel : String -> Maybe Target
         channel name =
-            Just (ChannelTarget (YouTube.ChannelId.VimeoChannel name))
+            Just (ChannelTarget (YouTube.Types.VimeoChannel name))
     in
     case path of
         [ "channels", name ] ->
@@ -459,7 +458,7 @@ vimeoVideo id key =
             Nothing ->
                 id
         )
-            |> YouTube.VideoId.VimeoVideo
+            |> YouTube.Types.VimeoVideo
             |> VideoTarget
             |> Just
 
@@ -547,9 +546,9 @@ videoFrom channel item =
             item
 
 
-youTubeChannelId : Json.Decode.Decoder YouTube.ChannelId.ChannelId
+youTubeChannelId : Json.Decode.Decoder YouTube.Types.ChannelId
 youTubeChannelId =
-    Json.Decode.field "externalId" Json.Decode.string |> Json.Decode.map YouTube.ChannelId.YouTubeChannel
+    Json.Decode.field "externalId" Json.Decode.string |> Json.Decode.map YouTube.Types.YouTubeChannel
 
 
 decodeRelated : Json.Decode.Decoder Page
@@ -632,10 +631,10 @@ decodeVideo : Json.Decode.Decoder Video
 decodeVideo =
     Json.Decode.map8
         (\id title channel channelId length views age isShort ->
-            { id = YouTube.VideoId.YouTubeVideo id
+            { id = YouTube.Types.YouTubeVideo id
             , title = title
             , channel = channel
-            , channelId = Maybe.map YouTube.ChannelId.YouTubeChannel channelId
+            , channelId = Maybe.map YouTube.Types.YouTubeChannel channelId
             , thumbnail = thumbnailUrl id
             , length = length
             , views = views
@@ -681,7 +680,7 @@ decodeShort =
                 split =
                     String.split " · " details
             in
-            { id = YouTube.VideoId.YouTubeVideo id
+            { id = YouTube.Types.YouTubeVideo id
             , title = title
             , channel = ""
             , channelId = channelId
@@ -710,7 +709,7 @@ decodeShort =
 
 {-| The channel's id in a Short's `params`: base64 of a protocol buffer in which field 23 is that id, 24 characters.
 -}
-shortChannelId : String -> Maybe YouTube.ChannelId.ChannelId
+shortChannelId : String -> Maybe YouTube.Types.ChannelId
 shortChannelId params =
     String.replace "%3D" "=" params
         |> Base64.toBytes
@@ -733,7 +732,7 @@ shortChannelId params =
         |> Maybe.andThen channelIdIn
 
 
-channelIdIn : List Int -> Maybe YouTube.ChannelId.ChannelId
+channelIdIn : List Int -> Maybe YouTube.Types.ChannelId
 channelIdIn bytes =
     case bytes of
         -- Field 23, a text of 24 bytes.
@@ -744,7 +743,7 @@ channelIdIn bytes =
                     List.take 24 after |> List.map Char.fromCode |> String.fromList
             in
             if String.length id == 24 && String.startsWith "UC" id then
-                Just (YouTube.ChannelId.YouTubeChannel id)
+                Just (YouTube.Types.YouTubeChannel id)
 
             else
                 Nothing
@@ -805,7 +804,7 @@ decodeLockup =
                                 details =
                                     List.reverse rowsFound |> List.head |> Maybe.withDefault []
                             in
-                            { id = YouTube.VideoId.YouTubeVideo id
+                            { id = YouTube.Types.YouTubeVideo id
                             , thumbnail = thumbnailUrl id
                             , title = title
                             , channel =
@@ -814,7 +813,7 @@ decodeLockup =
 
                                 else
                                     ""
-                            , channelId = Maybe.map YouTube.ChannelId.YouTubeChannel channelId
+                            , channelId = Maybe.map YouTube.Types.YouTubeChannel channelId
                             , length = length
                             , views = List.head details |> Maybe.withDefault ""
                             , age = Ago (List.drop 1 details |> List.head |> Maybe.withDefault "")
@@ -856,7 +855,7 @@ lockupLength =
 decodeFoundChannel : Json.Decode.Decoder Channel
 decodeFoundChannel =
     Json.Decode.map3 Channel
-        (Json.Decode.field "channelId" Json.Decode.string |> Json.Decode.map YouTube.ChannelId.YouTubeChannel)
+        (Json.Decode.field "channelId" Json.Decode.string |> Json.Decode.map YouTube.Types.YouTubeChannel)
         (Json.Decode.field "title" decodeText)
         -- For a channel with a handle this is its subscribers.
         (optional (Json.Decode.field "videoCountText" decodeText) "")
@@ -952,7 +951,7 @@ decodeDetails =
         )
         (Json.Decode.field "title" Json.Decode.string)
         (Json.Decode.field "author" Json.Decode.string)
-        (Json.Decode.map2 (\channelId id -> ( Just (YouTube.ChannelId.YouTubeChannel channelId), thumbnailUrl id ))
+        (Json.Decode.map2 (\channelId id -> ( Just (YouTube.Types.YouTubeChannel channelId), thumbnailUrl id ))
             (Json.Decode.field "channelId" Json.Decode.string)
             (optional (Json.Decode.field "videoId" Json.Decode.string) "")
         )
@@ -1021,11 +1020,11 @@ feedVideo channel entry =
     in
     if isVideoId id then
         Just
-            { id = YouTube.VideoId.YouTubeVideo id
+            { id = YouTube.Types.YouTubeVideo id
             , thumbnail = thumbnailUrl id
             , title = inside "title" entry
             , channel = channel
-            , channelId = Just (YouTube.ChannelId.YouTubeChannel (inside "yt:channelId" entry))
+            , channelId = Just (YouTube.Types.YouTubeChannel (inside "yt:channelId" entry))
             , length = ""
             , views =
                 case String.split "<media:statistics views=\"" entry of

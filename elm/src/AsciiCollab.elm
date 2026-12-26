@@ -7,7 +7,9 @@ module AsciiCollab exposing
     , Press
     , State(..)
     , SubmitStatus(..)
+    , TextCursor
     , audio
+    , cursorBounds
     , gotRandomBytes
     , init
     , middleMouseDown
@@ -22,8 +24,10 @@ module AsciiCollab exposing
     , onKey
     , onSlide
     , onTextInput
+    , parseEmailAddress
     , randomBytesPath
     , rightMouseDown
+    , setTextCursor
     , socketId
     , tick
     , view
@@ -69,8 +73,6 @@ back on the next connection, so this computer stays the same user.
 
 import App
 import Array exposing (Array)
-import AsciiCollab.Cursor
-import AsciiCollab.EmailAddress
 import AsciiCollab.Grid
 import AsciiCollab.Hyperlink
 import AsciiCollab.LocalGrid
@@ -107,7 +109,7 @@ type alias Model =
     , nextSeq : Int
     , unacked : List { seq : Int, data : Bytes, sentAt : Int }
     , state : State
-    , cursor : AsciiCollab.Cursor.Cursor
+    , cursor : TextCursor
 
     -- The point of the grid in the middle of the window, in pixels of the font, before the
     -- drag that is going on.
@@ -184,7 +186,7 @@ init =
     , nextSeq = 1
     , unacked = []
     , state = NotLoaded
-    , cursor = AsciiCollab.Cursor.setCursor startPoint
+    , cursor = setTextCursor startPoint
     , viewPoint = pointOf startPoint
     , zoom = 1
     , tool = AsciiCollab.Types.DragTool
@@ -869,7 +871,7 @@ updateViewBounds window model =
 -}
 goTo : Coord Units.UiPixels -> Coord AsciiCollab.Types.AsciiUnit -> Model -> ( Model, List Effect )
 goTo window position model =
-    updateViewBounds window { model | viewPoint = pointOf position, cursor = AsciiCollab.Cursor.setCursor position }
+    updateViewBounds window { model | viewPoint = pointOf position, cursor = setTextCursor position }
 
 
 
@@ -1111,7 +1113,7 @@ mouseMoved event { over, by } model =
                 case model2.leftButton of
                     Just press ->
                         if model2.tool == AsciiCollab.Types.SelectTool then
-                            AsciiCollab.Cursor.selection press.startCharacter (characterAt event.size press.current model2)
+                            cursorSelection press.startCharacter (characterAt event.size press.current model2)
 
                         else
                             model2.cursor
@@ -1142,7 +1144,7 @@ mouseUp event model =
                                 model.viewPoint
                         , cursor =
                             if cursorEnabled model && isClick press then
-                                AsciiCollab.Cursor.setCursor character
+                                setTextCursor character
 
                             else
                                 model.cursor
@@ -1339,7 +1341,7 @@ submit model =
                 case
                     Maybe.map2
                         (\email frequency -> { email = email, frequency = frequency })
-                        (AsciiCollab.EmailAddress.fromString (String.trim form.email))
+                        (parseEmailAddress (String.trim form.email))
                         form.frequency
                 of
                     Just validated ->
@@ -1451,7 +1453,7 @@ key shift pressed model =
     let
         moveCursor : Int -> Int -> Model
         moveCursor dx dy =
-            { model | cursor = AsciiCollab.Cursor.move shift (Coord.xy dx dy) model.cursor }
+            { model | cursor = moveTextCursor shift (Coord.xy dx dy) model.cursor }
     in
     case pressed of
         Keyboard.Character text ->
@@ -1461,13 +1463,13 @@ key shift pressed model =
             changeText " " model
 
         Keyboard.Enter ->
-            { model | cursor = AsciiCollab.Cursor.newLine model.cursor }
+            { model | cursor = cursorNewLine model.cursor }
 
         Keyboard.Backspace ->
             let
-                back : AsciiCollab.Cursor.Cursor
+                back : TextCursor
                 back =
-                    AsciiCollab.Cursor.move False (Coord.xy -1 0) model.cursor
+                    moveTextCursor False (Coord.xy -1 0) model.cursor
             in
             changeText " " { model | cursor = back } |> (\m -> { m | cursor = back })
 
@@ -1509,7 +1511,7 @@ selectedText model =
                 grid =
                     AsciiCollab.LocalGrid.localGrid local
             in
-            AsciiCollab.Grid.textIn (AsciiCollab.Cursor.bounds model.cursor) (hiddenUsers model grid) grid.grid
+            AsciiCollab.Grid.textIn (cursorBounds model.cursor) (hiddenUsers model grid) grid.grid
 
         NotLoaded ->
             ""
@@ -1536,14 +1538,14 @@ clearSelection model =
     if cursorEnabled model then
         let
             (AsciiCollab.Types.Bounds { min, max }) =
-                AsciiCollab.Cursor.bounds model.cursor
+                cursorBounds model.cursor
 
             ( width, height ) =
                 Coord.minus min max |> Coord.plus (Coord.xy 1 1) |> Coord.toTuple
         in
         changeText
             (String.repeat width " " |> List.repeat height |> String.join "\n")
-            { model | cursor = AsciiCollab.Cursor.setCursor min }
+            { model | cursor = setTextCursor min }
             |> (\m -> { m | cursor = model.cursor })
 
     else
@@ -1584,7 +1586,7 @@ changeText text model =
                 (\change m -> localChange (AsciiCollab.Types.LocalGridChange change) m)
                 { withUndoPoint
                     | cursor =
-                        AsciiCollab.Cursor.move
+                        moveTextCursor
                             False
                             (Coord.xy
                                 (List.reverse lines |> List.head |> Maybe.withDefault "" |> String.length)
@@ -2057,7 +2059,7 @@ notifyMeView canvas model =
               , Ui.textInput
                     { id = UiId.AsciiCollab AsciiCollab.Types.EmailInput
                     , style = { font = App.sans, fontSize = App.bodySize, width = width, masked = False }
-                    , isValid = form.status /= EditingWithError || AsciiCollab.EmailAddress.fromString (String.trim form.email) /= Nothing
+                    , isValid = form.status /= EditingWithError || parseEmailAddress (String.trim form.email) /= Nothing
                     }
               , paragraph Color.textColor "How often do you want to be shown changes people have made?"
               , Ui.radioColumn (Ui.padXY 8 3)
@@ -2115,7 +2117,7 @@ formError form =
     if String.trim form.email == "" then
         [ "Email missing" ]
 
-    else if AsciiCollab.EmailAddress.fromString (String.trim form.email) == Nothing then
+    else if parseEmailAddress (String.trim form.email) == Nothing then
         [ "Invalid email" ]
 
     else if form.frequency == Nothing then
@@ -2340,7 +2342,7 @@ cursorTriangles : Coord Units.UiPixels -> Bool -> AsciiCollab.Types.UserId -> Mo
 cursorTriangles window focused userId model =
     let
         (AsciiCollab.Types.Bounds bounds) =
-            AsciiCollab.Cursor.bounds model.cursor
+            cursorBounds model.cursor
 
         topLeft : Coord Units.UiPixels
         topLeft =
@@ -2493,3 +2495,112 @@ userColor { brightness, lighter } userId =
         (channel 3.2404542 -1.5371385 -0.4985314)
         (channel -0.969266 1.8760108 0.041556)
         (channel 0.0556434 -0.2040259 1.0572252)
+
+
+{-| Where typing goes and what is selected, as ascii-collab's Cursor.elm has it.
+
+`position` is the character the next one typed goes on, and `size` how far away the
+other corner of the selection is (0, 0: one character). Enter goes to `startingColumn`.
+-}
+type alias TextCursor =
+    { position : Coord AsciiCollab.Types.AsciiUnit
+    , startingColumn : Int
+    , size : Coord AsciiCollab.Types.AsciiUnit
+    }
+
+
+setTextCursor : Coord AsciiCollab.Types.AsciiUnit -> TextCursor
+setTextCursor position =
+    { position = position, startingColumn = Coord.xRaw position, size = Coord.origin }
+
+
+{-| The arrow keys: with shift, the other corner of the selection stays.
+-}
+moveTextCursor : Bool -> Coord AsciiCollab.Types.AsciiUnit -> TextCursor -> TextCursor
+moveTextCursor isShiftDown offset cursor =
+    { cursor
+        | position = Coord.plus offset cursor.position
+        , size =
+            if isShiftDown then
+                Coord.minus offset cursor.size
+
+            else
+                Coord.origin
+    }
+
+
+cursorNewLine : TextCursor -> TextCursor
+cursorNewLine cursor =
+    { cursor
+        | position = Coord.xy cursor.startingColumn (Coord.yRaw cursor.position + 1)
+        , size = Coord.origin
+    }
+
+
+{-| Everything between two corners, the cursor at the second.
+-}
+cursorSelection : Coord AsciiCollab.Types.AsciiUnit -> Coord AsciiCollab.Types.AsciiUnit -> TextCursor
+cursorSelection start end =
+    { position = end
+    , startingColumn = min (Coord.xRaw start) (Coord.xRaw end)
+    , size = Coord.minus end start
+    }
+
+
+cursorBounds : TextCursor -> AsciiCollab.Types.Bounds AsciiCollab.Types.AsciiUnit
+cursorBounds cursor =
+    let
+        other : Coord AsciiCollab.Types.AsciiUnit
+        other =
+            Coord.plus cursor.size cursor.position
+    in
+    AsciiCollab.Types.Bounds
+        { min = Coord.componentMin other cursor.position
+        , max = Coord.componentMax other cursor.position
+        }
+
+
+{-| Reads an email address the way MartinSStewart/elm-email's EmailAddress.fromString does
+(ascii-collab's server gets it in parts), in lower case.
+-}
+parseEmailAddress : String -> Maybe AsciiCollab.Types.EmailAddress
+parseEmailAddress text =
+    case String.split "@" (String.toLower text) of
+        [ beforeAt, afterAt ] ->
+            case ( String.split "+" beforeAt, String.split "." afterAt ) of
+                ( localPart :: tags, domain :: tld ) ->
+                    if
+                        (String.length beforeAt <= 64)
+                            && List.all isLocalPart (localPart :: tags)
+                            && not (String.isEmpty domain)
+                            && String.all (\char -> Char.isAlphaNum char || char == '-') domain
+                            && not (List.isEmpty tld)
+                            && List.all isTld tld
+                    then
+                        Just (AsciiCollab.Types.EmailAddress { localPart = localPart, tags = tags, domain = domain, tld = tld })
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Unlike elm-email, not an empty one.
+-}
+isLocalPart : String -> Bool
+isLocalPart part =
+    not (String.isEmpty part)
+        && (String.trim part == part)
+        && not (String.startsWith "." part)
+        && not (String.endsWith "." part)
+        && not (String.contains ".." part)
+        && String.all (\char -> char /= '\\' && char /= '"') part
+
+
+isTld : String -> Bool
+isTld part =
+    String.length part >= 2 && String.all (\char -> Char.isAlpha char || char == '-') part

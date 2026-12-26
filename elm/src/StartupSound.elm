@@ -1,4 +1,4 @@
-module StartupSound exposing (Model(..), at, audio, booted, init, note)
+module StartupSound exposing (Model(..), at, audio, booted, init, notificationHeadStart, notificationSound)
 
 {-| The sound the computer makes when it is turned on: two quiet, soft notes, the second
 a little after the first, over in half a second.
@@ -153,3 +153,40 @@ riseLength =
 noteLength : Float
 noteLength =
     0.4
+
+
+{-| The sound of a notification that comes while a laptop's lid is closed, when nobody can
+see it: three short, soft notes going up, twice. This is how long after the notification it
+starts, as the computer has often just woken up
+for it, and the sound card takes a moment longer.
+-}
+notificationHeadStart : Duration
+notificationHeadStart =
+    Duration.seconds 1
+
+
+notificationSound : Audio.Source
+notificationSound =
+    Audio.fromSamples sampleRate
+        (List.map
+            (\i ->
+                let
+                    seconds : Float
+                    seconds =
+                        toFloat i / toFloat sampleRate
+                in
+                chime seconds + chime (seconds - 0.9)
+            )
+            (List.range 0 (sampleRate * 8 // 5 - 1))
+        )
+
+
+{-| E flat, the G above it and the B flat above that, which belongs with the startup sound.
+-}
+chime : Float -> Float
+chime seconds =
+    0.3
+        * (note 622.25 seconds
+            + note 783.99 (seconds - 0.13)
+            + note 932.33 (seconds - 0.26)
+          )

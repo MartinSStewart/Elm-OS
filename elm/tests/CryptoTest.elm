@@ -6,8 +6,8 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Expect
 import Hex
-import Hkdf
 import SeqDict
+import Sha256
 import Test exposing (Test)
 
 
@@ -40,13 +40,13 @@ suite =
     Test.describe "Crypto"
         [ Test.test "HMAC-SHA256, RFC 4231 case 2"
             (\_ ->
-                Hkdf.hmacSha256 (Bytes.Encode.encode (Bytes.Encode.string "Jefe")) (Bytes.Encode.encode (Bytes.Encode.string "what do ya want for nothing?"))
+                Sha256.hmacSha256 (Bytes.Encode.encode (Bytes.Encode.string "Jefe")) (Bytes.Encode.encode (Bytes.Encode.string "what do ya want for nothing?"))
                     |> toHex
                     |> Expect.equal "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
             )
         , Test.test "HKDF-SHA256, RFC 5869 case 1 (first 32 bytes)"
             (\_ ->
-                Hkdf.sha256
+                Sha256.hkdf
                     { salt = fromHex "000102030405060708090a0b0c", info = fromHex "f0f1f2f3f4f5f6f7f8f9" }
                     (fromHex "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b")
                     |> toHex

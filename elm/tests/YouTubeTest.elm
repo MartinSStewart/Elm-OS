@@ -20,11 +20,9 @@ import UiId
 import YouTube
 import YouTube.Api
 import YouTube.Bilibili
-import YouTube.ChannelId
 import YouTube.Player
 import YouTube.Subtitles
 import YouTube.Types
-import YouTube.VideoId
 import YouTube.Vimeo
 
 
@@ -38,7 +36,7 @@ suite =
                 , ( "https://m.youtube.com/watch?list=abc&v=aqz-KE-bpKQ&t=30#here", Just youTubeVideo )
                 , ( "youtu.be/aqz-KE-bpKQ?si=abc", Just youTubeVideo )
                 , ( "https://www.youtube.com/shorts/aqz-KE-bpKQ", Just youTubeVideo )
-                , ( "https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg/videos", Just (YouTube.Api.ChannelTarget (YouTube.ChannelId.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")) )
+                , ( "https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg/videos", Just (YouTube.Api.ChannelTarget (YouTube.Types.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")) )
                 , ( "https://www.youtube.com/watch?v=short", Nothing )
                 , ( "https://www.youtube.com/feed/trending", Nothing )
                 , ( "https://example.com/watch?v=aqz-KE-bpKQ", Nothing )
@@ -50,7 +48,7 @@ suite =
                 , ( "https://vimeo.com/channels/staffpicks", vimeoChannel "channels/staffpicks" )
                 , ( "vimeo.com/someone", vimeoChannel "someone" )
                 , ( "https://vimeo.com/", Nothing )
-                , ( "https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333", Just (YouTube.Api.VideoTarget (YouTube.VideoId.BilibiliVideo "BV1GJ411x7h7")) )
+                , ( "https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333", Just (YouTube.Api.VideoTarget (YouTube.Types.BilibiliVideo "BV1GJ411x7h7")) )
                 , ( "https://www.bilibili.com/", Nothing )
                 ]
             )
@@ -61,10 +59,10 @@ suite =
                         (Ok
                             { items =
                                 [ YouTube.Api.VideoItem
-                                    { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ"
+                                    { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ"
                                     , title = "Big Buck Bunny"
                                     , channel = "Blender"
-                                    , channelId = Just (YouTube.ChannelId.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")
+                                    , channelId = Just (YouTube.Types.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")
                                     , thumbnail = thumbnail
                                     , length = "10:35"
                                     , views = "23 views"
@@ -85,7 +83,7 @@ suite =
                             ( { id = uc1, name = "Blender", about = "Films" }
                             , { items =
                                     [ YouTube.Api.VideoItem
-                                        { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ"
+                                        { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ"
                                         , title = "Big Buck Bunny"
                                         , channel = "Blender"
                                         , channelId = Just uc1
@@ -105,7 +103,7 @@ suite =
             (\_ ->
                 YouTube.Api.parseFeed feedAnswer
                     |> Expect.equal
-                        [ { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ"
+                        [ { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ"
                           , title = "Buck & Bunny"
                           , channel = "Blender"
                           , channelId = Just uc1
@@ -131,10 +129,10 @@ suite =
                         (Ok
                             { items =
                                 [ YouTube.Api.VideoItem
-                                    { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ"
+                                    { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ"
                                     , title = "A short bunny"
                                     , channel = ""
-                                    , channelId = Just (YouTube.ChannelId.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")
+                                    , channelId = Just (YouTube.Types.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")
                                     , thumbnail = thumbnail
                                     , length = ""
                                     , views = "45M views"
@@ -299,7 +297,7 @@ suite =
                         YouTube.init
                             |> (\init ->
                                     { init
-                                        | player = Just (YouTube.Player.start { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ", quality = 720, position = 0 })
+                                        | player = Just (YouTube.Player.start { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ", quality = 720, position = 0 })
                                         , fillsWindow = True
                                     }
                                )
@@ -392,7 +390,7 @@ suite =
                     vimeo : Run
                     vimeo =
                         { playing
-                            | player = YouTube.Player.start { id = YouTube.VideoId.VimeoVideo "1", quality = 720, position = 0 }
+                            | player = YouTube.Player.start { id = YouTube.Types.VimeoVideo "1", quality = 720, position = 0 }
                         }
                             |> run 4 vimeoServer
                 in
@@ -409,8 +407,8 @@ suite =
             (\_ ->
                 YouTube.Vimeo.decodeFeed "channels/staffpicks" vimeoFeed
                     |> Expect.equal
-                        ( { id = YouTube.ChannelId.VimeoChannel "channels/staffpicks", name = "Vimeo Staff Picks", about = "" }
-                        , [ { id = YouTube.VideoId.VimeoVideo "1231490967/057e5e1679"
+                        ( { id = YouTube.Types.VimeoChannel "channels/staffpicks", name = "Vimeo Staff Picks", about = "" }
+                        , [ { id = YouTube.Types.VimeoVideo "1231490967/057e5e1679"
                             , title = "Round & Round"
                             , channel = "Christopher"
                             , channelId = Nothing
@@ -431,7 +429,7 @@ suite =
                             (Ok
                                 { items =
                                     [ YouTube.Api.VideoItem
-                                        { id = YouTube.VideoId.BilibiliVideo "BV1"
+                                        { id = YouTube.Types.BilibiliVideo "BV1"
                                         , title = "A Cat"
                                         , channel = "Someone"
                                         , channelId = Nothing
@@ -469,9 +467,9 @@ suite =
         ]
 
 
-uc1 : YouTube.ChannelId.ChannelId
+uc1 : YouTube.Types.ChannelId
 uc1 =
-    YouTube.ChannelId.YouTubeChannel "UC1"
+    YouTube.Types.YouTubeChannel "UC1"
 
 
 thumbnail : String
@@ -481,17 +479,17 @@ thumbnail =
 
 youTubeVideo : YouTube.Api.Target
 youTubeVideo =
-    YouTube.Api.VideoTarget (YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ")
+    YouTube.Api.VideoTarget (YouTube.Types.YouTubeVideo "aqz-KE-bpKQ")
 
 
 vimeoVideo : String -> Maybe YouTube.Api.Target
 vimeoVideo id =
-    Just (YouTube.Api.VideoTarget (YouTube.VideoId.VimeoVideo id))
+    Just (YouTube.Api.VideoTarget (YouTube.Types.VimeoVideo id))
 
 
 vimeoChannel : String -> Maybe YouTube.Api.Target
 vimeoChannel name =
-    Just (YouTube.Api.ChannelTarget (YouTube.ChannelId.VimeoChannel name))
+    Just (YouTube.Api.ChannelTarget (YouTube.Types.VimeoChannel name))
 
 
 vimeoPage : String
@@ -558,7 +556,7 @@ type alias Run =
 
 playing : Run
 playing =
-    { player = YouTube.Player.start { id = YouTube.VideoId.YouTubeVideo "aqz-KE-bpKQ", quality = 720, position = 0 }
+    { player = YouTube.Player.start { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ", quality = 720, position = 0 }
     , time = 1000000
     , counter = 1
     , inFlight = []

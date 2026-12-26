@@ -21,7 +21,7 @@ import Json.Decode
 import SeqDict
 import Time
 import YouTube.Api
-import YouTube.ChannelId
+import YouTube.Types
 
 
 {-| What the player's page says about a video.
@@ -29,7 +29,7 @@ import YouTube.ChannelId
 type alias Config =
     { title : String
     , channel : String
-    , channelId : Maybe YouTube.ChannelId.ChannelId
+    , channelId : Maybe YouTube.Types.ChannelId
     , thumbnail : String
     , seconds : Int
     , -- Where the list of its streams is.
@@ -127,7 +127,7 @@ decodeVideo =
         (Json.Decode.succeed "")
 
 
-channelOfAddress : String -> Maybe YouTube.ChannelId.ChannelId
+channelOfAddress : String -> Maybe YouTube.Types.ChannelId
 channelOfAddress url =
     case YouTube.Api.target url of
         Just (YouTube.Api.ChannelTarget channelId) ->
@@ -331,7 +331,7 @@ decodeFeed : String -> String -> ( YouTube.Api.Channel, List YouTube.Api.Video )
 decodeFeed name xml =
     case String.split "<item>" xml of
         channel :: items ->
-            ( { id = YouTube.ChannelId.VimeoChannel name
+            ( { id = YouTube.Types.VimeoChannel name
               , name =
                     case YouTube.Api.inside "title" channel of
                         "" ->
@@ -345,7 +345,7 @@ decodeFeed name xml =
             )
 
         [] ->
-            ( { id = YouTube.ChannelId.VimeoChannel name, name = name, about = "" }, [] )
+            ( { id = YouTube.Types.VimeoChannel name, name = name, about = "" }, [] )
 
 
 {-| The value of the attribute that this text comes before, as `url="` does.

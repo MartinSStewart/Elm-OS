@@ -10,7 +10,6 @@ import Keyboard
 import LargeData
 import MidiViewer
 import MidiViewer.MidiFile
-import MidiViewer.Songs
 import MidiViewer.Types
 import Test exposing (Test)
 import TestEvent
@@ -221,9 +220,9 @@ suite =
             )
         , Test.test "every built-in song reads"
             (\_ ->
-                MidiViewer.Songs.builtIn
+                MidiViewer.builtInSongs
                     |> List.map (\song -> ( song.name, MidiViewer.MidiFile.fromBytes (LargeData.get song.file) |> Result.map (\read -> List.length read.notes > 100) ))
-                    |> Expect.equal (List.map (\song -> ( song.name, Ok True )) MidiViewer.Songs.builtIn)
+                    |> Expect.equal (List.map (\song -> ( song.name, Ok True )) MidiViewer.builtInSongs)
             )
         , Test.test "a file that isn't a folder, clicked, goes back up and says so"
             (\_ ->

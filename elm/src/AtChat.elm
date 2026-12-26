@@ -107,7 +107,6 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Hex
-import Hkdf
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
@@ -122,6 +121,7 @@ import Opus
 import Opus.Encoder
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
+import Sha256
 import Sprite
 import TextInput
 import Time
@@ -2391,7 +2391,7 @@ deriveDmKey privateKeyText otherPublicKey =
     case AtChat.X25519.privateKeyFromString privateKeyText of
         Ok privateKey ->
             AtChat.X25519.sharedSecret privateKey otherPublicKey
-                |> Maybe.map (\secret -> Hkdf.sha256 { salt = zeros 32, info = e2eeInfo } (AtChat.X25519.sharedSecretToBytes secret))
+                |> Maybe.map (\secret -> Sha256.hkdf { salt = zeros 32, info = e2eeInfo } (AtChat.X25519.sharedSecretToBytes secret))
 
         Err _ ->
             Nothing
@@ -2732,7 +2732,7 @@ nextIv model =
     let
         mac : Bytes
         mac =
-            Hkdf.hmacSha256
+            Sha256.hmacSha256
                 (Bytes.Encode.encode (Bytes.Encode.string (Maybe.withDefault "" model.clientId)))
                 (Bytes.Encode.encode
                     (Bytes.Encode.sequence
@@ -2961,7 +2961,7 @@ filePicked file model =
                                     (Just key)
                                     Encrypting
                                     [ ShieldFile model.uploadCounter
-                                        { key = key, iv = Hkdf.hmacSha256 key (Bytes.Encode.encode (Bytes.Encode.string "iv")) |> firstBytes 12 }
+                                        { key = key, iv = Sha256.hmacSha256 key (Bytes.Encode.encode (Bytes.Encode.string "iv")) |> firstBytes 12 }
                                         file.bytes
                                     ]
 
@@ -2994,7 +2994,7 @@ nobody else has, and what makes this file different from every other one this ap
 -}
 fileKey : Bytes -> Model -> Bytes
 fileKey conversationKey model =
-    Hkdf.hmacSha256
+    Sha256.hmacSha256
         conversationKey
         (Bytes.Encode.encode
             (Bytes.Encode.string

@@ -151,7 +151,6 @@ for now: underlined text and sprites from town-collab's texture.
 -}
 
 import Bounds exposing (Bounds)
-import Button
 import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
@@ -227,7 +226,7 @@ type ElementCompact
     | CompactCodeEditor { state : CodeEditor.Model, style : CodeEditor.Style, underlines : CodeEditor.Underlines }
     | CompactText { fontSize : Sprite.FontSize, segments : List Sprite.Segment, cachedSize : Coord Units.UiPixels }
     | CompactButton
-        { state : Button.Model
+        { state : ButtonPress
         , pad : Padding
         , style : Style
         , borderAndFillFocus : Style
@@ -396,7 +395,7 @@ type ElementState
     | TextInputMultilineState TextInputMultiline.Model
     | CodeEditorState CodeEditor.Model
     | ViewportState ViewportModel
-    | ButtonState Button.Model
+    | ButtonState ButtonPress
 
 
 type alias Model id =
@@ -947,7 +946,7 @@ getCodeEditor id model =
             CodeEditor.init
 
 
-getButton : id -> Model id -> Button.Model
+getButton : id -> Model id -> ButtonPress
 getButton id model =
     case getState id model of
         Just (ButtonState data) ->
@@ -1201,7 +1200,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
             { model
                 | uiState =
                     insertState id
-                        (Button.mouseDown
+                        (buttonMouseDown
                             time
                             (Coord.toLocal relativePositionToUi cursor)
                             (getButton id model)
@@ -4258,7 +4257,7 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
 
                 Button data child ->
                     let
-                        state : Button.Model
+                        state : ButtonPress
                         state =
                             getButton data.id model
                     in
@@ -4573,3 +4572,14 @@ boundsToArea bounds =
     , right = toFloat (Coord.xRaw bounds.bottomRight)
     , bottom = toFloat (Coord.yRaw bounds.bottomRight)
     }
+
+
+{-| Where and when a button was last pressed.
+-}
+type alias ButtonPress =
+    { buttonDown : Maybe ( Time.Posix, Coord Units.LocalUiPixels ) }
+
+
+buttonMouseDown : Time.Posix -> Coord Units.LocalUiPixels -> ButtonPress -> ButtonPress
+buttonMouseDown time point model =
+    { model | buttonDown = Just ( time, point ) }

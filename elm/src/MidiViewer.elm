@@ -1,11 +1,13 @@
 module MidiViewer exposing
     ( Browser
+    , BuiltInSongFile
     , HeldNote
     , Model
     , OutMsg(..)
     , PlayedNote
     , Song
     , audio
+    , builtInSongs
     , devicesChanged
     , expire
     , fileRead
@@ -51,6 +53,7 @@ Files are opened from a USB stick: the host mounts sticks read-only under /media
 -}
 
 import App
+import Assets.Midi
 import Audio exposing (Audio)
 import Bytes exposing (Bytes)
 import Bytes.Decode
@@ -59,12 +62,11 @@ import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Json.Encode
 import Keyboard
-import LargeData
+import LargeData exposing (LargeData)
 import Layout
 import MidiViewer.Midi
 import MidiViewer.MidiFile
 import MidiViewer.Piano
-import MidiViewer.Songs
 import MidiViewer.Types
 import Nonempty exposing (Nonempty(..))
 import Sprite
@@ -398,7 +400,7 @@ click now id model =
             ( model, [] )
 
         MidiViewer.Types.BuiltInSong name ->
-            case List.filter (\song -> song.name == name) MidiViewer.Songs.builtIn of
+            case List.filter (\song -> song.name == name) builtInSongs of
                 song :: _ ->
                     case loadSong song.name (LargeData.get song.file) model of
                         Ok loaded ->
@@ -1245,7 +1247,7 @@ files browser size =
         builtIn =
             Ui.column 2
                 (sectionTitle "Built in"
-                    :: List.map (\song -> button (MidiViewer.Types.BuiltInSong song.name) song.name) MidiViewer.Songs.builtIn
+                    :: List.map (\song -> button (MidiViewer.Types.BuiltInSong song.name) song.name) builtInSongs
                 )
 
         top =
@@ -1913,4 +1915,30 @@ rect : Color -> Float -> Float -> Float -> Float -> List (Sprite.Triangle Units.
 rect color x y w h =
     [ Sprite.triangle color ( x, y ) ( x + w, y ) ( x + w, y + h )
     , Sprite.triangle color ( x, y ) ( x + w, y + h ) ( x, y + h )
+    ]
+
+
+{-| A song built into the app. Their .mid files are in elm/assets/Midi (Assets.Midi), so they
+stay on disk until a song is opened.
+
+These are not under Elm OS's MIT license: see THIRD\_PARTY.md.
+
+-}
+type alias BuiltInSongFile =
+    { name : String
+    , author : String
+    , file : LargeData Bytes
+    }
+
+
+builtInSongs : List BuiltInSongFile
+builtInSongs =
+    [ { name = "Cave Story (piano)"
+      , author = "chj200202"
+      , file = Assets.Midi.cave_story_piano_mid
+      }
+    , { name = "Cave Story (piano easy)"
+      , author = "touchstone"
+      , file = Assets.Midi.cave_story_piano_easy_mid
+      }
     ]

@@ -100,9 +100,7 @@ import WorldMap
 import WorldMap.Types
 import YouTube
 import YouTube.Api
-import YouTube.ChannelId
 import YouTube.Types
-import YouTube.VideoId
 
 
 model put value =
@@ -311,7 +309,7 @@ field_AsciiCollab_Model put value i =
             tree_AsciiCollab_State (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
         6 ->
-            tree_AsciiCollab_Cursor_Cursor (ModelTree.Put (\x -> ModelTree.apply put { value | cursor = x })) value.cursor
+            tree_AsciiCollab_TextCursor (ModelTree.Put (\x -> ModelTree.apply put { value | cursor = x })) value.cursor
 
         7 ->
             (\put1 value1 -> ModelTree.fields [ ( "x", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | x = x1 })) value1.x ), ( "y", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | y = x1 })) value1.y ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | viewPoint = x })) value.viewPoint
@@ -486,11 +484,11 @@ choose_AsciiCollab_SubmitStatus put i =
             ModelTree.apply put AsciiCollab.WaitingOnConfirmation
 
 
-tree_AsciiCollab_Cursor_Cursor put value =
-    ModelTree.record [ "position", "startingColumn", "size" ] (field_AsciiCollab_Cursor_Cursor put value)
+tree_AsciiCollab_TextCursor put value =
+    ModelTree.record [ "position", "startingColumn", "size" ] (field_AsciiCollab_TextCursor put value)
 
 
-field_AsciiCollab_Cursor_Cursor put value i =
+field_AsciiCollab_TextCursor put value i =
     case i of
         0 ->
             tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
@@ -3870,14 +3868,6 @@ field_Brightness_Model put value i =
 
         _ ->
             ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | lastAdjusted = x })) value.lastAdjusted
-
-
-tree_Button_Model put value =
-    ModelTree.record [ "buttonDown" ] (field_Button_Model put value)
-
-
-field_Button_Model put value _ =
-    ModelTree.maybe (ModelTree.tuple2 ModelTree.posix tree_Coord_Coord) (ModelTree.Put (\x -> ModelTree.apply put { value | buttonDown = x })) value.buttonDown
 
 
 tree_Calculator_Entry put value =
@@ -15150,6 +15140,14 @@ field_TypeCheck_Saved_Saved put value i =
             ModelTree.dict ModelTree.string tree_TypeCheck_Saved_Check (ModelTree.Put (\x -> ModelTree.apply put { value | results = x })) value.results
 
 
+tree_Ui_ButtonPress put value =
+    ModelTree.record [ "buttonDown" ] (field_Ui_ButtonPress put value)
+
+
+field_Ui_ButtonPress put value _ =
+    ModelTree.maybe (ModelTree.tuple2 ModelTree.posix tree_Coord_Coord) (ModelTree.Put (\x -> ModelTree.apply put { value | buttonDown = x })) value.buttonDown
+
+
 tree_Ui_ElementCompact put value =
     case value of
         Ui.CompactTextInput _ ->
@@ -15209,7 +15207,7 @@ args_Ui_ElementCompact put value i =
         Ui.CompactButton a0 a1 ->
             case i of
                 0 ->
-                    (\put1 value1 -> ModelTree.fields [ ( "state", \() -> tree_Button_Model (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "pad", \() -> tree_Ui_Padding (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | pad = x1 })) value1.pad ), ( "style", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | style = x1 })) value1.style ), ( "borderAndFillFocus", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderAndFillFocus = x1 })) value1.borderAndFillFocus ), ( "borderAndFillHover", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderAndFillHover = x1 })) value1.borderAndFillHover ), ( "cachedSize", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | cachedSize = x1 })) value1.cachedSize ), ( "inFront", \() -> ModelTree.list tree_Ui_NodeId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | inFront = x1 })) value1.inFront ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactButton new a1))) a0
+                    (\put1 value1 -> ModelTree.fields [ ( "state", \() -> tree_Ui_ButtonPress (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "pad", \() -> tree_Ui_Padding (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | pad = x1 })) value1.pad ), ( "style", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | style = x1 })) value1.style ), ( "borderAndFillFocus", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderAndFillFocus = x1 })) value1.borderAndFillFocus ), ( "borderAndFillHover", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderAndFillHover = x1 })) value1.borderAndFillHover ), ( "cachedSize", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | cachedSize = x1 })) value1.cachedSize ), ( "inFront", \() -> ModelTree.list tree_Ui_NodeId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | inFront = x1 })) value1.inFront ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactButton new a1))) a0
 
                 _ ->
                     tree_Ui_NodeId (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactButton a0 new))) a1
@@ -17691,10 +17689,10 @@ field_YouTube_Model put value i =
             ModelTree.list tree_YouTube_Api_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | subscriptions = x })) value.subscriptions
 
         5 ->
-            ModelTree.seqDict tree_YouTube_ChannelId_ChannelId (ModelTree.list tree_YouTube_Api_Video) (ModelTree.Put (\x -> ModelTree.apply put { value | feeds = x })) value.feeds
+            ModelTree.seqDict tree_YouTube_Types_ChannelId (ModelTree.list tree_YouTube_Api_Video) (ModelTree.Put (\x -> ModelTree.apply put { value | feeds = x })) value.feeds
 
         6 ->
-            ModelTree.seqDict ModelTree.int tree_YouTube_ChannelId_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | feedRequests = x })) value.feedRequests
+            ModelTree.seqDict ModelTree.int tree_YouTube_Types_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | feedRequests = x })) value.feedRequests
 
         7 ->
             ModelTree.list tree_YouTube_Watched (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
@@ -17703,10 +17701,10 @@ field_YouTube_Model put value i =
             tree_YouTube_Types_Filter (ModelTree.Put (\x -> ModelTree.apply put { value | filter = x })) value.filter
 
         9 ->
-            ModelTree.seqDict tree_YouTube_ChannelId_ChannelId ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | hiddenChannels = x })) value.hiddenChannels
+            ModelTree.seqDict tree_YouTube_Types_ChannelId ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | hiddenChannels = x })) value.hiddenChannels
 
         10 ->
-            ModelTree.seqDict ModelTree.int tree_YouTube_ChannelId_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | nameRequests = x })) value.nameRequests
+            ModelTree.seqDict ModelTree.int tree_YouTube_Types_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | nameRequests = x })) value.nameRequests
 
         11 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showsOptions = x })) value.showsOptions
@@ -17724,7 +17722,7 @@ field_YouTube_Model put value i =
             tree_YouTube_Subtitles (ModelTree.Put (\x -> ModelTree.apply put { value | subtitles = x })) value.subtitles
 
         16 ->
-            ModelTree.seqDict tree_YouTube_VideoId_VideoId tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+            ModelTree.seqDict tree_YouTube_Types_VideoId tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
@@ -17772,7 +17770,7 @@ args_YouTube_Page put value i =
             ModelTree.noChild i
 
         YouTube.ChannelPage a0 ->
-            tree_YouTube_ChannelId_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (YouTube.ChannelPage new))) a0
+            tree_YouTube_Types_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (YouTube.ChannelPage new))) a0
 
         YouTube.WatchPage a0 ->
             tree_YouTube_Api_Video (ModelTree.Put (\new -> ModelTree.apply put (YouTube.WatchPage new))) a0
@@ -17915,7 +17913,7 @@ tree_YouTube_Api_Channel put value =
 field_YouTube_Api_Channel put value i =
     case i of
         0 ->
-            tree_YouTube_ChannelId_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            tree_YouTube_Types_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
@@ -17949,7 +17947,7 @@ tree_YouTube_Api_Video put value =
 field_YouTube_Api_Video put value i =
     case i of
         0 ->
-            tree_YouTube_VideoId_VideoId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+            tree_YouTube_Types_VideoId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
@@ -17958,7 +17956,7 @@ field_YouTube_Api_Video put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
 
         3 ->
-            ModelTree.maybe tree_YouTube_ChannelId_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
+            ModelTree.maybe tree_YouTube_Types_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
 
         4 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | thumbnail = x })) value.thumbnail
@@ -17976,24 +17974,6 @@ field_YouTube_Api_Video put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isShort = x })) value.isShort
 
 
-tree_YouTube_ChannelId_ChannelId put value =
-    case value of
-        YouTube.ChannelId.YouTubeChannel _ ->
-            ModelTree.variant "YouTubeChannel" 1 (args_YouTube_ChannelId_ChannelId put value) [] (ModelTree.unchanged put value)
-
-        YouTube.ChannelId.VimeoChannel _ ->
-            ModelTree.variant "VimeoChannel" 1 (args_YouTube_ChannelId_ChannelId put value) [] (ModelTree.unchanged put value)
-
-
-args_YouTube_ChannelId_ChannelId put value i =
-    case value of
-        YouTube.ChannelId.YouTubeChannel a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.ChannelId.YouTubeChannel new))) a0
-
-        YouTube.ChannelId.VimeoChannel a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.ChannelId.VimeoChannel new))) a0
-
-
 tree_YouTube_Subtitles_Subtitle put value =
     ModelTree.record [ "from", "until", "text" ] (field_YouTube_Subtitles_Subtitle put value)
 
@@ -18008,6 +17988,24 @@ field_YouTube_Subtitles_Subtitle put value i =
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+
+tree_YouTube_Types_ChannelId put value =
+    case value of
+        YouTube.Types.YouTubeChannel _ ->
+            ModelTree.variant "YouTubeChannel" 1 (args_YouTube_Types_ChannelId put value) [] (ModelTree.unchanged put value)
+
+        YouTube.Types.VimeoChannel _ ->
+            ModelTree.variant "VimeoChannel" 1 (args_YouTube_Types_ChannelId put value) [] (ModelTree.unchanged put value)
+
+
+args_YouTube_Types_ChannelId put value i =
+    case value of
+        YouTube.Types.YouTubeChannel a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.YouTubeChannel new))) a0
+
+        YouTube.Types.VimeoChannel a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.VimeoChannel new))) a0
 
 
 tree_YouTube_Types_Filter put value =
@@ -18197,7 +18195,7 @@ args_YouTube_Types_UiId put value i =
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ItemChannelButton new))) a0
 
         YouTube.Types.ChannelButton a0 ->
-            tree_YouTube_ChannelId_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ChannelButton new))) a0
+            tree_YouTube_Types_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.ChannelButton new))) a0
 
         YouTube.Types.SubscribeButton ->
             ModelTree.noChild i
@@ -18212,7 +18210,7 @@ args_YouTube_Types_UiId put value i =
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.HideChannelButton new))) a0
 
         YouTube.Types.UnhideChannelButton a0 ->
-            tree_YouTube_ChannelId_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.UnhideChannelButton new))) a0
+            tree_YouTube_Types_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.UnhideChannelButton new))) a0
 
         YouTube.Types.OptionsButton ->
             ModelTree.noChild i
@@ -18362,25 +18360,25 @@ choose_YouTube_Types_UiId put i =
             ModelTree.apply put YouTube.Types.TextLink
 
 
-tree_YouTube_VideoId_VideoId put value =
+tree_YouTube_Types_VideoId put value =
     case value of
-        YouTube.VideoId.YouTubeVideo _ ->
-            ModelTree.variant "YouTubeVideo" 1 (args_YouTube_VideoId_VideoId put value) [] (ModelTree.unchanged put value)
+        YouTube.Types.YouTubeVideo _ ->
+            ModelTree.variant "YouTubeVideo" 1 (args_YouTube_Types_VideoId put value) [] (ModelTree.unchanged put value)
 
-        YouTube.VideoId.VimeoVideo _ ->
-            ModelTree.variant "VimeoVideo" 1 (args_YouTube_VideoId_VideoId put value) [] (ModelTree.unchanged put value)
+        YouTube.Types.VimeoVideo _ ->
+            ModelTree.variant "VimeoVideo" 1 (args_YouTube_Types_VideoId put value) [] (ModelTree.unchanged put value)
 
-        YouTube.VideoId.BilibiliVideo _ ->
-            ModelTree.variant "BilibiliVideo" 1 (args_YouTube_VideoId_VideoId put value) [] (ModelTree.unchanged put value)
+        YouTube.Types.BilibiliVideo _ ->
+            ModelTree.variant "BilibiliVideo" 1 (args_YouTube_Types_VideoId put value) [] (ModelTree.unchanged put value)
 
 
-args_YouTube_VideoId_VideoId put value i =
+args_YouTube_Types_VideoId put value i =
     case value of
-        YouTube.VideoId.YouTubeVideo a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.VideoId.YouTubeVideo new))) a0
+        YouTube.Types.YouTubeVideo a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.YouTubeVideo new))) a0
 
-        YouTube.VideoId.VimeoVideo a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.VideoId.VimeoVideo new))) a0
+        YouTube.Types.VimeoVideo a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.VimeoVideo new))) a0
 
-        YouTube.VideoId.BilibiliVideo a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.VideoId.BilibiliVideo new))) a0
+        YouTube.Types.BilibiliVideo a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.Types.BilibiliVideo new))) a0
