@@ -274,6 +274,36 @@ suite =
                     |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "example.com/my-game.gb" )
             )
         , refuses "a web page isn't a game" (Bytes.Encode.encode (Bytes.Encode.string "<html></html>")) "it isn't a Game Boy game."
+        , Test.test "Browse Archive opens the built-in collection without typing"
+            (\() ->
+                GameBoy.init
+                    |> click GameBoy.Types.DownloadAddressButton
+                    |> .download
+                    |> Maybe.map .address
+                    |> Expect.equal (Just "https://archive.org/download/game-boy-and-game-boy-color-complete-collection")
+            )
+        , Test.test "an Archive item lists public .gb files and downloads the selected game"
+            (\() ->
+                let
+                    metadata =
+                        """{"files":[{"name":"A.gbc"},{"name":"Hidden.gb","private":"true"},{"name":"Demo #1.gb"},{"name":"../Bad.gb"}]}"""
+
+                    listed =
+                        GameBoy.init
+                            |> GameBoy.onTextInput TestEvent.event GameBoy.Types.AddressInput "https://archive.org/download/demo/"
+                            |> Tuple.first
+                            |> click GameBoy.Types.DownloadAddressButton
+                            |> GameBoy.gotHttpRequest (GameBoy.RomRequest 0) (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string metadata)) })
+                            |> Tuple.first
+                in
+                listed
+                    |> click (GameBoy.Types.DownloadButton 0)
+                    |> GameBoy.gotHttpRequest (GameBoy.RomRequest 1) (Ok { status = 200, body = LargeData.set rom })
+                    |> Tuple.first
+                    |> .games
+                    |> List.map .address
+                    |> Expect.equal [ "https://archive.org/download/demo/Demo%20%231.gb" ]
+            )
         , refuses "a zip file" (Bytes.Encode.encode (Bytes.Encode.string "PK zipped")) "it is a zip file. The address has to be of the game itself (a .gb file)."
         , refuses "a game for the Color only" (romWith [ ( 0x0143, 0xC0 ) ]) "it only works on a Game Boy Color."
         , refuses "a cartridge elmboy doesn't know" (romWith [ ( 0x0147, 0xFC ) ]) "The emulator can't play this kind of cartridge."

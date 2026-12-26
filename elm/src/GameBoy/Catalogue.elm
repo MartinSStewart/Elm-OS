@@ -1,4 +1,4 @@
-module GameBoy.Catalogue exposing (Game, Page, byTitle, decode, homebrewHub, search)
+module GameBoy.Catalogue exposing (Game, Page, archiveId, byTitle, decode, decodeArchive, homebrewHub, search)
 
 {-| The games on Homebrew Hub (<https://hh.gbdev.io>), as the Game Boy app lists them.
 -}
@@ -23,6 +23,55 @@ type alias Game =
 -}
 type alias Page =
     { pages : Int, games : List Game }
+
+
+{-| Only item pages, not individual file links.
+-}
+archiveId : String -> Maybe String
+archiveId address =
+    case String.split "/" (address |> String.split "?" |> List.head |> Maybe.withDefault "") of
+        protocol :: "" :: "archive.org" :: section :: identifier :: rest ->
+            if List.member protocol [ "https:", "http:" ] && List.member section [ "download", "details" ] && List.all String.isEmpty rest && String.any Char.isAlphaNum identifier && String.all (\c -> Char.isAlphaNum c || List.member c [ '-', '_', '.' ]) identifier then
+                Just identifier
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+decodeArchive : String -> Json.Decode.Decoder (List Game)
+decodeArchive identifier =
+    let
+        game : String -> Maybe Game
+        game name =
+            if String.endsWith ".gb" (String.toLower name) && not (String.contains "\\" name) && not (List.any (\part -> List.member part [ "", ".", ".." ]) (String.split "/" name)) then
+                Just
+                    { title = String.dropRight 3 name
+                    , authors = []
+                    , license = Nothing
+                    , address = "https://archive.org/download/" ++ identifier ++ "/" ++ encodePath name
+                    , picture = Nothing
+                    }
+
+            else
+                Nothing
+
+        file =
+            Json.Decode.map2
+                (\name private ->
+                    if private then
+                        Nothing
+
+                    else
+                        game name
+                )
+                (Json.Decode.field "name" Json.Decode.string)
+                (Json.Decode.oneOf [ Json.Decode.field "private" Json.Decode.bool, Json.Decode.field "private" (Json.Decode.map ((/=) "false") Json.Decode.string), Json.Decode.succeed False ])
+    in
+    Json.Decode.field "files" (Json.Decode.list file)
+        |> Json.Decode.map (List.filterMap identity >> byTitle)
 
 
 homebrewHub : String

@@ -865,9 +865,31 @@ repaint model =
 
 downloadTyped : Model -> ( Model, OutMsg )
 downloadTyped model =
-    case fullAddress model.address of
+    let
+        source : String
+        source =
+            if String.isEmpty (String.trim model.address) then
+                "https://archive.org/download/game-boy-and-game-boy-color-complete-collection"
+
+            else
+                model.address
+    in
+    case fullAddress source of
         Just address ->
-            download (titleOfAddress address) address model
+            case GameBoy.Catalogue.archiveId address of
+                Just identifier ->
+                    ( { model
+                        | download = Just { number = model.requestCount, title = "Internet Archive list", address = address }
+                        , requestCount = model.requestCount + 1
+                        , notice = NoNotice
+                        , search = noSearch
+                        , shownCount = morePerClick
+                      }
+                    , ShowSearch noSearch [ HttpGet (RomRequest model.requestCount) ("https://archive.org/metadata/" ++ identifier) ]
+                    )
+
+                Nothing ->
+                    download (titleOfAddress address) address model
 
         Nothing ->
             ( { model | notice = Problem "Type the address of a Game Boy game (a .gb file)." }, NoOutMsg )
@@ -1007,7 +1029,12 @@ gotHttpRequest request result model =
             case model.download of
                 Just wanted ->
                     if wanted.number == number then
-                        gotRom wanted (okBody result) { model | download = Nothing } |> fetchPictures
+                        case GameBoy.Catalogue.archiveId wanted.address of
+                            Just identifier ->
+                                ( gotArchive identifier (okBody result) { model | download = Nothing }, [] )
+
+                            Nothing ->
+                                gotRom wanted (okBody result) { model | download = Nothing } |> fetchPictures
 
                     else
                         ( model, [] )
@@ -1210,6 +1237,27 @@ gotCataloguePage page before result model =
 
         Err error ->
             ( { model | catalogue = LoadFailed error }, [] )
+
+
+gotArchive : String -> Result String (LargeData Bytes) -> Model -> Model
+gotArchive identifier result model =
+    case
+        result
+            |> Result.andThen (\body -> Effect.bodyToString body |> Result.fromMaybe "the answer isn't text")
+            |> Result.andThen
+                (\body ->
+                    Json.Decode.decodeString (GameBoy.Catalogue.decodeArchive identifier) body
+                        |> Result.mapError (\_ -> "invalid item metadata")
+                )
+    of
+        Ok [] ->
+            { model | notice = Problem "No public .gb files in this item." }
+
+        Ok games ->
+            { model | catalogue = Loaded games, notice = NoNotice }
+
+        Err error ->
+            { model | notice = Problem ("Couldn't load Internet Archive: " ++ error) }
 
 
 gotRom : Download -> Result String (LargeData Bytes) -> Model -> Model
@@ -1456,13 +1504,8 @@ gamesView model =
                 (Ui.column2
                     gap
                     (bold "Your games"
-                        :: (if List.isEmpty model.games then
-                                [ dimText "None yet. Download one below, or from the address of a .gb file:" ]
-
-                            else
-                                List.indexedMap (gameRow model) model.games
-                                    ++ [ dimText "Add one from the address of a .gb file:" ]
-                           )
+                        :: List.indexedMap (gameRow model) model.games
+                        ++ [ dimText "Browse the archive or enter a .gb or item URL:" ]
                         ++ [ Ui.rowFromLeft
                                 gap
                                 [ Ui.fixed2
@@ -1475,11 +1518,24 @@ gamesView model =
                                 , \_ ->
                                     appButton
                                         GameBoy.Types.DownloadAddressButton
-                                        (Ui.text "Download")
+                                        (Ui.text
+                                            (if String.isEmpty (String.trim model.address) then
+                                                "Browse Archive"
+
+                                             else
+                                                "Download"
+                                            )
+                                        )
                                         { width = Nothing, height = Nothing }
                                 ]
                            ]
-                        ++ bold "Free games from Homebrew Hub"
+                        ++ bold
+                            (if isArchive model then
+                                "Internet Archive · Only download games you have permission to use."
+
+                             else
+                                "Free games from Homebrew Hub"
+                            )
                         :: catalogueRows model
                     )
                 )
@@ -1576,6 +1632,16 @@ offered model =
         |> GameBoy.Catalogue.search model.search
 
 
+isArchive : Model -> Bool
+isArchive model =
+    case model.catalogue of
+        Loaded (first :: _) ->
+            String.startsWith "https://archive.org/download/" first.address
+
+        _ ->
+            False
+
+
 catalogueRows : Model -> List (Ui.TargetSize -> Ui.Element UiId)
 catalogueRows model =
     case model.catalogue of
@@ -1609,7 +1675,15 @@ catalogueRows model =
                             String.fromInt count ++ " games"
                         )
                     , appButton GameBoy.Types.ClearSearchButton (Ui.text "Clear search")
-                    , appButton GameBoy.Types.ReloadListButton (Ui.text "Reload list")
+                    , appButton GameBoy.Types.ReloadListButton
+                        (Ui.text
+                            (if isArchive model then
+                                "Homebrew Hub"
+
+                             else
+                                "Reload list"
+                            )
+                        )
                     ]
                 :: List.indexedMap
                     (offerRow model.pictures (Maybe.map .address model.download))
