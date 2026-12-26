@@ -1,6 +1,6 @@
-module DebugInfo exposing (Info, OutMsg(..), audio, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
+module SystemInfo exposing (Info, OutMsg(..), Running, audio, buildLines, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
 
-{-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
+{-| The System info app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
 -}
 
@@ -8,17 +8,23 @@ import About.Types
 import App
 import BootInfo
 import Brightness
+import BuildInfo
 import Clock
+import Code
 import Color
 import Coord exposing (Coord)
-import DebugInfo.Types
 import Display exposing (Display)
+import Git
+import Git.CommitHash
+import Git.Types
 import HostMessage
 import Layout
 import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
+import SeqDict
 import SoundVolume
 import Sprite
+import SystemInfo.Types
 import Time
 import Ui
 import UiId exposing (UiId)
@@ -32,10 +38,10 @@ type alias Info a =
     { a
         | displays : List Display
         , mouse : Coord Units.DevicePixels
-        , renderer : Maybe DebugInfo.Types.RendererInfo
-        , stats : Maybe DebugInfo.Types.SystemStats
+        , renderer : Maybe SystemInfo.Types.RendererInfo
+        , stats : Maybe SystemInfo.Types.SystemStats
         , frameIntervals : List Float
-        , frameTimings : List DebugInfo.Types.FrameTiming
+        , frameTimings : List SystemInfo.Types.FrameTiming
         , bootInfo : BootInfo.Model
         , brightness : Brightness.Model
         , volume : SoundVolume.Model
@@ -43,7 +49,7 @@ type alias Info a =
         , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
         , time : Maybe Time.Posix
         , utcOffsetMinutes : Maybe Int
-        , sleeps : DebugInfo.Types.Sleeps
+        , sleeps : SystemInfo.Types.Sleeps
         , upgradingTo : Maybe String
         , outOfMemory : List String
         , lastPressedKeys : List Int
@@ -51,7 +57,202 @@ type alias Info a =
         , memoryLow : Bool
         , storage : HostMessage.StorageState
         , system : Maybe About.Types.SystemInfo
+        , code : Code.Model
+        , git : Git.Types.Model
     }
+
+
+{-| Which Elm code runs, for `buildLines`.
+-}
+type alias Running =
+    { -- About.Types.SystemInfo's: "" for the build Elm OS was installed with.
+      build : String
+    , -- BuildInfo's: the commit elm/src was at ("" with changes that weren't committed), and
+      -- the branch.
+      commit : String
+    , branch : String
+    , -- The commit the boot image was made from, "-dirty" with changes that weren't committed.
+      imageCommit : String
+    , -- The modules a build made here changed from `commit`.
+      changed : List String
+    , -- The commit that has a build made here's changes, once there is one.
+      committedAs : Maybe String
+    }
+
+
+{-| What says which code runs, so it can't be taken for another: the build's name if it was
+made on this computer, the commit, what was changed or where it came from. `about` gives what
+is known of a commit (its age and subject), or "".
+-}
+buildLines : (String -> String) -> Running -> List String
+buildLines about running =
+    let
+        named : String -> String
+        named commit =
+            "commit " ++ String.left 7 commit ++ about commit
+    in
+    if String.startsWith "local-" running.build then
+        (running.build
+            ++ ", built on this computer"
+            ++ (if String.startsWith "local-js-" running.build then
+                    " (as JavaScript)"
+
+                else
+                    ""
+               )
+        )
+            :: (case running.committedAs of
+                    Just commit ->
+                        [ "the same code as " ++ named commit ]
+
+                    Nothing ->
+                        if running.commit == "" then
+                            [ "from code that wasn't committed, so there is no commit to name" ]
+
+                        else if List.isEmpty running.changed then
+                            [ named running.commit, "with no changes" ]
+
+                        else
+                            [ named running.commit, "plus changes to " ++ moduleNames running.changed ]
+               )
+
+    else
+        let
+            origin : String
+            origin =
+                (if running.build == "" then
+                    "installed with Elm OS"
+
+                 else
+                    "downloaded update"
+                )
+                    ++ (if running.branch == "" then
+                            ""
+
+                        else
+                            ", from " ++ running.branch
+                       )
+        in
+        if running.commit /= "" then
+            [ named running.commit, origin ]
+
+        else if running.build /= "" then
+            -- A downloaded build is named after its commit.
+            [ named running.build, origin ]
+
+        else
+            [ imageCommitText running.imageCommit, origin ]
+
+
+{-| Module names, as many as help tell builds apart.
+-}
+moduleNames : List String -> String
+moduleNames names =
+    let
+        shown : Int
+        shown =
+            5
+    in
+    if List.length names <= shown then
+        String.join ", " names
+
+    else
+        String.join ", " (List.take shown names)
+            ++ " and "
+            ++ String.fromInt (List.length names - shown)
+            ++ " more modules"
+
+
+{-| `git describe --always --dirty` of what the boot image was made from, in words.
+-}
+imageCommitText : String -> String
+imageCommitText commit =
+    if commit == "" || commit == "unknown" || commit == "dev" then
+        "an unknown commit"
+
+    else if String.endsWith "-dirty" commit then
+        "commit " ++ String.dropRight 6 commit ++ " plus changes that weren't committed"
+
+    else
+        "commit " ++ commit
+
+
+runningCode : Info a -> About.Types.SystemInfo -> Running
+runningCode model system =
+    { build = system.build
+    , commit = BuildInfo.commit
+    , branch = BuildInfo.branch
+    , imageCommit = system.commit
+    , changed = Code.runningChangedModules
+    , committedAs =
+        if List.isEmpty Code.runningChangedModules then
+            Nothing
+
+        else
+            Maybe.map Git.CommitHash.toString (Code.runningCommit model.code)
+    }
+
+
+{-| What the Git app has loaded of a commit: how old it is and its subject.
+-}
+aboutCommit : Info a -> String -> String
+aboutCommit model hash =
+    case SeqDict.get (Git.CommitHash.fromString hash) model.git.commits of
+        Just commit ->
+            (case model.time of
+                Just now ->
+                    ", " ++ Git.relativeTime (Time.posixToMillis now // 1000) commit.time
+
+                Nothing ->
+                    ""
+            )
+                ++ ": "
+                ++ commit.subject
+
+        Nothing ->
+            ""
+
+
+{-| The Build rows: the first has the label.
+-}
+buildRows : Info a -> Coord Units.UiPixels -> List (Ui.Element id)
+buildRows model size2 =
+    case model.system of
+        Just system ->
+            List.indexedMap
+                (\i text ->
+                    line
+                        (if i == 0 then
+                            "Build"
+
+                         else
+                            ""
+                        )
+                        text
+                        size2
+                )
+                (buildLines (aboutCommit model) (runningCode model system))
+
+        Nothing ->
+            [ line "Build" "?" size2 ]
+
+
+{-| The boot image: its commit, which has the host and kernel (a downloaded build or one made
+here leaves them as they are), and its hash.
+-}
+imageLine : Info a -> Coord Units.UiPixels -> Ui.Element id
+imageLine model size2 =
+    line "Image"
+        ((case model.system of
+            Just system ->
+                imageCommitText system.commit ++ ", "
+
+            Nothing ->
+                ""
+         )
+            ++ BootInfo.buildText model.bootInfo
+        )
+        size2
 
 
 windowSizes : Nonempty Layout.Size
@@ -81,12 +282,12 @@ line label value size2 =
         ]
 
 
-{-| The debug app: the build, the displays, the mouse, frame times and the boot's timings.
+{-| The System info app: the build, the displays, the mouse, frame times and the boot's timings.
 -}
 view : Info a -> Coord Units.UiPixels -> Ui.Element UiId
 view model size =
     App.smallWindow
-        { id = UiId.DebugInfo DebugInfo.Types.AppFrame, title = "Elm OS debug", size = size }
+        { id = UiId.SystemInfo SystemInfo.Types.AppFrame, title = "System info", size = size }
         (\size2 ->
             let
                 rendererLine =
@@ -177,12 +378,13 @@ view model size =
                         ]
             in
             -- Scrolls when the rows are taller than the window.
-            Ui.viewport { id = UiId.DebugInfo DebugInfo.Types.RowsViewport, viewportHeight = Coord.y size2 }
+            Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.RowsViewport, viewportHeight = Coord.y size2 }
                 (Ui.column
                     3
                     (List.map notice (notices model)
                         ++ List.map (\id -> outOfMemoryLine id) model.outOfMemory
-                        ++ line "Build" (BootInfo.buildText model.bootInfo) size2
+                        ++ buildRows model size2
+                        ++ imageLine model size2
                         :: List.indexedMap
                             (\i display ->
                                 line
@@ -244,10 +446,10 @@ view model size =
         )
 
 
-{-| What needs attention, at the top of the Debug app: an upgrade going on, a newer build that
+{-| What needs attention, at the top of the System info app: an upgrade going on, a newer build that
 needs a reflash, low memory (which Main also shows in the corner of the screen,
 Notifications.elm), nothing being saved, a data disk low on space, a battery nearly empty (for
-which the Debug app opens, Main's `showDebug`). Jobs whose worker ran out of memory are listed
+which the System info app opens, Main's `showSystemInfo`). Jobs whose worker ran out of memory are listed
 there too, and open it (`outOfMemory`).
 -}
 notices : Info a -> List String
@@ -382,19 +584,19 @@ asking Elm for a frame to it being on the screen: the average and the slowest, i
 milliseconds. A frame shows on the vblank after it is ready, so one whose "Shown" is over
 a refresh is a frame late.
 -}
-timingLines : Bool -> List DebugInfo.Types.FrameTiming -> Coord Units.UiPixels -> List (Ui.Element UiId)
+timingLines : Bool -> List SystemInfo.Types.FrameTiming -> Coord Units.UiPixels -> List (Ui.Element UiId)
 timingLines onGpu frames size =
     let
         -- Between two of a frame's times since the ask: Nothing unless both are known.
-        between : (DebugInfo.Types.FrameTiming -> Maybe Float) -> (DebugInfo.Types.FrameTiming -> Maybe Float) -> DebugInfo.Types.FrameTiming -> Maybe Float
+        between : (SystemInfo.Types.FrameTiming -> Maybe Float) -> (SystemInfo.Types.FrameTiming -> Maybe Float) -> SystemInfo.Types.FrameTiming -> Maybe Float
         between from to frame =
             Maybe.map2 (-) (to frame) (from frame)
 
-        answered : DebugInfo.Types.FrameTiming -> Maybe Float
+        answered : SystemInfo.Types.FrameTiming -> Maybe Float
         answered frame =
             Maybe.map (\submit -> frame.elm + submit) frame.submit
 
-        step : ( String, DebugInfo.Types.FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId)
+        step : ( String, SystemInfo.Types.FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId)
         step ( label, value ) =
             case List.filterMap value frames of
                 [] ->
@@ -514,7 +716,7 @@ sleepLines model size =
 {-| A sleep in two lines, so the window's width doesn't cut off what woke it, and one or two
 more about its alarm.
 -}
-sleepText : Info a -> DebugInfo.Types.SleepReport -> List String
+sleepText : Info a -> SystemInfo.Types.SleepReport -> List String
 sleepText model report =
     let
         at =
@@ -608,12 +810,12 @@ type OutMsg
     = NoOutMsg
 
 
-onAppOpen : App.Event DebugInfo.Types.UiId -> () -> ( (), OutMsg )
+onAppOpen : App.Event SystemInfo.Types.UiId -> () -> ( (), OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event DebugInfo.Types.UiId -> () -> ( (), OutMsg )
+onAppClose : App.Event SystemInfo.Types.UiId -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
@@ -625,23 +827,23 @@ audio =
     App.NoAppAudio
 
 
-onClick : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )
+onClick : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> () -> ( (), OutMsg )
 onClick _ _ model =
     ( model, NoOutMsg )
 
 
-onKey : App.Event DebugInfo.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
+onKey : App.Event SystemInfo.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> Float -> () -> ( (), OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event DebugInfo.Types.UiId -> DebugInfo.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> String -> () -> ( (), OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

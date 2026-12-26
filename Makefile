@@ -191,7 +191,7 @@ docker:
 	  -v $(CURDIR):/elmos -w /elmos $(DOCKER_RUN_FLAGS) elmos-build \
 	  make BUILD=build-docker $(TARGET)
 	@[ ! -f build-docker/elmos-usb.img ] || { sha256sum build-docker/elmos-usb.img; \
-	  echo "$$(cat build-docker/elmos-usb.img.sha256)  up to the data partition (the debug overlay's hash)"; }
+	  echo "$$(cat build-docker/elmos-usb.img.sha256)  up to the data partition (the System info app's hash)"; }
 
 # Builds the pinned eco (done above, as make starts) and prints its bin directory.
 eco:

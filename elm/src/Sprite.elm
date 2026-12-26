@@ -1057,7 +1057,7 @@ takes up the same line height at a given size, so fonts can be mixed on one line
     (`Big`) or 32 (`VeryBig`), drawn natively at that many device pixels times the UI scale, with
     antialiasing and kerning.
   - `Mono` is town-collab's 10 x 18 pixel font, a monospace "Courier New", one font
-    pixel per UI pixel (`Small`) or two (`Big` and `VeryBig`). The debug overlay uses it.
+    pixel per UI pixel (`Small`) or two (`Big` and `VeryBig`). The System info app uses it.
 
 Both sit on the same baseline in a line as tall as the taller of the two needs (see
 `lineMetrics`). Their letters still differ in size, since the pixel font only scales by

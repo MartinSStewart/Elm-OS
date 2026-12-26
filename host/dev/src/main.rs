@@ -21,7 +21,7 @@
 //!     picture of it, as if it were on a cursor plane, so Elm draws its orange "frame
 //!     lag" copy.
 //!   - HTTP is real: host/init's http.rs, compiled in as it is.
-//!   - Reading files is real too (host/init's files.rs): the debug overlay shows your
+//!   - Reading files is real too (host/init's files.rs): the System info app shows your
 //!     computer's battery, for instance. Writing kernel settings (writeSys) is ignored.
 //!   - The data disk is a directory (--data): Persist.elm's snapshot and log go there,
 //!     so the Model comes back the next time, as on Elm OS.
@@ -29,7 +29,7 @@
 //!   - MIDI is real (host/init's midi.rs): a USB piano keyboard plugged into your
 //!     computer shows in the MIDI app, unless another program has it open.
 //!   - So is the microphone (microphone.rs), but not the sound that Elm plays: there is none.
-//!   - The debug overlay's stats are host/init's stats.rs, measuring this process
+//!   - The System info app's stats are host/init's stats.rs, measuring this process
 //!     and the Elm program's.
 //!
 //! Given a command to rebuild the program with (--rebuild; `make dev` gives it
@@ -451,7 +451,7 @@ impl Runner {
                 }
                 self.awaiting_frame = false;
                 // Elm draws every frame; most are the same as the last. (Unlike /init,
-                // which draws them all, so the debug overlay's raster time is lower here.)
+                // which draws them all, so the System info app's raster time is lower here.)
                 if scenes == self.shown {
                     return;
                 }
@@ -699,7 +699,7 @@ impl Runner {
             screen.present();
         }
         if self.boot.is_none() {
-            // Since the dev runner started, for the debug overlay's boot time.
+            // Since the dev runner started, for the System info app's boot time.
             let ms = |d: Duration| (d.as_secs_f64() * 1000.0).round();
             let elm_at = self.running.as_ref().map_or(Duration::ZERO, |r| r.started - self.started);
             let boot = ToElm::Boot { init_ms: 0.0, elm_ms: ms(elm_at), frame_ms: ms(self.started.elapsed()) };

@@ -13,7 +13,6 @@ import Chess.Types
 import Code
 import Code.Types
 import Coord
-import DebugInfo.Types
 import Editor.Types
 import Email.Types
 import Expect
@@ -36,6 +35,7 @@ import SeqDict
 import SeqSet
 import Spreadsheet.Types
 import Syncthing.Types
+import SystemInfo.Types
 import Test exposing (Test)
 import TicTacToe.Types
 import Ui
@@ -210,7 +210,7 @@ clickAt x y model =
 appFrames : List ( UiId.App, UiId )
 appFrames =
     [ ( UiId.AboutApp, UiId.About About.Types.AppFrame )
-    , ( UiId.DebugApp, UiId.DebugInfo DebugInfo.Types.AppFrame )
+    , ( UiId.SystemInfoApp, UiId.SystemInfo SystemInfo.Types.AppFrame )
     , ( UiId.NetworkApp, UiId.Network Network.Types.AppFrame )
     , ( UiId.WeatherApp, UiId.Weather Weather.Types.AppFrame )
     , ( UiId.NewsApp, UiId.News News.Types.AppFrame )
@@ -294,7 +294,7 @@ suite =
             )
         , Test.test "opening an app closes the oldest one when they can't all have a window"
             (\_ ->
-                (withApps [ UiId.DebugApp, UiId.VectorEditorApp ] |> openPaint).appDisplays
+                (withApps [ UiId.SystemInfoApp, UiId.VectorEditorApp ] |> openPaint).appDisplays
                     |> SeqDict.keys
                     |> Expect.equal [ UiId.VectorEditorApp, UiId.PaintApp ]
             )
@@ -306,8 +306,8 @@ suite =
             )
         , Test.test "the Close button on a window closes that app only, and the app list stays"
             (\_ ->
-                -- The Debug app has the left half, 956 wide.
-                clickInList 920 17 (withApps [ UiId.DebugApp, UiId.CalculatorApp ])
+                -- The System info app has the left half, 956 wide.
+                clickInList 920 17 (withApps [ UiId.SystemInfoApp, UiId.CalculatorApp ])
                     |> (\model -> ( SeqDict.keys model.appDisplays, model.showAppList ))
                     |> Expect.equal ( [ UiId.CalculatorApp ], True )
             )
@@ -349,7 +349,7 @@ suite =
                     |> Expect.equal [ ( UiId.GameBoyApp, True ) ]
             )
         , Test.test "a click beside a window's controls hides the app list"
-            (\_ -> (clickInList 300 17 (withApps [ UiId.DebugApp ])).showAppList |> Expect.equal False)
+            (\_ -> (clickInList 300 17 (withApps [ UiId.SystemInfoApp ])).showAppList |> Expect.equal False)
         , Test.test "a click at the edge of any app's window gives the app the focus"
             (\_ ->
                 List.map
@@ -361,8 +361,8 @@ suite =
             (\_ -> (clickAt 3 3 (withApps [ UiId.EditorApp ])).uiState.focus |> Expect.equal (Just (UiId.Editor Editor.Types.Input)))
         , Test.test "a click in another app's window moves the focus there"
             (\_ ->
-                -- The Debug app has the left half, 956 wide.
-                withApps [ UiId.DebugApp, UiId.HackerNewsApp ]
+                -- The System info app has the left half, 956 wide.
+                withApps [ UiId.SystemInfoApp, UiId.HackerNewsApp ]
                     |> clickAt 3 3
                     |> clickAt 964 3
                     |> .uiState

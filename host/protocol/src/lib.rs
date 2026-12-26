@@ -618,11 +618,11 @@ pub enum ToElm {
     /// "" for the built-in one, the commit's first 12 digits for a deployed one, or
     /// "local-..." for one made on this computer. Each program is told its own.
     /// `restarts`: the times since boot that a program hung or crashed and was started
-    /// again, oldest first (the last few), for the Debug app.
+    /// again, oldest first (the last few), for the System info app.
     System { kernel: String, cpu: String, commit: String, build: String, restarts: Vec<Restart> },
     /// Once, when the first frame is on screen: milliseconds since the kernel started.
     Boot { init_ms: f64, elm_ms: f64, frame_ms: f64 },
-    /// For the Debug app, twice a second: the load, and the timings of each frame shown
+    /// For the System info app, twice a second: the load, and the timings of each frame shown
     /// (or skipped) since the last Stats, oldest first.
     Stats {
         cores: i64,

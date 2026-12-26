@@ -53,6 +53,7 @@ module Code exposing
     , reloadShown
     , restored
     , rulesAnswer
+    , runningChangedModules
     , runningCommit
     , save
     , shiftPressed
@@ -2307,6 +2308,15 @@ noCommitToStartFrom =
 conflictsLeft : String
 conflictsLeft =
     "Some modules still have conflicts from applying a stash (lines between <<<<<<< and >>>>>>>). Choose what to keep in each, and remove the markers, first."
+
+
+{-| The modules a build made here changed from the commit it was made on (BuildInfo.base),
+but the generated ones, which a build writes anyway. For the System info app.
+-}
+runningChangedModules : List String
+runningChangedModules =
+    List.map Tuple.first BuildInfo.base
+        |> List.filter (\name -> not (List.member name generatedModules))
 
 
 {-| The commit the running program is, for the Git app: Nothing when it was made here

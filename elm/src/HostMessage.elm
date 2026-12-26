@@ -15,7 +15,6 @@ import AudioMix
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Code.Types
-import DebugInfo.Types
 import Display exposing (Display)
 import Effect
 import Install.Types
@@ -27,6 +26,7 @@ import Network.Ipv4
 import Network.Types
 import Postcard
 import Syncthing.Protocol
+import SystemInfo.Types
 import Time
 import Wire
 
@@ -49,7 +49,7 @@ type ToElm
     | System { kernel : String, cpu : String, commit : String, build : String, restarts : List { at : Int, why : String } }
       -- Once, when the first frame is on screen: milliseconds since the kernel started.
     | Boot { initMs : Float, elmMs : Float, frameMs : Float }
-      -- For the Debug app, twice a second: the load, and each frame shown (or skipped)
+      -- For the System info app, twice a second: the load, and each frame shown (or skipped)
       -- since the last Stats, oldest first (protocol::FrameTiming: milliseconds, -1 for
       -- a step that didn't happen or isn't known).
     | Stats
@@ -142,8 +142,8 @@ type ToElm
       -- the lid still closed, unless the computer woke straight away.
     | Lid Bool
       -- The last few times the computer slept since boot, and the PCI devices without a
-      -- driver (the Debug app).
-    | Sleeps DebugInfo.Types.Sleeps
+      -- driver (the System info app).
+    | Sleeps SystemInfo.Types.Sleeps
       -- To a worker process only (Persist.elm): id, the job to run (Effect.Async's).
     | AsyncJob String Bytes
       -- id, a worker's answer to Effect.Async (Async.elm reads it): kept in a file by
@@ -202,7 +202,7 @@ type alias StorageState =
     { low : Bool, freeMiB : Int, notSaving : Maybe String }
 
 
-sleepReport : Bytes.Decode.Decoder DebugInfo.Types.SleepReport
+sleepReport : Bytes.Decode.Decoder SystemInfo.Types.SleepReport
 sleepReport =
     Bytes.Decode.map5
         (\( at, asleepS ) ( kind, lowPowerS ) ( wokeBy, alarmS ) alarmError error ->

@@ -155,7 +155,7 @@ type alias Config model msg =
     , isSlowToReplay : msg -> model -> Bool
 
     -- Told after a snapshot is written (not logged: it only tells the Model how big the
-    -- snapshot was, in bytes, for the debug app), so it isn't part of the snapshot itself.
+    -- snapshot was, in bytes, for the System info app), so it isn't part of the snapshot itself.
     , snapshotWritten : Int -> msg
     }
 

@@ -53,7 +53,7 @@
 //!
 //! Every 5 seconds a thread looks at how much of the disk is free and tells Elm
 //! (ToElm::Storage) when that runs low, and when nothing is being written: Elm shows
-//! both at the top of the Debug app.
+//! both at the top of the System info app.
 
 use common::msglog::{self, MsgLog};
 use common::pieces::Pieces;
@@ -270,7 +270,7 @@ static NOT_SAVING: Mutex<Option<String>> = Mutex::new(None);
 
 /// Writes nothing more to the data disk until the next boot (elm.rs, when it falls back
 /// to the built-in build): no messages logged, no snapshot, no files. Writes asked for
-/// before this still happen. `why` is shown in the Debug app.
+/// before this still happen. `why` is shown in the System info app.
 pub fn stop_saving(why: String) {
     LOGGING.store(false, Ordering::SeqCst);
     *NOT_SAVING.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.clone());

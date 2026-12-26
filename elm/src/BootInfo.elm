@@ -17,7 +17,7 @@ module BootInfo exposing
     , update
     )
 
-{-| What the debug overlay shows about the machine: which build booted, the battery,
+{-| What the System info app shows about the machine: which build booted, the battery,
 and how long the boot took. The host only reads files for us (host/init/src/files.rs)
 and says when the first frame was on screen; working out what they mean is here.
 

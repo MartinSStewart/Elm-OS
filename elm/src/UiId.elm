@@ -22,7 +22,6 @@ import Calculator.Types
 import Calendar.Types
 import Chess.Types
 import Code.Types
-import DebugInfo.Types
 import Editor.Types
 import Email.Types
 import FilePicker.Types
@@ -41,6 +40,7 @@ import Reddit.Types
 import Replay.Types
 import Spreadsheet.Types
 import Syncthing.Types
+import SystemInfo.Types
 import TicTacToe.Types
 import VectorEditor.Types
 import Weather.Types
@@ -51,7 +51,7 @@ import YouTube.Types
 
 
 type UiId
-    = DebugInfo DebugInfo.Types.UiId
+    = SystemInfo SystemInfo.Types.UiId
     | About About.Types.UiId
     | Editor Editor.Types.UiId
     | Weather Weather.Types.UiId
@@ -144,7 +144,7 @@ type App
     | GitApp
     | ModelViewerApp
     | MidiViewerApp
-    | DebugApp
+    | SystemInfoApp
     | NetworkApp
     | WeatherApp
     | ChessApp

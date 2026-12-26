@@ -2,7 +2,7 @@ module Main exposing (Model, Msg, PowerAction, ScreenCapture, persistConfig)
 
 {-| Elm OS: a mouse cursor, an app list with a clock, and apps that open from the app list,
 drawn by the UI framework (Ui.elm, from town-collab). Each open app gets a window, laid
-out automatically by the sizes it can be (Layout.elm, `windows`). Among them: the debug app,
+out automatically by the sizes it can be (Layout.elm, `windows`). Among them: the System info app,
 the network app (wired Ethernet: plug in a cable; wifi: pick a network, type its
 password, join it; networks joined before are joined again by themselves), the weather
 once either is connected, and a calculator (Calculator.elm).
@@ -51,8 +51,6 @@ import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Cursor exposing (Cursor)
-import DebugInfo
-import DebugInfo.Types
 import Display exposing (Display)
 import Drawing
 import Duration exposing (Duration)
@@ -120,6 +118,8 @@ import StartupSound
 import Syncthing
 import Syncthing.Protocol
 import Syncthing.Types
+import SystemInfo
+import SystemInfo.Types
 import TextInput
 import TextInputMultiline
 import TicTacToe
@@ -170,8 +170,8 @@ type Input
     | Scroll Float Float Float -- touchpad scrolling: UI pixels across and down (positive is right and down), and the pinch ratio
     | ScrollMomentum Float -- the fingers lifted: keep going at this many UI pixels a second, 0 stops
     | Key Int Bool Bool -- code, down, autorepeat
-    | Renderer DebugInfo.Types.RendererInfo
-    | Stats DebugInfo.Types.SystemStats (List DebugInfo.Types.FrameTiming)
+    | Renderer SystemInfo.Types.RendererInfo
+    | Stats SystemInfo.Types.SystemStats (List SystemInfo.Types.FrameTiming)
     | WifiDevice Network.WifiDevice
     | WifiScan (List Network.WifiNetwork)
     | WifiStatus Network.WifiStatus
@@ -223,7 +223,7 @@ type Input
     | CommandLine (Maybe String)
       -- A laptop's lid closed (True) or opened.
     | Lid Bool
-    | Sleeps DebugInfo.Types.Sleeps
+    | Sleeps SystemInfo.Types.Sleeps
       -- The MIDI inputs (USB piano keyboards) now, and bytes one sent: its id, when.
     | MidiDevices (List MidiViewer.Types.Device)
     | MidiInput Int Time.Posix Bytes
@@ -545,13 +545,13 @@ type alias Model =
     , mouse : Coord Units.DevicePixels
     , colorIndex : Int
     , pressed : Bool
-    , renderer : Maybe DebugInfo.Types.RendererInfo
-    , stats : Maybe DebugInfo.Types.SystemStats
+    , renderer : Maybe SystemInfo.Types.RendererInfo
+    , stats : Maybe SystemInfo.Types.SystemStats
     , lastFrame : Maybe Float
     , frameIntervals : List Float -- milliseconds, newest first
     , frames : Int
     , -- The host's timings of the last few frames (`frameTimingWindow`), newest first.
-      frameTimings : List DebugInfo.Types.FrameTiming
+      frameTimings : List SystemInfo.Types.FrameTiming
     , -- Last frame's `Ui.lazy` elements: never saved (tools/wire saves it as empty).
       lazyCache : Ui.LazyCache UiId
     , -- Where the image chunks on screen are in the texture atlas: never saved (tools/wire
@@ -580,8 +580,8 @@ type alias Model =
     , weatherUrl : String
     , system : Maybe About.Types.SystemInfo
 
-    -- How the computer slept since boot (the Debug app).
-    , sleeps : DebugInfo.Types.Sleeps
+    -- How the computer slept since boot (the System info app).
+    , sleeps : SystemInfo.Types.Sleeps
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
     , volume : SoundVolume.Model
@@ -633,7 +633,7 @@ type alias Model =
     -- last written to the log (see `testFacts`); Nothing otherwise.
     , testFacts : Maybe (List ( String, String ))
 
-    -- When the test sound (the Debug app's button, and the QEMU tests) started playing.
+    -- When the test sound (the System info app's button, and the QEMU tests) started playing.
     , testSoundAt : Maybe Time.Posix
     , -- A laptop's sound goes through the kernel's older driver, without its microphones (Effect.SoundDriver).
       olderSoundDriver : Bool
@@ -702,7 +702,7 @@ type PowerAction
 -}
 allApps : List UiId.App
 allApps =
-    [ UiId.DebugApp
+    [ UiId.SystemInfoApp
     , UiId.NetworkApp
     , UiId.WeatherApp
     , UiId.AboutApp
@@ -783,7 +783,7 @@ init =
     , geoUrl = Weather.defaultGeoUrl
     , weatherUrl = Weather.defaultWeatherUrl
     , system = Nothing
-    , sleeps = DebugInfo.Types.noSleeps
+    , sleeps = SystemInfo.Types.noSleeps
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
     , volume = SoundVolume.init
@@ -860,7 +860,7 @@ frameWindow =
     60
 
 
-{-| How many frames' timings the Debug app keeps: two seconds at 60 frames a second.
+{-| How many frames' timings the System info app keeps: two seconds at 60 frames a second.
 -}
 frameTimingWindow : Int
 frameTimingWindow =
@@ -1443,7 +1443,7 @@ step event unnoted =
 
         AsyncOutOfMemory id ->
             if SeqDict.member id model.asyncJobs then
-                showDebug { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }
+                showSystemInfo { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }
 
             else
                 -- Not one the Model keeps (a Code app type check, which `draw` starts):
@@ -1460,7 +1460,7 @@ step event unnoted =
                 ( { model
                     | memoryLow = low
                     , msgHistory = MsgHistory.shorten model.msgHistory
-                    , notifications = Notifications.notify DebugInfo.memoryLowNotice model.notifications
+                    , notifications = Notifications.notify SystemInfo.memoryLowNotice model.notifications
                   }
                 , if droppedMiB > 0 then
                     [ Effect.Log
@@ -1481,7 +1481,7 @@ step event unnoted =
             else
                 ( { model
                     | memoryLow = low
-                    , notifications = Notifications.dismiss DebugInfo.memoryLowNotice model.notifications
+                    , notifications = Notifications.dismiss SystemInfo.memoryLowNotice model.notifications
                   }
                 , []
                 )
@@ -1491,7 +1491,7 @@ step event unnoted =
                 (storage.low && not model.storage.low)
                     || (storage.notSaving /= Nothing && model.storage.notSaving == Nothing)
             then
-                showDebug { model | storage = storage }
+                showSystemInfo { model | storage = storage }
 
             else
                 ( { model | storage = storage }, [] )
@@ -2263,7 +2263,7 @@ step event unnoted =
                         []
             in
             if BootInfo.batteryLow bootInfo && not (BootInfo.batteryLow model.bootInfo) then
-                showDebug next |> Tuple.mapSecond (\more -> effects ++ soundDriver ++ more)
+                showSystemInfo next |> Tuple.mapSecond (\more -> effects ++ soundDriver ++ more)
 
             else
                 ( next, effects ++ soundDriver )
@@ -2277,7 +2277,7 @@ step event unnoted =
             -- notice shows on the frame the host asks for after it.
             ( { model
                 | upgradingTo = Just build
-                , notifications = Notifications.notify (DebugInfo.upgradingNotice build) model.notifications
+                , notifications = Notifications.notify (SystemInfo.upgradingNotice build) model.notifications
               }
             , [ Effect.SwitchReady ]
             )
@@ -2290,7 +2290,7 @@ step event unnoted =
             else
                 ( { model
                     | reflashNeeded = Just build
-                    , notifications = Notifications.notify (DebugInfo.reflashNotice build) (dismissBuildNotices model)
+                    , notifications = Notifications.notify (SystemInfo.reflashNotice build) (dismissBuildNotices model)
                   }
                 , []
                 )
@@ -2564,8 +2564,8 @@ click model id =
         UiId.Code appId ->
             elementApp (codeApp model) Clicked appId model
 
-        UiId.DebugInfo appId ->
-            elementApp (debugApp model) Clicked appId model
+        UiId.SystemInfo appId ->
+            elementApp (systemInfoApp model) Clicked appId model
 
         UiId.About appId ->
             elementApp (aboutApp model) Clicked appId model
@@ -2807,8 +2807,8 @@ elementChanged elementEvent id model =
         UiId.Code appId ->
             elementApp (codeApp model) elementEvent appId model
 
-        UiId.DebugInfo appId ->
-            elementApp (debugApp model) elementEvent appId model
+        UiId.SystemInfo appId ->
+            elementApp (systemInfoApp model) elementEvent appId model
 
         UiId.About appId ->
             elementApp (aboutApp model) elementEvent appId model
@@ -3068,8 +3068,8 @@ onAppClose app model =
 appOf : UiId -> Maybe UiId.App
 appOf id =
     case id of
-        UiId.DebugInfo _ ->
-            Just UiId.DebugApp
+        UiId.SystemInfo _ ->
+            Just UiId.SystemInfoApp
 
         UiId.About _ ->
             Just UiId.AboutApp
@@ -5393,7 +5393,7 @@ dragSelect focus mouse position model =
         UiId.Editor Editor.Types.PreviewText ->
             model
 
-        UiId.DebugInfo _ ->
+        UiId.SystemInfo _ ->
             model
 
         UiId.About _ ->
@@ -7070,7 +7070,7 @@ displayUi model display =
         top : Int
         top =
             if model.showAppList then
-                Coord.yRaw (Ui.size (windowControls UiId.DebugApp model)) + 8
+                Coord.yRaw (Ui.size (windowControls UiId.SystemInfoApp model)) + 8
 
             else
                 8
@@ -7220,18 +7220,18 @@ dismissBuildNotices model =
         Notifications.dismiss
         model.notifications
         (List.filterMap identity
-            [ Maybe.map DebugInfo.upgradingNotice model.upgradingTo
-            , Maybe.map DebugInfo.reflashNotice model.reflashNeeded
+            [ Maybe.map SystemInfo.upgradingNotice model.upgradingTo
+            , Maybe.map SystemInfo.reflashNotice model.reflashNeeded
             ]
         )
 
 
-{-| Opens the Debug app on the main display as the newest window, for a problem with the
+{-| Opens the System info app on the main display as the newest window, for a problem with the
 computer in `notices` or `outOfMemory`.
 -}
-showDebug : Model -> ( Model, List Effect )
-showDebug model =
-    openApp UiId.DebugApp (mainDisplay model) model
+showSystemInfo : Model -> ( Model, List Effect )
+showSystemInfo model =
+    openApp UiId.SystemInfoApp (mainDisplay model) model
 
 
 
@@ -7546,8 +7546,8 @@ signalApp signal app model =
         UiId.MidiViewerApp ->
             runSignal (midiViewerApp model) signal model
 
-        UiId.DebugApp ->
-            runSignal (debugApp model) signal model
+        UiId.SystemInfoApp ->
+            runSignal (systemInfoApp model) signal model
 
         UiId.NetworkApp ->
             runSignal (networkApp model) signal model
@@ -7651,8 +7651,8 @@ appAudio app model =
         UiId.MidiViewerApp ->
             wiringAudio (midiViewerApp model)
 
-        UiId.DebugApp ->
-            wiringAudio (debugApp model)
+        UiId.SystemInfoApp ->
+            wiringAudio (systemInfoApp model)
 
         UiId.NetworkApp ->
             wiringAudio (networkApp model)
@@ -7946,34 +7946,34 @@ aboutApp _ =
     }
 
 
-debugApp : Model -> AppWiring () DebugInfo.Types.UiId DebugInfo.OutMsg
-debugApp _ =
-    { app = UiId.DebugApp
-    , frame = UiId.DebugInfo DebugInfo.Types.AppFrame
+systemInfoApp : Model -> AppWiring () SystemInfo.Types.UiId SystemInfo.OutMsg
+systemInfoApp _ =
+    { app = UiId.SystemInfoApp
+    , frame = UiId.SystemInfo SystemInfo.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
-                UiId.DebugInfo appId ->
+                UiId.SystemInfo appId ->
                     Just appId
 
                 _ ->
                     Nothing
     , get = \_ -> ()
     , set = \() model -> model
-    , audio = DebugInfo.audio
-    , noOutMsg = DebugInfo.NoOutMsg
+    , audio = SystemInfo.audio
+    , noOutMsg = SystemInfo.NoOutMsg
     , perform =
         \outMsg model ->
             case outMsg of
-                DebugInfo.NoOutMsg ->
+                SystemInfo.NoOutMsg ->
                     ( model, [] )
     , handlers =
-        { onAppOpen = DebugInfo.onAppOpen
-        , onAppClose = DebugInfo.onAppClose
-        , onClick = DebugInfo.onClick
-        , onKey = DebugInfo.onKey
-        , onSlide = DebugInfo.onSlide
-        , onTextInput = DebugInfo.onTextInput
+        { onAppOpen = SystemInfo.onAppOpen
+        , onAppClose = SystemInfo.onAppClose
+        , onClick = SystemInfo.onClick
+        , onKey = SystemInfo.onKey
+        , onSlide = SystemInfo.onSlide
+        , onTextInput = SystemInfo.onTextInput
         }
     }
 
@@ -9970,10 +9970,10 @@ appConfig app model =
             , sizes = Code.windowSizes
             }
 
-        UiId.DebugApp ->
-            { name = "Debug"
-            , view = DebugInfo.view model
-            , sizes = DebugInfo.windowSizes
+        UiId.SystemInfoApp ->
+            { name = "System info"
+            , view = SystemInfo.view model
+            , sizes = SystemInfo.windowSizes
             }
 
         UiId.NetworkApp ->
@@ -10519,7 +10519,7 @@ testFacts model uis =
                     ""
             )
         )
-    , json "notice" (Json.Encode.string (String.join "; " (DebugInfo.notices model)))
+    , json "notice" (Json.Encode.string (String.join "; " (SystemInfo.notices model)))
     ]
 
 
@@ -10906,7 +10906,7 @@ toolbar model width =
         { width = Just (Units.inUi width), height = Nothing }
 
 
-{-| A brightness key or the debug app's - and + buttons: one step brighter (1) or darker (-1).
+{-| A brightness key or the System info app's - and + buttons: one step brighter (1) or darker (-1).
 -}
 changeBrightness : Int -> Model -> ( Model, List Effect )
 changeBrightness direction model =

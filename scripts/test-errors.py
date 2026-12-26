@@ -16,7 +16,7 @@ copy of build/data-empty.img:
      disk that crashes at once. After three starts without a frame the host runs the
      built-in build, which must save nothing (persist::stop_saving): the snapshot
      that build left (one the built-in build can't read) and the LargeData file it
-     names stay as they were, and the Debug app says nothing is being saved.
+     names stay as they were, and the System info app says nothing is being saved.
   6. A runaway: a program that draws, then allocates without end (as eco's native code
      does in a recursive loop that builds a list, over a gigabyte a second). The
      Elm cgroup's memory limit (memory.rs) must get it stopped within seconds, said as
@@ -331,7 +331,7 @@ if disk_file("large/keepme") != b"a picture":
     fail("the LargeData file the snapshot names is gone")
 if disk_file("snapshot-unreadable") is not None:
     fail("the built-in build wrote snapshot-unreadable")
-print("fallback: the built-in build ran, saved nothing, and said so in the Debug app")
+print("fallback: the built-in build ran, saved nothing, and said so in the System info app")
 
 # ---- 6. a runaway that fills the memory
 

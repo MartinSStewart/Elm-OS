@@ -135,7 +135,7 @@ if not usb:
     print("cursor:", "cursor plane" if hw_cursor else "drawn by Elm")
     if gpu and not hw_cursor:
         fail("expected the GPU renderer to put the cursor on the cursor plane")
-    # The debug overlay's build hash: the initramfs QEMU was handed, byte for byte.
+    # The System info app's build hash: the initramfs QEMU was handed, byte for byte.
     wait_for("[boot] first frame", timeout=60)
     wait_for("[files] sha256 /sys/firmware/initrd ", timeout=60)
     want = hashlib.sha256(open(f"{ROOT}/build/initramfs-qemu.cpio", "rb").read()).hexdigest()

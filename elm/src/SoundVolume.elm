@@ -11,7 +11,7 @@ module SoundVolume exposing
     , view
     )
 
-{-| The sound's volume: the keyboard's volume keys (or the debug app's buttons) set it,
+{-| The sound's volume: the keyboard's volume keys (or the System info app's buttons) set it,
 and it scales everything the program plays (Main.audio) before the audio process mixes
 it (AudioMix.elm). The sound card's own mixer stays where host/init/src/alsa.rs puts
 it, at its loudest, so this is the only volume there is.

@@ -236,7 +236,7 @@ whatEachMakes systemIds apps all =
 
 
 {-| The apps whose ids a variant of `UiId` is. One that isn't an app's, but that an app's module
-makes (DebugInfo's volume buttons), is that app's.
+makes (SystemInfo's volume buttons), is that app's.
 -}
 appsMadeBy : List SystemIds -> Set String -> String -> List String
 appsMadeBy systemIds apps variant =

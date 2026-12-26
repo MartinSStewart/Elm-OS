@@ -40,7 +40,6 @@ import Chess.Sounds
 import Chess.Types
 import Code.Types
 import Code.Undo
-import DebugInfo.Types
 import Editor.Types
 import Effect
 import ElmSyntax
@@ -83,6 +82,7 @@ import StartupSound
 import Syncthing
 import Syncthing.Protocol
 import Syncthing.Types
+import SystemInfo.Types
 import TicTacToe
 import TicTacToe.Types
 import TypeCheck.Saved
@@ -6866,146 +6866,6 @@ tree_Coord_Coord put value =
     ModelTree.tuple2 (ModelTree.quantity ModelTree.int) (ModelTree.quantity ModelTree.int) put value
 
 
-tree_DebugInfo_Types_FrameTiming put value =
-    ModelTree.record [ "interval", "elm", "submit", "received", "queued", "gpu", "shown" ] (field_DebugInfo_Types_FrameTiming put value)
-
-
-field_DebugInfo_Types_FrameTiming put value i =
-    case i of
-        0 ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | interval = x })) value.interval
-
-        1 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | elm = x })) value.elm
-
-        2 ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | submit = x })) value.submit
-
-        3 ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | received = x })) value.received
-
-        4 ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | queued = x })) value.queued
-
-        5 ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | gpu = x })) value.gpu
-
-        _ ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x })) value.shown
-
-
-tree_DebugInfo_Types_RendererInfo put value =
-    ModelTree.record [ "gpu", "name", "hardwareCursor" ] (field_DebugInfo_Types_RendererInfo put value)
-
-
-field_DebugInfo_Types_RendererInfo put value i =
-    case i of
-        0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | gpu = x })) value.gpu
-
-        1 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
-
-        _ ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | hardwareCursor = x })) value.hardwareCursor
-
-
-tree_DebugInfo_Types_SleepReport put value =
-    ModelTree.record [ "at", "asleepS", "kind", "lowPowerS", "wokeBy", "alarmS", "alarmError", "error" ] (field_DebugInfo_Types_SleepReport put value)
-
-
-field_DebugInfo_Types_SleepReport put value i =
-    case i of
-        0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | at = x })) value.at
-
-        1 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | asleepS = x })) value.asleepS
-
-        2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | kind = x })) value.kind
-
-        3 ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lowPowerS = x })) value.lowPowerS
-
-        4 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | wokeBy = x })) value.wokeBy
-
-        5 ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | alarmS = x })) value.alarmS
-
-        6 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | alarmError = x })) value.alarmError
-
-        _ ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
-
-
-tree_DebugInfo_Types_Sleeps put value =
-    ModelTree.record [ "reports", "noDriver" ] (field_DebugInfo_Types_Sleeps put value)
-
-
-field_DebugInfo_Types_Sleeps put value i =
-    case i of
-        0 ->
-            ModelTree.list tree_DebugInfo_Types_SleepReport (ModelTree.Put (\x -> ModelTree.apply put { value | reports = x })) value.reports
-
-        _ ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | noDriver = x })) value.noDriver
-
-
-tree_DebugInfo_Types_SystemStats put value =
-    ModelTree.record [ "cores", "cpu", "cpuElm", "cpuHost", "cpuGpu", "memUsed", "memTotal" ] (field_DebugInfo_Types_SystemStats put value)
-
-
-field_DebugInfo_Types_SystemStats put value i =
-    case i of
-        0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cores = x })) value.cores
-
-        1 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cpu = x })) value.cpu
-
-        2 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cpuElm = x })) value.cpuElm
-
-        3 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cpuHost = x })) value.cpuHost
-
-        4 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cpuGpu = x })) value.cpuGpu
-
-        5 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | memUsed = x })) value.memUsed
-
-        _ ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | memTotal = x })) value.memTotal
-
-
-tree_DebugInfo_Types_UiId put value =
-    case value of
-        DebugInfo.Types.AppFrame ->
-            ModelTree.variant "AppFrame" 0 ModelTree.noChild names_DebugInfo_Types_UiId (choose_DebugInfo_Types_UiId put)
-
-        DebugInfo.Types.RowsViewport ->
-            ModelTree.variant "RowsViewport" 0 ModelTree.noChild names_DebugInfo_Types_UiId (choose_DebugInfo_Types_UiId put)
-
-
-names_DebugInfo_Types_UiId =
-    [ "AppFrame"
-    , "RowsViewport"
-    ]
-
-
-choose_DebugInfo_Types_UiId put i =
-    case i of
-        0 ->
-            ModelTree.apply put DebugInfo.Types.AppFrame
-
-        _ ->
-            ModelTree.apply put DebugInfo.Types.RowsViewport
-
-
 tree_Display_Display put value =
     ModelTree.record [ "id", "name", "position", "size", "sizeMm" ] (field_Display_Display put value)
 
@@ -9994,10 +9854,10 @@ field_Main_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pressed = x })) value.pressed
 
         6 ->
-            ModelTree.maybe tree_DebugInfo_Types_RendererInfo (ModelTree.Put (\x -> ModelTree.apply put { value | renderer = x })) value.renderer
+            ModelTree.maybe tree_SystemInfo_Types_RendererInfo (ModelTree.Put (\x -> ModelTree.apply put { value | renderer = x })) value.renderer
 
         7 ->
-            ModelTree.maybe tree_DebugInfo_Types_SystemStats (ModelTree.Put (\x -> ModelTree.apply put { value | stats = x })) value.stats
+            ModelTree.maybe tree_SystemInfo_Types_SystemStats (ModelTree.Put (\x -> ModelTree.apply put { value | stats = x })) value.stats
 
         8 ->
             ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lastFrame = x })) value.lastFrame
@@ -10009,7 +9869,7 @@ field_Main_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | frames = x })) value.frames
 
         11 ->
-            ModelTree.list tree_DebugInfo_Types_FrameTiming (ModelTree.Put (\x -> ModelTree.apply put { value | frameTimings = x })) value.frameTimings
+            ModelTree.list tree_SystemInfo_Types_FrameTiming (ModelTree.Put (\x -> ModelTree.apply put { value | frameTimings = x })) value.frameTimings
 
         12 ->
             ModelTree.opaqueTree "Ui.LazyCache (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | lazyCache = x })) value.lazyCache
@@ -10075,7 +9935,7 @@ field_Main_Model put value i =
             ModelTree.maybe tree_About_Types_SystemInfo (ModelTree.Put (\x -> ModelTree.apply put { value | system = x })) value.system
 
         33 ->
-            tree_DebugInfo_Types_Sleeps (ModelTree.Put (\x -> ModelTree.apply put { value | sleeps = x })) value.sleeps
+            tree_SystemInfo_Types_Sleeps (ModelTree.Put (\x -> ModelTree.apply put { value | sleeps = x })) value.sleeps
 
         34 ->
             tree_BootInfo_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bootInfo = x })) value.bootInfo
@@ -15203,6 +15063,146 @@ choose_Syncthing_Types_UiId put i =
             ModelTree.apply put Syncthing.Types.Viewport
 
 
+tree_SystemInfo_Types_FrameTiming put value =
+    ModelTree.record [ "interval", "elm", "submit", "received", "queued", "gpu", "shown" ] (field_SystemInfo_Types_FrameTiming put value)
+
+
+field_SystemInfo_Types_FrameTiming put value i =
+    case i of
+        0 ->
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | interval = x })) value.interval
+
+        1 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | elm = x })) value.elm
+
+        2 ->
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | submit = x })) value.submit
+
+        3 ->
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | received = x })) value.received
+
+        4 ->
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | queued = x })) value.queued
+
+        5 ->
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | gpu = x })) value.gpu
+
+        _ ->
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x })) value.shown
+
+
+tree_SystemInfo_Types_RendererInfo put value =
+    ModelTree.record [ "gpu", "name", "hardwareCursor" ] (field_SystemInfo_Types_RendererInfo put value)
+
+
+field_SystemInfo_Types_RendererInfo put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | gpu = x })) value.gpu
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | hardwareCursor = x })) value.hardwareCursor
+
+
+tree_SystemInfo_Types_SleepReport put value =
+    ModelTree.record [ "at", "asleepS", "kind", "lowPowerS", "wokeBy", "alarmS", "alarmError", "error" ] (field_SystemInfo_Types_SleepReport put value)
+
+
+field_SystemInfo_Types_SleepReport put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | at = x })) value.at
+
+        1 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | asleepS = x })) value.asleepS
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | kind = x })) value.kind
+
+        3 ->
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lowPowerS = x })) value.lowPowerS
+
+        4 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | wokeBy = x })) value.wokeBy
+
+        5 ->
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | alarmS = x })) value.alarmS
+
+        6 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | alarmError = x })) value.alarmError
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+
+tree_SystemInfo_Types_Sleeps put value =
+    ModelTree.record [ "reports", "noDriver" ] (field_SystemInfo_Types_Sleeps put value)
+
+
+field_SystemInfo_Types_Sleeps put value i =
+    case i of
+        0 ->
+            ModelTree.list tree_SystemInfo_Types_SleepReport (ModelTree.Put (\x -> ModelTree.apply put { value | reports = x })) value.reports
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | noDriver = x })) value.noDriver
+
+
+tree_SystemInfo_Types_SystemStats put value =
+    ModelTree.record [ "cores", "cpu", "cpuElm", "cpuHost", "cpuGpu", "memUsed", "memTotal" ] (field_SystemInfo_Types_SystemStats put value)
+
+
+field_SystemInfo_Types_SystemStats put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cores = x })) value.cores
+
+        1 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cpu = x })) value.cpu
+
+        2 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cpuElm = x })) value.cpuElm
+
+        3 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cpuHost = x })) value.cpuHost
+
+        4 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cpuGpu = x })) value.cpuGpu
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | memUsed = x })) value.memUsed
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | memTotal = x })) value.memTotal
+
+
+tree_SystemInfo_Types_UiId put value =
+    case value of
+        SystemInfo.Types.AppFrame ->
+            ModelTree.variant "AppFrame" 0 ModelTree.noChild names_SystemInfo_Types_UiId (choose_SystemInfo_Types_UiId put)
+
+        SystemInfo.Types.RowsViewport ->
+            ModelTree.variant "RowsViewport" 0 ModelTree.noChild names_SystemInfo_Types_UiId (choose_SystemInfo_Types_UiId put)
+
+
+names_SystemInfo_Types_UiId =
+    [ "AppFrame"
+    , "RowsViewport"
+    ]
+
+
+choose_SystemInfo_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put SystemInfo.Types.AppFrame
+
+        _ ->
+            ModelTree.apply put SystemInfo.Types.RowsViewport
+
+
 tree_TextInput_Click put value =
     ModelTree.record [ "time", "clicks", "index" ] (field_TextInput_Click put value)
 
@@ -15960,8 +15960,8 @@ tree_UiId_App put value =
         UiId.MidiViewerApp ->
             ModelTree.variant "MidiViewerApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
-        UiId.DebugApp ->
-            ModelTree.variant "DebugApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+        UiId.SystemInfoApp ->
+            ModelTree.variant "SystemInfoApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
         UiId.NetworkApp ->
             ModelTree.variant "NetworkApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
@@ -16027,7 +16027,7 @@ names_UiId_App =
     , "GitApp"
     , "ModelViewerApp"
     , "MidiViewerApp"
-    , "DebugApp"
+    , "SystemInfoApp"
     , "NetworkApp"
     , "WeatherApp"
     , "ChessApp"
@@ -16100,7 +16100,7 @@ choose_UiId_App put i =
             ModelTree.apply put UiId.MidiViewerApp
 
         17 ->
-            ModelTree.apply put UiId.DebugApp
+            ModelTree.apply put UiId.SystemInfoApp
 
         18 ->
             ModelTree.apply put UiId.NetworkApp
@@ -16150,8 +16150,8 @@ choose_UiId_App put i =
 
 tree_UiId_UiId put value =
     case value of
-        UiId.DebugInfo _ ->
-            ModelTree.variant "DebugInfo" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+        UiId.SystemInfo _ ->
+            ModelTree.variant "SystemInfo" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.About _ ->
             ModelTree.variant "About" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -16339,8 +16339,8 @@ tree_UiId_UiId put value =
 
 args_UiId_UiId put value i =
     case value of
-        UiId.DebugInfo a0 ->
-            tree_DebugInfo_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.DebugInfo new))) a0
+        UiId.SystemInfo a0 ->
+            tree_SystemInfo_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.SystemInfo new))) a0
 
         UiId.About a0 ->
             tree_About_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.About new))) a0

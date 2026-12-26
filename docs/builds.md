@@ -30,7 +30,7 @@ packages from a dated snapshot, Rust from `host/rust-toolchain.toml`, eco checke
 SHA-256), leaving the image in `build-docker/elmos-usb.img` and printing its SHA-256. Two
 machines building the same commit with `make docker` should print the same hash.
 
-The debug overlay shows the start of that hash for the build that booted: on a USB stick, the
+The System info app shows the start of that hash for the build that booted: on a USB stick, the
 SHA-256 of the image up to the end of its boot partition, leaving out the data partition, which
 changes as Elm OS saves things. `make usb` writes it to `build/elmos-usb.img.sha256` (and
 `make docker` prints it). In QEMU (`make run`) it is the initramfs's, matching

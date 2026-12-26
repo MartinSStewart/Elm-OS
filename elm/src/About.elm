@@ -72,7 +72,7 @@ view windowSize info =
                         App.sans
                         (Coord.x size)
                         ("The Elm program is compiled to native code by eco (github.com/eco-lang/eco-compiler). "
-                            ++ "The UI framework and the debug app's pixel font are from town-collab. "
+                            ++ "The UI framework and the System info app's pixel font are from town-collab. "
                             ++ "Text is in Noto Sans (SIL Open Font License), emoji are Twemoji's (CC-BY 4.0). "
                             ++ "Weather: open-meteo.com, location: geojs.io."
                         )

@@ -9,7 +9,7 @@
 //!     new one (after the GPU's page flip, or 60 times a second on the CPU), and hands
 //!     the triangles Elm sends back to the renderer in use,
 //!   - carries out the rest of Elm's effects (effects.rs),
-//!   - sends Elm what its debug overlay shows (stats.rs), and when the first frame was on
+//!   - sends Elm what its System info app shows (stats.rs), and when the first frame was on
 //!     screen, for the boot time.
 //!
 //! Set ELMOS_RENDERER=cpu on the kernel command line to skip the GPU, or
@@ -111,7 +111,7 @@ struct Host {
     gpu_has_error_atlas: bool,
     /// What was written into the atlas that the GPU renderer hasn't been sent yet.
     atlas_writes: Vec<atlas::Write>,
-    /// The last few sleeps (`PowerAction::Sleep`), for the Debug app.
+    /// The last few sleeps (`PowerAction::Sleep`), for the System info app.
     sleeps: std::collections::VecDeque<protocol::SleepReport>,
     /// When to tell Elm again that the lid is still closed, after a sleep that ended
     /// (or failed) at once, or that the alarm ended.
@@ -403,7 +403,7 @@ impl Host {
         } else {
             log!("boot", "sound wasn't ready {SOUND_READY_WITHIN} s after the first frame");
         }
-        // For the debug overlay, in milliseconds since the kernel started (the monotonic
+        // For the System info app, in milliseconds since the kernel started (the monotonic
         // clock's zero): when /init started, when Elm took its first message, and when
         // the first frame was on screen.
         let ms = |s: f64| (s * 1000.0).round();
@@ -782,7 +782,7 @@ pub fn run() -> ! {
     host.cursor_move();
     host.send_renderer();
     send_system();
-    // The Debug app lists the PCI devices without a driver before any sleep, too.
+    // The System info app lists the PCI devices without a driver before any sleep, too.
     host.send_sleeps();
     host.stats = Stats::new();
     host.stats.send(host.gpu_pid());

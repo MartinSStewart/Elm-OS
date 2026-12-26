@@ -9,7 +9,7 @@
 #
 # Also writes OUT.img.map, the parts of the image a stick needs (scripts/usb-image-map.py),
 # and OUT.img.sha256: the SHA-256 of the image up to the end of the EFI
-# system partition, which is what the debug overlay shows (the data partition after
+# system partition, which is what the System info app shows (the data partition after
 # it changes as soon as Elm OS runs).
 set -eu
 efi=$1 tools=$2 img=$3
