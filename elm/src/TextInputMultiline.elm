@@ -1313,6 +1313,7 @@ view scale viewport style offset hasFocus model =
                     (Coord.xy (boxWidth - 2 * pad) (boxHeight - 2 * pad))
 
         -- From `from` to `to` on a row, cut off at the sides of the text area.
+        band : Color -> ( Int, Row, List Int ) -> Int -> Int -> Int -> List (Sprite.Triangle Units.UiPixels)
         band color ( n, row, positions ) from to extra =
             let
                 left =
@@ -1411,6 +1412,8 @@ view scale viewport style offset hasFocus model =
         marker =
             { text = Sprite.wrapMarker, color = Color.wrapMarkerColor, font = Sprite.Mono, decorations = [], link = Nothing }
 
+        -- The type is needed: without it the native build crashes here (an eco bug).
+        rowSegments : Row -> List Sprite.Segment
         rowSegments row =
             let
                 segments : List Sprite.Segment
