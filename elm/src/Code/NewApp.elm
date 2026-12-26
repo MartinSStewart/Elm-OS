@@ -1,17 +1,15 @@
 module Code.NewApp exposing (NewApp, create)
 
-{-| Makes a new app from a template: its three modules, and everything that wires it into
+{-| Makes a new app from a template: its two modules, and everything that wires it into
 Elm OS. The Code app's "New app" button and `make new-app` (tools/new-app) both use this.
 
 An app called "Stop watch" is the module StopWatch, with its elements' ids in
-StopWatch.Types and its requests in StopWatch.Url, and it shows a text box and a button, which sends the text
-to a server that sends it back. The wiring is in two modules:
+StopWatch.Types, and it shows a text box and a button. The wiring is in two modules:
 
   - UiId: a variant for its elements' ids in `UiId`, and one for the app in `App`.
   - Main: a field in `Model` and `init`, its `AppWiring` (`stopWatchApp`), and a line or
     branch in `allApps`, `click`, `elementChanged`, `appOf`, `dragSelect`, `signalApp`,
-    `appAudio` and `appConfig`. For its request, a variant in `HttpRequestId`, and a branch in
-    `httpRequestIdToString`, `stringToHttpRequestId` and `step` (HttpResponse).
+    `appAudio` and `appConfig`.
 
 The new code goes after what the last app has in each place. The modules are changed line
 by line, which counts on them being formatted (Formatter), and the rest of their text stays
@@ -48,8 +46,6 @@ type alias Names =
       app : String
     , -- Its AppWiring in Main: "stopWatchApp"
       wiring : String
-    , -- Its variant in Main's HttpRequestId: "StopWatchRequest"
-      request : String
     }
 
 
@@ -79,7 +75,6 @@ create modules name =
                         , modules =
                             [ ( names.module_, formatted (appModule names) )
                             , ( names.module_ ++ ".Types", formatted (typesModule names) )
-                            , ( names.module_ ++ ".Url", formatted (urlModule names) )
                             , ( "Main", newMain )
                             , ( "UiId", newUiId )
                             ]
@@ -183,7 +178,7 @@ namesOf typed =
         Err ("An app can't be called " ++ title ++ ", as " ++ field ++ " is a word of Elm's own.")
 
     else
-        Ok { title = title, module_ = module_, field = field, app = module_ ++ "App", wiring = field ++ "App", request = module_ ++ "Request" }
+        Ok { title = title, module_ = module_, field = field, app = module_ ++ "App", wiring = field ++ "App" }
 
 
 mapFirst : (Char -> Char) -> String -> String
@@ -255,11 +250,7 @@ checkFree moduleNames main_ uiId names =
                                 Err ("Main has a function called " ++ taken ++ " already. Pick another name for the app.")
 
                             [] ->
-                                if List.member names.request (variantsOf "HttpRequestId" main_) then
-                                    Err ("Main has a variant called " ++ names.request ++ " already. Pick another name for the app.")
-
-                                else
-                                    Ok names
+                                Ok names
 
 
 dropStart : String -> String -> String
@@ -315,7 +306,6 @@ wireMain names uiIdVariants appVariants lines =
     in
     addImport names.module_ lines
         |> Result.andThen (addImport (names.module_ ++ ".Types"))
-        |> Result.andThen (addImport (names.module_ ++ ".Url"))
         |> Result.andThen
             (inDeclaration "Main" "type alias Model =" (beforeLast [ "    , " ++ names.field ++ " : " ++ names.module_ ++ ".Model" ]))
         |> Result.andThen (inDeclaration "Main" "allApps =" (beforeLast [ "    , " ++ app ]))
@@ -369,28 +359,6 @@ wireMain names uiIdVariants appVariants lines =
                 , "            }"
                 ]
             )
-        |> Result.andThen
-            (inDeclaration "Main" "type HttpRequestId" (\body -> Just (body ++ [ "    | " ++ names.request ])))
-        |> Result.andThen
-            (inDeclaration "Main"
-                "httpRequestIdToString "
-                (\body -> Just (body ++ [ "", "        " ++ names.request ++ " ->", "            \"app_" ++ names.field ++ "\"" ]))
-            )
-        |> Result.andThen
-            (inDeclaration "Main"
-                "stringToHttpRequestId "
-                (insertBefore "        _ ->" [ "        [ \"app\", \"" ++ names.field ++ "\" ] ->", "            Just " ++ names.request, "" ])
-            )
-        |> Result.andThen
-            (inDeclaration "Main"
-                "step "
-                (insertBefore "                        GeoRequest ->"
-                    [ "                        " ++ names.request ++ " ->"
-                    , "                            ( { model | " ++ names.field ++ " = " ++ names.module_ ++ ".gotHttpResponse result model." ++ names.field ++ " }, [] )"
-                    , ""
-                    ]
-                )
-            )
         |> Result.andThen (addWiring names)
 
 
@@ -439,9 +407,6 @@ wiring names =
             case outMsg of
                 @Module.NoOutMsg ->
                     ( model, [] )
-
-                @Module.Fetch url ->
-                    ( model, [ httpGet @ModuleRequest (@Module.Url.toHttpUrl url) ] )
     , handlers =
         { onAppOpen = @Module.onAppOpen
         , onAppClose = @Module.onAppClose
@@ -486,34 +451,6 @@ type UiId
 """
 
 
-urlModule : Names -> String
-urlModule names =
-    fill names
-        """module @Module.Url exposing (Url(..), toHttpUrl)
-
-{-| Everything the @title app asks servers for, and the only module of it that can say where a request
-goes (see HttpUrl). A variant holds what is sent along, so what leaves the computer can be read here.
--}
-
-import HttpUrl exposing (HttpUrl)
-
-
-type Url
-    = -- A server for trying things out, which answers with what it was sent.
-      Echo String
-
-
-toHttpUrl : Url -> HttpUrl
-toHttpUrl url =
-    HttpUrl.on
-        [ "postman-echo.com" ]
-        (case url of
-            Echo text ->
-                "https://postman-echo.com/get?text=" ++ HttpUrl.encode text
-        )
-"""
-
-
 appModule : Names -> String
 appModule names =
     fill names
@@ -521,7 +458,6 @@ appModule names =
     ( Model
     , OutMsg(..)
     , audio
-    , gotHttpResponse
     , init
     , onAppClose
     , onAppOpen
@@ -535,15 +471,12 @@ appModule names =
     )
 
 {-| The @title app. So far it is what every new app starts as: a text box, and a button that
-sends what was typed to a server that sends it back (@Module.Url).
+shows what was typed in it.
 -}
 
 import @Module.Types
-import @Module.Url
 import App
 import Coord exposing (Coord)
-import Effect
-import Json.Decode
 import Layout
 import Nonempty exposing (Nonempty(..))
 import Sprite
@@ -558,7 +491,7 @@ import Units
 type alias Model =
     { -- What is in the text box now.
       typed : String
-    , -- What to show below it: what the server sent back.
+    , -- What was in it when the button was last pressed.
       shown : String
     }
 
@@ -567,8 +500,6 @@ type alias Model =
 -}
 type OutMsg
     = NoOutMsg
-    | -- The answer comes to `gotHttpResponse`.
-      Fetch @Module.Url.Url
 
 
 init : Model
@@ -603,7 +534,7 @@ onClick _ id model =
             ( model, NoOutMsg )
 
         @Module.Types.Button ->
-            ( { model | shown = "Sending..." }, Fetch (@Module.Url.Echo model.typed) )
+            ( { model | shown = model.typed }, NoOutMsg )
 
         @Module.Types.AppFrame ->
             ( model, NoOutMsg )
@@ -636,29 +567,6 @@ onTextInput _ id text model =
 
         @Module.Types.AppFrame ->
             ( model, NoOutMsg )
-
-
-{-| The server's answer to a `Fetch`, or why there is none.
--}
-gotHttpResponse : Result Effect.HttpError Effect.HttpResponse -> Model -> Model
-gotHttpResponse result model =
-    { model
-        | shown =
-            case result of
-                Ok response ->
-                    case
-                        Effect.bodyToString response.body
-                            |> Maybe.map (Json.Decode.decodeString (Json.Decode.at [ "args", "text" ] Json.Decode.string))
-                    of
-                        Just (Ok text) ->
-                            "The server got: " ++ text
-
-                        _ ->
-                            Effect.httpErrorToString (Effect.badBody response)
-
-                Err error ->
-                    Effect.httpErrorToString error
-    }
 
 
 
@@ -702,7 +610,7 @@ view windowSize model =
                     8
                     [ Ui.textInput
                         { id = UiId.@Module @Module.Types.TextInput, style = textInputStyle, isValid = True }
-                    , Ui.button { id = UiId.@Module @Module.Types.Button, pad = Ui.padXY 8 3 } (Ui.text "Send")
+                    , Ui.button { id = UiId.@Module @Module.Types.Button, pad = Ui.padXY 8 3 } (Ui.text "Show")
                     ]
                 , Ui.text (Sprite.ellipsis App.bodySize App.sans (Coord.x size) model.shown)
                 ]
@@ -810,13 +718,6 @@ addBranches variants new body =
                 else
                     insertAt end (new ++ [ "" ]) body
             )
-
-
-{-| Adds lines before the first one that is this.
--}
-insertBefore : String -> List String -> List String -> Maybe (List String)
-insertBefore line new body =
-    firstIndex (\other -> other == line) body |> Maybe.map (\i -> insertAt i new body)
 
 
 {-| Imports a module, keeping the imports in order.

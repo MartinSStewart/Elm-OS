@@ -71,7 +71,6 @@ import VideoFile
 import WebViewer.Page
 import WebViewer.Picture
 import WebViewer.Types
-import WebViewer.Url
 
 
 type alias Model =
@@ -158,7 +157,7 @@ type RequestId
 picture in a worker (`WebViewer.Picture.decode`, answered with `gotPicture`).
 -}
 type Next
-    = Fetch RequestId WebViewer.Url.Url
+    = Fetch RequestId String
     | Decode RequestId (LargeData Bytes)
 
 
@@ -640,7 +639,7 @@ gotPage count url result =
                                         ( seen, fetches )
 
                                     else
-                                        ( imageUrl :: seen, Fetch (ImageRequest count index) (WebViewer.Url.Picture imageUrl) :: fetches )
+                                        ( imageUrl :: seen, Fetch (ImageRequest count index) imageUrl :: fetches )
                                 )
                                 ( [], [] )
                             |> Tuple.second

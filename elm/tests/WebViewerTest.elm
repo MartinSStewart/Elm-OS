@@ -5,7 +5,6 @@ import Array
 import Audio
 import Bytes.Encode
 import Expect
-import HttpUrl
 import Image
 import LargeData
 import Test exposing (Test)
@@ -16,7 +15,6 @@ import WebViewer
 import WebViewer.Page
 import WebViewer.Picture
 import WebViewer.Types
-import WebViewer.Url
 
 
 suite : Test
@@ -372,7 +370,7 @@ nextToString : WebViewer.Next -> String
 nextToString next =
     case next of
         WebViewer.Fetch request url ->
-            "fetch " ++ WebViewer.requestIdToString request ++ " " ++ HttpUrl.toString (WebViewer.Url.toHttpUrl url)
+            "fetch " ++ WebViewer.requestIdToString request ++ " " ++ url
 
         WebViewer.Decode request _ ->
             "decode " ++ WebViewer.requestIdToString request

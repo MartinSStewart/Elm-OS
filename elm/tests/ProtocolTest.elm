@@ -16,7 +16,6 @@ import Duration
 import Effect exposing (Effect)
 import Expect
 import HostMessage
-import HttpUrl
 import Install.Types
 import Main
 import Network.Types
@@ -53,13 +52,13 @@ effects =
     , Effect.Http
         { id = "weather"
         , method = "GET"
-        , url = HttpUrl.anywhere "https://example.com/a?b=1"
+        , url = "https://example.com/a?b=1"
         , headers = [ ( "Accept", "application/json" ) ]
         , body = Effect.noBody
         , timeoutMs = Just (Duration.seconds 30)
         , maxBytes = Nothing
         }
-    , Effect.Http { id = "post", method = "POST", url = HttpUrl.anywhere "https://example.com/", headers = [], body = Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 [ 123, 125, 0, 255 ])), timeoutMs = Nothing, maxBytes = Just 1073741824 }
+    , Effect.Http { id = "post", method = "POST", url = "https://example.com/", headers = [], body = Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 [ 123, 125, 0, 255 ])), timeoutMs = Nothing, maxBytes = Just 1073741824 }
     , Effect.ListDir "/sys/block"
     , Effect.ReadFiles { id = "persist", paths = [ "/data/snapshot", "/data/log" ] }
     , Effect.ReadBytes { path = "/dev/sda", offset = 512, length = 512 }
@@ -74,7 +73,7 @@ effects =
     , Effect.WriteSnapshot { pieces = [ Pieces.New 0 (byteList [ 0, 1, 255 ]), Pieces.New 200 (byteList []) ], seq = 300, large = [] }
     , Effect.WriteSnapshot { pieces = [ Pieces.Again 200, Pieces.New 201 (byteList [ 7 ]) ], seq = 1, large = [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", "ab" ] }
     , Effect.ReplayLog { after = 12 }
-    , Effect.WebSocketOpen { id = Effect.SocketId "ascii-collab", url = HttpUrl.anywhere "wss://ascii-collab.app/_w", headers = [ ( "Cookie", "sid=abc" ) ] }
+    , Effect.WebSocketOpen { id = Effect.SocketId "ascii-collab", url = "wss://ascii-collab.app/_w", headers = [ ( "Cookie", "sid=abc" ) ] }
     , Effect.WebSocketSend { id = Effect.SocketId "ascii-collab", data = byteList [ 2, 1, 0, 255 ] }
     , Effect.WebSocketClose (Effect.SocketId "ascii-collab")
     , Effect.TlsOpen { id = Effect.TlsId "email", host = "imap.fastmail.com", portNumber = 993 }

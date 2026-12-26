@@ -36,7 +36,6 @@ import Bluesky.Api
 import Bluesky.Did
 import Bluesky.PostUri
 import Bluesky.Types
-import Bluesky.Url
 import Bytes exposing (Bytes)
 import Clock
 import Color exposing (Color)
@@ -131,7 +130,7 @@ type RequestId
 to at most this many pixels across and down.
 -}
 type Effect
-    = Fetch RequestId Bluesky.Url.Url
+    = Fetch RequestId String
     | Decode RequestId Int (LargeData Bytes)
 
 
@@ -555,7 +554,7 @@ load model =
         ( profileWaiting, profileFetch ) =
             case visit.screen of
                 Bluesky.Api.ProfileScreen actor ->
-                    ( Just profileNumber, [ Fetch (ProfileRequest profileNumber) (Bluesky.Url.Profile actor) ] )
+                    ( Just profileNumber, [ Fetch (ProfileRequest profileNumber) (Bluesky.Api.profileUrl actor) ] )
 
                 Bluesky.Api.PopularScreen ->
                     ( Nothing, [] )
@@ -576,7 +575,7 @@ load model =
                 }
     in
     ( withPictures
-    , Fetch (PostsRequest postsNumber) (Bluesky.Url.Posts visit.screen Nothing) :: profileFetch ++ pictureFetches
+    , Fetch (PostsRequest postsNumber) (Bluesky.Api.feedUrl visit.screen Nothing) :: profileFetch ++ pictureFetches
     )
 
 
@@ -593,7 +592,7 @@ loadMore model =
                 | visit = { visit | waiting = WaitingForMore model.counter, error = Nothing }
                 , counter = model.counter + 1
               }
-            , [ Fetch (PostsRequest model.counter) (Bluesky.Url.Posts visit.screen (Just cursor)) ]
+            , [ Fetch (PostsRequest model.counter) (Bluesky.Api.feedUrl visit.screen (Just cursor)) ]
             )
 
         _ ->
@@ -819,7 +818,7 @@ fetchPictures model =
                     | pictures = SeqDict.insert url { number = model2.counter, state = PictureLoading } model2.pictures
                     , counter = model2.counter + 1
                   }
-                , Fetch (PictureRequest model2.counter) (Bluesky.Url.Picture url) :: fetches
+                , Fetch (PictureRequest model2.counter) url :: fetches
                 )
 
         ( added, reversed ) =

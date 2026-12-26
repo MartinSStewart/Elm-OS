@@ -19,7 +19,6 @@ import Chess.UserId
 import Coord
 import Effect exposing (Effect)
 import Expect
-import HttpUrl
 import Keyboard
 import Test exposing (Test)
 import TestEvent
@@ -474,7 +473,7 @@ requests effects =
         (\effect ->
             case effect of
                 Effect.Http http ->
-                    Just (http.method ++ " " ++ HttpUrl.toString http.url)
+                    Just (http.method ++ " " ++ http.url)
 
                 _ ->
                     Nothing

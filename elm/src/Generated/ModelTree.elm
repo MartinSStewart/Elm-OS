@@ -4079,7 +4079,7 @@ field_Calendar_Link put value i =
             ModelTree.opaqueTree "Calendar.LinkId.LinkId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
 
         1 ->
-            ModelTree.opaqueTree "HttpUrl.Typed" (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
 
         2 ->
             ModelTree.maybe tree_Calendar_ICal_Calendar (ModelTree.Put (\x -> ModelTree.apply put { value | calendar = x })) value.calendar
@@ -4089,7 +4089,7 @@ field_Calendar_Link put value i =
 
 
 tree_Calendar_Model put value =
-    ModelTree.record [ "selected", "events", "typedEvent", "links", "nextLinkId", "linkProblem", "reminded", "remindersChecked", "fetched" ] (field_Calendar_Model put value)
+    ModelTree.record [ "selected", "events", "typedEvent", "links", "nextLinkId", "typedLink", "linkProblem", "reminded", "remindersChecked", "fetched" ] (field_Calendar_Model put value)
 
 
 field_Calendar_Model put value i =
@@ -4110,12 +4110,15 @@ field_Calendar_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextLinkId = x })) value.nextLinkId
 
         5 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | linkProblem = x })) value.linkProblem
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | typedLink = x })) value.typedLink
 
         6 ->
-            ModelTree.set (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | reminded = x })) value.reminded
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | linkProblem = x })) value.linkProblem
 
         7 ->
+            ModelTree.set (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | reminded = x })) value.reminded
+
+        8 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | remindersChecked = x })) value.remindersChecked
 
         _ ->
@@ -8165,42 +8168,45 @@ tree_GameBoy_Machine put value =
 
 
 tree_GameBoy_Model put value =
-    ModelTree.record [ "games", "playing", "brightness", "contrast", "catalogue", "search", "shownCount", "pictures", "download", "requestCount", "notice", "removing" ] (field_GameBoy_Model put value)
+    ModelTree.record [ "address", "games", "playing", "brightness", "contrast", "catalogue", "search", "shownCount", "pictures", "download", "requestCount", "notice", "removing" ] (field_GameBoy_Model put value)
 
 
 field_GameBoy_Model put value i =
     case i of
         0 ->
-            ModelTree.list tree_GameBoy_Game (ModelTree.Put (\x -> ModelTree.apply put { value | games = x })) value.games
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
 
         1 ->
-            ModelTree.maybe tree_GameBoy_Playing (ModelTree.Put (\x -> ModelTree.apply put { value | playing = x })) value.playing
+            ModelTree.list tree_GameBoy_Game (ModelTree.Put (\x -> ModelTree.apply put { value | games = x })) value.games
 
         2 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | brightness = x })) value.brightness
+            ModelTree.maybe tree_GameBoy_Playing (ModelTree.Put (\x -> ModelTree.apply put { value | playing = x })) value.playing
 
         3 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | contrast = x })) value.contrast
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | brightness = x })) value.brightness
 
         4 ->
-            tree_GameBoy_Catalogue (ModelTree.Put (\x -> ModelTree.apply put { value | catalogue = x })) value.catalogue
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | contrast = x })) value.contrast
 
         5 ->
-            tree_GameBoy_Search (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
+            tree_GameBoy_Catalogue (ModelTree.Put (\x -> ModelTree.apply put { value | catalogue = x })) value.catalogue
 
         6 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | shownCount = x })) value.shownCount
+            tree_GameBoy_Search (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
         7 ->
-            ModelTree.seqDict ModelTree.string tree_GameBoy_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | shownCount = x })) value.shownCount
 
         8 ->
-            ModelTree.maybe tree_GameBoy_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+            ModelTree.seqDict ModelTree.string tree_GameBoy_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         9 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+            ModelTree.maybe tree_GameBoy_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
 
         10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+
+        11 ->
             tree_GameBoy_Notice (ModelTree.Put (\x -> ModelTree.apply put { value | notice = x })) value.notice
 
         _ ->
@@ -10283,7 +10289,7 @@ field_MediaViewer_Videos_Download put value i =
 
 
 tree_MediaViewer_Videos_Model put value =
-    ModelTree.record [ "isOpen", "downloads", "requests", "error" ] (field_MediaViewer_Videos_Model put value)
+    ModelTree.record [ "isOpen", "address", "downloads", "requests", "error" ] (field_MediaViewer_Videos_Model put value)
 
 
 field_MediaViewer_Videos_Model put value i =
@@ -10292,9 +10298,12 @@ field_MediaViewer_Videos_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
 
         1 ->
-            ModelTree.list tree_MediaViewer_Videos_Download (ModelTree.Put (\x -> ModelTree.apply put { value | downloads = x })) value.downloads
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
 
         2 ->
+            ModelTree.list tree_MediaViewer_Videos_Download (ModelTree.Put (\x -> ModelTree.apply put { value | downloads = x })) value.downloads
+
+        3 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requests = x })) value.requests
 
         _ ->
@@ -10933,7 +10942,7 @@ field_Music_Download put value i =
 
 
 tree_Music_Model put value =
-    ModelTree.record [ "songs", "playback", "screen", "search", "albums", "album", "downloads", "requests", "loading", "error", "removing" ] (field_Music_Model put value)
+    ModelTree.record [ "songs", "playback", "screen", "address", "search", "albums", "album", "downloads", "requests", "loading", "error", "removing" ] (field_Music_Model put value)
 
 
 field_Music_Model put value i =
@@ -10948,24 +10957,27 @@ field_Music_Model put value i =
             ModelTree.opaqueTree "Music.Screen" (ModelTree.Put (\x -> ModelTree.apply put { value | screen = x })) value.screen
 
         3 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
 
         4 ->
-            ModelTree.list tree_Music_Archive_Album (ModelTree.Put (\x -> ModelTree.apply put { value | albums = x })) value.albums
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
         5 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "album", \() -> tree_Music_Archive_Album (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | album = x1 })) value1.album ), ( "tracks", \() -> ModelTree.list tree_Music_Archive_Track (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | tracks = x1 })) value1.tracks ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | album = x })) value.album
+            ModelTree.list tree_Music_Archive_Album (ModelTree.Put (\x -> ModelTree.apply put { value | albums = x })) value.albums
 
         6 ->
-            ModelTree.list tree_Music_Download (ModelTree.Put (\x -> ModelTree.apply put { value | downloads = x })) value.downloads
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "album", \() -> tree_Music_Archive_Album (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | album = x1 })) value1.album ), ( "tracks", \() -> ModelTree.list tree_Music_Archive_Track (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | tracks = x1 })) value1.tracks ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | album = x })) value.album
 
         7 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requests = x })) value.requests
+            ModelTree.list tree_Music_Download (ModelTree.Put (\x -> ModelTree.apply put { value | downloads = x })) value.downloads
 
         8 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | loading = x })) value.loading
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requests = x })) value.requests
 
         9 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | loading = x })) value.loading
+
+        10 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
 
         _ ->

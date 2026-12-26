@@ -51,7 +51,6 @@ import App
 import Code.Module
 import Code.StashId
 import Code.Types
-import Code.Url
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Date
@@ -75,6 +74,11 @@ import Time
 import Ui
 import UiId exposing (UiId)
 import Units
+
+
+repository : String
+repository =
+    "MartinSStewart/Elm-OS"
 
 
 {-| How many commits are asked for of each branch.
@@ -429,7 +433,12 @@ commitsRequest token id count start =
         { id = id
         , method = "GET"
         , url =
-            Code.Url.toHttpUrl (Code.Url.Api ("/commits?per_page=" ++ String.fromInt count ++ "&sha=" ++ start))
+            "https://api.github.com/repos/"
+                ++ repository
+                ++ "/commits?per_page="
+                ++ String.fromInt count
+                ++ "&sha="
+                ++ start
         , headers = githubHeaders token
         , body = Effect.noBody
         , timeoutMs = Just (Duration.seconds 30)
@@ -518,7 +527,7 @@ fetchDetail token sha model =
     , [ Effect.Http
             { id = detailRequestId sha
             , method = "GET"
-            , url = Code.Url.toHttpUrl (Code.Url.Api ("/commits/" ++ Git.CommitHash.toString sha))
+            , url = "https://api.github.com/repos/" ++ repository ++ "/commits/" ++ Git.CommitHash.toString sha
             , headers = githubHeaders token
             , body = Effect.noBody
             , timeoutMs = Just (Duration.seconds 30)
@@ -603,7 +612,12 @@ fetchBases request model =
                     { id = baseRequestId generation i
                     , method = "GET"
                     , url =
-                        Code.Url.toHttpUrl (Code.Url.File request.base (modulePath name))
+                        "https://raw.githubusercontent.com/"
+                            ++ repository
+                            ++ "/"
+                            ++ Git.CommitHash.toString request.base
+                            ++ "/"
+                            ++ modulePath name
                     , headers = []
                     , body = Effect.noBody
                     , timeoutMs = Just (Duration.seconds 30)
@@ -690,7 +704,7 @@ startCheckout token forStash sha model =
     , [ Effect.Http
             { id = checkoutTreeRequestId generation
             , method = "GET"
-            , url = Code.Url.toHttpUrl (Code.Url.Api ("/git/trees/" ++ Git.CommitHash.toString sha ++ "?recursive=1"))
+            , url = "https://api.github.com/repos/" ++ repository ++ "/git/trees/" ++ Git.CommitHash.toString sha ++ "?recursive=1"
             , headers = githubHeaders token
             , body = Effect.noBody
             , timeoutMs = Just (Duration.seconds 30)
@@ -777,7 +791,7 @@ askFiles checkout model =
             Effect.Http
                 { id = checkoutFileRequestId checkout.generation i
                 , method = "GET"
-                , url = Code.Url.toHttpUrl (Code.Url.File checkout.sha ("elm/src/" ++ path))
+                , url = "https://raw.githubusercontent.com/" ++ repository ++ "/" ++ Git.CommitHash.toString checkout.sha ++ "/elm/src/" ++ path
                 , headers = []
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)

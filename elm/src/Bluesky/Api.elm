@@ -12,7 +12,9 @@ module Bluesky.Api exposing
     , decodeProfile
     , decodeThread
     , facetSpans
+    , feedUrl
     , linkedScreen
+    , profileUrl
     , screenFromTyped
     )
 
@@ -114,7 +116,66 @@ type alias Profile =
 
 
 
--- LINKS
+-- ADDRESSES
+
+
+host : String
+host =
+    "https://public.api.bsky.app/xrpc/"
+
+
+popularFeed : String
+popularFeed =
+    "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot"
+
+
+pageSize : String
+pageSize =
+    "30"
+
+
+{-| The address of a screen's posts, after `cursor` if this is for more of them.
+-}
+feedUrl : Screen -> Maybe String -> String
+feedUrl screen cursor =
+    let
+        after : String
+        after =
+            case cursor of
+                Just text ->
+                    "&cursor=" ++ escape text
+
+                Nothing ->
+                    ""
+    in
+    case screen of
+        PopularScreen ->
+            host ++ "app.bsky.feed.getFeed?feed=" ++ escape popularFeed ++ "&limit=" ++ pageSize ++ after
+
+        ProfileScreen actor ->
+            host ++ "app.bsky.feed.getAuthorFeed?actor=" ++ escape actor ++ "&filter=posts_and_author_threads&limit=" ++ pageSize ++ after
+
+        ThreadScreen uri ->
+            host ++ "app.bsky.feed.getPostThread?uri=" ++ escape (Bluesky.PostUri.toString uri) ++ "&depth=6&parentHeight=20"
+
+
+profileUrl : String -> String
+profileUrl actor =
+    host ++ "app.bsky.actor.getProfile?actor=" ++ escape actor
+
+
+{-| Percent-encodes the characters that would end a query parameter or change it.
+-}
+escape : String -> String
+escape text =
+    text
+        |> String.replace "%" "%25"
+        |> String.replace "&" "%26"
+        |> String.replace "#" "%23"
+        |> String.replace "+" "%2B"
+        |> String.replace "=" "%3D"
+        |> String.replace " " "%20"
+        |> String.replace "?" "%3F"
 
 
 {-| The screen a link to bsky.app is for, if it is for a profile or a post.

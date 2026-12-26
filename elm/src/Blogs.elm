@@ -50,7 +50,6 @@ import Blogs.Rss
 import Blogs.Search
 import Blogs.Substack
 import Blogs.Types
-import Blogs.Url
 import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
@@ -185,8 +184,8 @@ type RequestId
 
 
 type Effect
-    = Get RequestId Blogs.Url.Url
-    | PostJson RequestId Blogs.Url.Url String
+    = Get RequestId String
+    | PostJson RequestId String String
       -- A fetched picture, to decode in a worker.
     | Decode RequestId (LargeData Bytes)
 
@@ -537,8 +536,8 @@ search query model =
         , message = ""
         , search = Just { number = number, query = query, substack = SearchLoading, medium = SearchLoading }
       }
-    , [ Get (SearchRequest Blogs.Types.SubstackSite number) (Blogs.Url.SubstackSearch query)
-      , PostJson (SearchRequest Blogs.Types.MediumSite number) Blogs.Url.MediumApi (Blogs.Search.mediumQuery query)
+    , [ Get (SearchRequest Blogs.Types.SubstackSite number) (Blogs.Search.substackUrl query)
+      , PostJson (SearchRequest Blogs.Types.MediumSite number) Blogs.Search.mediumUrl (Blogs.Search.mediumQuery query)
       ]
     )
 
@@ -700,7 +699,7 @@ open target model =
                                 , comments = CommentsLoading
                                 }
                       }
-                    , [ Get (PostRequest number) (Blogs.Url.SubstackPost { host = host, slug = key }) ]
+                    , [ Get (PostRequest number) (Blogs.Substack.postUrl host key) ]
                     )
 
                 Blogs.Types.Feed _ ->
@@ -749,10 +748,10 @@ listEffect : RequestId -> Blogs.Types.Source -> Maybe String -> Effect
 listEffect requestId source cursor =
     case source of
         Blogs.Types.Substack host ->
-            Get requestId (Blogs.Url.SubstackPosts host cursor)
+            Get requestId (Blogs.Substack.archiveUrl host cursor)
 
         Blogs.Types.Feed url ->
-            Get requestId (Blogs.Url.Feed url)
+            Get requestId url
 
 
 savedTitle : Blogs.Types.Source -> Model -> String
@@ -911,8 +910,8 @@ openListed source post model =
         case source of
             Blogs.Types.Substack host ->
                 ( opened (postState BodyLoading CommentsLoading)
-                , [ Get (PostRequest number) (Blogs.Url.SubstackPost { host = host, slug = key })
-                  , Get (CommentsRequest number) (Blogs.Url.SubstackComments host post.id)
+                , [ Get (PostRequest number) (Blogs.Substack.postUrl host key)
+                  , Get (CommentsRequest number) (Blogs.Substack.commentsUrl host post.id)
                   ]
                 )
 
@@ -929,7 +928,7 @@ openListed source post model =
 
                 else
                     ( opened (postState (BodyLoaded content) CommentsLoading)
-                    , PostJson (CommentsRequest number) Blogs.Url.MediumApi (Blogs.Medium.commentsQuery post.id)
+                    , PostJson (CommentsRequest number) Blogs.Medium.graphqlUrl (Blogs.Medium.commentsQuery post.id)
                         :: pictures
                     )
 
@@ -955,7 +954,7 @@ readPost number post =
                     ( seen, fetches )
 
                 else
-                    ( url :: seen, Get (ImageRequest number index) (Blogs.Url.Picture url) :: fetches )
+                    ( url :: seen, Get (ImageRequest number index) url :: fetches )
             )
             ( [], [] )
         |> Tuple.second
@@ -1222,7 +1221,7 @@ gotPost result state model =
                 comments =
                     case ( state.post, state.source ) of
                         ( Nothing, Blogs.Types.Substack host ) ->
-                            [ Get (CommentsRequest state.number) (Blogs.Url.SubstackComments host post.id) ]
+                            [ Get (CommentsRequest state.number) (Blogs.Substack.commentsUrl host post.id) ]
 
                         _ ->
                             []

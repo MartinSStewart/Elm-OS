@@ -19,11 +19,13 @@ streams. A part of a list is a page number. Only a video's first part is played.
 
 -}
 
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
 import Clock
-import HttpUrl
+import Hex
 import Json.Decode
 import YouTube.Api
-import YouTube.Url
 import YouTube.VideoId
 
 
@@ -50,7 +52,7 @@ headers =
 
 request : String -> YouTube.Api.Request
 request path =
-    { url = YouTube.Url.Bilibili path, headers = headers, body = Nothing }
+    { url = "https://api.bilibili.com/x/" ++ path, headers = headers, body = Nothing }
 
 
 visitorRequest : YouTube.Api.Request
@@ -220,7 +222,35 @@ decodeStream =
 
 searchRequest : String -> Int -> YouTube.Api.Request
 searchRequest query page =
-    request ("web-interface/search/all/v2?keyword=" ++ HttpUrl.encode query ++ "&page=" ++ String.fromInt page)
+    request ("web-interface/search/all/v2?keyword=" ++ encodePercent query ++ "&page=" ++ String.fromInt page)
+
+
+{-| For an address: all but letters and digits as the hexadecimal numbers of their UTF-8 bytes.
+-}
+encodePercent : String -> String
+encodePercent text =
+    let
+        bytes : Bytes
+        bytes =
+            Bytes.Encode.encode (Bytes.Encode.string text)
+
+        byte : Int -> String
+        byte value =
+            if value < 128 && Char.isAlphaNum (Char.fromCode value) then
+                String.fromChar (Char.fromCode value)
+
+            else
+                "%" ++ String.padLeft 2 '0' (String.toUpper (Hex.toString value))
+
+        step : ( Int, List String ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List String ) String)
+        step ( left, done ) =
+            if left <= 0 then
+                Bytes.Decode.succeed (Bytes.Decode.Done (String.concat (List.reverse done)))
+
+            else
+                Bytes.Decode.map (\value -> Bytes.Decode.Loop ( left - 1, byte value :: done )) Bytes.Decode.unsignedInt8
+    in
+    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) step) bytes |> Maybe.withDefault ""
 
 
 popularRequest : Int -> YouTube.Api.Request

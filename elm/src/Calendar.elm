@@ -28,7 +28,6 @@ import App
 import Calendar.ICal
 import Calendar.LinkId
 import Calendar.Types
-import Calendar.Url
 import Calendar.Zone
 import Clock
 import Color
@@ -36,7 +35,6 @@ import Coord exposing (Coord)
 import Date exposing (Date)
 import Dict exposing (Dict)
 import Effect
-import HttpUrl
 import Keyboard
 import Layout
 import Nonempty exposing (Nonempty(..))
@@ -60,6 +58,7 @@ type alias Model =
     , typedEvent : String
     , links : List Link
     , nextLinkId : Int
+    , typedLink : String
     , -- What is wrong with the link last typed.
       linkProblem : Maybe String
     , -- The reminders given, by start (UTC minutes) and title, so that each is given once,
@@ -76,7 +75,7 @@ type alias Model =
 -}
 type alias Link =
     { id : Calendar.LinkId.LinkId
-    , url : HttpUrl.Typed
+    , url : String
     , -- The last copy that came, kept for when there is no network.
       calendar : Maybe Calendar.ICal.Calendar
     , problem : Maybe String
@@ -89,9 +88,9 @@ type OutMsg
     = NoOutMsg
     | ClearTextBox Calendar.Types.UiId
       -- Addresses to fetch, each with its link's id.
-    | Fetch (List ( Calendar.LinkId.LinkId, Calendar.Url.Url ))
+    | Fetch (List ( Calendar.LinkId.LinkId, String ))
       -- The address of the link just added: clear its box and fetch it.
-    | LinkAdded Calendar.LinkId.LinkId Calendar.Url.Url
+    | LinkAdded Calendar.LinkId.LinkId String
 
 
 init : Model
@@ -101,6 +100,7 @@ init =
     , typedEvent = ""
     , links = []
     , nextLinkId = 0
+    , typedLink = ""
     , linkProblem = Nothing
     , reminded = Set.empty
     , remindersChecked = 0
@@ -165,7 +165,7 @@ onClick utcOffsetMinutes event id model =
             ( deleteEvent (selectedDay (today utcOffsetMinutes event.time) model) index model, NoOutMsg )
 
         Calendar.Types.AddLinkButton ->
-            addLink event model
+            addLink event.time model
 
         Calendar.Types.RemoveLinkButton linkId ->
             ( { model | links = List.filter (\link -> link.id /= linkId) model.links }, NoOutMsg )
@@ -205,7 +205,7 @@ onKey utcOffsetMinutes event press model =
 
     else if event.focus == Just Calendar.Types.LinkInput then
         if press.key == Keyboard.Enter && not press.repeat then
-            addLink event model
+            addLink event.time model
 
         else
             ( model, NoOutMsg )
@@ -247,7 +247,7 @@ onTextInput _ id text model =
             ( { model | typedEvent = text }, NoOutMsg )
 
         Calendar.Types.LinkInput ->
-            ( { model | linkProblem = Nothing }, NoOutMsg )
+            ( { model | typedLink = text, linkProblem = Nothing }, NoOutMsg )
 
         Calendar.Types.PreviousMonthButton ->
             ( model, NoOutMsg )
@@ -382,24 +382,25 @@ timeOfText text =
             Nothing
 
 
-addLink : App.Event Calendar.Types.UiId -> Model -> ( Model, OutMsg )
-addLink event model =
-    case Ui.typedUrl (UiId.Calendar Calendar.Types.LinkInput) event of
-        Just url ->
-            addTypedLink event.time url model
-
-        Nothing ->
-            ( model, NoOutMsg )
-
-
-addTypedLink : Maybe Time.Posix -> HttpUrl.Typed -> Model -> ( Model, OutMsg )
-addTypedLink time url model =
+addLink : Maybe Time.Posix -> Model -> ( Model, OutMsg )
+addLink time model =
     let
-        address : String
-        address =
-            HttpUrl.typedToString url
+        typed : String
+        typed =
+            String.trim model.typedLink
+
+        url : String
+        url =
+            if String.startsWith "webcal://" typed then
+                "https://" ++ String.dropLeft 9 typed
+
+            else
+                typed
     in
-    if String.contains " " address || not (String.startsWith "https://" address || String.startsWith "http://" address) then
+    if url == "" then
+        ( model, NoOutMsg )
+
+    else if not (String.startsWith "https://" url || String.startsWith "http://" url) then
         ( { model | linkProblem = Just "A link starts with https:// or webcal://" }, NoOutMsg )
 
     else if List.any (\link -> link.url == url) model.links then
@@ -407,7 +408,8 @@ addTypedLink time url model =
 
     else
         ( { model
-            | linkProblem = Nothing
+            | typedLink = ""
+            , linkProblem = Nothing
             , links = model.links ++ [ { id = Calendar.LinkId.fromInt model.nextLinkId, url = url, calendar = Nothing, problem = Nothing } ]
             , nextLinkId = model.nextLinkId + 1
             , fetched =
@@ -418,7 +420,7 @@ addTypedLink time url model =
                     Nothing ->
                         time
           }
-        , LinkAdded (Calendar.LinkId.fromInt model.nextLinkId) (Calendar.Url.OnlineCalendar url)
+        , LinkAdded (Calendar.LinkId.fromInt model.nextLinkId) url
         )
 
 
@@ -428,7 +430,7 @@ fetchAll time model =
         ( model, NoOutMsg )
 
     else
-        ( { model | fetched = time }, Fetch (List.map (\link -> ( link.id, Calendar.Url.OnlineCalendar link.url )) model.links) )
+        ( { model | fetched = time }, Fetch (List.map (\link -> ( link.id, link.url )) model.links) )
 
 
 {-| The answer for the link with this id. Without a calendar in it, the last copy stays.
@@ -995,7 +997,7 @@ linkView link =
 
                 Nothing ->
                     -- Without the link itself, which is a secret.
-                    HttpUrl.typedToString link.url |> String.split "/" |> List.drop 2 |> List.head |> Maybe.withDefault "Calendar"
+                    link.url |> String.split "/" |> List.drop 2 |> List.head |> Maybe.withDefault "Calendar"
 
         ( status, color ) =
             case ( link.problem, link.calendar ) of

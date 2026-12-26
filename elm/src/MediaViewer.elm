@@ -56,13 +56,11 @@ import Clock
 import Color
 import Coord exposing (Coord)
 import Duration exposing (Duration)
-import HttpUrl
 import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Length
 import MediaViewer.Types
-import MediaViewer.Url
 import MediaViewer.Videos
 import Nonempty exposing (Nonempty(..))
 import PanZoom
@@ -318,7 +316,7 @@ type OutMsg
     | -- Drop the item at this place in Main's list.
       DeleteItem Int
     | -- Download the video at this address, with a number for the download.
-      Download Int MediaViewer.Url.Url
+      Download Int String
     | -- Show this picture in the World map app, where it was taken.
       ShowOnMap SavedPictures.SavedPicture PictureInfo.Location
     | -- The list of previews scrolls to show this part of it (UI pixels).
@@ -409,17 +407,17 @@ onClick scale items event id modelBefore =
                 ( openPanel event.time items model, NoOutMsg )
 
         MediaViewer.Types.AddButton ->
-            case Ui.typedUrl (UiId.MediaViewer MediaViewer.Types.AddressInput) event of
-                Just typed ->
-                    openVideo scale event.size event.time items (MediaViewer.Url.TypedVideo typed) model
+            case MediaViewer.Videos.typedAddress model.videos of
+                Just url ->
+                    openVideo scale event.size event.time items url model
 
                 Nothing ->
                     ( model, NoOutMsg )
 
         MediaViewer.Types.FilmButton index ->
             case MediaViewer.Videos.filmAt index of
-                Just address ->
-                    openVideo scale event.size event.time items (MediaViewer.Url.Film address) model
+                Just url ->
+                    openVideo scale event.size event.time items url model
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -446,14 +444,9 @@ openPanel now items model =
 
 {-| Shows the video at this address, or downloads it if it isn't in the list yet.
 -}
-openVideo : Units.UiScale -> Coord Units.UiPixels -> Maybe Time.Posix -> List Item -> MediaViewer.Url.Url -> Model -> ( Model, OutMsg )
+openVideo : Units.UiScale -> Coord Units.UiPixels -> Maybe Time.Posix -> List Item -> String -> Model -> ( Model, OutMsg )
 openVideo scale window now items url model =
-    let
-        address : String
-        address =
-            HttpUrl.toString (MediaViewer.Url.toHttpUrl url)
-    in
-    case List.indexedMap Tuple.pair items |> List.filter (\( _, item ) -> videoAddress item == Just address) of
+    case List.indexedMap Tuple.pair items |> List.filter (\( _, item ) -> videoAddress item == Just url) of
         ( index, _ ) :: _ ->
             ( selectItem scale window now items index model, NoOutMsg )
 
@@ -464,7 +457,7 @@ openVideo scale window now items url model =
                     openPanel now items model
 
                 ( videos, download ) =
-                    MediaViewer.Videos.startDownload address opened.videos
+                    MediaViewer.Videos.startDownload url opened.videos
             in
             ( { opened | videos = videos }
             , case download of
@@ -753,8 +746,17 @@ onSlide items event id level model =
 
 
 onTextInput : App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
-onTextInput _ _ _ model =
-    ( model, NoOutMsg )
+onTextInput _ id string model =
+    if id == MediaViewer.Types.AddressInput then
+        let
+            videos : MediaViewer.Videos.Model
+            videos =
+                model.videos
+        in
+        ( { model | videos = { videos | address = string } }, NoOutMsg )
+
+    else
+        ( model, NoOutMsg )
 
 
 click : Units.UiScale -> Coord Units.UiPixels -> List Item -> MediaViewer.Types.UiId -> Model -> Model

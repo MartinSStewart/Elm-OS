@@ -16,6 +16,7 @@ module GameBoy exposing
     , SoundChunk
     , addFile
     , audio
+    , fullAddress
     , gotHttpRequest
     , gotPicture
     , init
@@ -63,8 +64,6 @@ import Elmboy
 import GameBoy.Catalogue
 import GameBoy.Screen
 import GameBoy.Types
-import GameBoy.Url
-import HttpUrl
 import Image exposing (Image)
 import Json.Decode
 import Keyboard
@@ -84,7 +83,9 @@ import WebViewer.Picture
 {-| What the app remembers, also after a restart.
 -}
 type alias Model =
-    { -- The games downloaded, newest first.
+    { -- The address typed on the first page.
+      address : String
+    , -- The games downloaded, newest first.
       games : List Game
     , playing : Maybe Playing
     , -- How the games look, 0 to 1, and 0.5 as they are (Color.gameBoyShade).
@@ -192,7 +193,7 @@ type RequestId
 
 
 type Effect
-    = HttpGet RequestId GameBoy.Url.Url
+    = HttpGet RequestId String
     | -- Decode a picture in a worker, shrunk to at most this many pixels across and down.
       Decode RequestId Int (LargeData Bytes)
 
@@ -210,7 +211,8 @@ type OutMsg
 
 init : Model
 init =
-    { games = []
+    { address = ""
+    , games = []
     , playing = Nothing
     , brightness = 0.5
     , contrast = 0.5
@@ -259,7 +261,7 @@ onAppClose _ model =
 {-| One of the app's elements was clicked.
 -}
 onClick : App.Event GameBoy.Types.UiId -> GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
-onClick event id before =
+onClick _ id before =
     let
         -- A press anywhere else cancels a removal.
         model : Model
@@ -271,7 +273,7 @@ onClick event id before =
             ( model, NoOutMsg )
 
         GameBoy.Types.DownloadAddressButton ->
-            downloadTyped event model
+            downloadTyped model
 
         GameBoy.Types.PlayButton index ->
             case List.drop index model.games |> List.head of
@@ -298,7 +300,7 @@ onClick event id before =
         GameBoy.Types.DownloadButton index ->
             case List.drop index (offered model) |> List.head of
                 Just game ->
-                    download game.title (GameBoy.Url.HomebrewHub game.address) model
+                    download game.title game.address model
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -375,7 +377,7 @@ onKey event { key, repeat } model =
 
         Nothing ->
             if key == Keyboard.Enter && event.focus == Just GameBoy.Types.AddressInput then
-                downloadTyped event model
+                downloadTyped model
 
             else
                 ( model, NoOutMsg )
@@ -465,7 +467,10 @@ onTextInput _ id text model =
         search =
             model.search
     in
-    if id == GameBoy.Types.TitleInput then
+    if id == GameBoy.Types.AddressInput then
+        ( { model | address = text }, NoOutMsg )
+
+    else if id == GameBoy.Types.TitleInput then
         ( { model | search = { search | title = text }, shownCount = morePerClick }, NoOutMsg ) |> withPictures
 
     else if id == GameBoy.Types.AuthorInput then
@@ -858,29 +863,33 @@ repaint model =
 -- DOWNLOADS
 
 
-downloadTyped : App.Event GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
-downloadTyped event model =
-    let
-        problem : ( Model, OutMsg )
-        problem =
-            ( { model | notice = Problem "Type the address of a Game Boy game (a .gb file)." }, NoOutMsg )
-    in
-    case Ui.typedUrl (UiId.GameBoy GameBoy.Types.AddressInput) event of
-        Just typed ->
-            let
-                address : String
-                address =
-                    HttpUrl.typedToString typed
-            in
-            -- Not for a game's name.
-            if String.contains "." address && not (String.contains " " address) then
-                download (titleOfAddress address) (GameBoy.Url.TypedGame typed) model
-
-            else
-                problem
+downloadTyped : Model -> ( Model, OutMsg )
+downloadTyped model =
+    case fullAddress model.address of
+        Just address ->
+            download (titleOfAddress address) address model
 
         Nothing ->
-            problem
+            ( { model | notice = Problem "Type the address of a Game Boy game (a .gb file)." }, NoOutMsg )
+
+
+{-| What was typed as a whole address, `https://` added if it had none.
+-}
+fullAddress : String -> Maybe String
+fullAddress typed =
+    let
+        trimmed : String
+        trimmed =
+            String.trim typed
+    in
+    if String.startsWith "https://" trimmed || String.startsWith "http://" trimmed then
+        Just trimmed
+
+    else if String.contains "." trimmed && not (String.contains " " trimmed) then
+        Just ("https://" ++ trimmed)
+
+    else
+        Nothing
 
 
 {-| `https://example.com/files/my-game.gb?raw=1` is `my-game`.
@@ -909,13 +918,8 @@ titleOfAddress address =
         file
 
 
-download : String -> GameBoy.Url.Url -> Model -> ( Model, OutMsg )
-download title url model =
-    let
-        address : String
-        address =
-            HttpUrl.toString (GameBoy.Url.toHttpUrl url)
-    in
+download : String -> String -> Model -> ( Model, OutMsg )
+download title address model =
     if List.any (\game -> game.address == address) model.games then
         ( { model | notice = Problem (title ++ " is in your games already.") }, NoOutMsg )
 
@@ -925,7 +929,7 @@ download title url model =
             , requestCount = model.requestCount + 1
             , notice = NoNotice
           }
-        , Requests [ HttpGet (RomRequest model.requestCount) url ]
+        , Requests [ HttpGet (RomRequest model.requestCount) address ]
         )
 
 
@@ -943,7 +947,10 @@ cataloguePage : Int -> Effect
 cataloguePage page =
     HttpGet
         (CatalogueRequest page)
-        (GameBoy.Url.Catalogue page)
+        (GameBoy.Catalogue.homebrewHub
+            ++ "/api/search?platform=GB&typetag=game&results=100&page="
+            ++ String.fromInt page
+        )
 
 
 requestIdToString : RequestId -> String
@@ -1123,7 +1130,7 @@ fetchPictures model =
                             model2.pictures
                     , requestCount = model2.requestCount + 1
                   }
-                , HttpGet (PictureRequest model2.requestCount) (GameBoy.Url.HomebrewHub address) :: effects
+                , HttpGet (PictureRequest model2.requestCount) address :: effects
                 )
     in
     List.foldl add ( { model | pictures = kept }, [] ) shown |> Tuple.mapSecond List.reverse

@@ -7,7 +7,10 @@ module Weather exposing
     , audio
     , decodeForecast
     , decodePlace
+    , defaultGeoUrl
+    , defaultWeatherUrl
     , fixed
+    , forecastUrl
     , onAppClose
     , onAppOpen
     , onClick
@@ -260,6 +263,16 @@ weatherIcon unit code =
     Ui.triangles { size = Coord.xy side side, triangles = triangles }
 
 
+defaultGeoUrl : String
+defaultGeoUrl =
+    "https://get.geojs.io/v1/ip/geo.json"
+
+
+defaultWeatherUrl : String
+defaultWeatherUrl =
+    "https://api.open-meteo.com/v1/forecast"
+
+
 type alias Place =
     { latitude : Float, longitude : Float, name : String }
 
@@ -280,6 +293,18 @@ type alias Forecast =
 
 type alias Day =
     { date : String, code : Int, high : Float, low : Float }
+
+
+forecastUrl : String -> Place -> String
+forecastUrl url place =
+    url
+        ++ "?latitude="
+        ++ String.fromFloat place.latitude
+        ++ "&longitude="
+        ++ String.fromFloat place.longitude
+        ++ "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m"
+        ++ "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+        ++ "&timezone=auto&forecast_days=7"
 
 
 {-| Whether to fetch the forecast again, a second or so after `before`: on every hour and

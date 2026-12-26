@@ -15,7 +15,6 @@ import Test exposing (Test)
 import TestEvent
 import Time
 import ToneMp3
-import UiId
 
 
 at : Int -> Maybe Time.Posix
@@ -39,10 +38,11 @@ library count =
     List.foldl
         (\number model ->
             let
-                event =
-                    TestEvent.typed (UiId.Music Music.Types.AddressInput) ("example.com/song" ++ String.fromInt number ++ ".mp3")
+                typed =
+                    Music.onTextInput TestEvent.event Music.Types.AddressInput ("example.com/song" ++ String.fromInt number ++ ".mp3") model
+                        |> Tuple.first
             in
-            case Music.onClick event Music.Types.AddButton model of
+            case Music.onClick TestEvent.event Music.Types.AddButton typed of
                 ( downloading, Music.HttpGet request _ ) ->
                     Music.gotHttpRequest (at 0) request (Ok { status = 200, body = LargeData.set ToneMp3.bytes }) downloading
 

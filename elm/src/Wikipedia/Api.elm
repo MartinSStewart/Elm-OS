@@ -2,10 +2,13 @@ module Wikipedia.Api exposing
     ( SearchResult
     , articleContents
     , articlePath
+    , articleUrl
     , decodeArticle
     , decodeRandom
     , decodeResults
     , linkedArticle
+    , randomUrl
+    , searchUrl
     )
 
 {-| Wikipedia's MediaWiki API: the addresses asked for, reading the answers, and leaving
@@ -16,8 +19,8 @@ in "Elm\_(programming\_language)".
 
 -}
 
+import Bitwise
 import HtmlParser
-import HttpUrl
 import Json.Decode
 import WebViewer.Page
 import WebViewer.Types
@@ -25,6 +28,11 @@ import WebViewer.Types
 
 type alias SearchResult =
     { title : String, description : String }
+
+
+apiUrl : String
+apiUrl =
+    "https://en.wikipedia.org/w/api.php?format=json&formatversion=2"
 
 
 articlePrefix : String
@@ -37,11 +45,26 @@ pageUrl path =
     articlePrefix ++ path
 
 
+searchUrl : String -> String
+searchUrl query =
+    apiUrl ++ "&action=query&generator=search&gsrlimit=20&prop=description&gsrsearch=" ++ encode query
+
+
+randomUrl : String
+randomUrl =
+    apiUrl ++ "&action=query&list=random&rnnamespace=0&rnlimit=1"
+
+
+articleUrl : String -> String
+articleUrl path =
+    apiUrl ++ "&action=parse&prop=text&redirects=1&disableeditsection=1&disabletoc=1&page=" ++ path
+
+
 {-| An article's path, from its title.
 -}
 articlePath : String -> String
 articlePath title =
-    HttpUrl.encode (String.replace " " "_" title)
+    encode (String.replace " " "_" title)
 
 
 {-| The article a link goes to, if it goes to one. Files and special pages aren't
@@ -64,6 +87,54 @@ linkedArticle url =
 
     else
         Nothing
+
+
+{-| Percent-encodes everything but letters, digits and `-_.~`, as UTF-8.
+-}
+encode : String -> String
+encode string =
+    String.foldr (\char rest -> encodeChar char ++ rest) "" string
+
+
+encodeChar : Char -> String
+encodeChar char =
+    let
+        code : Int
+        code =
+            Char.toCode char
+    in
+    if (code < 128 && Char.isAlphaNum char) || char == '-' || char == '_' || char == '.' || char == '~' then
+        String.fromChar char
+
+    else if code < 0x80 then
+        percent code
+
+    else if code < 0x0800 then
+        percent (0xC0 + Bitwise.shiftRightBy 6 code) ++ continuation 0 code
+
+    else if code < 0x00010000 then
+        percent (0xE0 + Bitwise.shiftRightBy 12 code) ++ continuation 6 code ++ continuation 0 code
+
+    else
+        percent (0xF0 + Bitwise.shiftRightBy 18 code)
+            ++ continuation 12 code
+            ++ continuation 6 code
+            ++ continuation 0 code
+
+
+continuation : Int -> Int -> String
+continuation shift code =
+    percent (0x80 + Bitwise.and 0x3F (Bitwise.shiftRightBy shift code))
+
+
+percent : Int -> String
+percent byte =
+    "%" ++ hexDigit (byte // 16) ++ hexDigit (modBy 16 byte)
+
+
+hexDigit : Int -> String
+hexDigit value =
+    String.slice value (value + 1) "0123456789ABCDEF"
 
 
 

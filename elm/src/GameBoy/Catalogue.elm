@@ -1,4 +1,4 @@
-module GameBoy.Catalogue exposing (Game, Page, byTitle, decode, search)
+module GameBoy.Catalogue exposing (Game, Page, byTitle, decode, homebrewHub, search)
 
 {-| The games on Homebrew Hub (<https://hh.gbdev.io>), as the Game Boy app lists them.
 -}

@@ -53,7 +53,6 @@ import Reddit.Api
 import Reddit.CommentId
 import Reddit.PostId
 import Reddit.Types
-import Reddit.Url
 import SavedPictures
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -145,7 +144,7 @@ a worker, shrunk to at most this many pixels across and down, or look for the co
 USB sticks.
 -}
 type Effect
-    = Fetch RequestId Reddit.Url.Url (List ( String, String ))
+    = Fetch RequestId String (List ( String, String ))
     | Decode RequestId Int (LargeData Bytes)
     | MountUsb
     | ReadCookieFiles (List String)
@@ -248,7 +247,7 @@ userAgent =
     ( "User-Agent", "linux:elm-os-reddit:1.0 (personal reader)" )
 
 
-fetchFromReddit : String -> RequestId -> Reddit.Url.Url -> Effect
+fetchFromReddit : String -> RequestId -> String -> Effect
 fetchFromReddit cookie requestId url =
     Fetch requestId url [ userAgent, ( "Cookie", "reddit_session=" ++ cookie ) ]
 
@@ -479,7 +478,7 @@ logInWith text model =
                             , visit = newVisit model.counter homeScreen
                         }
             in
-            ( loading, fetchFromReddit cookie (NameRequest loading.counter) Reddit.Url.Me :: effects )
+            ( loading, fetchFromReddit cookie (NameRequest loading.counter) Reddit.Api.meUrl :: effects )
 
         Nothing ->
             ( { model | loginProblem = Just "That doesn't look like a reddit_session cookie." }, [] )
@@ -604,7 +603,7 @@ load model =
                 | visit = { visit | waiting = WaitingForPosts model.counter, error = Nothing }
                 , counter = model.counter + 1
               }
-            , [ fetchFromReddit cookie (PostsRequest model.counter) (Reddit.Url.Posts visit.screen Nothing) ]
+            , [ fetchFromReddit cookie (PostsRequest model.counter) (Reddit.Api.screenUrl visit.screen Nothing) ]
             )
 
         Nothing ->
@@ -624,7 +623,7 @@ loadMore model =
                 | visit = { visit | waiting = WaitingForMore model.counter, error = Nothing }
                 , counter = model.counter + 1
               }
-            , [ fetchFromReddit cookie (PostsRequest model.counter) (Reddit.Url.Posts visit.screen (Just after)) ]
+            , [ fetchFromReddit cookie (PostsRequest model.counter) (Reddit.Api.screenUrl visit.screen (Just after)) ]
             )
 
         _ ->
@@ -830,7 +829,7 @@ fetchPictures model =
                     , counter = model2.counter + 1
                   }
                   -- Pictures need no login, so the cookie isn't sent to their server.
-                , Fetch (PictureRequest model2.counter) (Reddit.Url.Picture picture.url) [ userAgent, ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ] :: fetches
+                , Fetch (PictureRequest model2.counter) picture.url [ userAgent, ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ] :: fetches
                 )
 
         ( added, reversed ) =

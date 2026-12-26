@@ -46,7 +46,7 @@ User.privateKeyForAccount"
 SHARED="List.Nonempty=Nonempty Coord=Coord
 NonemptyDict=NonemptyDict NonemptySet=NonemptySet OneOrGreater=OneOrGreater OneToOne=OneToOne
 String.Nonempty=NonemptyString"
-HAND_WRITTEN="HttpUrl.elm Types.elm EmailAddress.elm Effect/Time.elm Serialize.elm"
+HAND_WRITTEN="Types.elm EmailAddress.elm Effect/Time.elm Serialize.elm"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 DEST=$HERE/../../elm/src/AtChat

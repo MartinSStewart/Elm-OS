@@ -40,7 +40,6 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect
 import HackerNews.Types
-import HackerNews.Url
 import Hex
 import HtmlParser
 import Keyboard
@@ -55,7 +54,7 @@ import Units
 
 
 type Effect
-    = HttpRequest HttpRequestId HackerNews.Url.Url
+    = HttpRequest HttpRequestId String
 
 
 type alias Model =
@@ -313,7 +312,7 @@ loadPosts model =
         load : Maybe (List HackerNews.Types.Post) -> ( Model, List Effect )
         load shown =
             ( { model | data = Loading shown, morePosts = { pages = model.morePosts.pages, state = MoreNotLoading } }
-            , [ HttpRequest TopPostsRequest HackerNews.Url.TopPosts ]
+            , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
             )
     in
     case model.data of
@@ -347,7 +346,7 @@ loadMorePosts model =
             ( { model | morePosts = { pages = model.morePosts.pages, state = MoreLoading } }
             , [ HttpRequest
                     (MorePostsRequest page)
-                    (HackerNews.Url.MorePosts page)
+                    ("https://news.ycombinator.com/?p=" ++ String.fromInt page)
               ]
             )
     in
@@ -390,7 +389,7 @@ loadComments : HackerNews.Types.PostId -> Effect
 loadComments postId =
     HttpRequest
         (GetPostRequest postId)
-        (HackerNews.Url.Post postId)
+        ("https://news.ycombinator.com/item?id=" ++ postIdToString postId)
 
 
 {-| The window closed.
