@@ -5,6 +5,7 @@ text stays when the window closes and when Elm OS restarts.
 -}
 
 import App
+import AtChat
 import Color
 import Coord exposing (Coord)
 import Editor.Types
@@ -23,18 +24,26 @@ windowSizes =
     Nonempty Layout.HalfScreen [ Layout.QuarterScreen ]
 
 
-{-| The text box: as big as the editor's window lets it be.
+{-| The text box: as big as the editor's window lets it be. Bold, headings, code and so on show
+as they are typed, written as in at-chat.
 -}
-style : Coord Units.UiPixels -> TextInputMultiline.Style
-style windowSize =
+input : Coord Units.UiPixels -> String -> Ui.RichTextInput UiId
+input windowSize text =
     let
         ( windowWidth, windowHeight ) =
             Coord.toTuple windowSize
+
+        lines : Int
+        lines =
+            max 1 ((windowHeight - chrome) // Quantity.unwrap (Sprite.lineHeight App.bodySize))
     in
-    { content = TextInputMultiline.Plain App.sans
-    , fontSize = App.bodySize
+    { id = UiId.Editor Editor.Types.Input
     , width = Units.ui (windowWidth - 16)
-    , lines = max 1 ((windowHeight - chrome) // Quantity.unwrap (Sprite.lineHeight App.bodySize))
+    , fontSize = App.bodySize
+    , minLines = lines
+    , maxLines = lines
+    , placeholder = "# Heading, *bold*, _italic_, __underline__, ~~crossed out~~, `code`, > quote"
+    , segments = AtChat.documentSegments text
     }
 
 
@@ -55,11 +64,12 @@ chrome =
 view : Coord Units.UiPixels -> TextInputMultiline.Model -> Ui.Element UiId
 view windowSize textInput =
     let
-        textStyle =
-            style windowSize
-
         state =
             textInput.input.current
+
+        box : Ui.RichTextInput UiId
+        box =
+            input windowSize state.text
 
         ( line, column ) =
             TextInputMultiline.lineAndColumn state.text state.cursorPosition
@@ -96,14 +106,11 @@ view windowSize textInput =
             [ \_ ->
                 App.heading "Text editor"
             , \_ ->
-                Ui.textInputMultiline
-                    { id = UiId.Editor Editor.Types.Input
-                    , style = textStyle
-                    }
+                Ui.richTextInput box
             , -- The window is seldom a whole number of lines tall: what's left over goes here.
               Ui.el2 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
                 (\_ ->
-                    Ui.leftAndRight textStyle.width
+                    Ui.leftAndRight box.width
                         (Ui.text status)
                         (Ui.customText App.bodySize
                             [ { text = "Ctrl+Z"
@@ -129,7 +136,7 @@ view windowSize textInput =
                         )
                 )
             ]
-            { width = Just (Quantity.unwrap textStyle.width), height = Just (Coord.yRaw windowSize - 2 * 8) }
+            { width = Just (Quantity.unwrap box.width), height = Just (Coord.yRaw windowSize - 2 * 8) }
         )
 
 

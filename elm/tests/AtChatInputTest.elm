@@ -67,6 +67,32 @@ suite =
             (Fuzz.listOfLengthBetween 0 12 (Fuzz.oneOfValues [ "*", "_", "__", "~~", "||", "`", "```", "\n", "> ", "# ", "* ", " ", "a", "word", "@Alice", "#general", "\\", "😀" ]))
             "whatever is typed"
             (\parts -> sameText (String.concat parts))
+        , Test.fuzz
+            (Fuzz.listOfLengthBetween 0 16 (Fuzz.oneOfValues [ "*", "_", "`", "```", "\n", "> ", "# ", "* ", " ", "word", "@Alice", "\\" ]))
+            "whatever is typed in the Text editor"
+            (\parts ->
+                AtChat.documentSegments (String.concat parts)
+                    |> List.map .text
+                    |> String.concat
+                    |> Expect.equal (String.concat parts)
+            )
+        , Test.fuzz Fuzz.string
+            "a line the Text editor doesn't parse has no markup"
+            (\text ->
+                let
+                    line : String
+                    line =
+                        "a " ++ String.replace "\n" "" text
+                in
+                AtChat.documentSegments line |> List.filter (\segment -> segment.text /= "") |> Expect.equal (AtChat.inputSegments SeqDict.empty SeqDict.empty line)
+            )
+        , Test.test "in the Text editor only a ``` block goes past the end of a line, and nobody is mentioned"
+            (\_ ->
+                AtChat.documentSegments "*a\nb* @Alice\n```\n*c*\n\nd\n```\n*e*\n```"
+                    |> List.filter (\segment -> segment.background /= Nothing || segment.font == Sprite.Sans Sprite.Bold)
+                    |> List.map (\segment -> String.trim segment.text)
+                    |> Expect.equal [ "*c*\n\nd", "e" ]
+            )
         , Test.test "bold is bold, and its stars are dimmed"
             (\_ ->
                 ( look "hi" "say *hi*" |> Maybe.map .font, look "*" "say *hi*" |> Maybe.map .color )

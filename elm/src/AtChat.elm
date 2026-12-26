@@ -25,6 +25,7 @@ module AtChat exposing
     , callClosed
     , callPacket
     , callSocketId
+    , documentSegments
     , filePicked
     , formInputStyle
     , gotPicture
@@ -5163,6 +5164,7 @@ messageInput placeholder windowSize local text =
     { id = UiId.AtChat AtChat.Types.MessageInput
     , width = Units.ui (max 60 (conversationWidth windowSize - 2 * sendButtonWidth - 2 * gap))
     , fontSize = Sprite.Small
+    , minLines = 1
     , maxLines = 8
     , placeholder = placeholder
     , segments = inputSegments (AtChat.User.allUsers local.localUser) (channelNames local) text
@@ -5176,6 +5178,7 @@ editInput windowSize local text =
     { id = UiId.AtChat AtChat.Types.EditInput
     , width = Units.ui (max 60 (conversationWidth windowSize - messageIconSize - 8))
     , fontSize = Sprite.Small
+    , minLines = 1
     , maxLines = 16
     , placeholder = ""
     , segments = inputSegments (AtChat.User.allUsers local.localUser) (channelNames local) text
@@ -8240,6 +8243,65 @@ inputSegments users channels text =
 
         Nothing ->
             []
+
+
+{-| `inputSegments` of a text that isn't a message (the Text editor's): nobody and no channel is
+mentioned in it, and only a ``` block goes on past the end of a line, so a long text is quick.
+-}
+documentSegments : String -> List TextInputMultiline.Segment
+documentSegments text =
+    let
+        plainSegment : String -> TextInputMultiline.Segment
+        plainSegment part =
+            { text = part, shown = Nothing, font = styleFont plain, color = plain.color, background = Nothing, decorations = [] }
+    in
+    documentParts text
+        |> List.map
+            (\part ->
+                if String.any canBeMarkup part then
+                    inputSegments SeqDict.empty SeqDict.empty part
+
+                else
+                    [ plainSegment part ]
+            )
+        |> List.intersperse [ plainSegment "\n" ]
+        |> List.concat
+
+
+{-| Whether a character can be part of something `inputSegments` shows in another way than plain
+text. Most lines have none, and needn't be parsed.
+-}
+canBeMarkup : Char -> Bool
+canBeMarkup char =
+    -- Custom emoji and stickers are sent as invisible characters, all past the letters.
+    String.contains (String.fromChar char) "*_~|`#>[<:\\" || Char.toCode char >= 0x2000
+
+
+{-| The lines of a text, those of a ``` block together. One that isn't closed is no block.
+-}
+documentParts : String -> List String
+documentParts text =
+    let
+        ( parts, open ) =
+            List.foldl
+                (\line ( done, block ) ->
+                    if List.isEmpty block then
+                        if List.length (String.indexes "```" line) == 1 then
+                            ( done, [ line ] )
+
+                        else
+                            ( line :: done, [] )
+
+                    else if String.contains "```" line then
+                        ( String.join "\n" (List.reverse (line :: block)) :: done, [] )
+
+                    else
+                        ( done, line :: block )
+                )
+                ( [], [] )
+                (String.split "\n" text)
+    in
+    List.reverse (open ++ parts)
 
 
 {-| `inputSegments` of a part of the text, with the look and background around it. Unlike `richTextSegments`,

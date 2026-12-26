@@ -83,7 +83,6 @@ import StartupSound
 import Syncthing
 import Syncthing.Protocol
 import Syncthing.Types
-import TextInputMultiline
 import TicTacToe
 import TicTacToe.Types
 import TypeCheck.Saved
@@ -15082,24 +15081,6 @@ field_TextInput_Style put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | masked = x })) value.masked
 
 
-tree_TextInputMultiline_Content put value =
-    case value of
-        TextInputMultiline.Plain _ ->
-            ModelTree.variant "Plain" 1 (args_TextInputMultiline_Content put value) [] (ModelTree.unchanged put value)
-
-        TextInputMultiline.Rich _ ->
-            ModelTree.variant "Rich" 1 (args_TextInputMultiline_Content put value) [] (ModelTree.unchanged put value)
-
-
-args_TextInputMultiline_Content put value i =
-    case value of
-        TextInputMultiline.Plain a0 ->
-            tree_Sprite_Font (ModelTree.Put (\new -> ModelTree.apply put (TextInputMultiline.Plain new))) a0
-
-        TextInputMultiline.Rich a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "segments", \() -> ModelTree.list tree_TextInputMultiline_Segment (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | segments = x1 })) value1.segments ), ( "placeholder", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | placeholder = x1 })) value1.placeholder ), ( "rowCount", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | rowCount = x1 })) value1.rowCount ) ]) (ModelTree.Put (\new -> ModelTree.apply put (TextInputMultiline.Rich new))) a0
-
-
 tree_TextInputMultiline_Model put value =
     ModelTree.record [ "input", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened" ] (field_TextInputMultiline_Model put value)
 
@@ -15160,22 +15141,31 @@ field_TextInputMultiline_Segment put value i =
 
 
 tree_TextInputMultiline_Style put value =
-    ModelTree.record [ "content", "fontSize", "width", "lines" ] (field_TextInputMultiline_Style put value)
+    ModelTree.record [ "segments", "placeholder", "fontSize", "width", "minLines", "maxLines", "rowCount" ] (field_TextInputMultiline_Style put value)
 
 
 field_TextInputMultiline_Style put value i =
     case i of
         0 ->
-            tree_TextInputMultiline_Content (ModelTree.Put (\x -> ModelTree.apply put { value | content = x })) value.content
+            ModelTree.list tree_TextInputMultiline_Segment (ModelTree.Put (\x -> ModelTree.apply put { value | segments = x })) value.segments
 
         1 ->
-            tree_Sprite_FontSize (ModelTree.Put (\x -> ModelTree.apply put { value | fontSize = x })) value.fontSize
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | placeholder = x })) value.placeholder
 
         2 ->
+            tree_Sprite_FontSize (ModelTree.Put (\x -> ModelTree.apply put { value | fontSize = x })) value.fontSize
+
+        3 ->
             ModelTree.quantity ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
 
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | minLines = x })) value.minLines
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | maxLines = x })) value.maxLines
+
         _ ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lines = x })) value.lines
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | rowCount = x })) value.rowCount
 
 
 tree_TicTacToe_Mark put value =

@@ -123,7 +123,6 @@ module Ui exposing
     , text
     , text2
     , textInput
-    , textInputMultiline
     , topRight
     , triangles
     , typeKey
@@ -1755,17 +1754,10 @@ textInput data =
     TextInput data
 
 
-{-| A text box with many lines, showing `style.lines` of them from line `scroll`.
--}
-textInputMultiline : { id : id, style : TextInputMultiline.Style } -> Element id
-textInputMultiline data =
-    TextInputMultiline data
-
-
 {-| A text box with many lines that shows its text styled as it is typed. `segments` is the box's
 text (from `getTextInputMultiline`) cut up into looks: every character is in one, markup such as
-the stars around \*bold\* too. The box is as tall as its text, `maxLines` at most, and shows
-`placeholder` while it is empty. Its state is a `textInputMultiline`'s.
+the stars around \*bold\* too. The box is as tall as its text, from `minLines` to `maxLines`, and shows
+`placeholder` while it is empty. Its state is a `TextInputMultilineState`.
 -}
 richTextInput : RichTextInput id -> Element id
 richTextInput data =
@@ -1776,6 +1768,7 @@ type alias RichTextInput id =
     { id : id
     , width : Quantity Int Units.UiPixels
     , fontSize : Sprite.FontSize
+    , minLines : Int
     , maxLines : Int
     , placeholder : String
     , segments : List TextInputMultiline.Segment

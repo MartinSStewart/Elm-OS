@@ -17,7 +17,7 @@ import Units
 
 style : TextInputMultiline.Style
 style =
-    { content = TextInputMultiline.Plain Sprite.Mono, fontSize = Sprite.Small, width = Units.ui 400, lines = 10 }
+    TextInputMultiline.rich { segments = [], placeholder = "", fontSize = Sprite.Small, width = Units.ui 400, minLines = 10, maxLines = 10 }
 
 
 {-| Types `text` (one key per character, '\\n' as Enter), then presses `keys`.
@@ -305,52 +305,16 @@ suite =
                 )
                     |> Expect.equal ( True, False, False )
             )
-        , Test.test "a long line wraps: Down goes to the next row, at the same column past the wrap marker"
+        , Test.test "a long line wraps between words, and a word too long for a row within it"
             (\_ ->
                 let
-                    -- 39 characters fit on a row, 38 on the rows after, past the marker.
-                    wrapped =
-                        TextInputMultiline.withText (String.repeat 100 "a")
-
-                    press keys =
-                        List.foldl (\key m -> TextInputMultiline.keyMsg style False False key m |> Tuple.first) wrapped keys
-                            |> .input
-                            |> .current
-                            |> .cursorPosition
-                in
-                [ press [ Keyboard.ArrowDown ]
-                , press [ Keyboard.ArrowDown, Keyboard.ArrowDown ]
-                , press [ Keyboard.ArrowRight, Keyboard.ArrowRight, Keyboard.ArrowDown ]
-                , press [ Keyboard.ArrowDown, Keyboard.ArrowLeft ]
-                , press [ Keyboard.ArrowDown, Keyboard.ArrowDown, Keyboard.ArrowDown ]
-                , press [ Keyboard.ArrowDown, Keyboard.End ]
-                , press [ Keyboard.ArrowDown, Keyboard.ArrowDown, Keyboard.ArrowUp, Keyboard.ArrowUp ]
-                ]
-                    |> Expect.equal [ 39, 77, 40, 38, 100, 100, 0 ]
-            )
-        , Test.test "a long line wraps where the row is full, not between words"
-            (\_ ->
-                TextInputMultiline.keyMsg style False False Keyboard.ArrowDown (TextInputMultiline.withText (String.repeat 20 "word "))
-                    |> Tuple.first
-                    |> .input
-                    |> .current
-                    |> .cursorPosition
-                    |> Expect.equal 39
-            )
-        , Test.test "in Noto Sans a long line wraps between words, and a word too long for a row within it"
-            (\_ ->
-                let
-                    sans : TextInputMultiline.Style
-                    sans =
-                        { style | content = TextInputMultiline.Plain (Sprite.Sans Sprite.Regular) }
-
                     downs : String -> List Int
                     downs text =
                         List.range 1 3
                             |> List.map
                                 (\count ->
                                     List.foldl
-                                        (\key m -> TextInputMultiline.keyMsg sans False False key m |> Tuple.first)
+                                        (\key m -> TextInputMultiline.keyMsg style False False key m |> Tuple.first)
                                         (TextInputMultiline.withText text)
                                         (List.repeat count Keyboard.ArrowDown)
                                         |> .input
@@ -378,7 +342,7 @@ suite =
         , Test.test "a line that fits, or ends in many spaces, stays on one row"
             (\_ ->
                 TextInputMultiline.keyMsg
-                    { style | content = TextInputMultiline.Plain (Sprite.Sans Sprite.Regular) }
+                    style
                     False
                     False
                     Keyboard.ArrowDown
@@ -391,8 +355,8 @@ suite =
             )
         , Test.test "wrapped rows count for scrolling"
             (\_ ->
-                -- 12 rows of 39 or 38: two more than the box shows
-                TextInputMultiline.withText (String.repeat 450 "a")
+                -- 12 rows, each a word that nearly fills one: two more than the box shows
+                TextInputMultiline.withText (String.repeat 12 (String.repeat 24 "m" ++ " ") |> String.trimRight)
                     |> scroll (Scroll.WheelClicks -5)
                     |> frames 1
                     |> shown
@@ -486,6 +450,7 @@ richStyle width segments =
         , placeholder = ""
         , fontSize = Sprite.Small
         , width = Units.ui width
+        , minLines = 1
         , maxLines = 5
         }
 
