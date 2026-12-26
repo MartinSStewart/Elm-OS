@@ -4,6 +4,7 @@ module OneOrGreater exposing
     , chunksOf
     , increment
     , one
+    , toInt
     )
 
 {-| OpaqueVariants
@@ -24,6 +25,11 @@ one =
 atLeastOne : Int -> OneOrGreater
 atLeastOne a =
     OneOrGreater (max 1 a)
+
+
+toInt : OneOrGreater -> Int
+toInt (OneOrGreater a) =
+    a
 
 
 increment : OneOrGreater -> OneOrGreater

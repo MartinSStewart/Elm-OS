@@ -1150,6 +1150,9 @@ updateHelp msg model =
                             []
                    )
             )
+                -- Once a second too: the conversation can go on scrolling after the last
+                -- event (a flick of the touchpad, the keyboard).
+                |> thenAtChatScrolled
 
         SnapshotWritten bytes ->
             let
@@ -1895,16 +1898,23 @@ step event unnoted =
                             slide display focus slider model2 |> Tuple.mapSecond (\effects -> asciiEffects ++ effects)
 
                         Just ( display, Ui.ViewportType viewport ) ->
-                            ( { model2
-                                | uiState =
-                                    Ui.dragScrollbar
-                                        focus
-                                        (uiMouseOn display model2.mouse)
-                                        viewport
-                                        model2.uiState
-                              }
-                            , asciiEffects
-                            )
+                            let
+                                dragged : Model
+                                dragged =
+                                    { model2
+                                        | uiState =
+                                            Ui.dragScrollbar
+                                                focus
+                                                (uiMouseOn display model2.mouse)
+                                                viewport
+                                                model2.uiState
+                                    }
+                            in
+                            if focus == UiId.AtChat AtChat.Types.MessagesViewport then
+                                atChatScrolled dragged |> Tuple.mapSecond (\effects -> asciiEffects ++ effects)
+
+                            else
+                                ( dragged, asciiEffects )
 
                         Nothing ->
                             ( model2, asciiEffects )
@@ -5306,7 +5316,20 @@ dragSelect focus mouse position model =
             model
 
         UiId.AtChat AtChat.Types.MessageInput ->
-            dragSelectSingleLine (AtChat.textInputStyle (appUiSize UiId.AtChatApp model)) focus mouse position model
+            dragSelectMultiline
+                focus
+                (AtChat.messageInputStyle (appUiSize UiId.AtChatApp model) (Ui.getTextInputMultiline focus model.uiState).input.current.text)
+                mouse
+                position
+                model
+
+        UiId.AtChat AtChat.Types.EditInput ->
+            dragSelectMultiline
+                focus
+                (AtChat.editInputStyle (appUiSize UiId.AtChatApp model) (Ui.getTextInputMultiline focus model.uiState).input.current.text)
+                mouse
+                position
+                model
 
         UiId.AtChat AtChat.Types.EmailInput ->
             dragSelectSingleLine AtChat.formInputStyle focus mouse position model
@@ -6466,7 +6489,12 @@ pressElement model =
             ( UiId.AtChat (AtChat.Types.MessageLink _), { relativePositionToUi, ui } ) :: _ ->
                 case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                     Just url ->
-                        openInWebViewer url model
+                        case AtChat.openLink url model.atChat of
+                            Just ( atChat, outMsg ) ->
+                                (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                            Nothing ->
+                                openInWebViewer url model
 
                     Nothing ->
                         ( model, [] )
@@ -6720,7 +6748,16 @@ scrollUnderMouseOutsideViewer : Hovered -> Scroll.By -> Model -> ( Model, List E
 scrollUnderMouseOutsideViewer hovered scrollBy model =
     case List.filter (\( _, { ui } ) -> Ui.scrolls ui) hovered of
         ( id, { ui } ) :: _ ->
-            ( { model | uiState = Ui.onWheel id scrollBy ui model.uiState }, [] )
+            let
+                wheeled : Model
+                wheeled =
+                    { model | uiState = Ui.onWheel id scrollBy ui model.uiState }
+            in
+            if id == UiId.AtChat AtChat.Types.MessagesViewport then
+                atChatScrolled wheeled
+
+            else
+                ( wheeled, [] )
 
         [] ->
             ( model, [] )
@@ -9197,32 +9234,48 @@ atChatApp main_ =
 
                 AtChat.Do actions ->
                     let
-                        ( withDraft, draftEffects ) =
-                            case actions.setDraft of
-                                Just text ->
-                                    showText (UiId.AtChat AtChat.Types.MessageInput) text model
+                        -- The boxes the app puts text in.
+                        withText : Model
+                        withText =
+                            List.foldl
+                                (\( id, state ) built ->
+                                    { built
+                                        | uiState =
+                                            Ui.insertElement
+                                                (UiId.AtChat id)
+                                                (AtChat.textBoxState (appUiSize UiId.AtChatApp built) id state)
+                                                built.uiState
+                                    }
+                                )
+                                model
+                                actions.setText
 
-                                Nothing ->
-                                    ( model, [] )
-
-                        ( withInput, inputEffects ) =
-                            case actions.emptyInput of
+                        -- Only when nothing else has the focus: what the server says mustn't
+                        -- move it out of another app.
+                        focused : Model
+                        focused =
+                            case actions.focus of
                                 Just id ->
-                                    showText (UiId.AtChat id) "" withDraft
+                                    if model.uiState.focus == Nothing || hasFocus UiId.AtChatApp model then
+                                        { withText | uiState = Ui.setFocus (Just (UiId.AtChat id)) withText.uiState }
+
+                                    else
+                                        withText
 
                                 Nothing ->
-                                    ( withDraft, [] )
+                                    withText
 
                         ( opened, linkEffects ) =
                             case actions.openLink of
                                 Just url ->
-                                    openInWebViewer url withInput
+                                    openInWebViewer url focused
 
                                 Nothing ->
-                                    ( withInput, [] )
+                                    ( focused, [] )
                     in
                     ( { opened
                         | uiState = atChatScroll actions.scroll opened
+                        , clipboard = Maybe.withDefault opened.clipboard actions.copy
                         , filePicker =
                             if List.member AtChat.PickFile actions.requests then
                                 FilePicker.open UiId.AtChatApp opened.filePicker
@@ -9230,7 +9283,7 @@ atChatApp main_ =
                             else
                                 opened.filePicker
                       }
-                    , actions.effects ++ List.concatMap atChatRequest actions.requests ++ draftEffects ++ inputEffects ++ linkEffects
+                    , actions.effects ++ List.concatMap atChatRequest actions.requests ++ linkEffects
                     )
     , handlers =
         { onAppOpen = AtChat.onAppOpen
@@ -9412,6 +9465,46 @@ youTubeApp _ =
     }
 
 
+thenAtChatScrolled : ( Model, List Effect ) -> ( Model, List Effect )
+thenAtChatScrolled ( model, effects ) =
+    atChatScrolled model |> Tuple.mapSecond (\more -> effects ++ more)
+
+
+atChatScreen : Model -> { lazyCache : Ui.LazyCache UiId, uiScale : Units.UiScale }
+atChatScreen model =
+    { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.AtChatApp model) }
+
+
+{-| Tells the at-chat app where its conversation is scrolled to, after it was scrolled: near
+the top it gets older messages, and at the bottom the new ones count as seen.
+-}
+atChatScrolled : Model -> ( Model, List Effect )
+atChatScrolled model =
+    let
+        viewportId : UiId
+        viewportId =
+            UiId.AtChat AtChat.Types.MessagesViewport
+    in
+    if appIsOpen UiId.AtChatApp model then
+        case Ui.viewportScroll viewportId (AtChat.view (atChatScreen model) (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes model.atChat) model.uiState of
+            Just { maxScroll } ->
+                let
+                    ( atChat, outMsg ) =
+                        AtChat.messagesScrolled
+                            { scrolled = negate (Quantity.unwrap (Ui.getViewport viewportId model.uiState).target)
+                            , maxScroll = maxScroll
+                            }
+                            model.atChat
+                in
+                (atChatApp model).perform outMsg { model | atChat = atChat }
+
+            Nothing ->
+                ( model, [] )
+
+    else
+        ( model, [] )
+
+
 {-| Where the at-chat app's conversation is scrolled to after a change: the model before the
 change is drawn too, to see how its height changed.
 -}
@@ -9424,7 +9517,7 @@ atChatScroll scroll model =
 
         scrollOf : AtChat.Model -> Maybe { scrolled : Float, maxScroll : Float }
         scrollOf atChat =
-            Ui.viewportScroll viewportId (AtChat.view (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes atChat) model.uiState
+            Ui.viewportScroll viewportId (AtChat.view (atChatScreen model) (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes atChat) model.uiState
 
         toBottom : Ui.Model UiId
         toBottom =
@@ -9461,6 +9554,20 @@ atChatScroll scroll model =
 
                 _ ->
                     model.uiState
+
+        AtChat.ScrollBy pixels ->
+            case scrollOf model.atChat of
+                Just { scrolled } ->
+                    Ui.scrollViewportTo viewportId (round scrolled + pixels) model.uiState
+
+                Nothing ->
+                    model.uiState
+
+        AtChat.ScrollTo pixels ->
+            Ui.scrollViewportTo viewportId pixels model.uiState
+
+        AtChat.ScrollToShow place ->
+            Ui.scrollToShow viewportId place model.uiState
 
 
 atChatRequest : AtChat.Request -> List Effect
@@ -9770,7 +9877,7 @@ appConfig app model =
 
         UiId.AtChatApp ->
             { name = "at-chat"
-            , view = \size -> AtChat.view size model.utcOffsetMinutes model.atChat
+            , view = \size -> AtChat.view (atChatScreen model) size model.utcOffsetMinutes model.atChat
             , sizes = AtChat.windowSizes
             }
 

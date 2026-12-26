@@ -10,9 +10,11 @@ module TextInputMultiline exposing
     , overScrollbar
     , paste
     , replaceText
+    , rowCount
     , scroll
     , size
     , view
+    , withState
     , withText
     )
 
@@ -98,6 +100,22 @@ init =
 withText : String -> Model
 withText text =
     { init | input = { current = { cursorPosition = 0, cursorSize = 0, text = text }, undoHistory = [], redoHistory = [], lastClick = Nothing } }
+
+
+{-| A box holding this text, cursor and selection, scrolled to show the cursor.
+-}
+withState : Style -> TextInput.State -> Model
+withState style state =
+    { init | input = { current = state, undoHistory = [], redoHistory = [], lastClick = Nothing } }
+        |> scrollToCursor style
+
+
+{-| How many rows on screen `text` takes, so that a box can be made as tall as it (the
+`lines` of the style don't matter).
+-}
+rowCount : Style -> String -> Int
+rowCount style text =
+    List.length (rows style text)
 
 
 {-| The box with `text` in it instead, the cursor at its start. Undo brings back what was there.

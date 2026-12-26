@@ -1057,7 +1057,7 @@ tree_AtChat_Decrypted put value =
 
 
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId", "callVoices", "callSound", "callVideos", "callVideoCounter", "bigCallVideo", "microphone" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId", "callVoices", "callSound", "callVideos", "callVideoCounter", "bigCallVideo", "microphone" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -1096,63 +1096,60 @@ field_AtChat_Model put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
         11 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | draft = x })) value.draft
-
-        12 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showingSidebar = x })) value.showingSidebar
 
-        13 ->
+        12 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastTypingSent = x })) value.lastTypingSent
 
-        14 ->
+        13 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
-        15 ->
+        14 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKeyDraft = x })) value.privateKeyDraft
 
-        16 ->
+        15 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKey = x })) value.privateKey
 
-        17 ->
+        16 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKeyError = x })) value.privateKeyError
 
-        18 ->
+        17 ->
             ModelTree.seqDict ModelTree.int ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | dmKeys = x })) value.dmKeys
 
-        19 ->
+        18 ->
             ModelTree.seqDict ModelTree.int tree_AtChat_Decrypted (ModelTree.Put (\x -> ModelTree.apply put { value | decrypted = x })) value.decrypted
 
-        20 ->
+        19 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | ivCounter = x })) value.ivCounter
 
-        21 ->
+        20 ->
             ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "key", \() -> ModelTree.maybe ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | key = x1 })) value1.key ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
-        22 ->
+        21 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pictureCounter = x })) value.pictureCounter
 
-        23 ->
+        22 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uploadCounter = x })) value.uploadCounter
 
-        24 ->
+        23 ->
             ModelTree.maybe tree_AtChat_Call_CallId (ModelTree.Put (\x -> ModelTree.apply put { value | call = x })) value.call
 
-        25 ->
+        24 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | lamderaId = x })) value.lamderaId
 
-        26 ->
+        25 ->
             ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "decoder", \() -> tree_Opus_Decoder (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | decoder = x1 })) value1.decoder ), ( "playsUntil", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | playsUntil = x1 })) value1.playsUntil ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callVoices = x })) value.callVoices
 
-        27 ->
+        26 ->
             ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "startAt", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | startAt = x1 })) value1.startAt ), ( "source", \() -> ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | source = x1 })) value1.source ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callSound = x })) value.callSound
 
-        28 ->
+        27 ->
             ModelTree.seqDict tree_AtChat_CallVideoId (ModelTree.opaqueTree "LiveVideo.LiveVideo") (ModelTree.Put (\x -> ModelTree.apply put { value | callVideos = x })) value.callVideos
 
-        29 ->
+        28 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | callVideoCounter = x })) value.callVideoCounter
 
-        30 ->
+        29 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bigCallVideo = x })) value.bigCallVideo
 
         _ ->
@@ -2281,6 +2278,33 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.CallVideoButton _ ->
             ModelTree.variant "CallVideoButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
+        AtChat.Types.EditInput ->
+            ModelTree.variant "EditInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.SaveEditButton ->
+            ModelTree.variant "SaveEditButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.CancelEditButton ->
+            ModelTree.variant "CancelEditButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.JumpButton _ _ ->
+            ModelTree.variant "JumpButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.AuthorButton _ ->
+            ModelTree.variant "AuthorButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.CopyButton _ ->
+            ModelTree.variant "CopyButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.UnreadButton _ ->
+            ModelTree.variant "UnreadButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.SuggestionButton _ ->
+            ModelTree.variant "SuggestionButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.NewMessagesButton ->
+            ModelTree.variant "NewMessagesButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
 
 args_AtChat_Types_UiId put value i =
     case value of
@@ -2431,6 +2455,38 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.CallVideoButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.CallVideoButton new))) a0
 
+        AtChat.Types.EditInput ->
+            ModelTree.noChild i
+
+        AtChat.Types.SaveEditButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.CancelEditButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.JumpButton a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.JumpButton new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.JumpButton a0 new))) a1
+
+        AtChat.Types.AuthorButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.AuthorButton new))) a0
+
+        AtChat.Types.CopyButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.CopyButton new))) a0
+
+        AtChat.Types.UnreadButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.UnreadButton new))) a0
+
+        AtChat.Types.SuggestionButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.SuggestionButton new))) a0
+
+        AtChat.Types.NewMessagesButton ->
+            ModelTree.noChild i
+
 
 names_AtChat_Types_UiId =
     [ "AppFrame"
@@ -2456,6 +2512,10 @@ names_AtChat_Types_UiId =
     , "AttachButton"
     , "CallButton"
     , "MicrophoneButton"
+    , "EditInput"
+    , "SaveEditButton"
+    , "CancelEditButton"
+    , "NewMessagesButton"
     ]
 
 
@@ -2527,8 +2587,20 @@ choose_AtChat_Types_UiId put i =
         21 ->
             ModelTree.apply put AtChat.Types.CallButton
 
-        _ ->
+        22 ->
             ModelTree.apply put AtChat.Types.MicrophoneButton
+
+        23 ->
+            ModelTree.apply put AtChat.Types.EditInput
+
+        24 ->
+            ModelTree.apply put AtChat.Types.SaveEditButton
+
+        25 ->
+            ModelTree.apply put AtChat.Types.CancelEditButton
+
+        _ ->
+            ModelTree.apply put AtChat.Types.NewMessagesButton
 
 
 tree_AtChat_Url_Protocol put value =

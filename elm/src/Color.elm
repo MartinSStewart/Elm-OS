@@ -5,7 +5,10 @@ module Color exposing
     , asciiCollabIconRed
     , asciiCollabLinkColor
     , asciiCollabShade
+    , atChatBadgeColor
+    , atChatHighlightColor
     , atChatIconColor
+    , atChatMentionColor
     , black
     , checkerColor
     , chessBlackPieceColor
@@ -814,6 +817,27 @@ asciiCollabLinkColor =
 asciiCollabShade : Color
 asciiCollabShade =
     rgba255 0 0 0 128
+
+
+{-| Behind the at-chat message a reply is being written to, or that was jumped to.
+-}
+atChatHighlightColor : Color
+atChatHighlightColor =
+    rgb255 58 70 92
+
+
+{-| Behind an at-chat message that mentions this user.
+-}
+atChatMentionColor : Color
+atChatMentionColor =
+    rgb255 74 62 34
+
+
+{-| at-chat's count of unread mentions and direct messages, and the line over new messages.
+-}
+atChatBadgeColor : Color
+atChatBadgeColor =
+    rgb255 214 64 58
 
 
 {-| Behind the initials of an at-chat guild or person without a picture (at-chat's

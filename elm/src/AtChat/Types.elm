@@ -1,4 +1,4 @@
-module AtChat.Types exposing (UiId(..))
+module AtChat.Types exposing (Icon(..), UiId(..))
 
 {-| The at-chat app's elements. Messages are named by their number in the conversation that is
 open (a channel, a DM or a thread).
@@ -56,3 +56,37 @@ type UiId
     | MicrophoneButton
       -- Someone's camera or screen in the call, by its LiveVideo.number: makes it bigger, or small again.
     | CallVideoButton Int
+      -- The box a message is edited in, where it is in the list, and its buttons.
+    | EditInput
+    | SaveEditButton
+    | CancelEditButton
+      -- The reply above a message, by that message's number and the number of the one it replies to,
+      -- which pressing it goes to.
+    | JumpButton Int Int
+      -- A message's author's picture: opens a direct message with them.
+    | AuthorButton Int
+      -- Copies a message's text, and marks it and the ones after it unread.
+    | CopyButton Int
+    | UnreadButton Int
+      -- A name offered after @ or #, by its place in the list.
+    | SuggestionButton Int
+      -- Above the message box when new messages came in below: scrolls down to them.
+    | NewMessagesButton
+
+
+{-| The icons of at-chat (Heroicons) this app draws.
+-}
+type Icon
+    = ReplyIcon
+    | HashtagIcon
+    | PencilIcon
+    | CopyIcon
+    | BackwardIcon
+    | DeleteIcon
+    | AttachmentIcon
+    | SendIcon
+    | ArrowLeftIcon
+    | CloseIcon
+    | PhoneIcon
+    | MicrophoneIcon
+    | LockIcon
