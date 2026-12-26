@@ -803,7 +803,7 @@ view time utcOffsetMinutes timeZone windowSize model =
                         items =
                             agenda (localZone offset timeZone) { first = first, last = first + 41 } model
                     in
-                    Ui.row
+                    Ui.rowTop
                         16
                         [ monthView
                             { time = time2

@@ -1349,13 +1349,9 @@ songControls now width model =
                     , button MidiViewer.Types.ToStartButton (Ui.text "Reset (Space)")
                     , button MidiViewer.Types.SetStartButton (App.hotkeyLabel "" "S" "tart here")
                     , Ui.checkbox { id = UiId.MidiViewer MidiViewer.Types.MuteButton, pad = Ui.padXY 6 3, isChecked = model.muted } (App.hotkeyLabel "" "M" "ute")
-                    , Ui.el
-                        { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill }
-                        (Ui.colorText Color.dimTextColor "Tempo %")
+                    , Ui.colorText Color.dimTextColor "Tempo %"
                     , Ui.textInput { id = UiId.MidiViewer MidiViewer.Types.TempoInput, style = inputStyle, isValid = True }
-                    , Ui.el
-                        { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill }
-                        (Ui.colorText Color.dimTextColor "Delay s")
+                    , Ui.colorText Color.dimTextColor "Delay s"
                     , Ui.textInput { id = UiId.MidiViewer MidiViewer.Types.DelayInput, style = inputStyle, isValid = True }
                     , openSong
                     ]

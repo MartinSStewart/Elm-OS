@@ -96,7 +96,9 @@ module Ui exposing
     , row
     , row2
     , rowFromLeft
+    , rowFromLeftTop
     , rowFromRight
+    , rowTop
     , screenshotSize
     , screenshotView
     , scrollToShow
@@ -2091,8 +2093,24 @@ paddedSize pad child =
     Coord.plus (Coord.xy (pad.left + pad.right) (pad.top + pad.bottom)) (sizeHelper child)
 
 
+{-| Children beside each other, each centered vertically in the height of the tallest, so
+that buttons, text and text inputs of different heights line up. For panels, or text of
+several lines beside something small, see `rowTop`.
+-}
 row : Int -> List (Element id) -> Element id
-row data children =
+row gap children =
+    let
+        height : Quantity Int Units.UiPixels
+        height =
+            List.foldl (\child tallest -> Quantity.max (Coord.y (sizeHelper child)) tallest) Quantity.zero children
+    in
+    rowTop gap (List.map (centerY height) children)
+
+
+{-| A `row` whose children all start at the top.
+-}
+rowTop : Int -> List (Element id) -> Element id
+rowTop data children =
     let
         children2 =
             List.filterMap
@@ -2521,6 +2539,18 @@ left width child =
 centerX : Quantity Int Units.UiPixels -> Element id -> Element id
 centerX width child =
     align 1 0 ( Quantity.max width (Coord.x (sizeHelper child)), Coord.y (sizeHelper child) ) child
+
+
+{-| A child centered in a space this tall. One that is that tall already, or `empty`, stays
+as it is.
+-}
+centerY : Quantity Int Units.UiPixels -> Element id -> Element id
+centerY height child =
+    if child == Empty || Coord.y (sizeHelper child) == height then
+        child
+
+    else
+        align 0 1 ( Coord.x (sizeHelper child), height ) child
 
 
 {-| Two children in a row at least `width` wide: one at the left, the other at the right.
@@ -3091,6 +3121,16 @@ rowFromLeft : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
 rowFromLeft gap children target =
     fromStart Coord.xRaw (\along -> { width = along, height = target.height }) target.width gap children
         |> row gap
+        |> fitTo target
+
+
+{-| A `rowFromLeft` whose children all start at the top, for text of several lines beside
+something small, such as a picture or a button.
+-}
+rowFromLeftTop : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
+rowFromLeftTop gap children target =
+    fromStart Coord.xRaw (\along -> { width = along, height = target.height }) target.width gap children
+        |> rowTop gap
         |> fitTo target
 
 

@@ -38,7 +38,7 @@ cursorAt x y =
 suite : Test
 suite =
     Test.describe "Mouse cursors"
-        [ Test.test "an I-beam over a text input" (\_ -> cursorAt 5 5 |> Expect.equal Cursor.Text)
+        [ Test.test "an I-beam over a text input" (\_ -> cursorAt 5 15 |> Expect.equal Cursor.Text)
         , Test.test "a hand over a button, its label too" (\_ -> cursorAt 215 15 |> Expect.equal Cursor.Pointer)
         , Test.test "the arrow elsewhere" (\_ -> cursorAt 5000 5 |> Expect.equal Cursor.Arrow)
         , Test.test "a hidden cursor is an empty picture"

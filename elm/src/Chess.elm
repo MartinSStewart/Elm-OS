@@ -1692,7 +1692,7 @@ view screen windowSize time model =
     App.smallWindow
         { id = UiId.Chess Chess.Types.AppFrame, title = "Chess", size = windowSize }
         (\_ ->
-            Ui.row Chess.Board.panelGap
+            Ui.rowTop Chess.Board.panelGap
                 [ boardView screen (boardLayout windowSize model) model
                 , panelView screen windowSize (millis time) model
                 ]

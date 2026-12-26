@@ -2190,7 +2190,7 @@ gridView width time model items =
     in
     List.indexedMap (itemView time model) items
         |> OneOrGreater.chunksOf (OneOrGreater.atLeastOne across)
-        |> List.map (Ui.row cardGap)
+        |> List.map (Ui.rowTop cardGap)
         |> Ui.column cardGap
 
 
@@ -2486,7 +2486,7 @@ watchView size time volume model video player =
             gridView inWidth time model model.visit.items
     in
     if isWide then
-        Ui.row
+        Ui.rowTop
             gap
             [ Ui.column gap [ screenView screen 0 time model player, controls width, described under [] ]
             , Ui.viewport2

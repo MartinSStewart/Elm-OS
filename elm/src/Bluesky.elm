@@ -1260,7 +1260,7 @@ picturesRow savedPictures pictures shown target =
         shown
         |> List.foldl add []
         |> List.reverse
-        |> List.map (\row -> Ui.row pictureGap (List.reverse row))
+        |> List.map (\row -> Ui.rowTop pictureGap (List.reverse row))
         |> Ui.column pictureGap
         |> (\column -> Ui.fixed2 column target)
 
@@ -1469,7 +1469,7 @@ entryView savedPictures time model index entry =
 
         row : Ui.TargetSize -> Ui.Element UiId
         row =
-            Ui.rowFromLeft
+            Ui.rowFromLeftTop
                 gap
                 [ avatarView model.pictures (avatarUrl model post.author)
                 , Ui.column2 4 body
@@ -1526,7 +1526,7 @@ profileView model profile =
                 []
     in
     boxed
-        (Ui.rowFromLeft
+        (Ui.rowFromLeftTop
             gap
             [ avatarView model.pictures (avatarUrl model profile.author)
             , Ui.column2

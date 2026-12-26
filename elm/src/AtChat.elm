@@ -4221,7 +4221,7 @@ loggedInView windowSize timeZone data model =
             AtChat.Local.model data.local
     in
     if innerWidth windowSize >= twoColumnsWidth then
-        Ui.row
+        Ui.rowTop
             gap
             [ sidebarView windowSize (sidebarWidthFor windowSize) data model local
             , conversationView windowSize timeZone False data local model
@@ -5480,7 +5480,7 @@ withAuthorIcon context message content =
                 Nothing ->
                     Ui.elWithSize { size = Coord.xy messageIconSize 1, pad = Ui.noPadding, style = Ui.NoBorderOrFill } (\_ -> Ui.empty)
     in
-    Ui.row 8 [ icon, content { context | width = context.width - messageIconSize - 8 } ]
+    Ui.rowTop 8 [ icon, content { context | width = context.width - messageIconSize - 8 } ]
 
 
 {-| Who wrote it and when, what it replies to, its text, its files and (if `number` is given)

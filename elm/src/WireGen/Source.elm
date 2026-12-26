@@ -51,6 +51,7 @@ functions =
         , ( "radioColumn", 2 )
         , ( "radioRows", 2 )
         , ( "row", 2 )
+        , ( "rowTop", 2 )
         , ( "column", 2 )
         , ( "el", 2 )
         , ( "elWithId", 3 )

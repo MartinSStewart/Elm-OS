@@ -1864,7 +1864,7 @@ commentView lazyCache (Blogs.Types.Comment comment) =
 
         row : List Sprite.Segment -> Ui.TargetSize -> Ui.Element UiId
         row segments =
-            Ui.rowFromLeft
+            Ui.rowFromLeftTop
                 4
                 [ toggle
                 , \target -> Ui.customText2 Sprite.Small segments target |> Ui.links (UiId.Blogs Blogs.Types.Link)

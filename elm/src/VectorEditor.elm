@@ -1414,7 +1414,7 @@ view screen windowSize usages pictures model =
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title model (Coord.xRaw windowSize - 16)
-            , Ui.row gap
+            , Ui.rowTop gap
                 [ sidebar screen windowSize usages model
                 , if model.picking then
                     picker screen (boxSize windowSize) pictures model

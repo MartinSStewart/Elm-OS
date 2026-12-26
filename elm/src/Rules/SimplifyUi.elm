@@ -47,6 +47,9 @@ rule =
                             ( "row", [ _, children ] ) ->
                                 onlyChild call.region "row" children
 
+                            ( "rowTop", [ _, children ] ) ->
+                                onlyChild call.region "rowTop" children
+
                             ( "column", [ _, children ] ) ->
                                 onlyChild call.region "column" children
 

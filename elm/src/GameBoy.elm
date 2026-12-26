@@ -1941,7 +1941,6 @@ offerRow pictures downloading index offer =
                                     :: List.intersperse
                                         (plain Color.dimTextColor ", ")
                                         (List.map authorLink offer.authors)
-                                    ++ [ plain Color.dimTextColor "\n" ]
                            )
                     )
                     target

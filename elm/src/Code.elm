@@ -5426,7 +5426,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
         body : Ui.Element UiId
         body =
             if not (narrow windowSize) then
-                Ui.row gap [ modules listHeight, pane ]
+                Ui.rowTop gap [ modules listHeight, pane ]
 
             else if modulesShown model then
                 Ui.inFront
@@ -6207,7 +6207,7 @@ findBar options width =
         label text =
             Ui.left
                 (Coord.x (Ui.size (Ui.text "Replace")))
-                (Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.text text))
+                (Ui.text text)
 
         inputWidth : Int
         inputWidth =

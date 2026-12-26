@@ -1753,7 +1753,7 @@ view lazyCache windowSize mouse usages pictures model =
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title model (Coord.xRaw windowSize - 16)
-            , Ui.row gap
+            , Ui.rowTop gap
                 [ sidebar usages model
                 , if model.picking then
                     picker lazyCache box pictures model

@@ -7166,7 +7166,7 @@ appListKeyChooser shortcut =
     in
     Ui.row
         12
-        [ Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } status
+        [ status
         , Ui.elWithId
             UiId.AppListChooseKey
             { pad = Ui.padXY 12 4, style = Ui.defaultElBorderAndFill }

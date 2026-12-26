@@ -557,7 +557,7 @@ view { size, versionHere } history model =
         (Ui.columnFromTop 6
             [ Ui.fixed2 header
             , if not (Code.narrow size) then
-                Ui.rowFromLeft gap [ list, pane ]
+                Ui.rowFromLeftTop gap [ list, pane ]
 
               else if model.showList then
                 list

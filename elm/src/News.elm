@@ -249,7 +249,7 @@ itemView width (News.Types.Item item) =
     in
     Ui.column
         itemSpacing
-        [ Ui.row
+        [ Ui.rowTop
             gap
             [ bullet
             , Ui.customTextWrapped

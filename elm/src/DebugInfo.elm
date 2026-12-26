@@ -68,7 +68,7 @@ line label value size2 =
         room =
             Quantity.minus (Units.ui (10 * 10)) (Coord.x size2)
     in
-    Ui.row
+    Ui.rowTop
         0
         [ Ui.monoText (String.padRight 10 ' ' label)
         , Ui.monoText

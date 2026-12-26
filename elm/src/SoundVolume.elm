@@ -153,10 +153,6 @@ controls { muteId, sliderId, sliderWidth } model =
         muteButton =
             Ui.checkbox { id = muteId, pad = Ui.padXY 6 1, isChecked = model.muted } (Ui.text "Mute")
 
-        inMiddle : Quantity Int Units.UiPixels -> Ui.Element id -> Ui.Element id
-        inMiddle width element =
-            Ui.center { size = ( width, Coord.y (Ui.size muteButton) ) } element
-
         -- The widest it gets.
         textWidth : Quantity Int Units.UiPixels
         textWidth =
@@ -165,8 +161,8 @@ controls { muteId, sliderId, sliderWidth } model =
     Ui.row
         6
         [ muteButton
-        , inMiddle sliderWidth (Ui.slider { id = sliderId, width = sliderWidth, level = shownLevel model })
-        , inMiddle textWidth (Ui.left textWidth (Ui.text (percentText model)))
+        , Ui.slider { id = sliderId, width = sliderWidth, level = shownLevel model }
+        , Ui.left textWidth (Ui.text (percentText model))
         ]
 
 

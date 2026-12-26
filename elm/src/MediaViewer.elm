@@ -1333,7 +1333,7 @@ view lazyCache utcOffsetMinutes scale now window items model =
         (Ui.column
             gap
             [ header
-            , Ui.row
+            , Ui.rowTop
                 gap
                 [ Ui.column gap
                     [ previewList lazyCache scale (Coord.yRaw area) items model
@@ -1604,7 +1604,7 @@ controls windowWidth area maybeLength position model =
                 Ui.row gap
                     [ playButton playing
                     , seekBar (seekBarWidth playing length windowWidth) position length
-                    , Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (text (timeText position length))
+                    , text (timeText position length)
                     ]
 
             else

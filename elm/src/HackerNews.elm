@@ -1429,7 +1429,7 @@ commentView lazyCache (HackerNews.Types.Comment comment) =
     if comment.isExpanded then
         Ui.column2
             commentSpacing
-            [ Ui.rowFromLeft
+            [ Ui.rowFromLeftTop
                 toggleSpacing
                 [ repliesButton
                 , \target ->
