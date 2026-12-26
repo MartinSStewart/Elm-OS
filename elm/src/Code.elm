@@ -7004,12 +7004,23 @@ runMigration boxStyle types actions uiState model =
                    )
     in
     case WireGen.Generate.migrationOf { migration = actions.module_, model = "Main.Model", types = types } files of
-        Ok { source, added } ->
+        Ok { source, added, moved } ->
             applyChanges
                 boxStyle
                 actions
                 (\_ -> Ok [ ( actions.module_, source ) ])
-                (\_ -> "Added " ++ namesList (shortList added) ++ " at the end.")
+                (\_ ->
+                    "Added "
+                        ++ namesList (shortList added)
+                        ++ " at the end."
+                        ++ (case moved of
+                                Just ( old, new ) ->
+                                    " " ++ new ++ " was " ++ old ++ "."
+
+                                Nothing ->
+                                    ""
+                           )
+                )
                 uiState
                 model
 

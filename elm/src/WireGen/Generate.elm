@@ -6079,13 +6079,15 @@ changed into something else.
 renamed or moved. The other types of a module that was renamed are then found under their old
 names too: History.Types.UiId becoming Git.Types.UiId says that Git.* was History.*. So is a
 type in them that went to any other module, with its name and structure as they were. Given one
-name that only one version has, `MigrationProblem` has the pairs that could have been meant.
+name that only one version has, the other version's type of that name and structure is meant, if
+there is exactly one (`moved` then has its old name and its new one); otherwise `MigrationProblem`
+has the pairs that could have been meant.
 
 The types are those the two frozen versions' Models are made of, so only their modules are
 parsed.
 
 -}
-migrationOf : { migration : String, model : String, types : List String } -> List SourceFile -> Result MigrationProblem { path : String, source : String, added : List String }
+migrationOf : { migration : String, model : String, types : List String } -> List SourceFile -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe ( String, String ) }
 migrationOf { migration, model, types } files =
     let
         byPath =
@@ -6136,7 +6138,7 @@ migrationOf { migration, model, types } files =
                     )
 
 
-addMigrationFunctions : { oldModel : Key, newModel : Key, newLabel : String } -> Dict Key Def -> List String -> SourceFile -> Result MigrationProblem { path : String, source : String, added : List String }
+addMigrationFunctions : { oldModel : Key, newModel : Key, newLabel : String } -> Dict Key Def -> List String -> SourceFile -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe ( String, String ) }
 addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
     let
         frozenUsed =
@@ -6239,6 +6241,12 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
                                     |> String.trimRight
                                     |> (\source -> source ++ "\n\n\n" ++ body ++ "\n")
                             , added = functionNames body |> Set.toList
+                            , moved =
+                                if List.length types == 1 && oldRoot /= newRoot then
+                                    Just ( keyName oldRoot, keyName newRoot )
+
+                                else
+                                    Nothing
                             }
 
         structures : Dict Key Key -> Key -> String
@@ -6278,20 +6286,29 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
             Err { text = text, renames = [] }
 
         -- The types of `candidates` that `key` may be another name of: those with the same
-        -- structure, or else of the same name.
-        alike : Key -> String -> (Key -> String) -> List Key -> { how : String, found : List Key }
+        -- structure, or else of the same name. `same` is the one with both, if there's only one.
+        alike : Key -> String -> (Key -> String) -> List Key -> { how : String, found : List Key, same : Maybe Key }
         alike key wanted structureOf candidates =
             case List.filter (\other -> structureOf other == wanted) candidates of
                 [] ->
                     case List.filter (\other -> Tuple.second other == Tuple.second key) candidates of
                         [] ->
-                            { how = "", found = [] }
+                            { how = "", found = [], same = Nothing }
 
                         found ->
-                            { how = " No type has the same structure, but some have the same name:", found = found }
+                            { how = " No type has the same structure, but some have the same name:", found = found, same = Nothing }
 
                 found ->
-                    { how = " With the same structure there:", found = found }
+                    { how = " With the same structure there:"
+                    , found = found
+                    , same =
+                        case List.filter (\other -> Tuple.second other == Tuple.second key) found of
+                            [ only ] ->
+                                Just only
+
+                            _ ->
+                                Nothing
+                    }
     in
     (case types of
         [ name ] ->
@@ -6305,23 +6322,33 @@ addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
 
                     else
                         let
-                            { how, found } =
+                            { how, found, same } =
                                 alike new (newStructure new) oldStructure (Dict.keys gone)
                         in
-                        Err
-                            { text = keyName new ++ " isn't in the old version. If it had another name there, give that first, then " ++ keyName new ++ "." ++ how
-                            , renames = List.map (\old -> ( keyName old, keyName new )) found
-                            }
+                        case same of
+                            Just old ->
+                                Ok ( old, new )
+
+                            Nothing ->
+                                Err
+                                    { text = keyName new ++ " isn't in the old version. If it had another name there, give that first, then " ++ keyName new ++ "." ++ how
+                                    , renames = List.map (\old -> ( keyName old, keyName new )) found
+                                    }
 
                 ( One old, None ) ->
                     let
-                        { how, found } =
+                        { how, found, same } =
                             alike old (oldStructure old) newStructure (Dict.keys (Dict.diff news olds))
                     in
-                    Err
-                        { text = keyName old ++ " isn't in " ++ newLabel ++ ". If it has another name there, give that after it." ++ how
-                        , renames = List.map (\new -> ( keyName old, keyName new )) found
-                        }
+                    case same of
+                        Just new ->
+                            Ok ( old, new )
+
+                        Nothing ->
+                            Err
+                                { text = keyName old ++ " isn't in " ++ newLabel ++ ". If it has another name there, give that after it." ++ how
+                                , renames = List.map (\new -> ( keyName old, keyName new )) found
+                                }
 
                 ( Several _, None ) ->
                     plain (name ++ " isn't in " ++ newLabel ++ ".")

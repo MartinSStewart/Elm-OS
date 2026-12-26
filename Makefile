@@ -404,7 +404,8 @@ endef
 # the migration being written, if that hasn't got it: what holds the type changed into something
 # else, say, so nothing in the migration as first written used it. For a type that was renamed
 # or moved, give both names, the old one first: `make migration History.Types.UiId Git.Types.UiId`.
-# With only one, it lists the types it could have been, by their structure.
+# With only one, it finds the other itself when exactly one type has the same name (apart from its
+# module) and structure, and otherwise lists the types it could have been, by their structure.
 MIGRATION_TYPES := $(if $(filter migration,$(firstword $(MAKECMDGOALS))),$(wordlist 2,99,$(MAKECMDGOALS)))
 ifneq ($(MIGRATION_TYPES),)
 .PHONY: $(MIGRATION_TYPES)
