@@ -233,6 +233,8 @@ type Input
       -- The MIDI inputs (USB piano keyboards) now, and bytes one sent: its id, when.
     | MidiDevices (List MidiViewer.Types.Device)
     | MidiInput Int Time.Posix Bytes
+      -- A file the host read: no app asks for one now.
+    | UnaskedFile
       -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`). Err is a
       -- bug (the worker crashed, or its answer couldn't be read): it is logged, and an
       -- app never sees it.
@@ -505,7 +507,7 @@ toInput message =
             Ok (MidiInput device time data)
 
         HostMessage.File _ _ ->
-            Err "nothing asks for a file"
+            Ok UnaskedFile
 
 
 {-| The host sends -1 for a time it doesn't know.
@@ -1539,6 +1541,9 @@ step event unnoted =
 
         MidiInput device time data ->
             ( { model | midiViewer = MidiViewer.received device time data model.midiViewer }, [] )
+
+        UnaskedFile ->
+            ( model, [] )
 
         AsyncResponse id result ->
             asyncAnswered id result model
