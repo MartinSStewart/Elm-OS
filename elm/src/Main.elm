@@ -61,6 +61,7 @@ import Email
 import Email.Types
 import FilePicker
 import FilePicker.Types
+import FloatCheck
 import GameBoy
 import GameBoy.Types
 import Generated.ModelTree
@@ -1376,15 +1377,35 @@ step event unnoted =
 
                 main_ =
                     mainDisplay next
+
+                -- The Model may come from another computer (a USB stick), with its notice.
+                notifications : Notifications.Model
+                notifications =
+                    Notifications.dismiss FloatCheck.notice (dismissBuildNotices model)
+
+                wrongFloats : List String
+                wrongFloats =
+                    FloatCheck.failed ()
             in
             ( { next
                 | mouse = Coord.plus main_.position (Coord.xy (Coord.xRaw main_.size // 2) (Coord.yRaw main_.size // 2))
                 , upgradingTo = Nothing
                 , reflashNeeded = Nothing
-                , notifications = dismissBuildNotices model
+                , notifications =
+                    if List.isEmpty wrongFloats then
+                        notifications
+
+                    else
+                        Notifications.notify FloatCheck.notice notifications
                 , testFacts = Nothing
               }
-            , Effect.ReadFiles { id = commandLineId, paths = [ "/proc/cmdline" ] }
+            , (if List.isEmpty wrongFloats then
+                []
+
+               else
+                [ Effect.Log ("float math differs from what it should be: " ++ String.join ", " wrongFloats) ]
+              )
+                ++ Effect.ReadFiles { id = commandLineId, paths = [ "/proc/cmdline" ] }
                 -- A keyboard's lights start off at each boot.
                 :: Effect.KeyboardLights { capsLock = model.capsLock }
                 :: BootInfo.start
@@ -1395,7 +1416,12 @@ step event unnoted =
             if List.member "ELMOS_TEST=1" (String.words (Maybe.withDefault "" text)) then
                 ( { model | testFacts = Just [] }
                 , -- To see that worker processes work (the "worker" fact).
-                  [ Async.run (asyncRequestIdToString SelfTestJob) (Workers.SelfTest (List.range 1 1000)) ]
+                  [ Async.run (asyncRequestIdToString SelfTestJob) (Workers.SelfTest (List.range 1 1000))
+                  , Effect.Log
+                        ("test floatMath "
+                            ++ Json.Encode.encode 0 (Json.Encode.list Json.Encode.string (FloatCheck.failed ()))
+                        )
+                  ]
                 )
 
             else
