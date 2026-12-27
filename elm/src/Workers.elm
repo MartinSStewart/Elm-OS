@@ -15,11 +15,13 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 
 import AesGcm
 import Array exposing (Array)
+import Assets.GoGame
 import AudioFile exposing (AudioFile)
 import Bytes exposing (Bytes)
 import Chess.Bot
 import Chess.Rules
 import GameBoy.Rom
+import GoGame.Bot
 import LargeData exposing (LargeData)
 import Syncthing.Protocol
 import Syncthing.Types
@@ -59,6 +61,9 @@ type Job
       -- The computer's next move in a chess game. (Named to come last in the alphabet, as
       -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
     | WorkOutChessMove Chess.Bot.Job
+      -- The Go app's look at a position, by its neural network. (Named to come after
+      -- WorkOutChessMove.)
+    | WorkOutGoMove GoGame.Bot.Job
 
 
 type Answer
@@ -68,6 +73,8 @@ type Answer
     | PictureDecoded (Result String WebViewer.Picture.Picture)
     | StudiedPicture (Result String WebViewer.Picture.Studied)
     | ChessMoved (Maybe Chess.Rules.Move)
+      -- Nothing if the network's file can't be read.
+    | GoAnalysed (Maybe GoGame.Bot.Analysis)
       -- Nothing if it can't be read.
     | SyncthingListRead (Maybe Syncthing.Protocol.FileList)
     | SyncthingFileRead (Result String SyncthingFile)
@@ -137,3 +144,6 @@ run job =
 
         WorkOutChessMove chess ->
             ChessMoved (Chess.Bot.choose chess)
+
+        WorkOutGoMove go ->
+            GoAnalysed (GoGame.Bot.judge Assets.GoGame.katago_b6c96_bin go)

@@ -68,6 +68,9 @@ import Generated.ModelTree
 import Git
 import Git.CommitHash
 import Git.Types
+import GoGame
+import GoGame.Bot
+import GoGame.Types
 import HackerNews
 import HackerNews.Types
 import HostMessage
@@ -682,6 +685,7 @@ type alias Model =
       msgHistory : MsgHistory
     , calendar : Calendar.Model
     , youTube : YouTube.Model
+    , goGame : GoGame.Model
     }
 
 
@@ -737,6 +741,7 @@ allApps =
     , UiId.AtChatApp
     , UiId.CalendarApp
     , UiId.YouTubeApp
+    , UiId.GoGameApp
     ]
 
 
@@ -852,6 +857,7 @@ init =
     , msgHistory = MsgHistory.empty
     , calendar = Calendar.init
     , youTube = YouTube.init
+    , goGame = GoGame.init
     }
 
 
@@ -2693,6 +2699,9 @@ click model id =
         UiId.YouTube appId ->
             elementApp (youTubeApp model) Clicked appId model
 
+        UiId.GoGame appId ->
+            elementApp (goGameApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2935,6 +2944,9 @@ elementChanged elementEvent id model =
 
         UiId.YouTube appId ->
             elementApp (youTubeApp model) elementEvent appId model
+
+        UiId.GoGame appId ->
+            elementApp (goGameApp model) elementEvent appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -3251,6 +3263,9 @@ appOf id =
 
         UiId.YouTube _ ->
             Just UiId.YouTubeApp
+
+        UiId.GoGame _ ->
+            Just UiId.GoGameApp
 
         UiId.UiSourceMapLine _ ->
             Nothing
@@ -3865,6 +3880,8 @@ type AsyncRequestId
     | GameBoyJob GameBoy.RequestId
       -- The computer's move in the Chess app (Chess.Computer's id for it).
     | ChessJob Chess.Computer.JobId
+      -- The Go app's look at a position, by its neural network.
+    | GoGameJob GoGame.Types.JobId
       -- A picture in a blog post, to decode.
     | BlogsJob Blogs.RequestId
     | WikipediaJob Wikipedia.RequestId
@@ -3916,6 +3933,9 @@ asyncRequestIdToString request =
         ChessJob job ->
             "async_" ++ Chess.Computer.jobIdToString job
 
+        GoGameJob (GoGame.Types.JobId number) ->
+            "async_gogame_" ++ String.fromInt number
+
         BlogsJob picture ->
             "async_blogs_" ++ Blogs.requestIdToString picture
 
@@ -3963,6 +3983,9 @@ asyncAnswered id result model =
                                 Ok (Workers.ChessMoved _) ->
                                     Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
 
+                                Ok (Workers.GoAnalysed _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a Go analysis's answer" ) ]
+
                                 Ok (Workers.ShieldedFile _) ->
                                     Json.Encode.object [ ( "error", Json.Encode.string "an encrypted file" ) ]
 
@@ -4006,6 +4029,9 @@ asyncAnswered id result model =
                         Ok (Workers.ChessMoved _) ->
                             typeChecked (Err "the answer wasn't a type check's")
 
+                        Ok (Workers.GoAnalysed _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
                         Ok (Workers.ShieldedFile _) ->
                             typeChecked (Err "the answer wasn't a type check's")
 
@@ -4039,6 +4065,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.GoAnalysed _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ShieldedFile _) ->
@@ -4089,6 +4118,9 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     wrongAnswer
 
+                Ok (Workers.GoAnalysed _) ->
+                    wrongAnswer
+
                 Ok (Workers.ShieldedFile _) ->
                     wrongAnswer
 
@@ -4119,6 +4151,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.GoAnalysed _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ShieldedFile _) ->
@@ -4172,6 +4207,9 @@ asyncAnswered id result model =
                         Ok (Workers.ChessMoved _) ->
                             wrong
 
+                        Ok (Workers.GoAnalysed _) ->
+                            wrong
+
                         Err error ->
                             Err error
 
@@ -4211,6 +4249,9 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -4248,6 +4289,9 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -4281,6 +4325,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.GoAnalysed _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ShieldedFile _) ->
@@ -4318,6 +4365,9 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -4337,6 +4387,9 @@ asyncAnswered id result model =
             case result of
                 Ok (Workers.ChessMoved move) ->
                     ( { model | chess = Chess.computerMoved job move model.chess }, [] )
+
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
                 Ok (Workers.SelfTestDone _) ->
                     ( model, [ asyncBug id "the answer wasn't a chess move" ] )
@@ -4365,6 +4418,42 @@ asyncAnswered id result model =
                 Err error ->
                     ( model, [ asyncBug id error ] )
 
+        Just (GoGameJob job) ->
+            case result of
+                Ok (Workers.GoAnalysed analysis) ->
+                    goGameAnswered job analysis model
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Err error ->
+                    goGameAnswered job Nothing model
+                        |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
+
         Just (ZoomPictureJob number) ->
             let
                 ( pictureZoom, effects ) =
@@ -4392,6 +4481,9 @@ asyncAnswered id result model =
                             ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.GoAnalysed _) ->
                             ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ShieldedFile _) ->
@@ -4461,6 +4553,9 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
 
@@ -4506,6 +4601,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a list of files" ] )
 
                 Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.GoAnalysed _) ->
                     ( model, [ asyncBug id "the answer wasn't a list of files" ] )
 
                 Ok (Workers.ShieldedFile _) ->
@@ -4562,6 +4660,9 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a file's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a file's" ] )
 
@@ -4583,6 +4684,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.GoAnalysed _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ShieldedFile _) ->
@@ -4615,6 +4719,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.GoAnalysed _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.ShieldedFile _) ->
@@ -4678,6 +4785,9 @@ stringToAsyncRequestId string =
 
         [ "async", "chess", n ] ->
             Just (ChessJob (Chess.Computer.jobId ("chess_" ++ n)))
+
+        [ "async", "gogame", number ] ->
+            String.toInt number |> Maybe.map (\n -> GoGameJob (GoGame.Types.JobId n))
 
         [ "async", "savepicture", number ] ->
             String.toInt number |> Maybe.map SavePictureJob
@@ -5674,6 +5784,9 @@ dragSelect focus mouse position model =
             dragSelectSingleLine YouTube.textInputStyle focus mouse position model
 
         UiId.YouTube _ ->
+            model
+
+        UiId.GoGame _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -7679,6 +7792,9 @@ signalApp signal app model =
         UiId.YouTubeApp ->
             runSignal (youTubeApp model) signal model
 
+        UiId.GoGameApp ->
+            runSignal (goGameApp model) signal model
+
 
 {-| What an app plays, if it is one that makes sound.
 -}
@@ -7783,6 +7899,9 @@ appAudio app model =
 
         UiId.YouTubeApp ->
             wiringAudio (youTubeApp model)
+
+        UiId.GoGameApp ->
+            wiringAudio (goGameApp model)
 
 
 wiringAudio : AppWiring appModel id outMsg -> App.AppAudio Model
@@ -9936,6 +10055,63 @@ youTubeApp _ =
     }
 
 
+goGameApp : Model -> AppWiring GoGame.Model GoGame.Types.UiId GoGame.OutMsg
+goGameApp _ =
+    { app = UiId.GoGameApp
+    , frame = UiId.GoGame GoGame.Types.AppFrame
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.GoGame appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .goGame
+    , set = \goGame model -> { model | goGame = goGame }
+    , audio = GoGame.audio
+    , noOutMsg = GoGame.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                GoGame.NoOutMsg ->
+                    ( model, [] )
+
+                GoGame.Judge jobId job ->
+                    ( model, [ goGameJudge jobId job ] )
+    , handlers =
+        { onAppOpen = GoGame.onAppOpen
+        , onAppClose = GoGame.onAppClose
+        , onClick = GoGame.onClick
+        , onKey = GoGame.onKey
+        , onSlide = GoGame.onSlide
+        , onTextInput = GoGame.onTextInput
+        }
+    }
+
+
+goGameJudge : GoGame.Types.JobId -> GoGame.Bot.Job -> Effect
+goGameJudge jobId job =
+    Async.run (asyncRequestIdToString (GoGameJob jobId)) (Workers.WorkOutGoMove job)
+
+
+{-| A worker's look at a position, for the Go app, which may ask for another.
+-}
+goGameAnswered : GoGame.Types.JobId -> Maybe GoGame.Bot.Analysis -> Model -> ( Model, List Effect )
+goGameAnswered jobId analysis model =
+    case GoGame.judged (timeMillis model) jobId analysis model.goGame of
+        ( goGame, GoGame.NoOutMsg ) ->
+            ( { model | goGame = goGame }, [] )
+
+        ( goGame, GoGame.Judge next job ) ->
+            ( { model | goGame = goGame }, [ goGameJudge next job ] )
+
+
+goGameScreen : Model -> GoGame.Screen
+goGameScreen model =
+    { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.GoGameApp model) }
+
+
 thenAtChatScrolled : ( Model, List Effect ) -> ( Model, List Effect )
 thenAtChatScrolled ( model, effects ) =
     atChatScrolled model |> Tuple.mapSecond (\more -> effects ++ more)
@@ -10369,6 +10545,12 @@ appConfig app model =
                         (appVolume UiId.YouTubeApp model)
                         model.youTube
             , sizes = YouTube.windowSizes
+            }
+
+        UiId.GoGameApp ->
+            { name = "Go"
+            , view = \size -> GoGame.view (goGameScreen model) size model.goGame
+            , sizes = GoGame.windowSizes
             }
 
 

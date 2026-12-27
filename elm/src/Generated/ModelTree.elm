@@ -49,6 +49,9 @@ import FilePicker.Types
 import GameBoy
 import GameBoy.Types
 import Git.Types
+import GoGame.Bot
+import GoGame.Rules
+import GoGame.Types
 import HackerNews
 import HackerNews.Types
 import Install
@@ -9120,6 +9123,461 @@ choose_Git_Types_UiId put i =
             ModelTree.apply put Git.Types.OlderButton
 
 
+tree_GoGame_Game put value =
+    ModelTree.record [ "level", "side", "handicap", "seed", "moves", "position", "thinking", "hint", "estimate", "refused", "phase", "confirmResign", "browsing", "sounds" ] (field_GoGame_Game put value)
+
+
+field_GoGame_Game put value i =
+    case i of
+        0 ->
+            tree_GoGame_Bot_Level (ModelTree.Put (\x -> ModelTree.apply put { value | level = x })) value.level
+
+        1 ->
+            tree_GoGame_Rules_Side (ModelTree.Put (\x -> ModelTree.apply put { value | side = x })) value.side
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | handicap = x })) value.handicap
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | seed = x })) value.seed
+
+        4 ->
+            ModelTree.list tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
+
+        5 ->
+            tree_GoGame_Rules_Position (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        6 ->
+            ModelTree.maybe tree_GoGame_Thinking (ModelTree.Put (\x -> ModelTree.apply put { value | thinking = x })) value.thinking
+
+        7 ->
+            ModelTree.maybe tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | hint = x })) value.hint
+
+        8 ->
+            ModelTree.maybe tree_GoGame_Bot_Analysis (ModelTree.Put (\x -> ModelTree.apply put { value | estimate = x })) value.estimate
+
+        9 ->
+            ModelTree.maybe tree_GoGame_Rules_Refusal (ModelTree.Put (\x -> ModelTree.apply put { value | refused = x })) value.refused
+
+        10 ->
+            ModelTree.opaqueTree "GoGame.Phase" (ModelTree.Put (\x -> ModelTree.apply put { value | phase = x })) value.phase
+
+        11 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | confirmResign = x })) value.confirmResign
+
+        12 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | browsing = x })) value.browsing
+
+        _ ->
+            tree_Chess_Sounds_Model (ModelTree.Put (\x -> ModelTree.apply put { value | sounds = x })) value.sounds
+
+
+tree_GoGame_Model put value =
+    ModelTree.record [ "level", "side", "handicap", "game", "jobCount" ] (field_GoGame_Model put value)
+
+
+field_GoGame_Model put value i =
+    case i of
+        0 ->
+            tree_GoGame_Bot_Level (ModelTree.Put (\x -> ModelTree.apply put { value | level = x })) value.level
+
+        1 ->
+            ModelTree.maybe tree_GoGame_Rules_Side (ModelTree.Put (\x -> ModelTree.apply put { value | side = x })) value.side
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | handicap = x })) value.handicap
+
+        3 ->
+            ModelTree.maybe tree_GoGame_Game (ModelTree.Put (\x -> ModelTree.apply put { value | game = x })) value.game
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | jobCount = x })) value.jobCount
+
+
+tree_GoGame_Thinking put value =
+    ModelTree.record [ "id", "purpose" ] (field_GoGame_Thinking put value)
+
+
+field_GoGame_Thinking put value i =
+    case i of
+        0 ->
+            tree_GoGame_Types_JobId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        _ ->
+            ModelTree.opaqueTree "GoGame.Purpose" (ModelTree.Put (\x -> ModelTree.apply put { value | purpose = x })) value.purpose
+
+
+tree_GoGame_Bot_Analysis put value =
+    ModelTree.record [ "moves", "blackWins", "blackLead", "ownership" ] (field_GoGame_Bot_Analysis put value)
+
+
+field_GoGame_Bot_Analysis put value i =
+    case i of
+        0 ->
+            ModelTree.list (ModelTree.tuple2 tree_GoGame_Rules_Move ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
+
+        1 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | blackWins = x })) value.blackWins
+
+        2 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | blackLead = x })) value.blackLead
+
+        _ ->
+            ModelTree.list ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | ownership = x })) value.ownership
+
+
+tree_GoGame_Bot_Job put value =
+    ModelTree.record [ "handicap", "moves", "komi" ] (field_GoGame_Bot_Job put value)
+
+
+field_GoGame_Bot_Job put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | handicap = x })) value.handicap
+
+        1 ->
+            ModelTree.list tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
+
+        _ ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | komi = x })) value.komi
+
+
+tree_GoGame_Bot_Level put value =
+    case value of
+        GoGame.Bot.Beginner ->
+            ModelTree.variant "Beginner" 0 ModelTree.noChild names_GoGame_Bot_Level (choose_GoGame_Bot_Level put)
+
+        GoGame.Bot.Easy ->
+            ModelTree.variant "Easy" 0 ModelTree.noChild names_GoGame_Bot_Level (choose_GoGame_Bot_Level put)
+
+        GoGame.Bot.Medium ->
+            ModelTree.variant "Medium" 0 ModelTree.noChild names_GoGame_Bot_Level (choose_GoGame_Bot_Level put)
+
+        GoGame.Bot.Hard ->
+            ModelTree.variant "Hard" 0 ModelTree.noChild names_GoGame_Bot_Level (choose_GoGame_Bot_Level put)
+
+
+names_GoGame_Bot_Level =
+    [ "Beginner"
+    , "Easy"
+    , "Medium"
+    , "Hard"
+    ]
+
+
+choose_GoGame_Bot_Level put i =
+    case i of
+        0 ->
+            ModelTree.apply put GoGame.Bot.Beginner
+
+        1 ->
+            ModelTree.apply put GoGame.Bot.Easy
+
+        2 ->
+            ModelTree.apply put GoGame.Bot.Medium
+
+        _ ->
+            ModelTree.apply put GoGame.Bot.Hard
+
+
+tree_GoGame_Rules_Move put value =
+    case value of
+        GoGame.Rules.Play _ ->
+            ModelTree.variant "Play" 1 (args_GoGame_Rules_Move put value) names_GoGame_Rules_Move (choose_GoGame_Rules_Move put)
+
+        GoGame.Rules.Pass ->
+            ModelTree.variant "Pass" 0 (args_GoGame_Rules_Move put value) names_GoGame_Rules_Move (choose_GoGame_Rules_Move put)
+
+
+args_GoGame_Rules_Move put value i =
+    case value of
+        GoGame.Rules.Play a0 ->
+            tree_GoGame_Rules_Point (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Rules.Play new))) a0
+
+        GoGame.Rules.Pass ->
+            ModelTree.noChild i
+
+
+names_GoGame_Rules_Move =
+    [ "Pass"
+    ]
+
+
+choose_GoGame_Rules_Move put _ =
+    ModelTree.apply put GoGame.Rules.Pass
+
+
+tree_GoGame_Rules_Point put value =
+    case value of
+        GoGame.Rules.Point _ ->
+            ModelTree.variant "Point" 1 (args_GoGame_Rules_Point put value) [] (ModelTree.unchanged put value)
+
+
+args_GoGame_Rules_Point put value i =
+    case value of
+        GoGame.Rules.Point a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Rules.Point new))) a0
+
+
+tree_GoGame_Rules_Position put value =
+    ModelTree.record [ "stones", "turn", "ko", "blackTook", "whiteTook", "passes" ] (field_GoGame_Rules_Position put value)
+
+
+field_GoGame_Rules_Position put value i =
+    case i of
+        0 ->
+            ModelTree.array (ModelTree.maybe tree_GoGame_Rules_Side) (ModelTree.Put (\x -> ModelTree.apply put { value | stones = x })) value.stones
+
+        1 ->
+            tree_GoGame_Rules_Side (ModelTree.Put (\x -> ModelTree.apply put { value | turn = x })) value.turn
+
+        2 ->
+            ModelTree.maybe tree_GoGame_Rules_Point (ModelTree.Put (\x -> ModelTree.apply put { value | ko = x })) value.ko
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | blackTook = x })) value.blackTook
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | whiteTook = x })) value.whiteTook
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | passes = x })) value.passes
+
+
+tree_GoGame_Rules_Refusal put value =
+    case value of
+        GoGame.Rules.Occupied ->
+            ModelTree.variant "Occupied" 0 ModelTree.noChild names_GoGame_Rules_Refusal (choose_GoGame_Rules_Refusal put)
+
+        GoGame.Rules.Suicide ->
+            ModelTree.variant "Suicide" 0 ModelTree.noChild names_GoGame_Rules_Refusal (choose_GoGame_Rules_Refusal put)
+
+        GoGame.Rules.Ko ->
+            ModelTree.variant "Ko" 0 ModelTree.noChild names_GoGame_Rules_Refusal (choose_GoGame_Rules_Refusal put)
+
+
+names_GoGame_Rules_Refusal =
+    [ "Occupied"
+    , "Suicide"
+    , "Ko"
+    ]
+
+
+choose_GoGame_Rules_Refusal put i =
+    case i of
+        0 ->
+            ModelTree.apply put GoGame.Rules.Occupied
+
+        1 ->
+            ModelTree.apply put GoGame.Rules.Suicide
+
+        _ ->
+            ModelTree.apply put GoGame.Rules.Ko
+
+
+tree_GoGame_Rules_Side put value =
+    case value of
+        GoGame.Rules.Black ->
+            ModelTree.variant "Black" 0 ModelTree.noChild names_GoGame_Rules_Side (choose_GoGame_Rules_Side put)
+
+        GoGame.Rules.White ->
+            ModelTree.variant "White" 0 ModelTree.noChild names_GoGame_Rules_Side (choose_GoGame_Rules_Side put)
+
+
+names_GoGame_Rules_Side =
+    [ "Black"
+    , "White"
+    ]
+
+
+choose_GoGame_Rules_Side put i =
+    case i of
+        0 ->
+            ModelTree.apply put GoGame.Rules.Black
+
+        _ ->
+            ModelTree.apply put GoGame.Rules.White
+
+
+tree_GoGame_Types_JobId put value =
+    case value of
+        GoGame.Types.JobId _ ->
+            ModelTree.variant "JobId" 1 (args_GoGame_Types_JobId put value) [] (ModelTree.unchanged put value)
+
+
+args_GoGame_Types_JobId put value i =
+    case value of
+        GoGame.Types.JobId a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Types.JobId new))) a0
+
+
+tree_GoGame_Types_UiId put value =
+    case value of
+        GoGame.Types.AppFrame ->
+            ModelTree.variant "AppFrame" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.Intersection _ ->
+            ModelTree.variant "Intersection" 1 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.ChooseLevel _ ->
+            ModelTree.variant "ChooseLevel" 1 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.ChooseSide _ ->
+            ModelTree.variant "ChooseSide" 1 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.ChooseHandicap _ ->
+            ModelTree.variant "ChooseHandicap" 1 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.StartGame ->
+            ModelTree.variant "StartGame" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.PassTurn ->
+            ModelTree.variant "PassTurn" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.TakeBack ->
+            ModelTree.variant "TakeBack" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.Hint ->
+            ModelTree.variant "Hint" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.Estimate ->
+            ModelTree.variant "Estimate" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.Resign ->
+            ModelTree.variant "Resign" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.CancelResign ->
+            ModelTree.variant "CancelResign" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.PlayOn ->
+            ModelTree.variant "PlayOn" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.NewGame ->
+            ModelTree.variant "NewGame" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.Earlier ->
+            ModelTree.variant "Earlier" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.Later ->
+            ModelTree.variant "Later" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.Present ->
+            ModelTree.variant "Present" 0 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+
+args_GoGame_Types_UiId put value i =
+    case value of
+        GoGame.Types.AppFrame ->
+            ModelTree.noChild i
+
+        GoGame.Types.Intersection a0 ->
+            tree_GoGame_Rules_Point (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Types.Intersection new))) a0
+
+        GoGame.Types.ChooseLevel a0 ->
+            tree_GoGame_Bot_Level (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Types.ChooseLevel new))) a0
+
+        GoGame.Types.ChooseSide a0 ->
+            ModelTree.maybe tree_GoGame_Rules_Side (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Types.ChooseSide new))) a0
+
+        GoGame.Types.ChooseHandicap a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Types.ChooseHandicap new))) a0
+
+        GoGame.Types.StartGame ->
+            ModelTree.noChild i
+
+        GoGame.Types.PassTurn ->
+            ModelTree.noChild i
+
+        GoGame.Types.TakeBack ->
+            ModelTree.noChild i
+
+        GoGame.Types.Hint ->
+            ModelTree.noChild i
+
+        GoGame.Types.Estimate ->
+            ModelTree.noChild i
+
+        GoGame.Types.Resign ->
+            ModelTree.noChild i
+
+        GoGame.Types.CancelResign ->
+            ModelTree.noChild i
+
+        GoGame.Types.PlayOn ->
+            ModelTree.noChild i
+
+        GoGame.Types.NewGame ->
+            ModelTree.noChild i
+
+        GoGame.Types.Earlier ->
+            ModelTree.noChild i
+
+        GoGame.Types.Later ->
+            ModelTree.noChild i
+
+        GoGame.Types.Present ->
+            ModelTree.noChild i
+
+
+names_GoGame_Types_UiId =
+    [ "AppFrame"
+    , "StartGame"
+    , "PassTurn"
+    , "TakeBack"
+    , "Hint"
+    , "Estimate"
+    , "Resign"
+    , "CancelResign"
+    , "PlayOn"
+    , "NewGame"
+    , "Earlier"
+    , "Later"
+    , "Present"
+    ]
+
+
+choose_GoGame_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put GoGame.Types.AppFrame
+
+        1 ->
+            ModelTree.apply put GoGame.Types.StartGame
+
+        2 ->
+            ModelTree.apply put GoGame.Types.PassTurn
+
+        3 ->
+            ModelTree.apply put GoGame.Types.TakeBack
+
+        4 ->
+            ModelTree.apply put GoGame.Types.Hint
+
+        5 ->
+            ModelTree.apply put GoGame.Types.Estimate
+
+        6 ->
+            ModelTree.apply put GoGame.Types.Resign
+
+        7 ->
+            ModelTree.apply put GoGame.Types.CancelResign
+
+        8 ->
+            ModelTree.apply put GoGame.Types.PlayOn
+
+        9 ->
+            ModelTree.apply put GoGame.Types.NewGame
+
+        10 ->
+            ModelTree.apply put GoGame.Types.Earlier
+
+        11 ->
+            ModelTree.apply put GoGame.Types.Later
+
+        _ ->
+            ModelTree.apply put GoGame.Types.Present
+
+
 tree_HackerNews_CommentsState put value =
     case value of
         HackerNews.CommentsLoading ->
@@ -10028,7 +10486,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "appVolumes", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "editor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "olderSoundDriver", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar", "youTube" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "appVolumes", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "editor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "olderSoundDriver", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar", "youTube", "goGame" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -10309,8 +10767,11 @@ field_Main_Model put value i =
         91 ->
             tree_Calendar_Model (ModelTree.Put (\x -> ModelTree.apply put { value | calendar = x })) value.calendar
 
-        _ ->
+        92 ->
             tree_YouTube_Model (ModelTree.Put (\x -> ModelTree.apply put { value | youTube = x })) value.youTube
+
+        _ ->
+            tree_GoGame_Model (ModelTree.Put (\x -> ModelTree.apply put { value | goGame = x })) value.goGame
 
 
 tree_MediaViewer_Item put value =
@@ -16258,6 +16719,9 @@ tree_UiId_App put value =
         UiId.YouTubeApp ->
             ModelTree.variant "YouTubeApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.GoGameApp ->
+            ModelTree.variant "GoGameApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -16293,6 +16757,7 @@ names_UiId_App =
     , "AtChatApp"
     , "CalendarApp"
     , "YouTubeApp"
+    , "GoGameApp"
     ]
 
 
@@ -16394,8 +16859,11 @@ choose_UiId_App put i =
         31 ->
             ModelTree.apply put UiId.CalendarApp
 
-        _ ->
+        32 ->
             ModelTree.apply put UiId.YouTubeApp
+
+        _ ->
+            ModelTree.apply put UiId.GoGameApp
 
 
 tree_UiId_UiId put value =
@@ -16555,6 +17023,9 @@ tree_UiId_UiId put value =
 
         UiId.YouTube _ ->
             ModelTree.variant "YouTube" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.GoGame _ ->
+            ModelTree.variant "GoGame" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -16744,6 +17215,9 @@ args_UiId_UiId put value i =
 
         UiId.YouTube a0 ->
             tree_YouTube_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.YouTube new))) a0
+
+        UiId.GoGame a0 ->
+            tree_GoGame_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.GoGame new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
@@ -18064,6 +18538,9 @@ tree_Workers_Job put value =
         Workers.WorkOutChessMove _ ->
             ModelTree.variant "WorkOutChessMove" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.WorkOutGoMove _ ->
+            ModelTree.variant "WorkOutGoMove" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
 
 args_Workers_Job put value i =
     case value of
@@ -18122,6 +18599,9 @@ args_Workers_Job put value i =
 
         Workers.WorkOutChessMove a0 ->
             tree_Chess_Bot_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.WorkOutChessMove new))) a0
+
+        Workers.WorkOutGoMove a0 ->
+            tree_GoGame_Bot_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.WorkOutGoMove new))) a0
 
 
 tree_WorldMap_Marker put value =

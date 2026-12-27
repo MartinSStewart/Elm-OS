@@ -48,6 +48,16 @@ module Color exposing
     , gitLaneColor
     , gitRunningRowColor
     , gitSelectedRowColor
+    , goBlackStoneColor
+    , goBlackStoneEdgeColor
+    , goBlackStoneShineColor
+    , goBoardColor
+    , goHintColor
+    , goLineColor
+    , goMarkColor
+    , goWhiteStoneColor
+    , goWhiteStoneEdgeColor
+    , goWhiteStoneShineColor
     , highlightColor
     , inputCodeColor
     , inputMentionColor
@@ -760,6 +770,76 @@ chessBlackPieceColor =
 chessTargetColor : Color
 chessTargetColor =
     rgb255 60 120 200
+
+
+{-| The Go app's board: its wood.
+-}
+goBoardColor : Color
+goBoardColor =
+    rgb255 196 160 104
+
+
+{-| The board's grid and marked points.
+-}
+goLineColor : Color
+goLineColor =
+    rgb255 76 58 36
+
+
+{-| A black stone.
+-}
+goBlackStoneColor : Color
+goBlackStoneColor =
+    rgb255 42 42 46
+
+
+{-| The rim of a black stone.
+-}
+goBlackStoneEdgeColor : Color
+goBlackStoneEdgeColor =
+    rgb255 16 16 18
+
+
+{-| The light on a black stone.
+-}
+goBlackStoneShineColor : Color
+goBlackStoneShineColor =
+    rgb255 82 82 90
+
+
+{-| A white stone.
+-}
+goWhiteStoneColor : Color
+goWhiteStoneColor =
+    rgb255 232 229 220
+
+
+{-| The rim of a white stone.
+-}
+goWhiteStoneEdgeColor : Color
+goWhiteStoneEdgeColor =
+    rgb255 130 122 108
+
+
+{-| The light on a white stone.
+-}
+goWhiteStoneShineColor : Color
+goWhiteStoneShineColor =
+    rgb255 255 255 252
+
+
+{-| The dot on the last stone played.
+-}
+goMarkColor : Color
+goMarkColor =
+    rgb255 210 70 50
+
+
+{-| The dot on the point of a hint.
+-}
+goHintColor : Color
+goHintColor =
+    rgba255 60 130 220 220
 
 
 {-| The Game Boy app's screen: its four shades, from 0, the lightest, to 3. The brightness and

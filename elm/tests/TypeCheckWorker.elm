@@ -43,6 +43,9 @@ answerAll moduleText ( cache, jobs ) =
                 Workers.ChessMoved _ ->
                     notTypeCheck "not a type check"
 
+                Workers.GoAnalysed _ ->
+                    notTypeCheck "not a type check"
+
                 Workers.StudiedPicture _ ->
                     notTypeCheck "not a type check"
 
