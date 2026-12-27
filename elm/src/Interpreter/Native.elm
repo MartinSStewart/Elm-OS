@@ -67,7 +67,7 @@ look value =
                     Interpreter.Types.Tuple (List.map Interpreter.Types.Shared items)
 
                 Inspect.RecordValue fields ->
-                    Interpreter.Types.Record (List.map (Tuple.mapSecond Interpreter.Types.Shared) fields |> Dict.fromList)
+                    Interpreter.Types.Record (List.map (\( name, field ) -> ( name, fieldOf name shared field )) fields |> Dict.fromList)
 
                 Inspect.VariantValue "Date" [ Inspect.StringValue iso ] ->
                     Date.fromIsoString iso |> Result.map dateValue |> Result.withDefault value
@@ -110,8 +110,22 @@ look value =
                     -- `force` gave something else.
                     Interpreter.Types.Shared lazy
 
+                (Inspect.At _ _) as placed ->
+                    -- So here.
+                    Interpreter.Types.Shared placed
+
         _ ->
             value
+
+
+fieldOf : String -> Inspect.Value -> Inspect.Value -> Interpreter.Types.Value
+fieldOf name record value =
+    case record of
+        Inspect.At path _ ->
+            Interpreter.Types.Shared (Inspect.At (name :: path) value)
+
+        _ ->
+            Interpreter.Types.Shared value
 
 
 dateValue : Date -> Interpreter.Types.Value
@@ -130,7 +144,7 @@ access name value =
         Interpreter.Types.Shared shared ->
             case Inspect.force shared of
                 Inspect.RecordValue fields ->
-                    findField name fields
+                    findField name fields |> Maybe.map (fieldOf name shared)
 
                 _ ->
                     Nothing
@@ -139,12 +153,12 @@ access name value =
             Nothing
 
 
-findField : String -> List ( String, Inspect.Value ) -> Maybe Interpreter.Types.Value
+findField : String -> List ( String, Inspect.Value ) -> Maybe Inspect.Value
 findField name fields =
     case fields of
         ( field, value ) :: rest ->
             if field == name then
-                Just (Interpreter.Types.Shared value)
+                Just value
 
             else
                 findField name rest

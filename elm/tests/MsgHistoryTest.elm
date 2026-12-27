@@ -79,7 +79,7 @@ suite =
                     kept : List MsgHistory.Entry
                     kept =
                         List.foldl
-                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls })
                             MsgHistory.empty
                             (List.range 1 20000)
                             |> MsgHistory.entries
@@ -90,7 +90,7 @@ suite =
         , Test.test "msgs are forgotten after two minutes, however few came since"
             (\_ ->
                 List.foldl
-                    (\second -> MsgHistory.record { time = Just (Time.millisToPosix (second * 1000)), isRoutine = False, msg = Inspect.IntValue second, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                    (\second -> MsgHistory.record { time = Just (Time.millisToPosix (second * 1000)), isRoutine = False, msg = Inspect.IntValue second, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls })
                     MsgHistory.empty
                     (List.range 1 200)
                     |> MsgHistory.entries
@@ -104,7 +104,7 @@ suite =
                     recordMany : MsgHistory -> MsgHistory
                     recordMany history =
                         List.foldl
-                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls })
                             history
                             (List.range 1 5010)
 
@@ -131,7 +131,7 @@ suite =
                     recordMany : MsgHistory -> MsgHistory
                     recordMany history =
                         List.foldl
-                            (\_ -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.LargeDataValue (\() -> Inspect.IntValue 1), note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue })
+                            (\_ -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.LargeDataValue (\() -> Inspect.IntValue 1), note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls })
                             history
                             (List.range 1 100)
 
@@ -150,7 +150,7 @@ suite =
             (\_ ->
                 MsgHistory.empty
                     |> MsgHistory.setRecording False
-                    |> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.UnitValue, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue }
+                    |> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.UnitValue, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls }
                     |> MsgHistory.entries
                     |> List.length
                     |> Expect.equal 0

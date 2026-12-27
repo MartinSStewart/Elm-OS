@@ -536,6 +536,18 @@ realMsgs =
                     |> List.filter (\( _, found ) -> found /= Just [])
                     |> Expect.equal []
             )
+        , Test.test "the drawing isn't gone through step by step to find what a click is on"
+            (\_ ->
+                List.filterMap
+                    (\entry ->
+                        finish 1000 entry (stepInto entry Replay.Stepper.empty)
+                            |> Replay.Stepper.current
+                            |> Maybe.map (\level -> ( Inspect.preview entry.msg, level.machine.steps ))
+                    )
+                    session
+                    |> List.filter (\( _, steps ) -> steps > 200000)
+                    |> Expect.equal []
+            )
         , Test.test "a Model that isn't what the program got is found"
             (\_ ->
                 case session of

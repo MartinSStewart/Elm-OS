@@ -483,7 +483,7 @@ restricted options =
       }
     , -- The function that shows what is in a type is written in their place. No app can import Main.
       { moduleName = "Inspect"
-      , what = Names (\name -> List.member name [ "byWire", "changesByWire" ])
+      , what = Names (\name -> List.member name [ "byWire", "changesByWire", "readByWire", "rereadByWire" ])
       , allowedIn = [ splitName options.model |> Maybe.map Tuple.first |> Maybe.withDefault "" ]
       , why = "it would see into an opaque type"
       }
@@ -8368,7 +8368,7 @@ type alias InspectFunction =
 inspectionsOf : Ctx -> Dict String Module -> Inspections
 inspectionsOf ctx modules =
     let
-        found : List { module_ : Module, row : Int, isChanges : Bool, ty : Ty }
+        found : List { module_ : Module, row : Int, placeholder : String, ty : Ty }
         found =
             Dict.values modules
                 |> List.filter (\m -> not (isFrozen m.name) && String.contains "yWire" m.source)
@@ -8376,11 +8376,23 @@ inspectionsOf ctx modules =
 
         values : Set Key
         values =
-            inspectReach ctx (List.concatMap (.ty >> namedIn) found) Set.empty
+            inspectReach ctx isOpaque (List.concatMap (.ty >> namedIn) (List.filter (\stub -> not (isRead stub)) found)) Set.empty
+
+        isRead : { a | placeholder : String } -> Bool
+        isRead stub =
+            stub.placeholder == "readByWire" || stub.placeholder == "rereadByWire"
+
+        reread : Set Key
+        reread =
+            List.filter (\stub -> stub.placeholder == "rereadByWire") found |> List.concatMap (.ty >> namedIn) |> List.foldl (changesReach ctx) Set.empty
+
+        read : Set Key
+        read =
+            inspectReach ctx (\_ -> False) (List.concatMap (.ty >> namedIn) (List.filter isRead found)) Set.empty
 
         changes : Set Key
         changes =
-            List.filter .isChanges found |> List.concatMap (.ty >> namedIn) |> List.foldl (changesReach ctx) Set.empty
+            List.filter (\stub -> stub.placeholder == "changesByWire") found |> List.concatMap (.ty >> namedIn) |> List.foldl (changesReach ctx) Set.empty
 
         functions : Set Key -> (Module -> Def -> InspectFunction) -> List ( String, InspectFunction )
         functions keys write =
@@ -8395,21 +8407,25 @@ inspectionsOf ctx modules =
             (\stub ->
                 { moduleName = stub.module_.name
                 , row = stub.row
-                , placeholder =
-                    if stub.isChanges then
-                        "Inspect.changesByWire"
-
-                    else
-                        "Inspect.byWire"
+                , placeholder = "Inspect." ++ stub.placeholder
                 , code =
-                    case ( stub.isChanges, stub.ty ) of
-                        ( True, TNamed key _ ) ->
+                    case ( stub.placeholder, stub.ty ) of
+                        ( "changesByWire", TNamed key _ ) ->
                             qualify stub.module_ (Tuple.first key) ("w3_changes_" ++ Tuple.second key)
 
-                        ( True, _ ) ->
+                        ( "changesByWire", _ ) ->
                             "Inspect.changesByWire"
 
-                        ( False, ty ) ->
+                        ( "rereadByWire", TNamed key _ ) ->
+                            qualify stub.module_ (Tuple.first key) ("w3_reread_" ++ Tuple.second key) ++ " []"
+
+                        ( "rereadByWire", _ ) ->
+                            "Inspect.rereadByWire"
+
+                        ( "readByWire", ty ) ->
+                            readFn ctx stub.module_ 1 ty
+
+                        ( _, ty ) ->
                             inspectFn ctx stub.module_ 1 ty
                 }
             )
@@ -8417,25 +8433,33 @@ inspectionsOf ctx modules =
     , added =
         functions values (inspectFunction ctx)
             ++ functions changes (changesFunction ctx)
+            ++ functions read (readFunction ctx)
+            ++ functions reread (rereadFunction ctx)
             |> List.foldl (\( moduleName, function ) -> Dict.update moduleName (\others -> Just (Maybe.withDefault [] others ++ [ function ]))) Dict.empty
     }
 
 
 {-| A declaration whose body is one of the placeholders, with the type in its signature.
 -}
-inspectStub : Module -> Node Declaration -> Maybe { module_ : Module, row : Int, isChanges : Bool, ty : Ty }
+inspectStub : Module -> Node Declaration -> Maybe { module_ : Module, row : Int, placeholder : String, ty : Ty }
 inspectStub m declaration =
     case Syntax.value declaration of
         FunctionDeclaration f ->
             case ( f.signature, Syntax.value (Syntax.value f.declaration).expression ) of
                 ( Just signature, FunctionOrValue [ "Inspect" ] name ) ->
-                    case ( name == "byWire" || name == "changesByWire", Syntax.value (Syntax.value signature).typeAnnotation ) of
-                        ( True, FunctionTypeAnnotation argument _ ) ->
+                    case ( List.member name [ "byWire", "changesByWire", "readByWire", "rereadByWire" ], Syntax.value (Syntax.value signature).typeAnnotation ) of
+                        ( True, FunctionTypeAnnotation argument result ) ->
                             Just
                                 { module_ = m
                                 , row = (Syntax.range (Syntax.value f.declaration).expression).start.row
-                                , isChanges = name == "changesByWire"
-                                , ty = canonical m (Syntax.value argument)
+                                , placeholder = name
+                                , ty =
+                                    case ( name, canonical m (Syntax.value result) ) of
+                                        ( "readByWire", TNamed ( "Maybe", "Maybe" ) [ item ] ) ->
+                                            item
+
+                                        _ ->
+                                            canonical m (Syntax.value argument)
                                 }
 
                         _ ->
@@ -8448,21 +8472,21 @@ inspectStub m declaration =
             Nothing
 
 
-{-| The program's types a value of these is made of. A type that is never saved isn't looked into.
+{-| The program's types a value of these is made of, without going into those `isLeftOut` says.
 -}
-inspectReach : Ctx -> List Key -> Set Key -> Set Key
-inspectReach ctx queue seen =
+inspectReach : Ctx -> (Key -> Bool) -> List Key -> Set Key -> Set Key
+inspectReach ctx isLeftOut queue seen =
     case queue of
         [] ->
             seen
 
         key :: others ->
-            case ( Set.member key seen || isOpaque key, Dict.get key ctx.defs ) of
+            case ( Set.member key seen || isLeftOut key, Dict.get key ctx.defs ) of
                 ( False, Just def ) ->
-                    inspectReach ctx (List.concatMap namedIn (bodyTypes def.body) ++ others) (Set.insert key seen)
+                    inspectReach ctx isLeftOut (List.concatMap namedIn (bodyTypes def.body) ++ others) (Set.insert key seen)
 
                 _ ->
-                    inspectReach ctx others seen
+                    inspectReach ctx isLeftOut others seen
 
 
 {-| The records whose changes are looked for field by field, from the one named: those that are
@@ -8698,6 +8722,220 @@ inspectFn ctx m depth ty =
 
         TUnknown name ->
             "(Inspect.opaque " ++ stringLiteral name ++ ")"
+
+
+{-| A function that makes a value of the type again from its `Inspect.Value`.
+-}
+readFunction : Ctx -> Module -> Def -> InspectFunction
+readFunction ctx m def =
+    let
+        name : String
+        name =
+            "w3_read_" ++ def.name
+
+        header : String -> String
+        header value =
+            name ++ String.concat (List.map (\g -> " (Inspect.Read w3_read_" ++ g ++ ")") (usedOf ctx def)) ++ " " ++ value ++ " =\n"
+
+        variant : ( String, List Ty ) -> String
+        variant ( ctor, tys ) =
+            let
+                vars : List String
+                vars =
+                    List.indexedMap (\i _ -> "w3_x" ++ String.fromInt i) tys
+            in
+            "        "
+                ++ layoutList 8 ("Inspect.VariantValue " ++ stringLiteral ctor) vars
+                ++ " ->\n            "
+                ++ readAll (\values -> String.join " " (ctor :: values)) (List.map2 (\ty var -> "(" ++ readFn ctx m 1 ty ++ " " ++ var ++ ")") tys vars)
+    in
+    { name = name
+    , code =
+        case ( unsavedValue m def.name, inspectedBody ( m.name, def.name ) (Custom []), def.body ) of
+            ( Just empty, Custom [], _ ) ->
+                header "_" ++ "    Just " ++ empty
+
+            ( _, Custom ((_ :: _) as variants), _ ) ->
+                readVariants (header "w3_v") (List.map variant variants)
+
+            ( _, _, Custom variants ) ->
+                readVariants (header "w3_v") (List.map variant variants)
+
+            ( _, _, Alias ty ) ->
+                header "w3_v" ++ "    " ++ readFn ctx m 1 ty ++ " w3_v"
+    }
+
+
+readVariants : String -> List String -> String
+readVariants header variants =
+    header ++ "    case Inspect.force w3_v of\n" ++ String.join "\n\n" variants ++ "\n\n        _ ->\n            Nothing"
+
+
+{-| A function that makes a record of the Model again: those of its fields that changed, and of the records in it.
+-}
+rereadFunction : Ctx -> Module -> Def -> InspectFunction
+rereadFunction ctx m def =
+    let
+        name : String
+        name =
+            "w3_reread_" ++ def.name
+
+        fields : List ( String, Ty )
+        fields =
+            changedFields ctx (TNamed ( def.moduleName, def.name ) []) |> Maybe.withDefault []
+
+        field : ( String, Ty ) -> String
+        field ( fieldName, ty ) =
+            let
+                before : String
+                before =
+                    "w3_a." ++ fieldName
+
+                changed : String -> String
+                changed reader =
+                    "(Inspect.rereadField " ++ stringLiteral fieldName ++ " w3_path " ++ before ++ " (Inspect.Read " ++ reader ++ ") w3_d)"
+            in
+            case ( ty, changedFields ctx ty ) of
+                ( TNamed key _, Just _ ) ->
+                    changed ("(" ++ qualify m (Tuple.first key) ("w3_reread_" ++ Tuple.second key) ++ " (" ++ stringLiteral fieldName ++ " :: w3_path) " ++ before ++ ")")
+
+                ( TNamed key _, Nothing ) ->
+                    if isUnsaved key then
+                        -- The interpreter doesn't have it as it is.
+                        "(Just " ++ before ++ ")"
+
+                    else
+                        changed (readFn ctx m 1 ty)
+
+                _ ->
+                    changed (readFn ctx m 1 ty)
+    in
+    { name = name
+    , code =
+        name
+            ++ " : List String -> "
+            ++ def.name
+            ++ " -> Inspect.Value -> Maybe "
+            ++ def.name
+            ++ "\n"
+            ++ name
+            ++ " w3_path w3_a w3_v =\n    let\n        w3_d =\n            Inspect.fieldsOf w3_v\n    in\n    "
+            ++ readAll (recordOf fields) (List.map field fields)
+    }
+
+
+recordOf : List ( String, Ty ) -> List String -> String
+recordOf fields values =
+    if List.isEmpty values then
+        "{}"
+
+    else
+        "{ " ++ String.join ", " (List.map2 (\( name, _ ) value -> name ++ " = " ++ value) fields values) ++ " }"
+
+
+{-| `decAll` for readers, which give a Maybe.
+-}
+readAll : (List String -> String) -> List String -> String
+readAll build readers =
+    case decAll build readers of
+        [ value ] ->
+            String.replace "Wire.succeed " "Just (" value ++ ")"
+
+        parts ->
+            String.join " " parts |> String.replace "Wire.map1 " "Maybe.map " |> String.replace "Wire.map" "Maybe.map"
+
+
+readBox : Ctx -> Module -> Int -> Ty -> String
+readBox ctx m depth ty =
+    "(Inspect.Read " ++ readFn ctx m depth ty ++ ")"
+
+
+{-| An expression for a function that makes a `ty` of an `Inspect.Value`.
+-}
+readFn : Ctx -> Module -> Int -> Ty -> String
+readFn ctx m depth ty =
+    let
+        call : String -> List Ty -> String
+        call function items =
+            "(" ++ function ++ String.concat (List.map (\item -> " " ++ readBox ctx m depth item) items) ++ ")"
+    in
+    case ty of
+        TVar v ->
+            "w3_read_" ++ v
+
+        TUnit ->
+            "Inspect.readUnit"
+
+        TTuple items ->
+            call ("Inspect.readTuple" ++ String.fromInt (List.length items)) items
+
+        TRecord fields ->
+            let
+                found : String
+                found =
+                    "w3_d" ++ String.fromInt depth
+
+                value : String
+                value =
+                    "w3_v" ++ String.fromInt depth
+            in
+            "(\\"
+                ++ value
+                ++ " -> let "
+                ++ found
+                ++ " = Inspect.fieldsOf "
+                ++ value
+                ++ " in "
+                ++ readAll (recordOf fields)
+                    (List.map (\( name, item ) -> "(Inspect.readField " ++ stringLiteral name ++ " " ++ readBox ctx m (depth + 1) item ++ " " ++ found ++ ")") fields)
+                ++ ")"
+
+        TNamed key args ->
+            case ( Dict.get key readBuiltins, Dict.get key ctx.defs ) of
+                ( Just builtin, _ ) ->
+                    call builtin (dataArgs ctx.used key args)
+
+                ( Nothing, Just _ ) ->
+                    call (qualify m (Tuple.first key) ("w3_read_" ++ Tuple.second key)) (dataArgs ctx.used key args)
+
+                ( Nothing, Nothing ) ->
+                    "Inspect.readNothing"
+
+        TFunction ->
+            "Inspect.readNothing"
+
+        TExtensibleRecord ->
+            "Inspect.readNothing"
+
+        TUnknown _ ->
+            "Inspect.readNothing"
+
+
+{-| Inspect.elm's function for each of the packages' types. Those that aren't here can't be made.
+-}
+readBuiltins : Dict Key String
+readBuiltins =
+    Dict.fromList
+        [ ( ( "Basics", "Int" ), "Inspect.readInt" )
+        , ( ( "Basics", "Float" ), "Inspect.readFloat" )
+        , ( ( "Basics", "Bool" ), "Inspect.readBool" )
+        , ( ( "Basics", "Order" ), "Inspect.readOrder" )
+        , ( ( "String", "String" ), "Inspect.readString" )
+        , ( ( "Char", "Char" ), "Inspect.readChar" )
+        , ( ( "Bytes", "Bytes" ), "Inspect.readBytes" )
+        , ( ( "LargeData", "LargeData" ), "Inspect.readLargeData" )
+        , ( ( "List", "List" ), "Inspect.readList" )
+        , ( ( "Array", "Array" ), "Inspect.readArray" )
+        , ( ( "Set", "Set" ), "Inspect.readSet" )
+        , ( ( "Dict", "Dict" ), "Inspect.readDict" )
+        , ( ( "SeqSet", "SeqSet" ), "Inspect.readSeqSet" )
+        , ( ( "SeqDict", "SeqDict" ), "Inspect.readSeqDict" )
+        , ( ( "Maybe", "Maybe" ), "Inspect.readMaybe" )
+        , ( ( "Result", "Result" ), "Inspect.readResult" )
+        , ( ( "Quantity", "Quantity" ), "Inspect.readQuantity" )
+        , ( ( "Date", "Date" ), "Inspect.readDate" )
+        , ( ( "Time", "Posix" ), "Inspect.readPosix" )
+        ]
 
 
 {-| Whether Inspect shows only the type's name: the caches that are never saved, which can be big or hold

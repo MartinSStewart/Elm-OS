@@ -51,6 +51,7 @@ import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Cursor exposing (Cursor)
+import Dict
 import Display exposing (Display)
 import Drawing
 import Duration exposing (Duration)
@@ -924,11 +925,117 @@ remember msg before after =
             , updateMsg = Inspect.Lazy (\() -> inspectMsg msg)
             , before = Inspect.Lazy (\() -> inspectModel keptBefore)
             , after = Inspect.Lazy (\() -> inspectModel keptAfter)
+            , callsBefore = callsFor keptBefore
+            , callsAfter = callsFor keptAfter
             }
             after.msgHistory
 
     else
         after.msgHistory
+
+
+{-| What the Msgs tab of the Code app calls instead of going through its code step by step, unless it is stepped into:
+laying out the windows is nearly all the work of a click, as `update` does it to find what is under the mouse. Of what
+is left, measuring text is the most in many views.
+`model` is the Model that the msg came to or made: only what isn't as in it is made again from the interpreter's values.
+-}
+callsFor : Model -> Inspect.Calls
+callsFor model =
+    Dict.fromList
+        [ ( "Main.displayUi"
+          , \arguments ->
+                case arguments of
+                    [ changed, display ] ->
+                        Maybe.map2 displayUi
+                            (readModel model changed)
+                            (readDisplay display)
+                            |> Maybe.map inspectElement
+
+                    _ ->
+                        Nothing
+          )
+        , ( "Main.windowView"
+          , \arguments ->
+                case arguments of
+                    [ app, changed, size ] ->
+                        Maybe.map3 windowView
+                            (readApp app)
+                            (readModel model changed)
+                            (readSize size)
+                            |> Maybe.map inspectElement
+
+                    _ ->
+                        Nothing
+          )
+        , ( "Sprite.customTextSize"
+          , \arguments ->
+                case arguments of
+                    [ fontSize, segments ] ->
+                        Maybe.map2 Sprite.customTextSize
+                            (readFontSize fontSize)
+                            (readSegments segments)
+                            |> Maybe.map inspectSize
+
+                    _ ->
+                        Nothing
+          )
+        ]
+
+
+{-| Written by tools/wire.
+-}
+readModel : Model -> Inspect.Value -> Maybe Model
+readModel =
+    Inspect.rereadByWire
+
+
+{-| Written by tools/wire.
+-}
+readDisplay : Inspect.Value -> Maybe Display
+readDisplay =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+readApp : Inspect.Value -> Maybe UiId.App
+readApp =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+readSize : Inspect.Value -> Maybe (Coord Units.UiPixels)
+readSize =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+readFontSize : Inspect.Value -> Maybe Sprite.FontSize
+readFontSize =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+readSegments : Inspect.Value -> Maybe (List Sprite.Segment)
+readSegments =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+inspectSize : Coord Units.UiPixels -> Inspect.Value
+inspectSize =
+    Inspect.byWire
+
+
+{-| Written by tools/wire.
+-}
+inspectElement : Ui.Element UiId -> Inspect.Value
+inspectElement =
+    Inspect.byWire
 
 
 {-| Written by tools/wire.

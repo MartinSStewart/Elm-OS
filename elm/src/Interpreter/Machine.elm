@@ -128,6 +128,7 @@ type Pause
     | SawInner Interpreter.Types.Code Interpreter.Types.Value (List Interpreter.Types.Value) Next
     | FoundCall Interpreter.Types.Value (List Interpreter.Types.Value) Next
     | FoundResult Int Interpreter.Types.Value Next
+    | CallsProgram (List Inspect.Value -> Maybe Inspect.Value) Interpreter.Types.Value (List Interpreter.Types.Value) Next
     | Ended Interpreter.Types.Value
     | Failed String
 
@@ -253,7 +254,17 @@ advance budget machine =
             Running state ->
                 let
                     ( left, pause ) =
-                        run machine.wanted machine.program.globals budget state
+                        run machine.wanted
+                            machine.program.globals
+                            (if machine.wanted == Nothing then
+                                machine.program.calls
+
+                             else
+                                -- A call of it can be in any of them.
+                                Inspect.noCalls
+                            )
+                            budget
+                            state
 
                     after : Machine
                     after =
@@ -375,6 +386,20 @@ advance budget machine =
                                 , status = Running (Give value next)
                             }
 
+                    CallsProgram native function arguments next ->
+                        advance (min (budget - programCallSteps) (left - programCallSteps))
+                            { after
+                                | status =
+                                    Running
+                                        (case native (List.map Interpreter.Native.toInspect arguments) of
+                                            Just value ->
+                                                Give (Interpreter.Types.Shared value) next
+
+                                            Nothing ->
+                                                applied (invoke False function arguments next)
+                                        )
+                            }
+
                     Ended value ->
                         { after | status = Finished value }
 
@@ -393,8 +418,8 @@ keyOf { row, column, endRow, endColumn } =
     ( ( row, column ), ( endRow, endColumn ) )
 
 
-run : Maybe String -> Dict String Interpreter.Types.Value -> Int -> State -> ( Int, Pause )
-run wanted globals left state =
+run : Maybe String -> Dict String Interpreter.Types.Value -> Inspect.Calls -> Int -> State -> ( Int, Pause )
+run wanted globals calls left state =
     case state of
         Paused pause ->
             ( left, pause )
@@ -404,11 +429,11 @@ run wanted globals left state =
                 ( 0, OutOfSteps state )
 
             else
-                run wanted globals (left - 1) (step wanted globals state)
+                run wanted globals calls (left - 1) (step wanted globals calls state)
 
 
-step : Maybe String -> Dict String Interpreter.Types.Value -> State -> State
-step wanted globals state =
+step : Maybe String -> Dict String Interpreter.Types.Value -> Inspect.Calls -> State -> State
+step wanted globals calls state =
     case state of
         Evaluate { region, node } scope next ->
             evaluate globals
@@ -439,10 +464,36 @@ step wanted globals state =
                                 applied (invoke False function arguments next)
 
                         Nothing ->
-                            applied (invoke False function arguments next)
+                            case callInProgram calls function arguments of
+                                Just native ->
+                                    Paused (CallsProgram native function arguments next)
+
+                                Nothing ->
+                                    applied (invoke False function arguments next)
 
         Paused _ ->
             state
+
+
+{-| How many steps a call in the running program counts as.
+-}
+programCallSteps : Int
+programCallSteps =
+    100
+
+
+callInProgram : Inspect.Calls -> Interpreter.Types.Value -> List Interpreter.Types.Value -> Maybe (List Inspect.Value -> Maybe Inspect.Value)
+callInProgram calls function arguments =
+    case function of
+        Interpreter.Types.Function (Interpreter.Types.Closure { name, code }) [] ->
+            if List.length arguments == List.length code.parameters then
+                Dict.get name calls
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 isCalled : String -> Interpreter.Types.Value -> Bool

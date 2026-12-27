@@ -18,6 +18,9 @@ type alias Program =
 
     -- Top-level values and functions by module and name, such as "Paint.onClick".
     , globals : Dict String Interpreter.Types.Value
+
+    -- The functions it calls in the running program, rather than going through their code.
+    , calls : Inspect.Calls
     }
 
 
@@ -30,7 +33,7 @@ type Global
 
 program : (String -> Maybe String) -> Program
 program source =
-    { source = source, modules = Dict.empty, globals = Dict.empty }
+    { source = source, modules = Dict.empty, globals = Dict.empty, calls = Inspect.noCalls }
 
 
 store : String -> Interpreter.Types.Value -> Program -> Program

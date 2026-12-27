@@ -1,6 +1,8 @@
 module Inspect exposing
-    ( Change
+    ( Calls
+    , Change
     , Entries(..)
+    , Read(..)
     , Show(..)
     , Value(..)
     , array
@@ -12,6 +14,7 @@ module Inspect exposing
     , codeDeclarations
     , date
     , dict
+    , fieldsOf
     , float
     , force
     , inField
@@ -23,13 +26,42 @@ module Inspect exposing
     , largeData
     , list
     , maybe
+    , noCalls
     , opaque
     , order
     , posix
     , preview
     , quantity
+    , readArray
+    , readBool
+    , readByWire
+    , readBytes
+    , readChar
+    , readDate
+    , readDict
+    , readField
+    , readFloat
+    , readInt
+    , readLargeData
+    , readList
+    , readMaybe
+    , readNothing
+    , readOrder
+    , readPosix
+    , readQuantity
+    , readResult
+    , readSeqDict
+    , readSeqSet
+    , readSet
+    , readString
+    , readTuple2
+    , readTuple3
+    , readUnit
+    , readWith
     , refine
     , refineAll
+    , rereadByWire
+    , rereadField
     , result
     , seqDict
     , seqSet
@@ -65,7 +97,7 @@ import Interned
 import Json.Encode
 import Kv exposing (Kv)
 import LargeData exposing (LargeData)
-import Quantity exposing (Quantity)
+import Quantity exposing (Quantity(..))
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Set exposing (Set)
@@ -95,6 +127,8 @@ type Value
       -- `withoutLargeData`.
     | LargeDataValue (() -> Value)
     | Lazy (() -> Value)
+      -- Where in the Model the value is from: the fields that lead to it, the last first.
+    | At (List String) Value
 
 
 type Entries
@@ -115,6 +149,18 @@ type alias Change =
     { path : List String, before : Value, after : Value }
 
 
+{-| Functions of the program by name, such as "Main.displayUi", that can be called with any values. Nothing for those
+that can't be made into what the function takes.
+-}
+type alias Calls =
+    Dict String (List Value -> Maybe Value)
+
+
+noCalls : Calls
+noCalls =
+    Dict.empty
+
+
 {-| A placeholder: tools/wire writes the function for the type in the signature in its place.
 -}
 byWire : a -> Value
@@ -129,15 +175,33 @@ changesByWire _ _ =
     []
 
 
+{-| A placeholder, as `byWire`, for a function that makes a value of its type again.
+-}
+readByWire : Value -> Maybe a
+readByWire _ =
+    Nothing
+
+
+{-| A placeholder, as `byWire`, for a function that makes a record again that was the first one, which is `At []`. What
+didn't change is taken from that.
+-}
+rereadByWire : a -> Value -> Maybe a
+rereadByWire _ _ =
+    Nothing
+
+
 {-| SkipHaltCheck: what is behind a `Lazy` is made from a value that is there, so it ends.
 
-The value itself, not `Lazy`.
+The value itself, not `Lazy` or `At`.
 -}
 force : Value -> Value
 force value =
     case value of
         Lazy make ->
             force (make ())
+
+        At _ found ->
+            force found
 
         _ ->
             value
@@ -150,15 +214,25 @@ is looked at again and again: what is `Lazy` is made each time.
 -}
 withRecordsMade : Value -> Value
 withRecordsMade value =
+    let
+        placed : Value -> Value
+        placed made =
+            case value of
+                At path _ ->
+                    At path made
+
+                _ ->
+                    made
+    in
     case force value of
         RecordValue fields ->
-            RecordValue (List.map (Tuple.mapSecond withRecordsMade) fields)
+            placed (RecordValue (List.map (Tuple.mapSecond withRecordsMade) fields))
 
         EntriesValue kind pairs ->
-            EntriesValue kind (List.map (Tuple.mapFirst withRecordsMade) pairs)
+            placed (EntriesValue kind (List.map (Tuple.mapFirst withRecordsMade) pairs))
 
         made ->
-            made
+            placed made
 
 
 {-| What a text editor knows of the code in it isn't looked into, as it is never saved (WireGen.Generate), but
@@ -301,7 +375,7 @@ posix time =
 
 date : Date -> Value
 date value =
-    OpaqueValue (Date.toIsoString value)
+    VariantValue "Date" [ StringValue (Date.toIsoString value) ]
 
 
 json : Json.Encode.Value -> Value
@@ -360,6 +434,9 @@ withoutLargeData value =
         Lazy make ->
             Lazy (\() -> withoutLargeData (make ()))
 
+        At path found ->
+            At path (withoutLargeData found)
+
         TupleValue items ->
             TupleValue (all items)
 
@@ -401,6 +478,334 @@ withoutLargeData value =
 
         OpaqueValue _ ->
             value
+
+
+
+-- A VALUE WITH ITS TYPE AGAIN
+
+
+{-| Makes an `a`, in a box as `Show`.
+-}
+type Read a
+    = Read (Value -> Maybe a)
+
+
+readWith : Read a -> Value -> Maybe a
+readWith (Read read) value =
+    read value
+
+
+fieldsOf : Value -> Dict String Value
+fieldsOf value =
+    case force value of
+        RecordValue fields ->
+            Dict.fromList fields
+
+        _ ->
+            Dict.empty
+
+
+readField : String -> Read a -> Dict String Value -> Maybe a
+readField name read fields =
+    Dict.get name fields |> Maybe.andThen (readWith read)
+
+
+{-| A field of the record that is at `path` in the Model, where it was `before`: that one if it still is, as it can be
+big, or hold what can't be made.
+-}
+rereadField : String -> List String -> a -> Read a -> Dict String Value -> Maybe a
+rereadField name path before read fields =
+    case Dict.get name fields of
+        Just ((At found _) as value) ->
+            if found == name :: path then
+                Just before
+
+            else
+                readWith read value
+
+        Just value ->
+            readWith read value
+
+        Nothing ->
+            Nothing
+
+
+{-| For a type that can't be made.
+-}
+readNothing : Value -> Maybe a
+readNothing _ =
+    Nothing
+
+
+readUnit : Value -> Maybe ()
+readUnit _ =
+    Just ()
+
+
+readInt : Value -> Maybe Int
+readInt value =
+    case force value of
+        IntValue number ->
+            Just number
+
+        _ ->
+            Nothing
+
+
+readFloat : Value -> Maybe Float
+readFloat value =
+    case force value of
+        FloatValue number ->
+            Just number
+
+        -- Written without a point in the code.
+        IntValue number ->
+            Just (toFloat number)
+
+        _ ->
+            Nothing
+
+
+readBool : Value -> Maybe Bool
+readBool value =
+    case force value of
+        BoolValue found ->
+            Just found
+
+        _ ->
+            Nothing
+
+
+readChar : Value -> Maybe Char
+readChar value =
+    case force value of
+        CharValue char ->
+            Just char
+
+        _ ->
+            Nothing
+
+
+readString : Value -> Maybe String
+readString value =
+    case force value of
+        StringValue text ->
+            Just text
+
+        _ ->
+            Nothing
+
+
+readBytes : Value -> Maybe Bytes
+readBytes value =
+    case force value of
+        BytesValue bytes ->
+            Just bytes
+
+        _ ->
+            Nothing
+
+
+readTuple2 : Read a -> Read b -> Value -> Maybe ( a, b )
+readTuple2 first second value =
+    case force value of
+        TupleValue [ a, b ] ->
+            Maybe.map2 Tuple.pair (readWith first a) (readWith second b)
+
+        _ ->
+            Nothing
+
+
+readTuple3 : Read a -> Read b -> Read c -> Value -> Maybe ( a, b, c )
+readTuple3 first second third value =
+    case force value of
+        TupleValue [ a, b, c ] ->
+            Maybe.map3 (\x y z -> ( x, y, z )) (readWith first a) (readWith second b) (readWith third c)
+
+        _ ->
+            Nothing
+
+
+readItems : Read a -> List Value -> Maybe (List a)
+readItems read items =
+    readItemsHelp read items []
+
+
+readItemsHelp : Read a -> List Value -> List a -> Maybe (List a)
+readItemsHelp read items made =
+    case items of
+        item :: others ->
+            case readWith read item of
+                Just found ->
+                    readItemsHelp read others (found :: made)
+
+                Nothing ->
+                    Nothing
+
+        [] ->
+            Just (List.reverse made)
+
+
+readList : Read a -> Value -> Maybe (List a)
+readList read value =
+    case force value of
+        ListValue items ->
+            readItems read items
+
+        _ ->
+            Nothing
+
+
+readArray : Read a -> Value -> Maybe (Array a)
+readArray read value =
+    case force value of
+        ItemsValue _ items ->
+            readItems read items |> Maybe.map Array.fromList
+
+        _ ->
+            Nothing
+
+
+readSet : Read comparable -> Value -> Maybe (Set comparable)
+readSet read value =
+    readKeys read value |> Maybe.map Set.fromList
+
+
+readSeqSet : Read a -> Value -> Maybe (SeqSet a)
+readSeqSet read value =
+    readKeys read value |> Maybe.map SeqSet.fromList
+
+
+{-| The interpreter's SeqSet is a SeqDict.
+-}
+readKeys : Read a -> Value -> Maybe (List a)
+readKeys read value =
+    case force value of
+        ItemsValue _ items ->
+            readItems read items
+
+        EntriesValue _ pairs ->
+            readItems read (List.map Tuple.first pairs)
+
+        _ ->
+            Nothing
+
+
+readDict : Read comparable -> Read v -> Value -> Maybe (Dict comparable v)
+readDict key item value =
+    readPairs key item value |> Maybe.map Dict.fromList
+
+
+readSeqDict : Read k -> Read v -> Value -> Maybe (SeqDict k v)
+readSeqDict key item value =
+    readPairs key item value |> Maybe.map SeqDict.fromList
+
+
+readPairs : Read k -> Read v -> Value -> Maybe (List ( k, v ))
+readPairs key item value =
+    case force value of
+        EntriesValue _ pairs ->
+            readPairsHelp key item pairs []
+
+        _ ->
+            Nothing
+
+
+readPairsHelp : Read k -> Read v -> List ( Value, Value ) -> List ( k, v ) -> Maybe (List ( k, v ))
+readPairsHelp key item pairs made =
+    case pairs of
+        ( k, v ) :: others ->
+            case ( readWith key k, readWith item v ) of
+                ( Just foundKey, Just found ) ->
+                    readPairsHelp key item others (( foundKey, found ) :: made)
+
+                _ ->
+                    Nothing
+
+        [] ->
+            Just (List.reverse made)
+
+
+readLargeData : Read a -> Value -> Maybe (LargeData a)
+readLargeData read value =
+    case force value of
+        LargeDataValue contents ->
+            readWith read (contents ()) |> Maybe.map LargeData.set
+
+        _ ->
+            Nothing
+
+
+readMaybe : Read a -> Value -> Maybe (Maybe a)
+readMaybe read value =
+    case force value of
+        VariantValue "Just" [ item ] ->
+            readWith read item |> Maybe.map Just
+
+        VariantValue "Nothing" [] ->
+            Just Nothing
+
+        _ ->
+            Nothing
+
+
+readResult : Read e -> Read a -> Value -> Maybe (Result e a)
+readResult error read value =
+    case force value of
+        VariantValue "Ok" [ item ] ->
+            readWith read item |> Maybe.map Ok
+
+        VariantValue "Err" [ item ] ->
+            readWith error item |> Maybe.map Err
+
+        _ ->
+            Nothing
+
+
+readOrder : Value -> Maybe Order
+readOrder value =
+    case force value of
+        VariantValue "LT" [] ->
+            Just LT
+
+        VariantValue "EQ" [] ->
+            Just EQ
+
+        VariantValue "GT" [] ->
+            Just GT
+
+        _ ->
+            Nothing
+
+
+readQuantity : Read number -> Value -> Maybe (Quantity number units)
+readQuantity read value =
+    case force value of
+        VariantValue _ [ number ] ->
+            readWith read number |> Maybe.map Quantity
+
+        _ ->
+            Nothing
+
+
+readPosix : Value -> Maybe Time.Posix
+readPosix value =
+    case force value of
+        VariantValue _ [ millis ] ->
+            readInt millis |> Maybe.map Time.millisToPosix
+
+        _ ->
+            Nothing
+
+
+readDate : Value -> Maybe Date
+readDate value =
+    case force value of
+        VariantValue "Date" [ iso ] ->
+            readString iso |> Maybe.andThen (\text -> Date.fromIsoString text |> Result.toMaybe)
+
+        _ ->
+            Nothing
 
 
 
@@ -458,6 +863,9 @@ children value =
             [ ( "value", Lazy contents ) ]
 
         Lazy _ ->
+            []
+
+        At _ _ ->
             []
 
 
@@ -545,6 +953,9 @@ previewTo depth value =
             entriesName kind ++ " (" ++ String.fromInt (List.length pairs) ++ ")"
 
         Lazy _ ->
+            "…"
+
+        At _ _ ->
             "…"
 
 

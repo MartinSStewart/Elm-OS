@@ -22,7 +22,8 @@ type alias Module =
     -- What the module's `exposing` names.
     , exposed : Set String
 
-    -- The module each name without a module in front comes from.
+    -- The module each name without a module in front comes from, and each of a module that is called as one of
+    -- elm/core's here, such as "Maybe.traverse".
     , names : Dict String String
 
     -- The modules by what they are called here.
@@ -68,7 +69,7 @@ load others name text =
 
                 missing : List String
                 missing =
-                    List.filter (\import_ -> needsModule import_.exposing_ && others import_.module_ == Nothing) imports
+                    List.filter (\import_ -> (needsModule import_.exposing_ || isBesideCore import_) && others import_.module_ == Nothing) imports
                         |> List.map .module_
 
                 values : Dict String Compiler.IR.Source.ValueData
@@ -94,6 +95,7 @@ load others name text =
                     , exposed = exposedNames (Set.fromList (Dict.keys own)) data.unions (at data.exports)
                     , names =
                         List.concatMap (importedNames others) imports
+                            ++ List.concatMap (besideCore others) (List.filter isBesideCore imports)
                             |> Dict.fromList
                             |> Dict.union own
                     , imports =
@@ -106,7 +108,7 @@ load others name text =
                                     Nothing ->
                                         ( import_.module_, import_.module_ )
                             )
-                            imports
+                            (List.filter (\import_ -> not (isBesideCore import_)) imports)
                             |> Dict.fromList
                     }
 
@@ -115,6 +117,28 @@ load others name text =
 
         Err _ ->
             Err []
+
+
+{-| `import Extra.Maybe as Maybe`: both that module's names and those of elm/core's Maybe are `Maybe.` something.
+-}
+isBesideCore : { a | module_ : String, alias_ : Maybe String } -> Bool
+isBesideCore { module_, alias_ } =
+    case alias_ of
+        Just name ->
+            name /= module_ && Interpreter.Native.isCoreModule name && not (Interpreter.Native.isCoreModule module_)
+
+        Nothing ->
+            False
+
+
+besideCore : (String -> Maybe Module) -> { a | module_ : String, alias_ : Maybe String } -> List ( String, String )
+besideCore others import_ =
+    case others import_.module_ of
+        Just module_ ->
+            List.map (\name -> ( Maybe.withDefault "" import_.alias_ ++ "." ++ name, import_.module_ )) (Set.toList module_.exposed)
+
+        Nothing ->
+            []
 
 
 {-| elm/core's own modules may use kernel code and don't import themselves.
@@ -484,7 +508,12 @@ expressionNode module_ locals place node =
                 global (Dict.get name module_.names |> Maybe.withDefault (coreHome name)) name
 
         Compiler.IR.Source.VarQual _ home name ->
-            global (Dict.get home module_.imports |> Maybe.withDefault home) name
+            case Dict.get (home ++ "." ++ name) module_.names of
+                Just besideCoreModule ->
+                    global besideCoreModule name
+
+                Nothing ->
+                    global (Dict.get home module_.imports |> Maybe.withDefault home) name
 
         Compiler.IR.Source.List items _ ->
             Interpreter.Types.ListOf (List.map (\( _, item ) -> inner item) items)

@@ -412,7 +412,7 @@ startCall entry start stepper =
         Replay.Types.AtFoundCall index ->
             stepper.search
                 |> Maybe.andThen (\search -> allFound search |> List.drop index |> List.head)
-                |> Maybe.map (\{ call } -> ( stepper.program, call ))
+                |> Maybe.map (\{ job, call } -> ( callingProgram job.entry job.root stepper.program, call ))
 
 
 {-| The call that runs all of it.
@@ -429,7 +429,7 @@ rootCall entry root start =
                     Replay.Types.DrawRoot _ ->
                         entry.after
                 )
-                start
+                (callingProgram entry root start)
 
         call : String -> List Interpreter.Types.Value -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
         call name arguments =
@@ -454,6 +454,21 @@ rootCall entry root start =
                 |> Maybe.andThen (\display -> call "displayUi" [ model, Interpreter.Types.Shared display ])
 
 
+{-| With the functions that can be called with values of the Model that the root gets.
+-}
+callingProgram : MsgHistory.Entry -> Replay.Types.Root -> Interpreter.Program.Program -> Interpreter.Program.Program
+callingProgram entry root program =
+    { program
+        | calls =
+            case root of
+                Replay.Types.UpdateRoot ->
+                    entry.callsBefore
+
+                Replay.Types.DrawRoot _ ->
+                    entry.callsAfter
+    }
+
+
 {-| The fields of the Model that a msg isn't kept with (Main.remember), or that can't be looked into as
 they are never saved, and the name of what they start as. The interpreter gets that instead.
 -}
@@ -468,7 +483,7 @@ startingValues =
 
 withStartingValues : Inspect.Value -> Interpreter.Program.Program -> ( Interpreter.Program.Program, Interpreter.Types.Value )
 withStartingValues model start =
-    case Interpreter.Native.look (Interpreter.Types.Shared model) of
+    case Interpreter.Native.look (Interpreter.Types.Shared (Inspect.At [] model)) of
         Interpreter.Types.Record fields ->
             List.foldl
                 (\{ field, module_, name } ( program, found ) ->

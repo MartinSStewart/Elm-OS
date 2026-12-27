@@ -51,6 +51,10 @@ type alias Entry =
     , updateMsg : Inspect.Value
     , before : Inspect.Value
     , after : Inspect.Value
+
+    -- What can be called with values of those two Models.
+    , callsBefore : Inspect.Calls
+    , callsAfter : Inspect.Calls
     }
 
 
@@ -70,13 +74,13 @@ isOld since now =
         |> Maybe.withDefault False
 
 
-record : { time : Maybe Time.Posix, isRoutine : Bool, msg : Inspect.Value, note : String, changes : () -> List Inspect.Change, updateMsg : Inspect.Value, before : Inspect.Value, after : Inspect.Value } -> MsgHistory -> MsgHistory
+record : { time : Maybe Time.Posix, isRoutine : Bool, msg : Inspect.Value, note : String, changes : () -> List Inspect.Change, updateMsg : Inspect.Value, before : Inspect.Value, after : Inspect.Value, callsBefore : Inspect.Calls, callsAfter : Inspect.Calls } -> MsgHistory -> MsgHistory
 record new ((MsgHistory history) as unchanged) =
     if history.recording then
         let
             entry : Entry
             entry =
-                { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes, updateMsg = new.updateMsg, before = new.before, after = new.after }
+                { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes, updateMsg = new.updateMsg, before = new.before, after = new.after, callsBefore = new.callsBefore, callsAfter = new.callsAfter }
         in
         if history.recentCount >= history.halfFull || isOld history.recentSince new.time then
             MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, recentSince = new.time, older = history.recent }
@@ -177,6 +181,8 @@ readable history entry =
             , updateMsg = Inspect.withoutLargeData entry.updateMsg
             , before = Inspect.withoutLargeData entry.before
             , after = Inspect.withoutLargeData entry.after
+            , callsBefore = Inspect.noCalls
+            , callsAfter = Inspect.noCalls
             , changes =
                 \() ->
                     entry.changes ()
