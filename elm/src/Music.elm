@@ -312,9 +312,6 @@ onClick event id before =
                 Nothing ->
                     ( model, NoOutMsg )
 
-        Music.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| A key was pressed. With `NoOutMsg` it then goes to the text box, if that has the focus.
 -}
@@ -413,9 +410,6 @@ onSlide event id level model =
             ( model, NoOutMsg )
 
         Music.Types.AddAllButton ->
-            ( model, NoOutMsg )
-
-        Music.Types.AppFrame ->
             ( model, NoOutMsg )
 
 
@@ -1043,7 +1037,7 @@ gap =
 view : Maybe Time.Posix -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view now windowSize model =
     App.smallWindow2
-        { id = UiId.Music Music.Types.AppFrame, title = "Music" }
+        "Music"
         (case model.screen of
             LibraryScreen ->
                 libraryView now model

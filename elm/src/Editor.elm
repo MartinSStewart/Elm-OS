@@ -1,4 +1,4 @@
-module Editor exposing (Model, OutMsg(..), Question, audio, init, nameStyle, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, openText, view, windowSizes)
+module Editor exposing (KeysGoTo(..), Model, OutMsg(..), Question, audio, init, nameStyle, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, openText, view, windowSizes)
 
 {-| The text editor: a title, the text (or a preview of it, formatted), and where the cursor is. The
 text stays when the window closes and when Elm OS restarts.
@@ -203,8 +203,8 @@ view windowSize textInput model =
             Quantity.unwrap box.width
     in
     Ui.elWithId
-        (UiId.Editor Editor.Types.AppFrame)
-        { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
+        (UiId.Editor Editor.Types.AroundText)
+        { pad = Ui.padXY 8 8, style = Ui.NoBorderOrFill }
         (Ui.columnFromTop
             gap
             ((\_ -> titleRow width model)
@@ -455,17 +455,22 @@ previewView size text =
 
 type OutMsg
     = NoOutMsg
-      -- Keys go to this element: the text box, or the window (for the list and the question).
-    | Focus Editor.Types.UiId
+      -- Keys go to the text box, or to the window (for the list and the question).
+    | Focus KeysGoTo
       -- Keys go to the name box, with what is in it selected, so typing replaces it.
     | FocusName
     | -- The name box says `name`. `text`, when given, goes in the text box as a new text: Undo
       -- doesn't bring back the one before, which would then be saved under this name.
-      Show { name : String, text : Maybe String, focus : Editor.Types.UiId }
+      Show { name : String, text : Maybe String, focus : KeysGoTo }
       -- Keys go to the window, and the list of files scrolls to show this part of it.
     | ShowRow { top : Int, bottom : Int, height : Int }
       -- The key was the editor's, so it doesn't go to a text box.
     | KeyUsed
+
+
+type KeysGoTo
+    = TextBox
+    | Window
 
 
 showsPreview : Model -> Bool
@@ -476,19 +481,19 @@ showsPreview model =
 {-| Where keys go when there is no question or list: the text box, or the window while the
 preview shows.
 -}
-textFocus : Model -> Editor.Types.UiId
+textFocus : Model -> KeysGoTo
 textFocus model =
     if showsPreview model then
-        Editor.Types.AppFrame
+        Window
 
     else
-        Editor.Types.Input
+        TextBox
 
 
 focus : Model -> OutMsg
 focus model =
     if model.question /= Nothing || model.list /= Nothing then
-        Focus Editor.Types.AppFrame
+        Focus Window
 
     else
         Focus (textFocus model)
@@ -540,7 +545,7 @@ onClick event id modelBefore =
             -- Writing on is an answer to the question too.
             ( { model | question = Nothing }, NoOutMsg )
 
-        Editor.Types.AppFrame ->
+        Editor.Types.AroundText ->
             -- A click on the window around the text still types into it.
             ( model, focus model )
 
@@ -680,7 +685,7 @@ save event model =
         in
         if model.file /= Just name && List.any (\file -> file.name == name) model.files then
             ( { model | question = Just (ReplaceFile name (afterSaving model)), list = Nothing }
-            , Focus Editor.Types.AppFrame
+            , Focus Window
             )
 
         else
@@ -749,7 +754,7 @@ request : Replacement -> String -> Model -> ( Model, OutMsg )
 request next current model =
     if current /= model.savedText then
         ( { model | question = Just (SaveChanges next), list = Nothing, preview = False }
-        , Focus Editor.Types.AppFrame
+        , Focus Window
         )
 
     else

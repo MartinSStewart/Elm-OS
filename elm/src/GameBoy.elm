@@ -339,9 +339,6 @@ onClick _ id before =
         GameBoy.Types.GamesViewport ->
             ( model, NoOutMsg )
 
-        GameBoy.Types.AppFrame ->
-            ( model, NoOutMsg )
-
         GameBoy.Types.GamesButton ->
             ( leaveGame model, NoOutMsg )
 
@@ -503,9 +500,6 @@ onSlide _ id level model =
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesViewport ->
-            ( model, NoOutMsg )
-
-        GameBoy.Types.AppFrame ->
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesButton ->
@@ -1502,7 +1496,7 @@ searchStyle =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow
-        { id = UiId.GameBoy GameBoy.Types.AppFrame, title = "Game Boy", size = windowSize }
+        { title = "Game Boy", size = windowSize }
         (\size ->
             let
                 target : Ui.TargetSize

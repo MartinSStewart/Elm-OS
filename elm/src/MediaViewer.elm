@@ -764,9 +764,6 @@ onSlide items event id level model =
         MediaViewer.Types.FilmButton _ ->
             ( model, NoOutMsg )
 
-        MediaViewer.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 onTextInput : App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id string model =
@@ -850,9 +847,6 @@ click scale window items id model =
 
                 Nothing ->
                     model
-
-        MediaViewer.Types.AppFrame ->
-            model
 
 
 {-| The item of Main's list shown, if one is.
@@ -1350,9 +1344,8 @@ view lazyCache utcOffsetMinutes scale now window items model =
                     )
                 )
     in
-    Ui.elWithId
-        (UiId.MediaViewer MediaViewer.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.column
             gap
             [ header

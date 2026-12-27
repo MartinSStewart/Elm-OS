@@ -457,9 +457,6 @@ onClick event id model =
                 Nothing ->
                     ( model, NoOutMsg )
 
-        Network.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| Whether this is the network wifi is on, or joining.
 -}
@@ -540,7 +537,7 @@ most 63 characters).
 view : Bool -> Network -> Coord Units.UiPixels -> Ui.Element UiId
 view passwordValid network size =
     App.smallWindow2
-        { id = UiId.Network Network.Types.AppFrame, title = "Network" }
+        "Network"
         (rows passwordValid network)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

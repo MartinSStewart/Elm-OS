@@ -1471,9 +1471,6 @@ onClick event id model =
         Chess.Types.MovesViewport ->
             ( model, NoOutMsg )
 
-        Chess.Types.AppFrame ->
-            ( model, NoOutMsg )
-
         Chess.Types.TokenBox ->
             ( model, NoOutMsg )
 
@@ -1690,7 +1687,7 @@ challengeStyle =
 view : Chess.Board.Screen -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
 view screen windowSize time model =
     App.smallWindow
-        { id = UiId.Chess Chess.Types.AppFrame, title = "Chess", size = windowSize }
+        { title = "Chess", size = windowSize }
         (\_ ->
             Ui.rowTop Chess.Board.panelGap
                 [ boardView screen (boardLayout windowSize model) model

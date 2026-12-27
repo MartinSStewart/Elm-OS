@@ -287,7 +287,7 @@ line label value size2 =
 view : Info a -> Coord Units.UiPixels -> Ui.Element UiId
 view model size =
     App.smallWindow
-        { id = UiId.SystemInfo SystemInfo.Types.AppFrame, title = "System info", size = size }
+        { title = "System info", size = size }
         (\size2 ->
             let
                 rendererLine =

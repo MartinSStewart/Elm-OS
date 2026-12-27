@@ -11,8 +11,7 @@ import Syncthing.FolderId
 
 
 type UiId
-    = AppFrame
-    | AddressInput
+    = AddressInput
     | ConnectButton
       -- A device found on the local network, by its id.
     | NearbyButton Syncthing.DeviceId.DeviceId

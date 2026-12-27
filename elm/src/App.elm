@@ -25,7 +25,8 @@ type alias App =
     { -- The app's name, in the app list and the test facts.
       name : String
     , -- The app's window contents, which must fill the size it's given: the window's, one
-      -- of `sizes` on the display it is on.
+      -- of `sizes` on the display it is on. Main draws the window's border and fill behind it, so
+      -- it keeps the border's 1 pixel free (but a video can cover it).
       view : Coord Units.UiPixels -> Ui.Element UiId
     , -- How big its window can be. It is as big as it can be with the others open. A
       -- constant (the app's `windowSizes`): the layout doesn't change as the app does.
@@ -94,6 +95,8 @@ type alias Event id =
       time : Maybe Time.Posix
     , -- The size of the app's window.
       size : Coord Units.UiPixels
+    , -- Whether the app has the focus: its window's border is highlighted, and keys go to it.
+      hasFocus : Bool
     , -- The app's element that has the focus. Nothing if none has it, or one that isn't the app's.
       focus : Maybe id
     , -- The state of every element (text boxes' text...), of every app. It is opaque: an app gets
@@ -151,11 +154,10 @@ smallWindowPadding =
 
 {-| `smallWindow` made exactly the target size, with its rows given the room under the title.
 -}
-smallWindow2 : { id : UiId, title : String } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
-smallWindow2 { id, title } rows =
-    Ui.elWithId2
-        id
-        { pad = { left = smallWindowPadding, right = smallWindowPadding, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill }
+smallWindow2 : String -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
+smallWindow2 title rows =
+    Ui.el2
+        { pad = { left = smallWindowPadding, right = smallWindowPadding, bottom = 6, top = 2 }, style = Ui.NoBorderOrFill }
         (Ui.columnFromTop
             4
             [ Ui.fixed2 (heading title)
@@ -168,13 +170,12 @@ smallWindow2 { id, title } rows =
         )
 
 
-{-| A small app's window: a bordered box with a title above its rows. `id` is the app's
-`AppFrame`, which gets the focus when a click in the window gives it to nothing else.
+{-| What is in a small app's window: a title above its rows.
 -}
-smallWindow : { id : UiId, title : String, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
-smallWindow { id, title, size } rows =
+smallWindow : { title : String, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
+smallWindow { title, size } rows =
     smallWindow2
-        { id = id, title = title }
+        title
         (\target -> rows (Coord.xy (Maybe.withDefault 0 target.width) (Maybe.withDefault 0 target.height)))
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

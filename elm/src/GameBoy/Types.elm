@@ -21,7 +21,6 @@ type UiId
       -- An author's name in Homebrew Hub's list: which one is found from where the mouse is.
     | AuthorLink
     | GamesViewport
-    | AppFrame
     | GamesButton
     | PauseButton
     | StartOverButton

@@ -24,4 +24,3 @@ type Key
 
 type UiId
     = KeyButton Key
-    | AppFrame

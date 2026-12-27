@@ -10,8 +10,7 @@ import Chess.Rules
 
 
 type UiId
-    = AppFrame
-    | TokenBox
+    = TokenBox
     | LogIn
     | LogOut
     | ChooseTime Int

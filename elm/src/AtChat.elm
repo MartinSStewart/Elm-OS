@@ -4310,9 +4310,6 @@ clicked utcOffsetMinutes event id model =
         AtChat.Types.MessageLink _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| Keys the app uses before the focused box does; with `NoOutMsg` a key goes on to the box.
 
@@ -5103,9 +5100,6 @@ onTextInput event id text model =
         AtChat.Types.DmThreadListButton _ _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 
 -- VIEW
@@ -5391,9 +5385,8 @@ iconButton screen id width color icon =
 
 view : DrawnOn -> Coord Units.UiPixels -> Maybe Int -> Model -> Ui.Element UiId
 view screen windowSize utcOffsetMinutes model =
-    Ui.elWithId2
-        (UiId.AtChat AtChat.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el2
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         ((case model.connection of
             Outdated version ->
                 outdatedView windowSize version

@@ -125,7 +125,7 @@ focused =
         event =
             TestEvent.event
     in
-    { event | focus = Just AsciiCollab.Types.GridArea }
+    { event | hasFocus = True, focus = Just AsciiCollab.Types.GridArea }
 
 
 press : App.Event AsciiCollab.Types.UiId -> Keyboard.Key -> AsciiCollab.Model -> AsciiCollab.Model
