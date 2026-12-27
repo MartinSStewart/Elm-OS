@@ -233,13 +233,6 @@ type Input
       -- The MIDI inputs (USB piano keyboards) now, and bytes one sent: its id, when.
     | MidiDevices (List MidiViewer.Types.Device)
     | MidiInput Int Time.Posix Bytes
-      -- A folder on a USB stick (under /media) listed, and a file read, for the MIDI app.
-    | MidiDir String (Maybe (List String))
-    | MidiFile String (Maybe Bytes)
-      -- What is in /media, after Effect.MountRemovable.
-    | MediaDir (Maybe (List String))
-      -- The files the Reddit app looked for its cookie in.
-    | RedditCookieFiles (List (Maybe String))
       -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`). Err is a
       -- bug (the worker crashed, or its answer couldn't be read): it is logged, and an
       -- app never sees it.
@@ -374,20 +367,11 @@ toInput message =
             if path == Brightness.backlightDir then
                 Ok (Brightness (Brightness.Dir entries))
 
-            else if path == "/media" then
-                Ok (MediaDir entries)
-
-            else if MidiViewer.isMediaPath path then
-                Ok (MidiDir path entries)
-
             else
                 Ok (BootInfo (BootInfo.Dir path entries))
 
         HostMessage.Files id files ->
-            if id == Reddit.cookieFilesId then
-                Ok (RedditCookieFiles (List.map Tuple.second files))
-
-            else if id == commandLineId then
+            if id == commandLineId then
                 Ok (CommandLine (List.head files |> Maybe.andThen Tuple.second))
 
             else if id == Brightness.filesId then
@@ -520,8 +504,8 @@ toInput message =
         HostMessage.Midi device time data ->
             Ok (MidiInput device time data)
 
-        HostMessage.File path data ->
-            Ok (MidiFile path data)
+        HostMessage.File _ _ ->
+            Err "nothing asks for a file"
 
 
 {-| The host sends -1 for a time it doesn't know.
@@ -1555,28 +1539,6 @@ step event unnoted =
 
         MidiInput device time data ->
             ( { model | midiViewer = MidiViewer.received device time data model.midiViewer }, [] )
-
-        MediaDir entries ->
-            -- Both the MIDI player and the Reddit app look on USB sticks.
-            let
-                ( midiViewer, midiEffects ) =
-                    MidiViewer.listed "/media" entries model.midiViewer
-
-                ( reddit, redditEffects ) =
-                    Reddit.mediaListed (Maybe.withDefault [] entries) model.reddit
-            in
-            ( { model | midiViewer = midiViewer, reddit = reddit }, midiEffects ++ List.map redditEffect redditEffects )
-
-        RedditCookieFiles files ->
-            Reddit.gotFiles files model.reddit
-                |> Tuple.mapBoth (\reddit -> { model | reddit = reddit }) (List.map redditEffect)
-
-        MidiDir path entries ->
-            MidiViewer.listed path entries model.midiViewer
-                |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
-
-        MidiFile path data ->
-            ( { model | midiViewer = MidiViewer.fileRead path data model.midiViewer }, [] )
 
         AsyncResponse id result ->
             asyncAnswered id result model
@@ -3695,12 +3657,6 @@ redditEffect effect =
 
         Reddit.Decode request maxSize body ->
             Async.run (asyncRequestIdToString (RedditJob request)) (Workers.DecodePicture maxSize body)
-
-        Reddit.MountUsb ->
-            Effect.MountRemovable
-
-        Reddit.ReadCookieFiles paths ->
-            Effect.ReadFiles { id = Reddit.cookieFilesId, paths = paths }
 
 
 worldMapEffect : WorldMap.Effect -> Effect
@@ -9134,9 +9090,6 @@ midiViewerApp main_ =
             case outMsg of
                 MidiViewer.NoOutMsg ->
                     ( model, [] )
-
-                MidiViewer.Host effects ->
-                    ( model, effects )
 
                 MidiViewer.LeaveBox ->
                     focusOn Nothing model

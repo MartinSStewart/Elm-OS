@@ -4,7 +4,6 @@ import App
 import Audio
 import Bytes exposing (Bytes)
 import Bytes.Encode
-import Effect exposing (Effect)
 import Expect
 import Keyboard
 import LargeData
@@ -87,31 +86,6 @@ position now model =
 click : Maybe Time.Posix -> MidiViewer.Types.UiId -> MidiViewer.Model -> MidiViewer.Model
 click now id model =
     Tuple.first (MidiViewer.onClick (timed now) id model)
-
-
-{-| Opening a file from a stick: the effects of each click, and the model after.
--}
-browse : List ( MidiViewer.Types.UiId, Maybe ( String, Maybe (List String) ) ) -> ( List (List Effect), MidiViewer.Model )
-browse steps =
-    List.foldl
-        (\( id, answer ) ( effects, model ) ->
-            let
-                ( clicked, new ) =
-                    MidiViewer.onClick (timed (at 0)) id model
-                        |> Tuple.mapSecond hostEffects
-
-                ( answered, more ) =
-                    case answer of
-                        Just ( path, entries ) ->
-                            MidiViewer.listed path entries clicked
-
-                        Nothing ->
-                            ( clicked, [] )
-            in
-            ( effects ++ [ new ++ more ], answered )
-        )
-        ( [], MidiViewer.init )
-        steps
 
 
 {-| How many notes would sound, at time `now`.
@@ -198,43 +172,23 @@ suite =
                     |> sounds 5000
                     |> Expect.equal 2
             )
-        , Test.test "opening a .mid file on a USB stick"
+        , Test.test "opening a built-in song closes the list and loads it, paused"
             (\_ ->
                 let
-                    ( effects, model ) =
-                        browse
-                            [ ( MidiViewer.Types.OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
-                            , ( MidiViewer.Types.FileEntry "sdb1", Just ( "/media/sdb1", Just [ ".Trashes", "waltz 2.mid", "Songs", "System Volume Information", "notes.txt", "Waltz.MID" ] ) )
-                            , ( MidiViewer.Types.FileEntry "Waltz.MID", Nothing )
-                            ]
-
-                    opened =
-                        MidiViewer.fileRead "/media/sdb1/Waltz.MID" (Just fourNotes) model
+                    model =
+                        MidiViewer.init
+                            |> click (at 0) MidiViewer.Types.SongsButton
+                            |> click (at 0) (MidiViewer.Types.BuiltInSong "Cave Story (piano easy)")
                 in
                 Expect.equal
-                    ( effects, model.browser |> Maybe.andThen .entries, Maybe.map .name opened.song )
-                    ( [ [ Effect.MountRemovable ], [ Effect.ListDir "/media/sdb1" ], [ Effect.ReadFile "/media/sdb1/Waltz.MID" ] ]
-                    , Just [ "Songs", "waltz 2.mid", "Waltz.MID" ]
-                    , Just "Waltz.MID"
-                    )
+                    ( model.songList, Maybe.map (\song -> ( song.name, song.playingSince )) model.song )
+                    ( Nothing, Just ( "Cave Story (piano easy)", Nothing ) )
             )
         , Test.test "every built-in song reads"
             (\_ ->
                 MidiViewer.builtInSongs
                     |> List.map (\song -> ( song.name, MidiViewer.MidiFile.fromBytes (LargeData.get song.file) |> Result.map (\read -> List.length read.notes > 100) ))
                     |> Expect.equal (List.map (\song -> ( song.name, Ok True )) MidiViewer.builtInSongs)
-            )
-        , Test.test "a file that isn't a folder, clicked, goes back up and says so"
-            (\_ ->
-                browse
-                    [ ( MidiViewer.Types.OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
-                    , ( MidiViewer.Types.FileEntry "sdb1", Just ( "/media/sdb1", Nothing ) )
-                    ]
-                    |> Tuple.mapSecond (\model -> Maybe.map (\b -> ( b.path, b.problem )) model.browser)
-                    |> Expect.equal
-                        ( [ [ Effect.MountRemovable ], [ Effect.ListDir "/media/sdb1", Effect.ListDir "/media" ] ]
-                        , Just ( "/media", Just "sdb1 isn't a .mid file or a folder." )
-                        )
             )
         , Test.test
             "a note a beat long at the default 120 bpm"
@@ -301,18 +255,3 @@ timed now =
             TestEvent.event
     in
     { event | time = now }
-
-
-{-| The host effects a MidiViewer event asks for.
--}
-hostEffects : MidiViewer.OutMsg -> List Effect
-hostEffects outMsg =
-    case outMsg of
-        MidiViewer.Host effects ->
-            effects
-
-        MidiViewer.NoOutMsg ->
-            []
-
-        MidiViewer.LeaveBox ->
-            []

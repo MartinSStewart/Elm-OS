@@ -10948,22 +10948,6 @@ field_MediaViewer_Videos_Video put value i =
             ModelTree.opaqueTree "VideoFile.VideoFile" (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
 
 
-tree_MidiViewer_Browser put value =
-    ModelTree.record [ "path", "entries", "problem" ] (field_MidiViewer_Browser put value)
-
-
-field_MidiViewer_Browser put value i =
-    case i of
-        0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | path = x })) value.path
-
-        1 ->
-            ModelTree.maybe (ModelTree.list ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | entries = x })) value.entries
-
-        _ ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | problem = x })) value.problem
-
-
 tree_MidiViewer_HeldNote put value =
     ModelTree.record [ "device", "channel", "note", "velocity", "start" ] (field_MidiViewer_HeldNote put value)
 
@@ -10987,7 +10971,7 @@ field_MidiViewer_HeldNote put value i =
 
 
 tree_MidiViewer_Model put value =
-    ModelTree.record [ "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "tempoPercent", "delayMs", "browser" ] (field_MidiViewer_Model put value)
+    ModelTree.record [ "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "tempoPercent", "delayMs", "songList" ] (field_MidiViewer_Model put value)
 
 
 field_MidiViewer_Model put value i =
@@ -11023,7 +11007,7 @@ field_MidiViewer_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | delayMs = x })) value.delayMs
 
         _ ->
-            ModelTree.maybe tree_MidiViewer_Browser (ModelTree.Put (\x -> ModelTree.apply put { value | browser = x })) value.browser
+            ModelTree.maybe tree_MidiViewer_SongList (ModelTree.Put (\x -> ModelTree.apply put { value | songList = x })) value.songList
 
 
 tree_MidiViewer_PlayedNote put value =
@@ -11071,6 +11055,14 @@ field_MidiViewer_Song put value i =
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startPoint = x })) value.startPoint
+
+
+tree_MidiViewer_SongList put value =
+    ModelTree.record [ "problem" ] (field_MidiViewer_SongList put value)
+
+
+field_MidiViewer_SongList put value _ =
+    ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | problem = x })) value.problem
 
 
 tree_MidiViewer_Midi_Channel put value =
@@ -11276,23 +11268,14 @@ tree_MidiViewer_Types_UiId put value =
         MidiViewer.Types.MuteButton ->
             ModelTree.variant "MuteButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
-        MidiViewer.Types.OpenFileButton ->
-            ModelTree.variant "OpenFileButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
-
-        MidiViewer.Types.UpButton ->
-            ModelTree.variant "UpButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+        MidiViewer.Types.SongsButton ->
+            ModelTree.variant "SongsButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.CancelButton ->
             ModelTree.variant "CancelButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
-        MidiViewer.Types.FileEntry _ ->
-            ModelTree.variant "FileEntry" 1 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
-
         MidiViewer.Types.BuiltInSong _ ->
             ModelTree.variant "BuiltInSong" 1 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
-
-        MidiViewer.Types.FilesViewport ->
-            ModelTree.variant "FilesViewport" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.RollArea ->
             ModelTree.variant "RollArea" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
@@ -11330,23 +11313,14 @@ args_MidiViewer_Types_UiId put value i =
         MidiViewer.Types.MuteButton ->
             ModelTree.noChild i
 
-        MidiViewer.Types.OpenFileButton ->
-            ModelTree.noChild i
-
-        MidiViewer.Types.UpButton ->
+        MidiViewer.Types.SongsButton ->
             ModelTree.noChild i
 
         MidiViewer.Types.CancelButton ->
             ModelTree.noChild i
 
-        MidiViewer.Types.FileEntry a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Types.FileEntry new))) a0
-
         MidiViewer.Types.BuiltInSong a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Types.BuiltInSong new))) a0
-
-        MidiViewer.Types.FilesViewport ->
-            ModelTree.noChild i
 
         MidiViewer.Types.RollArea ->
             ModelTree.noChild i
@@ -11369,10 +11343,8 @@ names_MidiViewer_Types_UiId =
     , "BackButton"
     , "ForwardButton"
     , "MuteButton"
-    , "OpenFileButton"
-    , "UpButton"
+    , "SongsButton"
     , "CancelButton"
-    , "FilesViewport"
     , "RollArea"
     , "TempoInput"
     , "DelayInput"
@@ -11404,24 +11376,18 @@ choose_MidiViewer_Types_UiId put i =
             ModelTree.apply put MidiViewer.Types.MuteButton
 
         7 ->
-            ModelTree.apply put MidiViewer.Types.OpenFileButton
+            ModelTree.apply put MidiViewer.Types.SongsButton
 
         8 ->
-            ModelTree.apply put MidiViewer.Types.UpButton
-
-        9 ->
             ModelTree.apply put MidiViewer.Types.CancelButton
 
-        10 ->
-            ModelTree.apply put MidiViewer.Types.FilesViewport
-
-        11 ->
+        9 ->
             ModelTree.apply put MidiViewer.Types.RollArea
 
-        12 ->
+        10 ->
             ModelTree.apply put MidiViewer.Types.TempoInput
 
-        13 ->
+        11 ->
             ModelTree.apply put MidiViewer.Types.DelayInput
 
         _ ->
@@ -13041,7 +13007,7 @@ field_PictureZoom_Zoom put value i =
 
 
 tree_Reddit_Model put value =
-    ModelTree.record [ "cookie", "name", "visit", "back", "pictures", "counter", "revealed", "readingUsb", "loginProblem" ] (field_Reddit_Model put value)
+    ModelTree.record [ "cookie", "name", "visit", "back", "pictures", "counter", "revealed", "loginProblem" ] (field_Reddit_Model put value)
 
 
 field_Reddit_Model put value i =
@@ -13066,9 +13032,6 @@ field_Reddit_Model put value i =
 
         6 ->
             ModelTree.seqSet (ModelTree.opaqueTree "Reddit.PostId.PostId") (ModelTree.Put (\x -> ModelTree.apply put { value | revealed = x })) value.revealed
-
-        7 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | readingUsb = x })) value.readingUsb
 
         _ ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | loginProblem = x })) value.loginProblem
@@ -13336,9 +13299,6 @@ tree_Reddit_Types_UiId put value =
         Reddit.Types.LoginButton ->
             ModelTree.variant "LoginButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
 
-        Reddit.Types.UsbButton ->
-            ModelTree.variant "UsbButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
-
         Reddit.Types.LogoutButton ->
             ModelTree.variant "LogoutButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
 
@@ -13405,9 +13365,6 @@ args_Reddit_Types_UiId put value i =
         Reddit.Types.LoginButton ->
             ModelTree.noChild i
 
-        Reddit.Types.UsbButton ->
-            ModelTree.noChild i
-
         Reddit.Types.LogoutButton ->
             ModelTree.noChild i
 
@@ -13469,7 +13426,6 @@ args_Reddit_Types_UiId put value i =
 names_Reddit_Types_UiId =
     [ "CookieInput"
     , "LoginButton"
-    , "UsbButton"
     , "LogoutButton"
     , "SubredditInput"
     , "GoButton"
@@ -13494,39 +13450,36 @@ choose_Reddit_Types_UiId put i =
             ModelTree.apply put Reddit.Types.LoginButton
 
         2 ->
-            ModelTree.apply put Reddit.Types.UsbButton
-
-        3 ->
             ModelTree.apply put Reddit.Types.LogoutButton
 
-        4 ->
+        3 ->
             ModelTree.apply put Reddit.Types.SubredditInput
 
-        5 ->
+        4 ->
             ModelTree.apply put Reddit.Types.GoButton
 
-        6 ->
+        5 ->
             ModelTree.apply put Reddit.Types.BackButton
 
-        7 ->
+        6 ->
             ModelTree.apply put Reddit.Types.HomeButton
 
-        8 ->
+        7 ->
             ModelTree.apply put Reddit.Types.PopularButton
 
-        9 ->
+        8 ->
             ModelTree.apply put Reddit.Types.RefreshButton
 
-        10 ->
+        9 ->
             ModelTree.apply put Reddit.Types.HotButton
 
-        11 ->
+        10 ->
             ModelTree.apply put Reddit.Types.NewButton
 
-        12 ->
+        11 ->
             ModelTree.apply put Reddit.Types.TopButton
 
-        13 ->
+        12 ->
             ModelTree.apply put Reddit.Types.MoreButton
 
         _ ->

@@ -23,12 +23,9 @@ type UiId
     | BackButton
     | ForwardButton
     | MuteButton
-    | OpenFileButton
-    | UpButton
+    | SongsButton
     | CancelButton
-    | FileEntry String
     | BuiltInSong String
-    | FilesViewport
     | RollArea
     | TempoInput
     | DelayInput

@@ -8,13 +8,10 @@ module Reddit exposing
     , Visit
     , Waiting
     , audio
-    , cookieFilesId
     , cookieStyle
-    , gotFiles
     , gotHttpRequest
     , gotPicture
     , init
-    , mediaListed
     , onAppClose
     , onAppOpen
     , onClick
@@ -32,8 +29,8 @@ module Reddit exposing
 {-| The Reddit app: reads Reddit as the person logged in to it.
 
 Reddit answers nothing without a login, and its login page is made for browsers only, so
-the app is given the `reddit_session` cookie of a browser that is logged in: typed in, or
-read from `reddit-cookie.txt` on a USB stick. It is kept in the Model as it is.
+the app is given the `reddit_session` cookie of a browser that is logged in, typed or pasted
+in. It is kept in the Model as it is.
 
 -}
 
@@ -89,9 +86,6 @@ type alias Model =
     -- Posts (by id) whose pictures are shown though marked NSFW or spoiler.
     , revealed : SeqSet Reddit.PostId.PostId
 
-    -- Waiting for the cookie from a USB stick.
-    , readingUsb : Bool
-
     -- Why there is no login.
     , loginProblem : Maybe String
     }
@@ -142,15 +136,12 @@ type RequestId
     | PictureRequest Int
 
 
-{-| What Main does for the app: fetch an address (with these headers), decode a picture in
-a worker, shrunk to at most this many pixels across and down, or look for the cookie on
-USB sticks.
+{-| What Main does for the app: fetch an address (with these headers), or decode a picture
+in a worker, shrunk to at most this many pixels across and down.
 -}
 type Effect
     = Fetch RequestId String (List ( String, String ))
     | Decode RequestId Int (LargeData Bytes)
-    | MountUsb
-    | ReadCookieFiles (List String)
 
 
 type OutMsg
@@ -167,7 +158,6 @@ init =
     , pictures = SeqDict.empty
     , counter = 1
     , revealed = SeqSet.empty
-    , readingUsb = False
     , loginProblem = Nothing
     }
 
@@ -202,18 +192,6 @@ maxBack =
 picturePixels : Int
 picturePixels =
     640
-
-
-cookieFileName : String
-cookieFileName =
-    "reddit-cookie.txt"
-
-
-{-| What the answer to `ReadCookieFiles` is told by.
--}
-cookieFilesId : String
-cookieFilesId =
-    "redditCookie"
 
 
 requestIdToString : RequestId -> String
@@ -302,9 +280,6 @@ click event uiId model =
 
         Reddit.Types.LoginButton ->
             logInWith (typedText Reddit.Types.CookieInput event) model
-
-        Reddit.Types.UsbButton ->
-            ( { model | readingUsb = True, loginProblem = Nothing }, [ MountUsb ] )
 
         Reddit.Types.LogoutButton ->
             ( { init | counter = model.counter }, [] )
@@ -495,37 +470,6 @@ logInWith text model =
 
         Nothing ->
             ( { model | loginProblem = Just "That doesn't look like a reddit_session cookie." }, [] )
-
-
-{-| The folders of /media after `MountUsb`, one for each partition of each stick.
--}
-mediaListed : List String -> Model -> ( Model, List Effect )
-mediaListed folders model =
-    if model.readingUsb then
-        if List.isEmpty folders then
-            ( { model | readingUsb = False, loginProblem = Just "No USB stick found." }, [] )
-
-        else
-            ( model, [ ReadCookieFiles (List.map (\folder -> "/media/" ++ folder ++ "/" ++ cookieFileName) folders) ] )
-
-    else
-        ( model, [] )
-
-
-{-| What was in the files `ReadCookieFiles` asked for: Nothing for one that isn't there.
--}
-gotFiles : List (Maybe String) -> Model -> ( Model, List Effect )
-gotFiles files model =
-    if model.readingUsb then
-        case List.filterMap identity files of
-            text :: _ ->
-                logInWith text { model | readingUsb = False }
-
-            [] ->
-                ( { model | readingUsb = False, loginProblem = Just ("No " ++ cookieFileName ++ " on the USB stick.") }, [] )
-
-    else
-        ( model, [] )
 
 
 
@@ -1050,9 +994,7 @@ loginView model =
     [ Ui.text2 "Reddit only answers someone who is logged in, so give this app the login cookie of a browser."
     , dimText "1. On a computer, log in to old.reddit.com."
     , dimText "2. Open the developer tools (F12), then Storage or Application, then Cookies."
-    , dimText ("3. Copy the value of reddit_session into a file called " ++ cookieFileName ++ " on a USB stick.")
-    , smallButton Reddit.Types.UsbButton "Read it from the USB stick"
-    , dimText "Or type or paste it here:"
+    , dimText "3. Copy the value of reddit_session, send it to yourself (in at-chat, say) and paste it here:"
     , Ui.rowFromLeft
         gap
         [ Ui.fixed2 (Ui.textInput { id = UiId.Reddit Reddit.Types.CookieInput, style = cookieStyle, isValid = True })
@@ -1063,11 +1005,7 @@ loginView model =
             Ui.colorText2 Color.errorColor problem
 
         Nothing ->
-            if model.readingUsb then
-                dimText "Looking on the USB stick..."
-
-            else
-                Ui.fixed2 Ui.empty
+            Ui.fixed2 Ui.empty
     , dimText "The cookie is stored on this device unencrypted. Anyone who has it can use your account."
     ]
 

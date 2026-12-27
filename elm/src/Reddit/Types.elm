@@ -8,7 +8,6 @@ imports them and can't import a module that imports it.
 type UiId
     = CookieInput
     | LoginButton
-    | UsbButton
     | LogoutButton
     | SubredditInput
     | GoButton

@@ -1,6 +1,5 @@
 module MidiViewer exposing
-    ( Browser
-    , BuiltInSongFile
+    ( BuiltInSongFile
     , HeldNote
     , Model
     , OutMsg(..)
@@ -10,11 +9,8 @@ module MidiViewer exposing
     , builtInSongs
     , devicesChanged
     , expire
-    , fileRead
     , init
     , inputStyle
-    , isMediaPath
-    , listed
     , loadSong
     , onAppClose
     , onAppOpen
@@ -47,8 +43,7 @@ messages. Only the last `keepFor` of notes is kept.
 A .mid file can be played too, to practise along with: its notes fall towards the
 keys, sounding as they reach them (MidiViewer/Piano.elm) unless muted. Space goes back
 to a start point and plays from there, so a hard bit can be tried again and again.
-Files are opened from a USB stick: the host mounts sticks read-only under /media
-(host/init/src/removable.rs), and the app looks through their folders.
+The songs are built in (`builtInSongs`).
 
 -}
 
@@ -59,7 +54,6 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Color exposing (Color)
 import Coord exposing (Coord)
-import Effect exposing (Effect)
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
@@ -97,19 +91,15 @@ type alias Model =
       tempoPercent : Int
     , -- How long Space waits before it plays, in ms (the Delay box).
       delayMs : Int
-    , -- Looking for a .mid file to open.
-      browser : Maybe Browser
+    , -- The songs to choose from, while they are shown.
+      songList : Maybe SongList
     }
 
 
-{-| A folder on a USB stick, and what is in it once listed (Nothing until then); or why
-the last thing clicked couldn't be opened.
+{-| The songs to choose from, and why the last one clicked couldn't be opened.
 -}
-type alias Browser =
-    { path : String
-    , entries : Maybe (List String)
-    , problem : Maybe String
-    }
+type alias SongList =
+    { problem : Maybe String }
 
 
 {-| A song, and where it is: `position` (ms into it) as of `playingSince`, or where it
@@ -157,37 +147,8 @@ init =
     , muted = False
     , tempoPercent = 100
     , delayMs = 0
-    , browser = Nothing
+    , songList = Nothing
     }
-
-
-{-| Where the host mounts USB sticks.
--}
-mediaDir : String
-mediaDir =
-    "/media"
-
-
-isMediaPath : String -> Bool
-isMediaPath path =
-    path == mediaDir || String.startsWith (mediaDir ++ "/") path
-
-
-isMidiFile : String -> Bool
-isMidiFile name =
-    String.endsWith ".mid" (String.toLower name) || String.endsWith ".midi" (String.toLower name)
-
-
-{-| The folder a path is in.
--}
-parent : String -> String
-parent path =
-    String.split "/" path |> List.reverse |> List.drop 1 |> List.reverse |> String.join "/"
-
-
-fileName : String -> String
-fileName path =
-    String.split "/" path |> List.reverse |> List.head |> Maybe.withDefault path
 
 
 keepBytes : Int
@@ -211,25 +172,13 @@ keepNotes =
 -}
 type OutMsg
     = NoOutMsg
-    | Host (List Effect)
     | -- The Tempo or Delay box lets go of the keys.
       LeaveBox
 
 
-toOutMsg : ( Model, List Effect ) -> ( Model, OutMsg )
-toOutMsg ( model, effects ) =
-    ( model
-    , if List.isEmpty effects then
-        NoOutMsg
-
-      else
-        Host effects
-    )
-
-
 onClick : App.Event MidiViewer.Types.UiId -> MidiViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick appEvent id model =
-    click appEvent.time id model |> toOutMsg
+    ( click appEvent.time id model, NoOutMsg )
 
 
 {-| A key. In the Tempo or Delay box, Enter leaves it and the rest type in it.
@@ -254,7 +203,7 @@ onKey appEvent press model =
     else
         case hotkey press.key model of
             Just id ->
-                click appEvent.time id model |> toOutMsg
+                ( click appEvent.time id model, NoOutMsg )
 
             Nothing ->
                 ( model, NoOutMsg )
@@ -296,22 +245,13 @@ onSlide appEvent id level model =
         MidiViewer.Types.MuteButton ->
             ( model, NoOutMsg )
 
-        MidiViewer.Types.OpenFileButton ->
-            ( model, NoOutMsg )
-
-        MidiViewer.Types.UpButton ->
+        MidiViewer.Types.SongsButton ->
             ( model, NoOutMsg )
 
         MidiViewer.Types.CancelButton ->
             ( model, NoOutMsg )
 
-        MidiViewer.Types.FileEntry _ ->
-            ( model, NoOutMsg )
-
         MidiViewer.Types.BuiltInSong _ ->
-            ( model, NoOutMsg )
-
-        MidiViewer.Types.FilesViewport ->
             ( model, NoOutMsg )
 
         MidiViewer.Types.RollArea ->
@@ -340,231 +280,6 @@ onTextInput appEvent _ _ model =
     )
 
 
-{-| A click on one of the app's buttons, at wall-clock time `now`.
--}
-click : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> ( Model, List Effect )
-click now id model =
-    case id of
-        MidiViewer.Types.OpenFileButton ->
-            ( { model
-                | browser = Just { path = mediaDir, entries = Nothing, problem = Nothing }
-                , song = Maybe.map (pause now) model.song
-              }
-            , [ Effect.MountRemovable ]
-            )
-
-        MidiViewer.Types.UpButton ->
-            case model.browser of
-                Just browser ->
-                    if browser.path == mediaDir then
-                        ( model, [] )
-
-                    else
-                        ( { model
-                            | browser = Just { path = parent browser.path, entries = Nothing, problem = Nothing }
-                          }
-                        , [ Effect.ListDir (parent browser.path) ]
-                        )
-
-                Nothing ->
-                    ( model, [] )
-
-        MidiViewer.Types.CancelButton ->
-            ( { model | browser = Nothing }, [] )
-
-        MidiViewer.Types.FileEntry name ->
-            case model.browser of
-                Just browser ->
-                    let
-                        path =
-                            browser.path ++ "/" ++ name
-                    in
-                    if isMidiFile name then
-                        ( { model | browser = Just { browser | problem = Just ("Opening " ++ name ++ "...") } }
-                        , [ Effect.ReadFile path ]
-                        )
-
-                    else
-                        -- A folder, most likely: if it isn't, listing it says so.
-                        ( { model | browser = Just { path = path, entries = Nothing, problem = Nothing } }
-                        , [ Effect.ListDir path ]
-                        )
-
-                Nothing ->
-                    ( model, [] )
-
-        MidiViewer.Types.FilesViewport ->
-            ( model, [] )
-
-        MidiViewer.Types.BuiltInSong name ->
-            case List.filter (\song -> song.name == name) builtInSongs of
-                song :: _ ->
-                    case loadSong song.name (LargeData.get song.file) model of
-                        Ok loaded ->
-                            ( { loaded | browser = Nothing }, [] )
-
-                        Err problem ->
-                            ( { model
-                                | browser =
-                                    Maybe.map
-                                        (\browser -> { browser | problem = Just (name ++ ": " ++ problem) })
-                                        model.browser
-                              }
-                            , []
-                            )
-
-                [] ->
-                    ( model, [] )
-
-        MidiViewer.Types.ClearButton ->
-            ( onClickModel now id model, [] )
-
-        MidiViewer.Types.PlayButton ->
-            ( onClickModel now id model, [] )
-
-        MidiViewer.Types.ToStartButton ->
-            ( onClickModel now id model, [] )
-
-        MidiViewer.Types.SetStartButton ->
-            ( onClickModel now id model, [] )
-
-        MidiViewer.Types.BackButton ->
-            ( onClickModel now id model, [] )
-
-        MidiViewer.Types.ForwardButton ->
-            ( onClickModel now id model, [] )
-
-        MidiViewer.Types.MuteButton ->
-            ( onClickModel now id model, [] )
-
-        MidiViewer.Types.RollArea ->
-            ( model, [] )
-
-        MidiViewer.Types.TempoInput ->
-            ( model, [] )
-
-        MidiViewer.Types.DelayInput ->
-            ( model, [] )
-
-        MidiViewer.Types.SeekBar ->
-            ( model, [] )
-
-
-{-| What is in a folder on a USB stick (Nothing: it couldn't be listed).
--}
-listed : String -> Maybe (List String) -> Model -> ( Model, List Effect )
-listed path entries model =
-    case model.browser of
-        Just browser ->
-            if path /= browser.path then
-                ( model, [] )
-
-            else
-                case entries of
-                    Just names ->
-                        ( { model | browser = Just { browser | entries = Just (sortEntries (List.filter isListed names)) } }
-                        , []
-                        )
-
-                    Nothing ->
-                        if path == mediaDir then
-                            ( { model | browser = Just { browser | entries = Just [] } }, [] )
-
-                        else
-                            -- Not a folder: back up, saying so.
-                            ( { model
-                                | browser =
-                                    Just
-                                        { path = parent path
-                                        , entries = Nothing
-                                        , problem = Just (fileName path ++ " isn't a .mid file or a folder.")
-                                        }
-                              }
-                            , [ Effect.ListDir (parent path) ]
-                            )
-
-        Nothing ->
-            ( model, [] )
-
-
-{-| Folders first, then files, each by name whatever its case.
--}
-sortEntries : List String -> List String
-sortEntries names =
-    List.sortBy
-        (\name ->
-            ( if isMidiFile name then
-                1
-
-              else
-                0
-            , String.toLower name
-            )
-        )
-        names
-
-
-{-| What the browser lists: .mid files, and what look like folders (no extension), but
-not hidden files, nor what Windows keeps on sticks.
--}
-isListed : String -> Bool
-isListed name =
-    let
-        extension =
-            case List.reverse (String.split "." name) of
-                last :: _ :: _ ->
-                    Just last
-
-                _ ->
-                    Nothing
-    in
-    not (String.startsWith "." name)
-        && (name /= "System Volume Information")
-        && (case extension of
-                Just ext ->
-                    isMidiFile name || String.length ext > 4 || String.contains " " ext
-
-                Nothing ->
-                    True
-           )
-
-
-{-| A file the browser asked for, read (Nothing: it couldn't be).
--}
-fileRead : String -> Maybe Bytes -> Model -> Model
-fileRead path data model =
-    case model.browser of
-        Just browser ->
-            if parent path /= browser.path then
-                model
-
-            else
-                case data of
-                    Just bytes ->
-                        case loadSong (fileName path) bytes model of
-                            Ok loaded ->
-                                { loaded | browser = Nothing }
-
-                            Err problem ->
-                                { model
-                                    | browser = Just { browser | problem = Just (fileName path ++ ": " ++ problem) }
-                                }
-
-                    Nothing ->
-                        { model
-                            | browser =
-                                Just
-                                    { browser
-                                        | problem =
-                                            Just
-                                                ("Couldn't read " ++ fileName path ++ ". Was the stick taken out?")
-                                    }
-                        }
-
-        Nothing ->
-            model
-
-
 {-| The window opened.
 -}
 onAppOpen : App.Event MidiViewer.Types.UiId -> Model -> ( Model, OutMsg )
@@ -579,8 +294,10 @@ onAppClose appEvent model =
     ( { model | song = Maybe.map (pause appEvent.time) model.song }, NoOutMsg )
 
 
-onClickModel : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> Model
-onClickModel now id model =
+{-| A click on one of the app's buttons, at wall-clock time `now`.
+-}
+click : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> Model
+click now id model =
     case id of
         MidiViewer.Types.PlayButton ->
             { model
@@ -615,23 +332,24 @@ onClickModel now id model =
         MidiViewer.Types.MuteButton ->
             { model | muted = not model.muted }
 
-        MidiViewer.Types.OpenFileButton ->
-            model
-
-        MidiViewer.Types.UpButton ->
-            model
+        MidiViewer.Types.SongsButton ->
+            { model | songList = Just { problem = Nothing }, song = Maybe.map (pause now) model.song }
 
         MidiViewer.Types.CancelButton ->
-            model
+            { model | songList = Nothing }
 
-        MidiViewer.Types.FileEntry _ ->
-            model
+        MidiViewer.Types.BuiltInSong name ->
+            case List.filter (\song -> song.name == name) builtInSongs of
+                song :: _ ->
+                    case loadSong song.name (LargeData.get song.file) model of
+                        Ok loaded ->
+                            { loaded | songList = Nothing }
 
-        MidiViewer.Types.BuiltInSong _ ->
-            model
+                        Err problem ->
+                            { model | songList = Just { problem = Just (name ++ ": " ++ problem) } }
 
-        MidiViewer.Types.FilesViewport ->
-            model
+                [] ->
+                    model
 
         MidiViewer.Types.RollArea ->
             model
@@ -674,8 +392,7 @@ loadSong name data model =
 
 
 {-| The button a key presses (P play or pause, S start here, Left and Right 5 s back and
-forward, M mute, O open a file, C clear, and in the file list Escape cancels and Backspace
-goes up a folder, and L looks for a stick again). Space, which resets the song, is `spacebar`.
+forward, M mute, O open a song, C clear, and in the song list Escape cancels). Space, which resets the song, is `spacebar`.
 -}
 hotkey : Keyboard.Key -> Model -> Maybe MidiViewer.Types.UiId
 hotkey key model =
@@ -687,18 +404,11 @@ hotkey key model =
             else
                 Nothing
     in
-    case model.browser of
+    case model.songList of
         Just _ ->
             case key of
                 Keyboard.Escape ->
                     Just MidiViewer.Types.CancelButton
-
-                Keyboard.Backspace ->
-                    Just MidiViewer.Types.UpButton
-
-                Keyboard.Character "l" ->
-                    -- It looks from the start again.
-                    Just MidiViewer.Types.OpenFileButton
 
                 _ ->
                     Nothing
@@ -706,7 +416,7 @@ hotkey key model =
         Nothing ->
             case key of
                 Keyboard.Character "o" ->
-                    Just MidiViewer.Types.OpenFileButton
+                    Just MidiViewer.Types.SongsButton
 
                 Keyboard.Character "p" ->
                     whenSong MidiViewer.Types.PlayButton
@@ -1193,9 +903,9 @@ rows maybeNow model size =
                         |> List.maximum
                         |> Maybe.withDefault 0
     in
-    case model.browser of
-        Just browser ->
-            files browser (Coord.xy width (Coord.yRaw size - gap))
+    case model.songList of
+        Just songList ->
+            songListView songList
 
         Nothing ->
             Ui.column gap
@@ -1223,99 +933,28 @@ rows maybeNow model size =
                 ]
 
 
-{-| Looking through a USB stick's folders for a .mid file, in `size`.
--}
-files : Browser -> Coord Units.UiPixels -> Ui.Element UiId
-files browser size =
+songListView : SongList -> Ui.Element UiId
+songListView songList =
     let
         button id label =
             Ui.button { id = UiId.MidiViewer id, pad = Ui.padXY 6 3 } (Ui.text label)
-
-        sectionTitle string =
-            Ui.customText Sprite.Small
-                [ { text = string, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
-
-        builtIn =
-            Ui.column 2
-                (sectionTitle "Built in"
-                    :: List.map (\song -> button (MidiViewer.Types.BuiltInSong song.name) song.name) builtInSongs
-                )
-
-        top =
-            Ui.column 4
-                [ sectionTitle ("USB stick" ++ String.dropLeft (String.length mediaDir) browser.path)
-                , Ui.row 6
-                    ((if browser.path == mediaDir then
-                        []
-
-                      else
-                        [ button MidiViewer.Types.UpButton "Up (Backspace)" ]
-                     )
-                        ++ [ Ui.button { id = UiId.MidiViewer MidiViewer.Types.OpenFileButton, pad = Ui.padXY 6 3 }
-                                (App.hotkeyLabel "" "L" "ook again")
-                           ]
-                    )
-                , case browser.problem of
-                    Just problem ->
-                        Ui.colorText Color.errorColor problem
-
-                    Nothing ->
-                        Ui.empty
-                ]
-
-        list =
-            case browser.entries of
-                Nothing ->
-                    Ui.colorText Color.dimTextColor "Looking..."
-
-                Just [] ->
-                    Ui.colorText Color.dimTextColor
-                        (if browser.path == mediaDir then
-                            "No USB stick found. Plug one in with .mid files on it, then press Look again."
-
-                         else
-                            "This folder is empty."
-                        )
-
-                Just entries ->
-                    Ui.column 2
-                        (List.map
-                            (\name ->
-                                if isMidiFile name then
-                                    button (MidiViewer.Types.FileEntry name) name
-
-                                else
-                                    Ui.button
-                                        { id = UiId.MidiViewer (MidiViewer.Types.FileEntry name), pad = Ui.padXY 6 3 }
-                                        (Ui.colorText Color.dimTextColor (name ++ "/"))
-                            )
-                            entries
-                        )
     in
     Ui.column 8
         [ button MidiViewer.Types.CancelButton "Cancel (Esc)"
-        , builtIn
-        , top
-        , Ui.viewport
-            { id = UiId.MidiViewer MidiViewer.Types.FilesViewport
-            , viewportHeight =
-                Units.ui
-                    (max 20
-                        (Coord.yRaw size
-                            - Coord.yRaw (Ui.size (button MidiViewer.Types.CancelButton "Cancel (Esc)"))
-                            - Coord.yRaw (Ui.size builtIn)
-                            - Coord.yRaw (Ui.size top)
-                            - 24
-                        )
-                    )
-            }
-            (Ui.left (Coord.x size) (Ui.el { pad = Ui.padXY 6 6, style = Ui.NoBorderOrFill } list))
+        , Ui.column 2
+            (List.map (\song -> button (MidiViewer.Types.BuiltInSong song.name) song.name) builtInSongs)
+        , case songList.problem of
+            Just problem ->
+                Ui.colorText Color.errorColor problem
+
+            Nothing ->
+                Ui.empty
         ]
 
 
 openSong : Ui.Element UiId
 openSong =
-    Ui.button { id = UiId.MidiViewer MidiViewer.Types.OpenFileButton, pad = Ui.padXY 6 3 } (App.hotkeyLabel "" "O" "pen .mid file")
+    Ui.button { id = UiId.MidiViewer MidiViewer.Types.SongsButton, pad = Ui.padXY 6 3 } (App.hotkeyLabel "" "O" "pen song")
 
 
 {-| Playing the song: where it is, and buttons to move about in it.
