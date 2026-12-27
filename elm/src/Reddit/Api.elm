@@ -2,6 +2,7 @@ module Reddit.Api exposing
     ( Comment
     , CommentRow(..)
     , Listing(..)
+    , ListingPage
     , Picture
     , Post
     , Screen(..)
@@ -11,14 +12,21 @@ module Reddit.Api exposing
     , decodeListing
     , decodeName
     , decodeThread
+    , fullname
     , linkedScreen
     , meUrl
+    , postsUrl
+    , readListingPage
     , screenFromTyped
     , screenUrl
     )
 
 {-| Reddit's own JSON (the addresses its website has, with ".json"), which it only answers
 for someone logged in: their `reddit_session` cookie goes with each request.
+
+Since November 2026 it refuses (403) a login cookie the sorted listings as JSON ("hot.json"
+and the like). So a listing is read in two steps: old.reddit.com's page says which posts it
+holds (`readListingPage`), and they are then asked for by name (`postsUrl`).
 
 See <https://www.reddit.com/dev/api>
 
@@ -100,6 +108,13 @@ type alias Thread =
     { post : Post, comments : List CommentRow }
 
 
+{-| What a listing's page says: the posts it holds, and the one the next page comes after
+(Nothing on the last page).
+-}
+type alias ListingPage =
+    { ids : List Reddit.PostId.PostId, next : Maybe Reddit.PostId.PostId }
+
+
 host : String
 host =
     "https://old.reddit.com"
@@ -117,7 +132,8 @@ pageSize =
     25
 
 
-{-| The address of a screen's JSON; `after` is the last listing's, for the next page.
+{-| The address of what a screen is read from first: a listing's page, or a thread's JSON.
+`after` is the name of the last post of the page before, for the next one.
 -}
 screenUrl : Screen -> Maybe String -> String
 screenUrl screen after =
@@ -152,7 +168,7 @@ screenUrl screen after =
                 ++ prefix
                 ++ "/"
                 ++ sortName
-                ++ ".json?raw_json=1&limit="
+                ++ "/?limit="
                 ++ String.fromInt pageSize
                 ++ (case sort of
                         Top ->
@@ -173,7 +189,108 @@ screenUrl screen after =
                    )
 
         ThreadScreen path ->
-            host ++ path ++ ".json?raw_json=1&limit=200&depth=8"
+            let
+                -- Without the "/r/name" in front, which Reddit doesn't need.
+                short : String
+                short =
+                    case String.split "/comments/" path of
+                        _ :: rest :: _ ->
+                            "/comments/" ++ rest
+
+                        _ ->
+                            path
+            in
+            host ++ short ++ ".json?raw_json=1&limit=200&depth=8"
+
+
+{-| What Reddit calls a post: "t3\_" and its id.
+-}
+fullname : Reddit.PostId.PostId -> String
+fullname id =
+    "t3_" ++ Reddit.PostId.toString id
+
+
+{-| The address of these posts' JSON, which comes as a listing of them in this order.
+-}
+postsUrl : List Reddit.PostId.PostId -> String
+postsUrl ids =
+    host ++ "/api/info.json?raw_json=1&id=" ++ String.join "," (List.map fullname ids)
+
+
+{-| The posts on one of old.reddit.com's listing pages, in its order and without the
+adverts. Nothing if it isn't a listing's page, as the login page (where a login that has
+run out is sent) isn't.
+-}
+readListingPage : String -> Maybe ListingPage
+readListingPage html =
+    case String.split "id=\"siteTable\"" html of
+        _ :: table :: _ ->
+            Just
+                { ids = List.filterMap listedPost (String.split "<div" table)
+                , next = nextPage table
+                }
+
+        _ ->
+            Nothing
+
+
+{-| The post that an element of the listing is, from what follows its "<div".
+-}
+listedPost : String -> Maybe Reddit.PostId.PostId
+listedPost element =
+    let
+        tag : String
+        tag =
+            String.split ">" element |> List.head |> Maybe.withDefault ""
+    in
+    if String.contains "data-promoted=\"true\"" tag then
+        Nothing
+
+    else
+        case String.split "data-fullname=\"t3_" tag of
+            _ :: rest :: _ ->
+                idAtStart rest
+
+            _ ->
+                Nothing
+
+
+{-| The post in the address of the "next" button.
+-}
+nextPage : String -> Maybe Reddit.PostId.PostId
+nextPage table =
+    case String.split "class=\"next-button\"" table of
+        _ :: button :: _ ->
+            case String.split "after=t3_" (String.split "</a>" button |> List.head |> Maybe.withDefault "") of
+                _ :: rest :: _ ->
+                    idAtStart rest
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The id that ends at the next quote or "&".
+-}
+idAtStart : String -> Maybe Reddit.PostId.PostId
+idAtStart text =
+    let
+        id : String
+        id =
+            String.split "\"" text
+                |> List.head
+                |> Maybe.withDefault ""
+                |> String.split "&"
+                |> List.head
+                |> Maybe.withDefault ""
+    in
+    if id /= "" && String.all Char.isAlphaNum id then
+        Just (Reddit.PostId.fromString id)
+
+    else
+        Nothing
 
 
 {-| The `reddit_session` cookie in what was typed or read from a file: its value alone,

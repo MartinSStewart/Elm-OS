@@ -2,8 +2,10 @@ module RedditTest exposing (tests)
 
 import Expect
 import Json.Decode
+import Reddit
 import Reddit.Api
 import Reddit.CommentId
+import Reddit.PostId
 import Test exposing (Test)
 
 
@@ -20,6 +22,26 @@ comment id replies =
 listing : String -> String
 listing children =
     """{"kind":"Listing","data":{"after":null,"children":[""" ++ children ++ "]}}"
+
+
+{-| A listing page of old.reddit.com, cut down: an advert, two posts, and the next button.
+-}
+listingPage : String
+listingPage =
+    """<html><body><div class="side"><div class="thing" data-fullname="t5_abc"></div></div>
+<div id="siteTable_organic" class="organic-listing"><div class="thing" data-fullname="t3_organic" data-promoted="true"></div></div>
+<div id="siteTable" class="sitetable linklisting">
+<div class=" thing id-t3_one odd&#32;&#32;link " id="thing_t3_one" onclick="click_thing(this)" data-fullname="t3_one" data-promoted="false"><div class="entry"><p class="title">One</p></div></div>
+<div class="clearleft"></div>
+<div class=" thing id-t3_ad promoted promotedlink " id="thing_t3_ad" data-fullname="t3_ad" data-promoted="true"><p class="title">Buy this</p></div>
+<div class=" thing id-t3_two even&#32;&#32;link " id="thing_t3_two" data-url="/r/elm/comments/two/a/" data-fullname="t3_two"><p class="title">Two</p></div>
+<div class="nav-buttons"><span class="nextprev">view more: <span class="next-button"><a href="https://old.reddit.com/r/elm/new/?count=25&amp;after=t3_two" rel="nofollow next">next &rsaquo;</a></span></span></div>
+</div></body></html>"""
+
+
+ids : List String -> List Reddit.PostId.PostId
+ids =
+    List.map Reddit.PostId.fromString
 
 
 {-| Each comment row's id (or what was left out) and depth.
@@ -65,6 +87,46 @@ tests =
                             , [ ( "one", 0 ), ( "two", 1 ), ( "more under one: 4", 1 ), ( "three", 0 ) ]
                             )
                         )
+            )
+        , Test.test "the posts on a listing page, without the adverts"
+            (\_ ->
+                Reddit.Api.readListingPage listingPage
+                    |> Expect.equal
+                        (Just { ids = ids [ "one", "two" ], next = Just (Reddit.PostId.fromString "two") })
+            )
+        , Test.test "the last page has no next one, and a login page is no listing"
+            (\_ ->
+                ( Reddit.Api.readListingPage """<div id="siteTable" class="sitetable linklisting"><p id="noresults">there doesn't seem to be anything here</p></div>"""
+                , Reddit.Api.readListingPage """<html><body><form id="login-form"></form></body></html>"""
+                )
+                    |> Expect.equal ( Just { ids = [], next = Nothing }, Nothing )
+            )
+        , Test.test "listings are read from their pages, not from the JSON Reddit refuses"
+            (\_ ->
+                [ Reddit.Api.screenUrl (Reddit.Api.ListingScreen Reddit.Api.Home Reddit.Api.Hot) Nothing
+                , Reddit.Api.screenUrl (Reddit.Api.ListingScreen (Reddit.Api.Subreddit "elm") Reddit.Api.Top) (Just "t3_two")
+                , Reddit.Api.screenUrl (Reddit.Api.ThreadScreen "/r/elm/comments/abc/hello/def/") Nothing
+                , Reddit.Api.postsUrl (ids [ "one", "two" ])
+                ]
+                    |> Expect.equal
+                        [ "https://old.reddit.com/hot/?limit=25"
+                        , "https://old.reddit.com/r/elm/top/?limit=25&t=week&after=t3_two"
+                        , "https://old.reddit.com/comments/abc/hello/def/.json?raw_json=1&limit=200&depth=8"
+                        , "https://old.reddit.com/api/info.json?raw_json=1&id=t3_one,t3_two"
+                        ]
+            )
+        , Test.test "a request's id comes back from the text Main sends"
+            (\_ ->
+                let
+                    requests : List Reddit.RequestId
+                    requests =
+                        [ Reddit.PostsRequest 3
+                        , Reddit.ListedRequest 4 (Just (Reddit.PostId.fromString "abc12"))
+                        , Reddit.ListedRequest 5 Nothing
+                        ]
+                in
+                List.map (\request -> Reddit.stringToRequestId (String.split "_" (Reddit.requestIdToString request))) requests
+                    |> Expect.equal (List.map Just requests)
             )
         , Test.test "the cookie, however it is given"
             (\_ ->
