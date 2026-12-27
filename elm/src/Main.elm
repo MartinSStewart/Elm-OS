@@ -1680,7 +1680,7 @@ step event unnoted =
                         , uiState =
                             (if model.uiState.focus == Just (UiId.MediaViewer MediaViewer.Types.AddressInput) && not model.mediaViewer.videos.isOpen then
                                 -- The panel the box is in went away, as the video came: keys are for the video now.
-                                Ui.setFocus (Just (UiId.MediaViewer MediaViewer.Types.AppFrame)) model.uiState
+                                Ui.setFocus (Just (UiId.AppFrame UiId.MediaViewerApp)) model.uiState
 
                              else
                                 model.uiState
@@ -2204,7 +2204,7 @@ step event unnoted =
                     ( model2, [] )
 
                 else if model2.showAppList then
-                    ( { model2 | showAppList = False }, [] )
+                    closeAppList model2
 
                 else
                     ( { model2 | showAppList = True } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
@@ -2707,9 +2707,6 @@ click model id =
         UiId.SystemInfo appId ->
             elementApp (systemInfoApp model) Clicked appId model
 
-        UiId.About appId ->
-            elementApp (aboutApp model) Clicked appId model
-
         UiId.Calculator appId ->
             elementApp (calculatorApp model) Clicked appId model
 
@@ -2891,8 +2888,11 @@ click model id =
             -- Its click goes to `openSource`, before any element's.
             ( model, [] )
 
+        UiId.AppFrame _ ->
+            ( model, [] )
+
         UiId.AppListOverlay ->
-            ( { model | showAppList = False }, [] )
+            closeAppList model
 
         UiId.AppListText ->
             ( model, [] )
@@ -2952,9 +2952,6 @@ elementChanged elementEvent id model =
 
         UiId.SystemInfo appId ->
             elementApp (systemInfoApp model) elementEvent appId model
-
-        UiId.About appId ->
-            elementApp (aboutApp model) elementEvent appId model
 
         UiId.Calculator appId ->
             elementApp (calculatorApp model) elementEvent appId model
@@ -3103,6 +3100,9 @@ elementChanged elementEvent id model =
         UiId.UiSourceMapLine _ ->
             ( model, [] )
 
+        UiId.AppFrame _ ->
+            ( model, [] )
+
         UiId.AppListOverlay ->
             ( model, [] )
 
@@ -3216,9 +3216,6 @@ appOf id =
     case id of
         UiId.SystemInfo _ ->
             Just UiId.SystemInfoApp
-
-        UiId.About _ ->
-            Just UiId.AboutApp
 
         UiId.Editor _ ->
             Just UiId.EditorApp
@@ -3379,6 +3376,9 @@ appOf id =
 
         UiId.Lazy _ ->
             Nothing
+
+        UiId.AppFrame app ->
+            Just app
 
         UiId.AppListOverlay ->
             Nothing
@@ -5596,9 +5596,6 @@ dragSelect focus mouse position model =
         UiId.Network Network.Types.NetworkListViewport ->
             model
 
-        UiId.Network Network.Types.AppFrame ->
-            model
-
         UiId.PowerOffButton ->
             model
 
@@ -5647,7 +5644,7 @@ dragSelect focus mouse position model =
         UiId.TicTacToe _ ->
             model
 
-        UiId.Editor Editor.Types.AppFrame ->
+        UiId.Editor Editor.Types.AroundText ->
             model
 
         UiId.Editor Editor.Types.PreviewButton ->
@@ -5696,9 +5693,6 @@ dragSelect focus mouse position model =
             model
 
         UiId.SystemInfo _ ->
-            model
-
-        UiId.About _ ->
             model
 
         UiId.Weather _ ->
@@ -5900,6 +5894,9 @@ dragSelect focus mouse position model =
             model
 
         UiId.Lazy _ ->
+            model
+
+        UiId.AppFrame _ ->
             model
 
         UiId.AppListOverlay ->
@@ -7401,7 +7398,6 @@ displayUi model display =
             ( bounds.topLeft
             , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
                 |> (if hasFocus app model then
-                        -- A video that fills the window has no border, so it isn't outlined.
                         Ui.withOutlineColor Color.focusedWindowColor
 
                     else
@@ -7605,9 +7601,6 @@ Code.NewApp writes (the Code app's "New app" button, or `make new-app NAME=...`)
 -}
 type alias AppWiring appModel id outMsg =
     { app : UiId.App
-    , -- The element all of the app's others are in: what has the focus when the app does,
-      -- but nothing in it that takes keys itself, such as a text box.
-      frame : UiId
     , -- The app's own id, if this is one of its elements.
       ownId : UiId -> Maybe id
     , get : Model -> appModel
@@ -7661,14 +7654,29 @@ appListKey key model =
                     ( model, [] )
 
         AppList.Close ->
-            ( { model | showAppList = False }, [] )
+            closeAppList model
 
         AppList.Ignored ->
             ( model, [] )
 
 
-{-| What is typed in the app list, to find an app.
+{-| With only one app open, it gets the focus: keys can only be for that one.
 -}
+closeAppList : Model -> ( Model, List Effect )
+closeAppList model =
+    let
+        closed : Model
+        closed =
+            { model | showAppList = False }
+    in
+    case SeqDict.keys model.appDisplays of
+        [ app ] ->
+            signalApp AppFocused app closed
+
+        _ ->
+            ( closed, [] )
+
+
 isModifier : Int -> Bool
 isModifier code =
     Keyboard.isShift code || Keyboard.isCtrl code || Keyboard.isAlt code || Keyboard.isCapsLock code
@@ -7830,11 +7838,7 @@ signalApp signal app model =
                     runSignal (codeApp model) signal model
 
                 AppFocused ->
-                    if Replay.isShown model.replay then
-                        runSignal (replayApp model) signal model
-
-                    else
-                        runSignal (codeApp model) signal model
+                    runSignal (codeApp model) signal model
 
         UiId.MediaViewerApp ->
             runSignal (mediaViewerApp model) signal model
@@ -8049,7 +8053,7 @@ runSignal wiring signal model =
             in
             if hasFocus wiring.app model && after.uiState.focus == Nothing && appIsOpen wiring.app after then
                 -- The key left a text box (Escape does): the app still has the focus.
-                focusOn (Just wiring.frame) after |> Tuple.mapSecond (\_ -> effects)
+                focusOn (Just (UiId.AppFrame wiring.app)) after |> Tuple.mapSecond (\_ -> effects)
 
             else
                 ( after, effects )
@@ -8059,7 +8063,7 @@ runSignal wiring signal model =
                 noEffects model
 
             else
-                focusOn (Just wiring.frame) model
+                focusOn (Just (UiId.AppFrame wiring.app)) model
 
 
 {-| Lets an app know about something that happened to one of its elements.
@@ -8167,20 +8171,21 @@ appEvent wiring model =
     , alt = model.alt
     , time = model.time
     , size = appUiSize wiring.app model
+    , hasFocus = hasFocus wiring.app model
     , focus = Maybe.andThen wiring.ownId model.uiState.focus
     , uiState = model.uiState.uiState
     }
 
 
 {-| The Ui.Model an app gives back, which it made from its `appEvent`. That doesn't say when the focus
-is elsewhere, so the focus stays there unless the app moved it to an element.
+is elsewhere, or on the app's window, so the focus stays there unless the app moved it to an element.
 -}
 changeUiState : UiId.App -> Ui.Model UiId -> Model -> Model
 changeUiState app changed model =
     { model
         | uiState =
             { focus =
-                if changed.focus == Nothing && not (hasFocus app model) then
+                if changed.focus == Nothing && (not (hasFocus app model) || model.uiState.focus == Just (UiId.AppFrame app)) then
                     model.uiState.focus
 
                 else
@@ -8225,18 +8230,10 @@ showText id text model =
     focusOn (Just id) { model | uiState = Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) model.uiState }
 
 
-aboutApp : Model -> AppWiring () About.Types.UiId About.OutMsg
+aboutApp : Model -> AppWiring () Never About.OutMsg
 aboutApp _ =
     { app = UiId.AboutApp
-    , frame = UiId.About About.Types.AppFrame
-    , ownId =
-        \uiId ->
-            case uiId of
-                UiId.About appId ->
-                    Just appId
-
-                _ ->
-                    Nothing
+    , ownId = \_ -> Nothing
     , get = \_ -> ()
     , set = \() model -> model
     , audio = About.audio
@@ -8260,7 +8257,6 @@ aboutApp _ =
 systemInfoApp : Model -> AppWiring () SystemInfo.Types.UiId SystemInfo.OutMsg
 systemInfoApp _ =
     { app = UiId.SystemInfoApp
-    , frame = UiId.SystemInfo SystemInfo.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8292,7 +8288,6 @@ systemInfoApp _ =
 editorApp : Model -> AppWiring Editor.Model Editor.Types.UiId Editor.OutMsg
 editorApp _ =
     { app = UiId.EditorApp
-    , frame = UiId.Editor Editor.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8311,8 +8306,8 @@ editorApp _ =
                 Editor.NoOutMsg ->
                     ( model, [] )
 
-                Editor.Focus id ->
-                    focusOn (Just (UiId.Editor id)) model
+                Editor.Focus keysGoTo ->
+                    focusOn (Just (editorFocus keysGoTo)) model
 
                 Editor.FocusName ->
                     let
@@ -8344,7 +8339,7 @@ editorApp _ =
                                 model.uiState
                     in
                     focusOn
-                        (Just (UiId.Editor shown.focus))
+                        (Just (editorFocus shown.focus))
                         { model
                             | uiState =
                                 case shown.text of
@@ -8360,7 +8355,7 @@ editorApp _ =
 
                 Editor.ShowRow span ->
                     focusOn
-                        (Just (UiId.Editor Editor.Types.AppFrame))
+                        (Just (UiId.AppFrame UiId.EditorApp))
                         { model | uiState = Ui.scrollToShow (UiId.Editor Editor.Types.FilesViewport) span model.uiState }
 
                 Editor.KeyUsed ->
@@ -8376,10 +8371,19 @@ editorApp _ =
     }
 
 
+editorFocus : Editor.KeysGoTo -> UiId
+editorFocus keysGoTo =
+    case keysGoTo of
+        Editor.TextBox ->
+            UiId.Editor Editor.Types.Input
+
+        Editor.Window ->
+            UiId.AppFrame UiId.EditorApp
+
+
 newsApp : Model -> AppWiring News.Types.NewsState News.Types.UiId News.OutMsg
 newsApp _ =
     { app = UiId.NewsApp
-    , frame = UiId.News News.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8414,7 +8418,6 @@ newsApp _ =
 weatherApp : Model -> AppWiring Weather.WeatherState Weather.Types.UiId Weather.OutMsg
 weatherApp _ =
     { app = UiId.WeatherApp
-    , frame = UiId.Weather Weather.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8449,7 +8452,6 @@ weatherApp _ =
 networkApp : Model -> AppWiring Network Network.Types.UiId Network.OutMsg
 networkApp _ =
     { app = UiId.NetworkApp
-    , frame = UiId.Network Network.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8496,7 +8498,6 @@ networkApp _ =
 hackerNewsApp : Model -> AppWiring HackerNews.Model HackerNews.Types.UiId HackerNews.OutMsg
 hackerNewsApp _ =
     { app = UiId.HackerNewsApp
-    , frame = UiId.HackerNews HackerNews.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8531,7 +8532,6 @@ hackerNewsApp _ =
 emailApp : Model -> AppWiring Email.Model Email.Types.UiId Email.OutMsg
 emailApp _ =
     { app = UiId.EmailApp
-    , frame = UiId.Email Email.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8569,7 +8569,6 @@ emailApp _ =
 webViewerApp : Model -> AppWiring WebViewer.Model WebViewer.Types.UiId WebViewer.OutMsg
 webViewerApp _ =
     { app = UiId.WebViewerApp
-    , frame = UiId.WebViewer WebViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8597,7 +8596,6 @@ webViewerApp _ =
 asciiCollabApp : Model -> AppWiring AsciiCollab.Model AsciiCollab.Types.UiId AsciiCollab.OutMsg
 asciiCollabApp main_ =
     { app = UiId.AsciiCollabApp
-    , frame = UiId.AsciiCollab AsciiCollab.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8644,7 +8642,6 @@ asciiCollabApp main_ =
 calculatorApp : Model -> AppWiring Calculator.Model Calculator.Types.UiId Calculator.OutMsg
 calculatorApp main_ =
     { app = UiId.CalculatorApp
-    , frame = UiId.Calculator Calculator.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8664,7 +8661,7 @@ calculatorApp main_ =
                     ( model, [] )
 
                 Calculator.TakeFocus ->
-                    focusOn (Just (UiId.Calculator Calculator.Types.AppFrame)) model
+                    focusOn (Just (UiId.AppFrame UiId.CalculatorApp)) model
 
                 Calculator.Copy text ->
                     ( { model | clipboard = text }, [] )
@@ -8682,7 +8679,6 @@ calculatorApp main_ =
 ticTacToeApp : Model -> AppWiring TicTacToe.Model TicTacToe.Types.UiId TicTacToe.OutMsg
 ticTacToeApp _ =
     { app = UiId.TicTacToeApp
-    , frame = UiId.TicTacToe TicTacToe.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8702,7 +8698,7 @@ ticTacToeApp _ =
                     ( model, [] )
 
                 TicTacToe.TakeFocus ->
-                    focusOn (Just (UiId.TicTacToe TicTacToe.Types.AppFrame)) model
+                    focusOn (Just (UiId.AppFrame UiId.TicTacToeApp)) model
     , handlers =
         { onAppOpen = TicTacToe.onAppOpen
         , onAppClose = TicTacToe.onAppClose
@@ -8720,7 +8716,6 @@ shows (`drawingsChanged`).
 paintApp : Model -> AppWiring Paint.Model Paint.Types.UiId Paint.OutMsg
 paintApp _ =
     { app = UiId.PaintApp
-    , frame = UiId.Paint Paint.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8774,7 +8769,6 @@ paintApp _ =
 vectorEditorApp : Model -> AppWiring VectorEditor.Model VectorEditor.Types.UiId VectorEditor.OutMsg
 vectorEditorApp _ =
     { app = UiId.VectorEditorApp
-    , frame = UiId.VectorEditor VectorEditor.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8826,7 +8820,6 @@ vectorEditorApp _ =
 codeApp : Model -> AppWiring Code.Model Code.Types.UiId Code.OutMsg
 codeApp model =
     { app = UiId.CodeApp
-    , frame = UiId.Code Code.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8871,7 +8864,6 @@ codeApp model =
 mediaViewerApp : Model -> AppWiring MediaViewer.Model MediaViewer.Types.UiId MediaViewer.OutMsg
 mediaViewerApp model =
     { app = UiId.MediaViewerApp
-    , frame = UiId.MediaViewer MediaViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8981,7 +8973,6 @@ mediaViewerApp model =
 installApp : Model -> AppWiring Install.Model Install.Types.UiId Install.OutMsg
 installApp _ =
     { app = UiId.InstallApp
-    , frame = UiId.Install Install.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9016,7 +9007,6 @@ installApp _ =
 gitApp : Model -> AppWiring Git.Types.Model Git.Types.UiId Git.OutMsg
 gitApp model =
     { app = UiId.GitApp
-    , frame = UiId.Git Git.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9073,7 +9063,6 @@ gitApp model =
 modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.OutMsg EditedModel)
 modelViewerApp model =
     { app = UiId.ModelViewerApp
-    , frame = UiId.ModelViewer ModelViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9128,7 +9117,6 @@ replaceModel changed current =
 midiViewerApp : Model -> AppWiring MidiViewer.Model MidiViewer.Types.UiId MidiViewer.OutMsg
 midiViewerApp main_ =
     { app = UiId.MidiViewerApp
-    , frame = UiId.MidiViewer MidiViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9166,7 +9154,6 @@ midiViewerApp main_ =
 chessApp : Model -> AppWiring Chess.Model Chess.Types.UiId Chess.OutMsg
 chessApp _ =
     { app = UiId.ChessApp
-    , frame = UiId.Chess Chess.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9189,7 +9176,7 @@ chessApp _ =
                     ( model, effects )
 
                 Chess.TakeFocus ->
-                    focusOn (Just (UiId.Chess Chess.Types.AppFrame)) model
+                    focusOn (Just (UiId.AppFrame UiId.ChessApp)) model
 
                 Chess.ClearTokenBox effects ->
                     ( { model
@@ -9212,7 +9199,6 @@ chessApp _ =
 blueskyApp : Model -> AppWiring Bluesky.Model Bluesky.Types.UiId Bluesky.OutMsg
 blueskyApp _ =
     { app = UiId.BlueskyApp
-    , frame = UiId.Bluesky Bluesky.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9247,7 +9233,6 @@ blueskyApp _ =
 blogsApp : Model -> AppWiring Blogs.Model Blogs.Types.UiId Blogs.OutMsg
 blogsApp _ =
     { app = UiId.BlogsApp
-    , frame = UiId.Blogs Blogs.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9275,7 +9260,6 @@ blogsApp _ =
 redditApp : Model -> AppWiring Reddit.Model Reddit.Types.UiId Reddit.OutMsg
 redditApp _ =
     { app = UiId.RedditApp
-    , frame = UiId.Reddit Reddit.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9320,7 +9304,6 @@ gameBoyEffect effect =
 gameBoyApp : Model -> AppWiring GameBoy.Model GameBoy.Types.UiId GameBoy.OutMsg
 gameBoyApp _ =
     { app = UiId.GameBoyApp
-    , frame = UiId.GameBoy GameBoy.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9343,7 +9326,7 @@ gameBoyApp _ =
                     ( { model | syncthing = Syncthing.fileRemoved address model.syncthing }, [] )
 
                 GameBoy.TakeFocus ->
-                    focusOn (Just (UiId.GameBoy GameBoy.Types.AppFrame)) model
+                    focusOn (Just (UiId.AppFrame UiId.GameBoyApp)) model
 
                 GameBoy.Requests effects ->
                     ( model, List.map gameBoyEffect effects )
@@ -9375,7 +9358,6 @@ gameBoyApp _ =
 worldMapApp : Model -> AppWiring WorldMap.Model WorldMap.Types.UiId WorldMap.OutMsg
 worldMapApp _ =
     { app = UiId.WorldMapApp
-    , frame = UiId.WorldMap WorldMap.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9410,7 +9392,6 @@ worldMapApp _ =
 wikipediaApp : Model -> AppWiring Wikipedia.Model Wikipedia.Types.UiId Wikipedia.OutMsg
 wikipediaApp _ =
     { app = UiId.WikipediaApp
-    , frame = UiId.Wikipedia Wikipedia.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9453,7 +9434,6 @@ musicGet request url =
 musicApp : Model -> AppWiring Music.Model Music.Types.UiId Music.OutMsg
 musicApp _ =
     { app = UiId.MusicApp
-    , frame = UiId.Music Music.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9511,7 +9491,6 @@ spreadsheetApp main_ =
             ( { model | uiState = uiState }, [] )
     in
     { app = UiId.SpreadsheetApp
-    , frame = UiId.Spreadsheet Spreadsheet.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9552,15 +9531,24 @@ spreadsheetApp main_ =
     }
 
 
-{-| What an app's window shows: the app's own view (`appConfig`), with a zoomed picture over it
+{-| What an app's window shows: the app's own view (`appConfig`) in the window's border and fill, with a zoomed picture over it
 if there is one (PictureZoom.elm).
 -}
 windowView : UiId.App -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 windowView app model size =
+    let
+        -- The border is drawn behind the view, so a video that fills the window covers it.
+        framed : Ui.Element UiId
+        framed =
+            Ui.elWithId
+                (UiId.AppFrame app)
+                { pad = Ui.noPadding, style = Ui.windowBorderAndFill }
+                ((appConfig app model).view size)
+    in
     case PictureZoom.zoomedIn app model.pictureZoom of
         Just zoom ->
             Ui.inFront
-                [ ( Coord.origin, (appConfig app model).view size )
+                [ ( Coord.origin, framed )
                 , ( Coord.origin, PictureZoom.view (uiScaleOf app model) size zoom )
                 ]
 
@@ -9568,12 +9556,12 @@ windowView app model size =
             case FilePicker.openIn app model.filePicker of
                 Just picking ->
                     Ui.inFront
-                        [ ( Coord.origin, (appConfig app model).view size )
+                        [ ( Coord.origin, framed )
                         , ( Coord.origin, FilePicker.view model.lazyCache size (filePickerSources model) picking )
                         ]
 
                 Nothing ->
-                    (appConfig app model).view size
+                    framed
 
 
 {-| Where the file picker finds files: what the apps keep.
@@ -9875,7 +9863,6 @@ addSyncthingFile file content model =
 syncthingApp : Model -> AppWiring Syncthing.Model Syncthing.Types.UiId Syncthing.OutMsg
 syncthingApp _ =
     { app = UiId.SyncthingApp
-    , frame = UiId.Syncthing Syncthing.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9910,7 +9897,6 @@ syncthingApp _ =
 atChatApp : Model -> AppWiring AtChat.Model AtChat.Types.UiId AtChat.OutMsg
 atChatApp main_ =
     { app = UiId.AtChatApp
-    , frame = UiId.AtChat AtChat.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -10010,7 +9996,6 @@ replayId id =
 replayApp : Model -> AppWiring Replay.Model Replay.Types.UiId Replay.OutMsg
 replayApp main_ =
     { app = UiId.CodeApp
-    , frame = UiId.Replay Replay.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -10070,7 +10055,6 @@ openCodeEditor model =
 calendarApp : Model -> AppWiring Calendar.Model Calendar.Types.UiId Calendar.OutMsg
 calendarApp main_ =
     { app = UiId.CalendarApp
-    , frame = UiId.Calendar Calendar.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -10124,7 +10108,6 @@ calendarApp main_ =
 youTubeApp : Model -> AppWiring YouTube.Model YouTube.Types.UiId YouTube.OutMsg
 youTubeApp _ =
     { app = UiId.YouTubeApp
-    , frame = UiId.YouTube YouTube.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -10165,7 +10148,6 @@ youTubeApp _ =
 goGameApp : Model -> AppWiring GoGame.Model GoGame.Types.UiId GoGame.OutMsg
 goGameApp _ =
     { app = UiId.GoGameApp
-    , frame = UiId.GoGame GoGame.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of

@@ -8,8 +8,7 @@ import Bluesky.Did
 
 
 type UiId
-    = AppFrame
-    | HandleInput
+    = HandleInput
     | GoButton
     | BackButton
     | ForwardButton

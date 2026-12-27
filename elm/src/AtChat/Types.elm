@@ -6,8 +6,7 @@ open (a channel, a DM or a thread).
 
 
 type UiId
-    = AppFrame
-    | EmailInput
+    = EmailInput
     | CodeInput
     | NameInput
     | SubmitButton

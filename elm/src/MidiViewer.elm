@@ -323,9 +323,6 @@ onSlide appEvent id level model =
         MidiViewer.Types.DelayInput ->
             ( model, NoOutMsg )
 
-        MidiViewer.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| What the Tempo and Delay boxes say sets the speed and the delay.
 -}
@@ -450,9 +447,6 @@ click now id model =
             ( model, [] )
 
         MidiViewer.Types.SeekBar ->
-            ( model, [] )
-
-        MidiViewer.Types.AppFrame ->
             ( model, [] )
 
 
@@ -655,9 +649,6 @@ onClickModel now id model =
             -- Lets go of held keys too: a key whose release got lost (a cable that
             -- garbles bytes) would otherwise stay held.
             { model | held = [], played = [], lastEvent = Nothing, lastBytes = [] }
-
-        MidiViewer.Types.AppFrame ->
-            model
 
 
 {-| A .mid file, read: it is paused at its start, where its start point is too, or it
@@ -1147,7 +1138,7 @@ windowSizes =
 view : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
 view size now model =
     App.smallWindow
-        { id = UiId.MidiViewer MidiViewer.Types.AppFrame, title = "MIDI", size = size }
+        { title = "MIDI", size = size }
         (rows now model)
 
 

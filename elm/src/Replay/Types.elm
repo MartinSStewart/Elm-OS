@@ -6,8 +6,7 @@ UiId.elm imports them and can't import a module that imports it.
 
 
 type UiId
-    = AppFrame
-    | -- Beside each other: the Code app's list of modules, or that of the msgs.
+    = -- Beside each other: the Code app's list of modules, or that of the msgs.
       ModulesTab
     | MsgsTab
     | MsgsViewport

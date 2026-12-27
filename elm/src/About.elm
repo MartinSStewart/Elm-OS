@@ -3,7 +3,6 @@ module About exposing (Info, OutMsg(..), audio, onAppClose, onAppOpen, onClick, 
 {-| The About app: what Elm OS is, and what it is running on.
 -}
 
-import About.Types
 import App
 import Coord exposing (Coord)
 import Layout
@@ -45,7 +44,7 @@ view windowSize info =
             Maybe.withDefault "?"
     in
     App.smallWindow
-        { id = UiId.About About.Types.AppFrame, title = "Elm OS", size = windowSize }
+        { title = "Elm OS", size = windowSize }
         (\size ->
             Ui.column
                 4
@@ -81,18 +80,19 @@ view windowSize info =
         )
 
 
-{-| The app keeps nothing of its own, so its Model is `()`, and asks nothing of the OS.
+{-| The app keeps nothing of its own, so its Model is `()`, and asks nothing of the OS. It has no
+elements to click or type in either, so its ids are `Never`.
 -}
 type OutMsg
     = NoOutMsg
 
 
-onAppOpen : App.Event About.Types.UiId -> () -> ( (), OutMsg )
+onAppOpen : App.Event Never -> () -> ( (), OutMsg )
 onAppOpen _ model =
     ( model, NoOutMsg )
 
 
-onAppClose : App.Event About.Types.UiId -> () -> ( (), OutMsg )
+onAppClose : App.Event Never -> () -> ( (), OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
@@ -104,23 +104,23 @@ audio =
     App.NoAppAudio
 
 
-onClick : App.Event About.Types.UiId -> About.Types.UiId -> () -> ( (), OutMsg )
+onClick : App.Event Never -> Never -> () -> ( (), OutMsg )
 onClick _ _ model =
     ( model, NoOutMsg )
 
 
-onKey : App.Event About.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
+onKey : App.Event Never -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
     ( model, NoOutMsg )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event About.Types.UiId -> About.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide : App.Event Never -> Never -> Float -> () -> ( (), OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event About.Types.UiId -> About.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput : App.Event Never -> Never -> String -> () -> ( (), OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

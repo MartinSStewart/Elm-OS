@@ -510,9 +510,6 @@ click event id model =
             -- Main finds the link under the mouse and gives it to `openLink`.
             ( model, [] )
 
-        YouTube.Types.AppFrame ->
-            ( model, [] )
-
 
 {-| A link to a video or a channel, opened here; Nothing for any other.
 -}
@@ -1872,17 +1869,14 @@ filledView size time mouseStill volume model player =
                 { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
                 (controlsView (Coord.xRaw size - 2 * windowPadding) time volume model player)
     in
-    Ui.elWithId (UiId.YouTube YouTube.Types.AppFrame)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.inFrontClipped size
-            (if mouseStill |> Quantity.lessThan controlsShownFor then
-                [ ( Coord.origin, screenView size (Coord.yRaw (Ui.size controls)) time model player )
-                , ( Coord.xy 0 (Coord.yRaw size - Coord.yRaw (Ui.size controls)), controls )
-                ]
+    Ui.inFrontClipped size
+        (if mouseStill |> Quantity.lessThan controlsShownFor then
+            [ ( Coord.origin, screenView size (Coord.yRaw (Ui.size controls)) time model player )
+            , ( Coord.xy 0 (Coord.yRaw size - Coord.yRaw (Ui.size controls)), controls )
+            ]
 
-             else
-                [ ( Coord.origin, screenView size 0 time model player ) ]
-            )
+         else
+            [ ( Coord.origin, screenView size 0 time model player ) ]
         )
 
 
@@ -1902,9 +1896,8 @@ windowView windowSize time volume model =
                 _ ->
                     pageViewport size (listView size time model) model
     in
-    Ui.elWithId2
-        (UiId.YouTube YouTube.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el2
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.columnFromTop
             gap
             [ headerView model

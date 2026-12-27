@@ -26,7 +26,8 @@ type Formatting
 
 type UiId
     = Input
-    | AppFrame
+      -- What is around the text, up to the window's edge: a click there types into the text.
+    | AroundText
       -- Writes plain text, or shows its formatting.
     | FormattingButton Formatting
       -- Shows the text as it looks without the markup, or goes back to writing it.

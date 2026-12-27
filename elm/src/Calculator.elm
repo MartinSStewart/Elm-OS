@@ -623,9 +623,6 @@ onClick _ id model =
         Calculator.Types.KeyButton key ->
             ( press key model, NoOutMsg )
 
-        Calculator.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| The keys of the calculator's buttons press them. Only Backspace repeats. Ctrl+C copies
 the number shown and Ctrl+V types the one on the `clipboard`.
@@ -734,7 +731,7 @@ focus colour around it.
 view : Bool -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view focused windowSize model =
     App.smallWindow
-        { id = UiId.Calculator Calculator.Types.AppFrame, title = "Calculator", size = windowSize }
+        { title = "Calculator", size = windowSize }
         (\size ->
             let
                 number : Ui.Element UiId

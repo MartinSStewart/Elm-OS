@@ -16,8 +16,7 @@ type Field
 
 
 type UiId
-    = AppFrame
-    | InputField Field
+    = InputField Field
     | LinkButton
     | RefreshButton
     | SignOutButton

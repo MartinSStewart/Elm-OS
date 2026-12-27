@@ -8,8 +8,7 @@ import Calendar.LinkId
 
 
 type UiId
-    = AppFrame
-    | PreviousMonthButton
+    = PreviousMonthButton
     | NextMonthButton
     | TodayButton
       -- A day of the month shown, by Date.toRataDie.

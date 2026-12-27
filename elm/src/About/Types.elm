@@ -1,7 +1,7 @@
-module About.Types exposing (SystemInfo, UiId(..))
+module About.Types exposing (SystemInfo)
 
-{-| What the host says about this computer, and the ids of the About app's elements: here rather
-than in About.elm, as UiId.elm imports them and can't import a module that imports it.
+{-| What the host says about this computer: here rather than in About.elm, as SystemInfo.elm uses it
+too.
 -}
 
 
@@ -12,7 +12,3 @@ clock, milliseconds since 1970), and how, oldest first.
 -}
 type alias SystemInfo =
     { kernel : String, cpu : String, commit : String, build : String, restarts : List { at : Int, why : String } }
-
-
-type UiId
-    = AppFrame

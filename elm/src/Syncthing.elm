@@ -2280,9 +2280,6 @@ onClick event id model =
         Syncthing.Types.FetchButton folderId path ->
             setState folderId path Waiting { model | next = ( folderId, path ) :: model.next } |> fetch now |> Tuple.mapSecond Actions
 
-        Syncthing.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 connectToTyped : Int -> Model -> ( Model, OutMsg )
 connectToTyped now model =
@@ -2393,7 +2390,7 @@ dimText =
 view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view lazyCache windowSize model =
     App.smallWindow2
-        { id = UiId.Syncthing Syncthing.Types.AppFrame, title = "Syncthing" }
+        "Syncthing"
         (Ui.columnFromTop
             gap
             [ Ui.viewport2

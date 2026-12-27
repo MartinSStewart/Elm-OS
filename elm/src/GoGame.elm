@@ -456,9 +456,6 @@ onAppClose _ model =
 onClick : App.Event GoGame.Types.UiId -> GoGame.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id model =
     case id of
-        GoGame.Types.AppFrame ->
-            ( model, NoOutMsg )
-
         GoGame.Types.ChooseLevel level ->
             ( { model | level = level }, NoOutMsg )
 
@@ -733,7 +730,7 @@ labelRoom =
 view : Screen -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view screen windowSize model =
     App.smallWindow
-        { id = UiId.GoGame GoGame.Types.AppFrame, title = "Go", size = windowSize }
+        { title = "Go", size = windowSize }
         (\size ->
             let
                 ( width, height ) =

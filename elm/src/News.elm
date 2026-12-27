@@ -70,9 +70,8 @@ view lazyCache windowWidth height news =
         viewportHeight =
             height |> Quantity.minus (Quantity.plus (Units.ui (10 + 4 + 1)) (Sprite.lineHeight Sprite.Small))
     in
-    Ui.elWithId
-        (UiId.News News.Types.AppFrame)
-        { pad = { top = 10, bottom = 1, left = 1, right = 1 }, style = Ui.windowBorderAndFill }
+    Ui.el
+        { pad = { top = 10, bottom = 1, left = 1, right = 1 }, style = Ui.NoBorderOrFill }
         (Ui.column
             4
             [ Ui.customText
