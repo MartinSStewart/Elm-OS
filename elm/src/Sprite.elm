@@ -39,6 +39,7 @@ module Sprite exposing
     , roundedRectangle
     , sampled
     , scaleAndMove
+    , segmentLines
     , text
     , textSize
     , toDevice

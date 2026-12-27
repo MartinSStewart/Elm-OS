@@ -17,6 +17,7 @@ import About
 import About.Types
 import App exposing (App)
 import AppList
+import Array exposing (Array)
 import AsciiCollab
 import AsciiCollab.Types
 import Async
@@ -126,6 +127,7 @@ import Syncthing.Protocol
 import Syncthing.Types
 import SystemInfo
 import SystemInfo.Types
+import TextCursor
 import TextInput
 import TextInputMultiline
 import TicTacToe
@@ -561,6 +563,9 @@ type alias Model =
     , capsLock : Bool
     , lastPressedKeys : List Int
     , clipboard : String
+
+    -- Where Ctrl+click put a cursor in text that isn't a text box, to select and copy it.
+    , textCursor : Maybe { display : Int, cursor : TextCursor.Cursor UiId }
     , selectingText : Bool -- the mouse went down in the focused element (a text box, scroll bar or slider) and is still down
     , network : Network
     , weather : Weather.WeatherState
@@ -767,6 +772,7 @@ init =
     , capsLock = False
     , lastPressedKeys = []
     , clipboard = ""
+    , textCursor = Nothing
     , selectingText = False
     , network = Network.init
     , weather = Weather.NoWeather
@@ -2172,7 +2178,7 @@ step event unnoted =
                     closeAppList model2
 
                 else
-                    ( { model2 | showAppList = True } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
+                    ( { model2 | showAppList = True, textCursor = Nothing } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
 
             else if key == Keyboard.PrintScreen then
                 if repeat then
@@ -2249,30 +2255,36 @@ step event unnoted =
                 -- Print Screen is let go without keeping the picture.
                 ( { model2 | screenCapture = Nothing }, [] )
 
-            else if model2.showAppList then
-                -- The list covers the apps, so keys don't go to them.
-                if model2.ctrl || model2.alt then
-                    ( model2, [] )
-
-                else
-                    appListKey key model2
-
             else
-                case keyTarget model2 of
-                    Just app ->
-                        if PictureZoom.holding app model2.pictureZoom then
-                            -- The picture covers the app, so keys don't go to it.
-                            if key == Keyboard.Escape then
-                                ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
-
-                            else
-                                ( model2, [] )
-
-                        else
-                            signalApp (AppKey { key = key, repeat = repeat }) app model2
+                case textCursorKey key model2 of
+                    Just moved ->
+                        ( moved, [] )
 
                     Nothing ->
-                        ( model2, [] )
+                        if model2.showAppList then
+                            -- The list covers the apps, so keys don't go to them.
+                            if model2.ctrl || model2.alt then
+                                ( model2, [] )
+
+                            else
+                                appListKey key model2
+
+                        else
+                            case keyTarget model2 of
+                                Just app ->
+                                    if PictureZoom.holding app model2.pictureZoom then
+                                        -- The picture covers the app, so keys don't go to it.
+                                        if key == Keyboard.Escape then
+                                            ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
+
+                                        else
+                                            ( model2, [] )
+
+                                    else
+                                        signalApp (AppKey { key = key, repeat = repeat }) app model2
+
+                                Nothing ->
+                                    ( model2, [] )
 
         Renderer renderer ->
             ( { model | renderer = Just renderer }, [] )
@@ -6011,26 +6023,31 @@ cursorShape model uis =
                         mouse =
                             uiMouseOn display (mousePosition model)
                     in
-                    case Ui.hoverIdOnly model.uiState mouse ui of
-                        ( UiId.SaveablePicture _, _ ) :: _ ->
-                            -- A click zooms it.
-                            Cursor.Pointer
+                    if model.ctrl && Ui.textUnder model.uiState mouse ui /= Nothing then
+                        -- A click puts a cursor in it (`ctrlClickText`).
+                        Cursor.Text
 
-                        ( UiId.AsciiCollab AsciiCollab.Types.GridArea, _ ) :: _ ->
-                            AsciiCollab.mouseCursor (appUiSize UiId.AsciiCollabApp model) model.asciiCollab
+                    else
+                        case Ui.hoverIdOnly model.uiState mouse ui of
+                            ( UiId.SaveablePicture _, _ ) :: _ ->
+                                -- A click zooms it.
+                                Cursor.Pointer
 
-                        ( id, _ ) :: _ ->
-                            if
-                                isVideoPlayingAt id model
-                                    && (model.uiState.mouseStill.seconds |> Quantity.greaterThanOrEqualTo cursorShownFor)
-                            then
-                                Cursor.Hidden
+                            ( UiId.AsciiCollab AsciiCollab.Types.GridArea, _ ) :: _ ->
+                                AsciiCollab.mouseCursor (appUiSize UiId.AsciiCollabApp model) model.asciiCollab
 
-                            else
-                                Ui.cursorAt model.uiState mouse ui
+                            ( id, _ ) :: _ ->
+                                if
+                                    isVideoPlayingAt id model
+                                        && (model.uiState.mouseStill.seconds |> Quantity.greaterThanOrEqualTo cursorShownFor)
+                                then
+                                    Cursor.Hidden
 
-                        [] ->
-                            Cursor.Arrow
+                                else
+                                    Ui.cursorAt model.uiState mouse ui
+
+                            [] ->
+                                Cursor.Arrow
 
                 [] ->
                     Cursor.Arrow
@@ -6062,7 +6079,17 @@ view model cursor display ui =
         model.showUiBorders
         hovered
         display.size
-        ui
+        (case model.textCursor of
+            Just textCursor ->
+                if textCursor.display == display.id then
+                    Ui.withTextCursor model.uiState textCursor.cursor ui
+
+                else
+                    ui
+
+            Nothing ->
+                ui
+        )
         ++ uiSourceMapView model display ui
         ++ (if Display.contains model.mouse display then
                 Cursor.view
@@ -6815,8 +6842,23 @@ pressAsciiCollab press position model =
 press moved the focus somewhere else.
 -}
 pressLeft : Model -> ( Model, List Effect )
-pressLeft model =
+pressLeft before =
+    case ctrlClickText before of
+        Just inText ->
+            ( inText, [] )
+
+        Nothing ->
+            pressLeftHelper before
+
+
+pressLeftHelper : Model -> ( Model, List Effect )
+pressLeftHelper before =
     let
+        -- A click takes the cursor out of the text it was in.
+        model : Model
+        model =
+            { before | textCursor = Nothing }
+
         ( pressed, effects ) =
             pressElement model
     in
@@ -6836,6 +6878,89 @@ pressLeft model =
 
         Nothing ->
             ( pressed, effects )
+
+
+{-| Ctrl+click on text that isn't a text box: puts a cursor in it, and doesn't press what is there.
+The focus goes to the app itself, so that no text box shows a cursor too.
+-}
+ctrlClickText : Model -> Maybe Model
+ctrlClickText model =
+    -- These clicks only point at something.
+    if model.ctrl && not model.paint.pickingColor && not model.showUiBorders then
+        let
+            display : Display
+            display =
+                mouseDisplay model
+        in
+        case Ui.textCursorAt model.uiState (uiMouse model) (displayUi model display) of
+            Just cursor ->
+                Just
+                    { model
+                        | textCursor = Just { display = display.id, cursor = cursor }
+                        , uiState =
+                            case windowUnderMouse model of
+                                Just ( app, _ ) ->
+                                    Ui.setFocus (Just (UiId.AppFrame app)) model.uiState
+
+                                Nothing ->
+                                    model.uiState
+                    }
+
+            Nothing ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| A key while there is a cursor in the text of the UI (`ctrlClickText`): the ones that move it,
+Ctrl+A, Ctrl+C, and Escape, which takes it away. Nothing for any other key, or when what it was in
+isn't shown any more.
+-}
+textCursorKey : Keyboard.Key -> Model -> Maybe Model
+textCursorKey key model =
+    case model.textCursor of
+        Just { display, cursor } ->
+            let
+                texts : Array (TextCursor.Placed UiId)
+                texts =
+                    List.filter (\shown -> shown.id == display) model.displays
+                        |> List.head
+                        |> Maybe.map (\shown -> Ui.placedTexts model.uiState cursor (displayUi model shown))
+                        |> Maybe.withDefault Array.empty
+            in
+            if Array.isEmpty texts || model.alt then
+                Nothing
+
+            else if key == Keyboard.Escape then
+                Just { model | textCursor = Nothing }
+
+            else if model.ctrl && key == Keyboard.Character "a" then
+                Just { model | textCursor = Just { display = display, cursor = TextCursor.selectAll texts cursor } }
+
+            else if model.ctrl && key == Keyboard.Character "c" then
+                Just { model | clipboard = TextCursor.copied texts cursor |> Maybe.withDefault model.clipboard }
+
+            else
+                case TextCursor.move { ctrl = model.ctrl } key texts cursor of
+                    Just moved ->
+                        Just
+                            { model
+                                | textCursor = Just { display = display, cursor = moved }
+                                , uiState =
+                                    case TextCursor.shownLine texts moved of
+                                        Just { id, line } ->
+                                            Ui.scrollToShow id line model.uiState
+
+                                        Nothing ->
+                                            model.uiState
+                            }
+
+                    Nothing ->
+                        Nothing
+
+        Nothing ->
+            Nothing
 
 
 {-| Presses what is under the mouse.

@@ -88,6 +88,7 @@ module Ui exposing
     , onMouseUp
     , onWheel
     , padXY
+    , placedTexts
     , radioColumn
     , radioRow
     , radioRows
@@ -122,7 +123,9 @@ module Ui exposing
     , stopRecording
     , text
     , text2
+    , textCursorAt
     , textInput
+    , textUnder
     , topRight
     , triangles
     , typeKey
@@ -133,6 +136,7 @@ module Ui exposing
     , viewportScroll
     , windowBorderAndFill
     , withOutlineColor
+    , withTextCursor
     )
 
 {-| town-collab's UI framework (src/Ui.elm in github.com/MartinSStewart/town-collab),
@@ -154,6 +158,7 @@ for now: underlined text and sprites from town-collab's texture.
 
 -}
 
+import Array exposing (Array)
 import Bounds exposing (Bounds)
 import CodeEditor
 import Color exposing (Color)
@@ -169,6 +174,7 @@ import Scroll
 import Scrollbar
 import SeqDict exposing (SeqDict)
 import Sprite
+import TextCursor
 import TextInput
 import TextInputMultiline
 import Time
@@ -354,6 +360,9 @@ type Element id
     | Text
         { fontSize : Sprite.FontSize
         , segments : List Sprite.Segment
+
+        -- The text before it was wrapped, to copy (TextCursor.elm).
+        , unwrapped : List Sprite.Segment
         , cachedSize : Coord Units.UiPixels
         , linkId : Maybe id
         }
@@ -636,7 +645,7 @@ expand stepsLeft nodes nodeId acc =
                     |> Tuple.mapSecond (\id -> CodeEditor { id = id, style = data.style, underlines = data.underlines })
 
             Just (CompactText data) ->
-                ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
+                ( acc, Text { fontSize = data.fontSize, segments = data.segments, unwrapped = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
 
             Just (CompactButton data child) ->
                 let
@@ -1681,6 +1690,7 @@ customText fontSize segments =
     Text
         { fontSize = fontSize
         , segments = segments
+        , unwrapped = segments
         , cachedSize = Sprite.customTextSize fontSize segments
         , linkId = Nothing
         }
@@ -1695,7 +1705,7 @@ customTextWrapped fontSize maxWidth segments =
         ( wrapped, cachedSize ) =
             Sprite.wrapWithSize fontSize maxWidth segments
     in
-    Text { fontSize = fontSize, segments = wrapped, cachedSize = cachedSize, linkId = Nothing }
+    Text { fontSize = fontSize, segments = wrapped, unwrapped = segments, cachedSize = cachedSize, linkId = Nothing }
 
 
 {-| Makes the segments of a text that have a `link` hoverable: over one, `hover` finds the
@@ -1710,7 +1720,7 @@ linksHelper : id -> Element id -> Element id
 linksHelper id element =
     case element of
         Text data ->
-            Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Just id }
+            Text { data | linkId = Just id }
 
         -- What the UI Source Map's code generator wraps an element in.
         Sourced source child ->
@@ -4290,6 +4300,387 @@ findFirst f list =
 
                 Nothing ->
                     findFirst f rest
+
+
+
+-- TEXT CURSOR
+
+
+{-| The texts `cursor` can go through, those in its scope, in the order they come in the tree.
+Texts that only show while the mouse is over something (`showOnHover`) aren't among them.
+-}
+placedTexts : Model id -> TextCursor.Cursor id -> Element id -> Array (TextCursor.Placed id)
+placedTexts model cursor element =
+    findTexts model (InScope cursor.scope) element
+
+
+{-| The element with what `cursor` has selected marked, and the cursor drawn: only for drawing.
+-}
+withTextCursor : Model id -> TextCursor.Cursor id -> Element id -> Element id
+withTextCursor model cursor element =
+    let
+        texts : Array (TextCursor.Placed id)
+        texts =
+            placedTexts model cursor element
+    in
+    if Array.isEmpty texts then
+        element
+
+    else
+        walkTexts
+            model
+            startWalkingIn
+            Coord.origin
+            element
+            { scope = InScope cursor.scope, next = 0, marks = Marking (TextCursor.marks texts cursor), found = [] }
+            |> Tuple.first
+
+
+{-| The text under a point that a cursor can be put in: one with nothing in front of it, such as a
+paragraph, a link or what a button says.
+-}
+textUnder : Model id -> Coord Units.UiPixels -> Element id -> Maybe (TextCursor.Placed id)
+textUnder model point element =
+    lastUnder model point element (findTexts model Everywhere element) |> Maybe.map Tuple.second
+
+
+{-| A cursor put in the text under a point, if there is one. Its scope is the innermost viewport the
+text is in, or else the outermost element with an id: an app's window.
+-}
+textCursorAt : Model id -> Coord Units.UiPixels -> Element id -> Maybe (TextCursor.Cursor id)
+textCursorAt model point element =
+    case textUnder model point element of
+        Just under ->
+            let
+                scope : Maybe id
+                scope =
+                    case under.viewport of
+                        Just viewport3 ->
+                            Just viewport3.id
+
+                        Nothing ->
+                            under.outermost
+            in
+            lastUnder model point element (findTexts model (InScope scope) element)
+                |> Maybe.map (\( index, placed ) -> TextCursor.placeAt point scope index placed)
+
+        Nothing ->
+            Nothing
+
+
+{-| The last of the texts (the one drawn over the others) that shows at the point, if it is what the
+mouse is on there, itself or as part of a button.
+-}
+lastUnder : Model id -> Coord Units.UiPixels -> Element id -> Array (TextCursor.Placed id) -> Maybe ( Int, TextCursor.Placed id )
+lastUnder model point element texts =
+    let
+        inBounds : Bounds Units.UiPixels -> Maybe ( Int, TextCursor.Placed id )
+        inBounds bounds =
+            Array.toIndexedList texts
+                |> List.filter
+                    (\( _, placed ) ->
+                        contains point placed.position placed.size
+                            && Bounds.contains point placed.clip
+                            && Bounds.contains placed.position bounds
+                    )
+                |> List.reverse
+                |> List.head
+    in
+    case hover model point element of
+        ( _, { relativePositionToUi, ui } ) :: _ ->
+            case ui of
+                Text data ->
+                    inBounds (Bounds.fromTopLeftAndSize relativePositionToUi data.cachedSize)
+
+                Button data _ ->
+                    inBounds (Bounds.fromTopLeftAndSize relativePositionToUi data.cachedSize)
+
+                _ ->
+                    Nothing
+
+        [] ->
+            Nothing
+
+
+{-| Which texts to find: all, or those in the element with this id, or with Nothing those in no
+element with an id.
+-}
+type TextScope id
+    = Everywhere
+    | InScope (Maybe id)
+
+
+{-| Whether `walkTexts` finds the texts, or puts these marks on them (in the order of the texts).
+-}
+type Marks
+    = Finding
+    | Marking (List TextCursor.Mark)
+
+
+{-| How far `walkTexts` is: the index of the next text in the scope, and those found (last first).
+-}
+type alias TextWalk id =
+    { scope : TextScope id, next : Int, marks : Marks, found : List (TextCursor.Placed id) }
+
+
+{-| What an element being walked through is in.
+-}
+type alias WalkingIn id =
+    { clip : Bounds Units.UiPixels
+    , viewport : Maybe (TextCursor.Viewport id)
+    , outermost : Maybe id
+    , inScope : Bool
+    }
+
+
+startWalkingIn : WalkingIn id
+startWalkingIn =
+    { clip = { topLeft = Coord.xy -100000 -100000, bottomRight = Coord.xy 100000 100000 }
+    , viewport = Nothing
+    , outermost = Nothing
+    , inScope = False
+    }
+
+
+findTexts : Model id -> TextScope id -> Element id -> Array (TextCursor.Placed id)
+findTexts model scope element =
+    walkTexts model startWalkingIn Coord.origin element { scope = scope, next = 0, marks = Finding, found = [] }
+        |> Tuple.second
+        |> .found
+        |> List.reverse
+        |> Array.fromList
+
+
+{-| Goes through the texts of an element at `position`, to find or to mark them: one function, so
+that both count them alike.
+-}
+walkTexts : Model id -> WalkingIn id -> Coord Units.UiPixels -> Element id -> TextWalk id -> ( Element id, TextWalk id )
+walkTexts model within position element walk =
+    if walk.marks == Marking [] then
+        ( element, walk )
+
+    else
+        case element of
+            Text data ->
+                let
+                    isIn : Bool
+                    isIn =
+                        case walk.scope of
+                            Everywhere ->
+                                True
+
+                            InScope (Just _) ->
+                                within.inScope
+
+                            InScope Nothing ->
+                                within.outermost == Nothing
+                in
+                if isIn && List.any (\segment -> segment.text /= "") data.unwrapped then
+                    case walk.marks of
+                        Finding ->
+                            ( element
+                            , { walk
+                                | next = walk.next + 1
+                                , found =
+                                    { position = position
+                                    , size = data.cachedSize
+                                    , clip = within.clip
+                                    , fontSize = data.fontSize
+                                    , shown = data.segments
+                                    , written = data.unwrapped
+                                    , viewport = within.viewport
+                                    , outermost = within.outermost
+                                    }
+                                        :: walk.found
+                              }
+                            )
+
+                        Marking (mark :: rest) ->
+                            if mark.index == walk.next then
+                                ( markText mark data.cachedSize element
+                                , { walk | next = walk.next + 1, marks = Marking rest }
+                                )
+
+                            else
+                                ( element, { walk | next = walk.next + 1 } )
+
+                        Marking [] ->
+                            ( element, walk )
+
+                else
+                    ( element, walk )
+
+            Button data child ->
+                let
+                    inButton : WalkingIn id
+                    inButton =
+                        walkInto data.id walk within
+
+                    ( child2, walk2 ) =
+                        walkTexts model inButton (Coord.plus (paddingTopLeft data.pad) position) child walk
+
+                    ( inFront2, walk3 ) =
+                        List.foldl
+                            (\inFrontOf ( done, walked ) -> walkTexts model inButton position inFrontOf walked |> addWalked done)
+                            ( [], walk2 )
+                            data.inFront
+                            |> Tuple.mapFirst List.reverse
+                in
+                ( Button { data | inFront = inFront2 } child2, walk3 )
+
+            Row data children ->
+                childPositions sizeHelper True data.gap position children
+                    |> List.foldl
+                        (\( at, child ) ( done, walked ) -> walkTexts model within at child walked |> addWalked done)
+                        ( [], walk )
+                    |> Tuple.mapFirst (\done -> Row data (List.reverse done))
+
+            Column data children ->
+                childPositions sizeHelper False data.gap position children
+                    |> List.foldl
+                        (\( at, child ) ( done, walked ) -> walkTexts model within at child walked |> addWalked done)
+                        ( [], walk )
+                    |> Tuple.mapFirst (\done -> Column data (List.reverse done))
+
+            Single data child ->
+                walkTexts
+                    model
+                    (case data.id of
+                        Just id ->
+                            walkInto id walk within
+
+                        Nothing ->
+                            within
+                    )
+                    (Coord.plus (paddingTopLeft data.pad) position)
+                    child
+                    walk
+                    |> Tuple.mapFirst (Single data)
+
+            InFront data children ->
+                List.foldl
+                    (\( coord, child ) ( done, walked ) ->
+                        walkTexts model within (Coord.plus coord position) child walked
+                            |> Tuple.mapFirst (Tuple.pair coord)
+                            |> addWalked done
+                    )
+                    ( [], walk )
+                    children
+                    |> Tuple.mapFirst (\done -> InFront data (List.reverse done))
+
+            Viewport data child ->
+                let
+                    inViewport : WalkingIn id
+                    inViewport =
+                        walkInto data.id walk within
+
+                    contentAt : Coord Units.UiPixels
+                    contentAt =
+                        Coord.plus (contentPosition (shownViewport data child model)) position
+                in
+                walkTexts
+                    model
+                    { inViewport
+                        | clip =
+                            Bounds.intersection within.clip (viewportInside position data child)
+                                |> Maybe.withDefault { topLeft = Coord.origin, bottomRight = Coord.origin }
+                        , viewport =
+                            Just
+                                { id = data.id
+                                , contentTop = Coord.yRaw contentAt
+                                , height = Quantity.unwrap (insideHeight data.viewportHeight)
+                                }
+                    }
+                    contentAt
+                    child
+                    walk
+                    |> Tuple.mapFirst (Viewport data)
+
+            Lazy id lazies child ->
+                walkTexts model within position child walk |> Tuple.mapFirst (Lazy id lazies)
+
+            Sourced source child ->
+                walkTexts model within position child walk |> Tuple.mapFirst (Sourced source)
+
+            OnHover data child ->
+                walkTexts model within position child walk |> Tuple.mapFirst (OnHover data)
+
+            TextInput _ ->
+                ( element, walk )
+
+            TextInputMultiline _ ->
+                ( element, walk )
+
+            CodeEditor _ ->
+                ( element, walk )
+
+            Quads _ ->
+                ( element, walk )
+
+            Slider _ ->
+                ( element, walk )
+
+            Picture _ ->
+                ( element, walk )
+
+            Empty ->
+                ( element, walk )
+
+
+{-| Adds what `walkTexts` made of a child to the children before it (last first).
+-}
+addWalked : List child -> ( child, TextWalk id ) -> ( List child, TextWalk id )
+addWalked done ( child, walk ) =
+    ( child :: done, walk )
+
+
+{-| What is in an element with this id.
+-}
+walkInto : id -> TextWalk id -> WalkingIn id -> WalkingIn id
+walkInto id walk within =
+    { clip = within.clip
+    , viewport = within.viewport
+    , outermost =
+        case within.outermost of
+            Just _ ->
+                within.outermost
+
+            Nothing ->
+                Just id
+    , inScope = within.inScope || walk.scope == InScope (Just id)
+    }
+
+
+{-| A text with the selected part of it marked behind it, and the cursor in front.
+-}
+markText : TextCursor.Mark -> Coord Units.UiPixels -> Element id -> Element id
+markText mark textSize element =
+    let
+        filled : Color -> List (Bounds Units.UiPixels) -> ( Coord Units.UiPixels, Element id )
+        filled color areas =
+            ( Coord.origin
+            , Quads
+                { size = textSize
+                , triangles =
+                    List.concatMap
+                        (\area -> Sprite.rectangle color area area.topLeft (Coord.minus area.topLeft area.bottomRight))
+                        areas
+                }
+            )
+    in
+    InFront
+        { cachedSize = textSize }
+        [ filled Color.selectionColor mark.selected
+        , ( Coord.origin, element )
+        , filled Color.textColor
+            (case mark.caret of
+                Just caret ->
+                    [ caret ]
+
+                Nothing ->
+                    []
+            )
+        ]
 
 
 
