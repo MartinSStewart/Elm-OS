@@ -7299,7 +7299,7 @@ field_Elmboy_Cartridge put value i =
 
 
 tree_Elmboy_GameBoy put value =
-    ModelTree.record [ "cpu", "ppu", "timer", "apu", "workRamBank0", "workRamBank1", "hram", "bootRomDisabled", "cartridge", "joypad", "lastInstructionCycles" ] (field_Elmboy_GameBoy put value)
+    ModelTree.record [ "cpu", "ppu", "timer", "apu", "workRamBank0", "workRamBank1", "hram", "bootRomDisabled", "cartridge", "joypad", "lastInstructionCycles", "unappliedCycles", "cyclesToNextEvent" ] (field_Elmboy_GameBoy put value)
 
 
 field_Elmboy_GameBoy put value i =
@@ -7334,8 +7334,14 @@ field_Elmboy_GameBoy put value i =
         9 ->
             tree_Elmboy_Joypad (ModelTree.Put (\x -> ModelTree.apply put { value | joypad = x })) value.joypad
 
-        _ ->
+        10 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastInstructionCycles = x })) value.lastInstructionCycles
+
+        11 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | unappliedCycles = x })) value.unappliedCycles
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cyclesToNextEvent = x })) value.cyclesToNextEvent
 
 
 tree_Elmboy_Joypad put value =
