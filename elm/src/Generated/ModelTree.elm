@@ -9124,7 +9124,7 @@ choose_Git_Types_UiId put i =
 
 
 tree_GoGame_Game put value =
-    ModelTree.record [ "level", "side", "handicap", "seed", "moves", "position", "thinking", "hint", "estimate", "refused", "phase", "confirmResign", "browsing", "sounds" ] (field_GoGame_Game put value)
+    ModelTree.record [ "level", "side", "handicap", "rules", "seed", "moves", "position", "thinking", "hint", "estimate", "refused", "phase", "confirmResign", "browsing", "sounds" ] (field_GoGame_Game put value)
 
 
 field_GoGame_Game put value i =
@@ -9139,33 +9139,36 @@ field_GoGame_Game put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | handicap = x })) value.handicap
 
         3 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | seed = x })) value.seed
+            tree_GoGame_Rules_Ruleset (ModelTree.Put (\x -> ModelTree.apply put { value | rules = x })) value.rules
 
         4 ->
-            ModelTree.list tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | seed = x })) value.seed
 
         5 ->
-            tree_GoGame_Rules_Position (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+            ModelTree.list tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
 
         6 ->
-            ModelTree.maybe tree_GoGame_Thinking (ModelTree.Put (\x -> ModelTree.apply put { value | thinking = x })) value.thinking
+            tree_GoGame_Rules_Position (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
 
         7 ->
-            ModelTree.maybe tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | hint = x })) value.hint
+            ModelTree.maybe tree_GoGame_Thinking (ModelTree.Put (\x -> ModelTree.apply put { value | thinking = x })) value.thinking
 
         8 ->
-            ModelTree.maybe tree_GoGame_Bot_Analysis (ModelTree.Put (\x -> ModelTree.apply put { value | estimate = x })) value.estimate
+            ModelTree.maybe tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | hint = x })) value.hint
 
         9 ->
-            ModelTree.maybe tree_GoGame_Rules_Refusal (ModelTree.Put (\x -> ModelTree.apply put { value | refused = x })) value.refused
+            ModelTree.maybe tree_GoGame_Bot_Analysis (ModelTree.Put (\x -> ModelTree.apply put { value | estimate = x })) value.estimate
 
         10 ->
-            ModelTree.opaqueTree "GoGame.Phase" (ModelTree.Put (\x -> ModelTree.apply put { value | phase = x })) value.phase
+            ModelTree.maybe tree_GoGame_Rules_Refusal (ModelTree.Put (\x -> ModelTree.apply put { value | refused = x })) value.refused
 
         11 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | confirmResign = x })) value.confirmResign
+            ModelTree.opaqueTree "GoGame.Phase" (ModelTree.Put (\x -> ModelTree.apply put { value | phase = x })) value.phase
 
         12 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | confirmResign = x })) value.confirmResign
+
+        13 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | browsing = x })) value.browsing
 
         _ ->
@@ -9173,7 +9176,7 @@ field_GoGame_Game put value i =
 
 
 tree_GoGame_Model put value =
-    ModelTree.record [ "level", "side", "handicap", "game", "jobCount" ] (field_GoGame_Model put value)
+    ModelTree.record [ "level", "side", "handicap", "rules", "game", "jobCount" ] (field_GoGame_Model put value)
 
 
 field_GoGame_Model put value i =
@@ -9188,6 +9191,9 @@ field_GoGame_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | handicap = x })) value.handicap
 
         3 ->
+            tree_GoGame_Rules_Ruleset (ModelTree.Put (\x -> ModelTree.apply put { value | rules = x })) value.rules
+
+        4 ->
             ModelTree.maybe tree_GoGame_Game (ModelTree.Put (\x -> ModelTree.apply put { value | game = x })) value.game
 
         _ ->
@@ -9227,15 +9233,18 @@ field_GoGame_Bot_Analysis put value i =
 
 
 tree_GoGame_Bot_Job put value =
-    ModelTree.record [ "handicap", "moves", "komi" ] (field_GoGame_Bot_Job put value)
+    ModelTree.record [ "rules", "handicap", "moves", "komi" ] (field_GoGame_Bot_Job put value)
 
 
 field_GoGame_Bot_Job put value i =
     case i of
         0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | handicap = x })) value.handicap
+            tree_GoGame_Rules_Ruleset (ModelTree.Put (\x -> ModelTree.apply put { value | rules = x })) value.rules
 
         1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | handicap = x })) value.handicap
+
+        2 ->
             ModelTree.list tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
 
         _ ->
@@ -9375,6 +9384,30 @@ choose_GoGame_Rules_Refusal put i =
             ModelTree.apply put GoGame.Rules.Ko
 
 
+tree_GoGame_Rules_Ruleset put value =
+    case value of
+        GoGame.Rules.Chinese ->
+            ModelTree.variant "Chinese" 0 ModelTree.noChild names_GoGame_Rules_Ruleset (choose_GoGame_Rules_Ruleset put)
+
+        GoGame.Rules.Japanese ->
+            ModelTree.variant "Japanese" 0 ModelTree.noChild names_GoGame_Rules_Ruleset (choose_GoGame_Rules_Ruleset put)
+
+
+names_GoGame_Rules_Ruleset =
+    [ "Chinese"
+    , "Japanese"
+    ]
+
+
+choose_GoGame_Rules_Ruleset put i =
+    case i of
+        0 ->
+            ModelTree.apply put GoGame.Rules.Chinese
+
+        _ ->
+            ModelTree.apply put GoGame.Rules.Japanese
+
+
 tree_GoGame_Rules_Side put value =
     case value of
         GoGame.Rules.Black ->
@@ -9424,6 +9457,9 @@ tree_GoGame_Types_UiId put value =
 
         GoGame.Types.ChooseSide _ ->
             ModelTree.variant "ChooseSide" 1 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
+
+        GoGame.Types.ChooseRules _ ->
+            ModelTree.variant "ChooseRules" 1 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
 
         GoGame.Types.ChooseHandicap _ ->
             ModelTree.variant "ChooseHandicap" 1 (args_GoGame_Types_UiId put value) names_GoGame_Types_UiId (choose_GoGame_Types_UiId put)
@@ -9478,6 +9514,9 @@ args_GoGame_Types_UiId put value i =
 
         GoGame.Types.ChooseSide a0 ->
             ModelTree.maybe tree_GoGame_Rules_Side (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Types.ChooseSide new))) a0
+
+        GoGame.Types.ChooseRules a0 ->
+            tree_GoGame_Rules_Ruleset (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Types.ChooseRules new))) a0
 
         GoGame.Types.ChooseHandicap a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GoGame.Types.ChooseHandicap new))) a0

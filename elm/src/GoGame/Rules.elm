@@ -4,11 +4,13 @@ module GoGame.Rules exposing
     , Point(..)
     , Position
     , Refusal(..)
+    , Ruleset(..)
     , Score
     , Side(..)
     , area
     , boardPoints
     , chainAt
+    , komi
     , neighbours
     , other
     , play
@@ -22,9 +24,8 @@ module GoGame.Rules exposing
     , y
     )
 
-{-| Go on a 13x13 board, scored by area (Chinese rules): a side's points are its stones and
-the empty points that only its stones border. Suicide isn't allowed, and a stone that was
-just taken alone can't be retaken at once (simple ko).
+{-| Go on a 13x13 board. Suicide isn't allowed, and a stone that was just taken alone can't be
+retaken at once (simple ko). A game is scored one of two ways (`Ruleset`).
 -}
 
 import Array exposing (Array)
@@ -50,6 +51,15 @@ type Point
 type Side
     = Black
     | White
+
+
+{-| How a game is scored. Chinese rules count a side's stones and the empty points that only
+its stones border. Japanese rules count those empty points and the other side's stones it
+has taken, so a stone put inside its own ground costs a point.
+-}
+type Ruleset
+    = Chinese
+    | Japanese
 
 
 type Move
@@ -104,6 +114,22 @@ other side =
 
         White ->
             Black
+
+
+{-| White's points for moving second, less with a head start for Black.
+-}
+komi : Ruleset -> Int -> Float
+komi ruleset handicap =
+    if handicap > 1 then
+        0.5
+
+    else
+        case ruleset of
+            Chinese ->
+                7.5
+
+            Japanese ->
+                6.5
 
 
 {-| Black's stones of a handicap are already down, and White moves first.
@@ -429,23 +455,29 @@ emptyRegion stepsLeft stones waiting seen found borders =
 type alias Score =
     { black : Int
     , white : Int
+    , -- Of those, the stones of the other side taken, lost ones at the end too. Only Japanese
+      -- rules count them.
+      blackPrisoners : Int
+    , whitePrisoners : Int
     , -- What each point counted for.
       owners : Array (Maybe Side)
     }
 
 
-{-| The area each side has once the `dead` stones are taken off the board.
+{-| The points each side has once the `dead` stones are taken off the board, komi not added.
+`open` are the points that are nobody's ground although only one side's stones border them,
+as in a seki: Japanese rules don't count those, Chinese rules do.
 -}
-score : Set Int -> Position -> Score
-score dead position =
+score : Ruleset -> { dead : Set Int, open : Set Int } -> Position -> Score
+score ruleset { dead, open } position =
     let
         alive =
             Set.foldl (\index stones -> Array.set index Nothing stones) position.stones dead
 
-        owners =
+        owned =
             territory alive
 
-        count side =
+        count side owners =
             Array.foldl
                 (\owner total ->
                     if owner == Just side then
@@ -457,7 +489,45 @@ score dead position =
                 0
                 owners
     in
-    { black = count Black, white = count White, owners = owners }
+    case ruleset of
+        Chinese ->
+            { black = count Black owned
+            , white = count White owned
+            , blackPrisoners = 0
+            , whitePrisoners = 0
+            , owners = owned
+            }
+
+        Japanese ->
+            let
+                -- Only empty points are ground.
+                ground =
+                    Array.indexedMap
+                        (\index owner ->
+                            if Set.member index open || (Array.get index alive |> Maybe.andThen identity) /= Nothing then
+                                Nothing
+
+                            else
+                                owner
+                        )
+                        owned
+
+                lost side =
+                    Set.filter (\index -> (Array.get index position.stones |> Maybe.andThen identity) == Just side) dead
+                        |> Set.size
+
+                blackPrisoners =
+                    position.blackTook + lost White
+
+                whitePrisoners =
+                    position.whiteTook + lost Black
+            in
+            { black = count Black ground + blackPrisoners
+            , white = count White ground + whitePrisoners
+            , blackPrisoners = blackPrisoners
+            , whitePrisoners = whitePrisoners
+            , owners = ground
+            }
 
 
 {-| Such as "D10": columns are lettered without I, rows numbered from the bottom.

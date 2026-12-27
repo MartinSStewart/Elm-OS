@@ -20,7 +20,8 @@ run in Elm (GoGame.Net), in a worker (Workers.WorkOutGoMove): GoGame.Bot asks it
 position and picks a move, weaker moves at the easier levels.
 
 A game ends when both sides pass. The network then says which stones are lost, and a click
-on a group changes that.
+on a group changes that. It is scored by Chinese or Japanese rules, the player's choice
+(GoGame.Rules.Ruleset); the network is told which.
 
 -}
 
@@ -54,6 +55,7 @@ type alias Model =
       side : Maybe GoGame.Rules.Side
     , -- Stones Black has before the first move, 0 or 2 to 9.
       handicap : Int
+    , rules : GoGame.Rules.Ruleset
     , game : Maybe Game
     , -- How many jobs a worker has been asked to do, for their ids.
       jobCount : Int
@@ -65,6 +67,7 @@ type alias Game =
     , -- The player's.
       side : GoGame.Rules.Side
     , handicap : Int
+    , rules : GoGame.Rules.Ruleset
     , seed : Int
     , -- The last one first.
       moves : List GoGame.Rules.Move
@@ -98,8 +101,15 @@ type Phase
     = Playing
       -- Both passed: waiting for the network to say which stones are lost.
     | Counting
-    | Counted (Set Int)
+    | Counted Judgement
     | Resigned
+
+
+{-| What the network said at the end, which a click can change: the lost stones, and the
+points that are nobody's (GoGame.Rules.score).
+-}
+type alias Judgement =
+    { dead : Set Int, open : Set Int }
 
 
 {-| What the app asks of the OS. Main does what each one says (`goGameApp`).
@@ -115,20 +125,10 @@ init =
     { level = GoGame.Bot.Easy
     , side = Nothing
     , handicap = 0
+    , rules = GoGame.Rules.Chinese
     , game = Nothing
     , jobCount = 0
     }
-
-
-{-| White's points for moving second, less with a head start for Black.
--}
-komi : Int -> Float
-komi handicap =
-    if handicap > 1 then
-        0.5
-
-    else
-        7.5
 
 
 
@@ -158,6 +158,7 @@ start now model =
             { level = model.level
             , side = side
             , handicap = model.handicap
+            , rules = model.rules
             , seed = modBy 1000003 now
             , moves = []
             , position = GoGame.Rules.start model.handicap
@@ -183,7 +184,12 @@ ask purpose game model =
             GoGame.Types.JobId model.jobCount
     in
     ( { model | jobCount = model.jobCount + 1, game = Just { game | thinking = Just { id = id, purpose = purpose } } }
-    , Judge id { handicap = game.handicap, moves = List.reverse game.moves, komi = komi game.handicap }
+    , Judge id
+        { rules = game.rules
+        , handicap = game.handicap
+        , moves = List.reverse game.moves
+        , komi = GoGame.Rules.komi game.rules game.handicap
+        }
     )
 
 
@@ -317,7 +323,7 @@ answered now purpose analysis game model =
 counted : Int -> GoGame.Bot.Analysis -> Game -> Game
 counted now analysis game =
     { game
-        | phase = Counted (GoGame.Bot.deadStones analysis game.position)
+        | phase = Counted { dead = GoGame.Bot.deadStones analysis game.position, open = GoGame.Bot.openPoints analysis }
         , sounds = Chess.Sounds.play now Chess.Sounds.Ended game.sounds
     }
 
@@ -469,6 +475,9 @@ onClick event id model =
             , NoOutMsg
             )
 
+        GoGame.Types.ChooseRules rules ->
+            ( { model | rules = rules }, NoOutMsg )
+
         GoGame.Types.ChooseHandicap handicap ->
             ( { model
                 | handicap = handicap
@@ -579,22 +588,22 @@ clickedPoint now ((GoGame.Rules.Point index) as point) model =
 
             else
                 case game.phase of
-                    Counted dead ->
+                    Counted judgement ->
                         let
                             chain =
                                 GoGame.Rules.chainAt game.position.stones point
 
                             change =
-                                if Set.member index dead then
+                                if Set.member index judgement.dead then
                                     Set.remove
 
                                 else
                                     Set.insert
 
                             after =
-                                List.foldl (\(GoGame.Rules.Point stone) set -> change stone set) dead chain.stones
+                                List.foldl (\(GoGame.Rules.Point stone) set -> change stone set) judgement.dead chain.stones
                         in
-                        ( { model | game = Just { game | phase = Counted after } }, NoOutMsg )
+                        ( { model | game = Just { game | phase = Counted { judgement | dead = after } } }, NoOutMsg )
 
                     Playing ->
                         if game.position.turn /= game.side && game.thinking == Nothing then
@@ -785,17 +794,18 @@ shownBoard model =
                     else
                         positionAfter game.handicap moves
 
-                dead =
+                -- What was counted, when that is what is shown.
+                judgement =
                     case game.phase of
-                        Counted stones ->
+                        Counted found ->
                             if game.browsing == 0 then
-                                stones
+                                found
 
                             else
-                                Set.empty
+                                { dead = Set.empty, open = Set.empty }
 
                         _ ->
-                            Set.empty
+                            { dead = Set.empty, open = Set.empty }
             in
             { position = position
             , last =
@@ -812,14 +822,14 @@ shownBoard model =
                 else
                     case ( game.phase, game.estimate ) of
                         ( Counted _, _ ) ->
-                            groundOf (GoGame.Rules.score dead position)
+                            groundOf (GoGame.Rules.score game.rules judgement position)
 
                         ( Playing, Just analysis ) ->
                             analysis.ownership
 
                         _ ->
                             []
-            , dead = dead
+            , dead = judgement.dead
             , hint =
                 case game.hint of
                     Just (GoGame.Rules.Play point) ->
@@ -1144,6 +1154,9 @@ setupPanel model =
 
         head value label =
             choice (GoGame.Types.ChooseHandicap value) (model.handicap == value) label
+
+        ruleset value label =
+            choice (GoGame.Types.ChooseRules value) (model.rules == value) label
     in
     Ui.column 6
         [ Ui.text "Play the computer"
@@ -1152,6 +1165,19 @@ setupPanel model =
             [ List.map level (List.take 2 GoGame.Bot.levels)
             , List.map level (List.drop 2 GoGame.Bot.levels)
             ]
+        , paragraph Color.dimTextColor "Rules"
+        , Ui.radioRow (Ui.padXY 6 3)
+            [ ruleset GoGame.Rules.Chinese "Chinese"
+            , ruleset GoGame.Rules.Japanese "Japanese"
+            ]
+        , paragraph Color.dimTextColor
+            (case model.rules of
+                GoGame.Rules.Chinese ->
+                    "Your stones and the points they surround count."
+
+                GoGame.Rules.Japanese ->
+                    "Points you surround and stones you take count, so filling your own ground costs points."
+            )
         , paragraph Color.dimTextColor "You play"
         , Ui.radioRow (Ui.padXY 6 3)
             [ side Nothing "Either"
@@ -1165,6 +1191,16 @@ setupPanel model =
             ]
         , button GoGame.Types.StartGame "Start"
         ]
+
+
+rulesName : GoGame.Rules.Ruleset -> String
+rulesName rules =
+    case rules of
+        GoGame.Rules.Chinese ->
+            "Chinese"
+
+        GoGame.Rules.Japanese ->
+            "Japanese"
 
 
 sideName : GoGame.Rules.Side -> String
@@ -1212,18 +1248,19 @@ gamePanel game =
         [ Ui.text ("Computer: " ++ sideName (GoGame.Rules.other game.side) ++ " (" ++ GoGame.Bot.levelName game.level ++ ")")
         , Ui.text ("You: " ++ sideName game.side)
         , paragraph Color.dimTextColor
-            ("Stones taken: you "
+            (rulesName game.rules
+                ++ " rules. Stones taken: you "
                 ++ String.fromInt yours
                 ++ ", computer "
                 ++ String.fromInt theirs
                 ++ ". White gets "
-                ++ pointsText (komi game.handicap)
+                ++ pointsText (GoGame.Rules.komi game.rules game.handicap)
                 ++ " points."
             )
         , paragraph Color.textColor (statusText game)
         , case game.phase of
-            Counted dead ->
-                scoreView game dead
+            Counted judgement ->
+                scoreView game judgement
 
             Counting ->
                 Ui.empty
@@ -1291,14 +1328,17 @@ playingButtons game =
             ]
 
 
-scoreView : Game -> Set Int -> Ui.Element UiId
-scoreView game dead =
+scoreView : Game -> Judgement -> Ui.Element UiId
+scoreView game judgement =
     let
         total =
-            GoGame.Rules.score dead game.position
+            GoGame.Rules.score game.rules judgement game.position
+
+        komi =
+            GoGame.Rules.komi game.rules game.handicap
 
         white =
-            toFloat total.white + komi game.handicap
+            toFloat total.white + komi
 
         ahead =
             toFloat total.black - white
@@ -1309,10 +1349,19 @@ scoreView game dead =
 
             else
                 ( GoGame.Rules.White, -ahead )
+
+        -- Such as "40 (35 surrounded, 5 taken)": Chinese rules don't count the stones taken.
+        parts points prisoners =
+            case game.rules of
+                GoGame.Rules.Chinese ->
+                    String.fromInt points
+
+                GoGame.Rules.Japanese ->
+                    String.fromInt points ++ " (" ++ String.fromInt (points - prisoners) ++ " surrounded, " ++ String.fromInt prisoners ++ " taken)"
     in
     Ui.column 6
-        [ Ui.text ("Black " ++ String.fromInt total.black)
-        , Ui.text ("White " ++ String.fromInt total.white ++ " + " ++ pointsText (komi game.handicap))
+        [ paragraph Color.textColor ("Black " ++ parts total.black total.blackPrisoners)
+        , paragraph Color.textColor ("White " ++ parts total.white total.whitePrisoners ++ " + " ++ pointsText komi)
         , Ui.bigText
             (if ahead == 0 then
                 "A draw"

@@ -20,6 +20,7 @@ type UiId
     | Intersection GoGame.Rules.Point
     | ChooseLevel GoGame.Bot.Level
     | ChooseSide (Maybe GoGame.Rules.Side)
+    | ChooseRules GoGame.Rules.Ruleset
     | ChooseHandicap Int
     | StartGame
     | PassTurn

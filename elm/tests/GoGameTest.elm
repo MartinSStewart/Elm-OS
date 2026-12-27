@@ -74,21 +74,32 @@ rules =
                     |> Result.map .whiteTook
                     |> Expect.equal (Ok 1)
             )
-        , Test.test "each side has its stones and the points only they border"
+        , Test.test "Chinese rules count each side's stones and the points only they border"
             (\() ->
                 after (walls ++ [ GoGame.Rules.Pass, at 0 0 ])
                     |> Result.map
                         (\position ->
-                            let
-                                standing =
-                                    GoGame.Rules.score Set.empty position
-
-                                taken =
-                                    GoGame.Rules.score (Set.singleton 0) position
-                            in
-                            ( ( standing.black, standing.white ), ( taken.black, taken.white ) )
+                            ( counted GoGame.Rules.Chinese [] [] position, counted GoGame.Rules.Chinese [ 0 ] [] position )
                         )
                     |> Expect.equal (Ok ( ( 13, 92 ), ( 78, 91 ) ))
+            )
+        , Test.test "Japanese rules count surrounded points and lost stones, but not the stones standing"
+            (\() ->
+                after (walls ++ [ GoGame.Rules.Pass, at 0 0 ])
+                    |> Result.map (counted GoGame.Rules.Japanese [ 0 ] [])
+                    |> Expect.equal (Ok ( 66, 78 ))
+            )
+        , Test.test "Japanese rules count no point that is nobody's, as in a seki"
+            (\() ->
+                after walls
+                    |> Result.map (\position -> ( counted GoGame.Rules.Japanese [] [ 1, 2 ] position, counted GoGame.Rules.Chinese [] [ 1, 2 ] position ))
+                    |> Expect.equal (Ok ( ( 63, 78 ), ( 78, 91 ) ))
+            )
+        , Test.test "Japanese rules count a stone taken during the game"
+            (\() ->
+                after koShape
+                    |> Result.map (\position -> (GoGame.Rules.score GoGame.Rules.Japanese { dead = Set.empty, open = Set.empty } position).blackPrisoners)
+                    |> Expect.equal (Ok 1)
             )
         , Test.test "a head start puts Black's stones down and White moves first"
             (\() ->
@@ -111,6 +122,17 @@ rules =
                     |> Expect.equal ( GoGame.Rules.White, 4 )
             )
         ]
+
+
+{-| Black's and White's points, with these points' stones lost and these nobody's.
+-}
+counted : GoGame.Rules.Ruleset -> List Int -> List Int -> GoGame.Rules.Position -> ( Int, Int )
+counted ruleset dead open position =
+    let
+        total =
+            GoGame.Rules.score ruleset { dead = Set.fromList dead, open = Set.fromList open } position
+    in
+    ( total.black, total.white )
 
 
 {-| Black's wall down the sixth column and White's beside it down the seventh.
@@ -259,6 +281,24 @@ game =
                 in
                 ( phaseOf marked == phaseOf over, phaseOf (click (point 3 3) marked) == phaseOf over, movesOf marked == movesOf over )
                     |> Expect.equal ( False, True, True )
+            )
+        , Test.test "the network is told the rules that were chosen"
+            (\() ->
+                let
+                    told ( _, outMsg ) =
+                        case outMsg of
+                            GoGame.Judge _ job ->
+                                Just ( job.rules, job.komi )
+
+                            GoGame.NoOutMsg ->
+                                Nothing
+                in
+                ( GoGame.init, GoGame.NoOutMsg )
+                    |> click (GoGame.Types.ChooseRules GoGame.Rules.Japanese)
+                    |> click (GoGame.Types.ChooseSide (Just GoGame.Rules.White))
+                    |> click GoGame.Types.StartGame
+                    |> told
+                    |> Expect.equal (Just ( GoGame.Rules.Japanese, 6.5 ))
             )
         , Test.test "the computer passes when the network would"
             (\() ->

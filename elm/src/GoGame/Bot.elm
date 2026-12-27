@@ -7,6 +7,7 @@ module GoGame.Bot exposing
     , judge
     , levelName
     , levels
+    , openPoints
     )
 
 {-| The computer opponent. `judge` runs in a worker (Workers.WorkOutGoMove): it asks the network
@@ -29,7 +30,8 @@ import Set exposing (Set)
 before them.
 -}
 type alias Job =
-    { handicap : Int
+    { rules : GoGame.Rules.Ruleset
+    , handicap : Int
     , -- The first one first.
       moves : List GoGame.Rules.Move
     , komi : Float
@@ -140,7 +142,7 @@ replay job =
 
 
 {-| KataGo's inputs (its NNInputs, version 7): 22 planes over the board and 19 numbers about
-the game, for the side to move under Chinese rules.
+the game, for the side to move.
 -}
 features : Job -> GoGame.Net.Inputs
 features job =
@@ -195,9 +197,15 @@ features job =
         twoAgoStones =
             captured twoAgo
 
+        -- Settled ground is only given under Chinese rules.
         owners : Array (Maybe GoGame.Rules.Side)
         owners =
-            areas position.stones
+            case job.rules of
+                GoGame.Rules.Chinese ->
+                    areas position.stones
+
+                GoGame.Rules.Japanese ->
+                    Array.empty
 
         liberties : Array Int
         liberties =
@@ -261,13 +269,33 @@ features job =
             else
                 0
 
+        -- What White gets on top of the stones and ground it has. Under Japanese rules KataGo
+        -- counts that too, and takes a point for every stone a side has played, which leaves the
+        -- ground and the stones taken.
+        whiteExtra =
+            case job.rules of
+                GoGame.Rules.Chinese ->
+                    job.komi
+
+                GoGame.Rules.Japanese ->
+                    job.komi + toFloat (stonesPlayed GoGame.Rules.Black position - stonesPlayed GoGame.Rules.White position)
+
         selfKomi =
             case side of
                 GoGame.Rules.Black ->
-                    -job.komi
+                    -whiteExtra
 
                 GoGame.Rules.White ->
-                    job.komi
+                    whiteExtra
+
+        -- Scored by ground, with no points in a seki.
+        japanese =
+            case job.rules of
+                GoGame.Rules.Chinese ->
+                    0
+
+                GoGame.Rules.Japanese ->
+                    1
     in
     { planes = FlatArray.fromList (List.map planesAt GoGame.Rules.boardPoints)
     , global =
@@ -280,8 +308,8 @@ features job =
         , 0
         , 0
         , 0
-        , 0
-        , 0
+        , japanese
+        , japanese
         , 0
         , 0
         , 0
@@ -293,9 +321,36 @@ features job =
         , 0
         , 0
         , 0
-        , komiWave selfKomi
+        , case job.rules of
+            GoGame.Rules.Chinese ->
+                komiWave selfKomi
+
+            GoGame.Rules.Japanese ->
+                0
         ]
     }
+
+
+{-| How many stones a side has put down: those on the board and those taken from it.
+-}
+stonesPlayed : GoGame.Rules.Side -> GoGame.Rules.Position -> Int
+stonesPlayed side position =
+    Array.foldl
+        (\stone count ->
+            if stone == Just side then
+                count + 1
+
+            else
+                count
+        )
+        (case side of
+            GoGame.Rules.Black ->
+                position.whiteTook
+
+            GoGame.Rules.White ->
+                position.blackTook
+        )
+        position.stones
 
 
 {-| KataGo's triangle wave of the komi: how far it is from one that can draw, on a board of
@@ -878,6 +933,22 @@ sensible position analysis move =
 
 
 -- THE END
+
+
+{-| The points the network says will be nobody's: what Japanese rules don't count in a seki.
+-}
+openPoints : Analysis -> Set Int
+openPoints analysis =
+    List.indexedMap Tuple.pair analysis.ownership
+        |> List.filterMap
+            (\( index, owner ) ->
+                if abs owner < 0.3 then
+                    Just index
+
+                else
+                    Nothing
+            )
+        |> Set.fromList
 
 
 {-| The stones that can't live, going by who the network says will own their points.
