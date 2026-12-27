@@ -73,6 +73,7 @@ module Wire exposing
     , map3
     , map4
     , map5
+    , refsIn
     , storeBytes
     , storedBytes
     , succeed
@@ -549,12 +550,20 @@ hasValueHash key =
             False
 
 
-{-| See LargeData: called once a snapshot is encoded, it gives the files the snapshot needs, and drops
-the values that nothing saved.
+{-| The LargeData whose keys are in some bytes made with the encoders here, for `afterSnapshot`.
 -}
-afterSnapshot : Bytes -> List String
-afterSnapshot snapshot =
-    LargeData.afterSnapshot snapshot
+refsIn : Bytes -> LargeData.Refs
+refsIn bytes =
+    LargeData.refsIn bytes
+
+
+{-| See LargeData: called once a snapshot is encoded, it gives the files the snapshot needs, and drops
+the values that nothing saved. `kept` are those in the pieces that weren't encoded again.
+Each file's name is 64 letters, after a byte with that number.
+-}
+afterSnapshot : Bytes -> List LargeData.Refs -> Bytes
+afterSnapshot snapshot kept =
+    LargeData.afterSnapshot snapshot kept
 
 
 {-| Takes values that are in files out of memory, to be read again when used, until this many bytes

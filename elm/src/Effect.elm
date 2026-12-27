@@ -108,11 +108,12 @@ type Effect
     | SwitchReady
       -- The Model on the data disk (Persist.elm, host/init/src/persist.rs). The host
       -- logs every message it sends; ReadSnapshot is answered with the snapshot file's
-      -- bytes, WriteSnapshot replaces it (sent in pieces: Pieces.elm) and
+      -- bytes, WriteSnapshot replaces it (sent in pieces: Pieces.elm; `large` is the names
+      -- of the files it needs, as Wire.afterSnapshot gives them) and
       -- drops the logged messages up to that number, and ReplayLog has the host send
       -- the logged messages after that number again, then ReplayDone.
     | ReadSnapshot
-    | WriteSnapshot { pieces : List Pieces.Piece, seq : Int, large : List String }
+    | WriteSnapshot { pieces : List Pieces.Piece, seq : Int, large : Bytes }
     | ReplayLog { after : Int }
       -- WebSockets (host/init/src/websocket.rs), ws:// or wss://, with extra request
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
@@ -162,7 +163,7 @@ type Effect
     | Async { id : String, job : Workers.Job }
       -- From a worker only (Persist.elm): the answer to its job, a Workers.Answer.
       -- `large`: the files the LargeData in it is in, as in WriteSnapshot.
-    | AsyncDone { id : String, answer : Bytes, large : List String }
+    | AsyncDone { id : String, answer : Bytes, large : Bytes }
       -- What should be playing (AudioMix.encodeGraph), with the sources the audio
       -- process doesn't have yet. Persist.elm sends it when it changes; the host passes
       -- it on to the audio process (host/init/src/audio.rs).
@@ -469,7 +470,7 @@ encode effect =
             Postcard.variant 16 []
 
         WriteSnapshot { pieces, seq, large } ->
-            Postcard.variant 17 [ Postcard.list encodePiece pieces, Postcard.unsigned seq, Postcard.list Postcard.string large ]
+            Postcard.variant 17 [ Postcard.list encodePiece pieces, Postcard.unsigned seq, largeFiles large ]
 
         ReplayLog { after } ->
             Postcard.variant 18 [ Postcard.unsigned after ]
@@ -556,7 +557,7 @@ encode effect =
             Postcard.variant 32 [ Postcard.string id, Postcard.bytes (Wire.toBytes (WireCodecs.encodeJob job)) ]
 
         AsyncDone { id, answer, large } ->
-            Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer, Postcard.list Postcard.string large ]
+            Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer, largeFiles large ]
 
         Audio { graph, sources } ->
             Postcard.variant 34 [ Postcard.bytes graph, Postcard.list AudioMix.encodeSource sources ]
@@ -647,6 +648,15 @@ encodeBool bool =
          else
             0
         )
+
+
+{-| The names of LargeData files, as Wire.afterSnapshot gives them: 64 letters each, after a byte with that
+number. That is how Postcard writes a list of them after its length. There can be 100,000s, so they aren't made
+Strings on the way.
+-}
+largeFiles : Bytes -> Bytes.Encode.Encoder
+largeFiles names =
+    Bytes.Encode.sequence [ Postcard.unsigned (Bytes.width names // 65), Bytes.Encode.bytes names ]
 
 
 encodePiece : Pieces.Piece -> Bytes.Encode.Encoder

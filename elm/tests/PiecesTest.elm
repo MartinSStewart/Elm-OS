@@ -227,13 +227,9 @@ suite =
                     ()
             )
         , Test.fuzz editedLists
-            "items that are encoded every time, and ones that can't be compared"
+            "items that can't be compared"
             (\lists ->
-                Expect.all
-                    [ \_ -> expectEncoded (Pieces.list Wire.encodeSnapshotInt (Pieces.leaf Pieces.EncodeAgain Wire.encodeSnapshotInt)) lists
-                    , \_ -> expectEncoded (Pieces.list Wire.encodeSnapshotInt (Pieces.leaf Pieces.DontCompare Wire.encodeSnapshotInt)) lists
-                    ]
-                    ()
+                expectEncoded (Pieces.list Wire.encodeSnapshotInt (Pieces.leaf Pieces.DontCompare Wire.encodeSnapshotInt)) lists
             )
         , Test.fuzzWith { runs = 15, distribution = Test.noDistribution }
             (Fuzz.listOfLength 3 thisBuild)
@@ -314,11 +310,38 @@ suite =
                         Wire.encodeLargeData "Bytes.Bytes" 0 Wire.encodeBytes Wire.decodeBytes
 
                     splitter =
-                        Pieces.list Wire.encodeSnapshotInt (Pieces.leaf Pieces.EncodeAgain encode)
+                        Pieces.list Wire.encodeSnapshotInt (Pieces.leaf Pieces.Keep encode)
+
+                    snapshot value state =
+                        let
+                            saved =
+                                splitter.split { limits = Pieces.limits, old = state.old } value |> Pieces.save state.next
+                        in
+                        { old = Just ( value, saved.part )
+                        , next = saved.next
+                        , log = ( count saved.pieces, Bytes.width (Wire.afterSnapshot (Wire.toBytes (Wire.encodeInt saved.width)) saved.refs) // 65 ) :: state.log
+                        }
+
+                    count pieces =
+                        List.filter
+                            (\piece ->
+                                case piece of
+                                    Pieces.New _ _ ->
+                                        True
+
+                                    Pieces.Again _ ->
+                                        False
+                            )
+                            pieces
+                            |> List.length
                 in
-                newBytes splitter [ [ data ], [ data ] ]
-                    |> List.map (\bytes -> bytes > 64)
-                    |> Expect.equal [ True, True ]
+                -- How many new pieces each has, and how many files it needs. The first also has what
+                -- other tests stored.
+                List.foldl snapshot { old = Nothing, next = 0, log = [] } [ [], [ data ], [ data ], [] ]
+                    |> .log
+                    |> List.reverse
+                    |> List.drop 1
+                    |> Expect.equal [ ( 1, 1 ), ( 0, 1 ), ( 1, 0 ) ]
             )
         ]
 

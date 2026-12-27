@@ -3804,10 +3804,6 @@ type alias PiecesPlan =
     { -- The types whose values can get big: with a String, Bytes or a collection in them.
       big : Set Key
 
-    -- The types with a LargeData in them, which are encoded for every snapshot
-    -- (Pieces.EncodeAgain).
-    , largeData : Set Key
-
     -- The types with a cache or a JSON value in them, whose values can't be compared
     -- (Pieces.DontCompare).
     , incomparable : Set Key
@@ -3847,7 +3843,6 @@ piecesOf defs =
             List.foldl (\key acc -> Set.union (reachableFrom mentionedBy key) acc) (Set.fromList keys) keys
     in
     { big = leadingTo bigBuiltins
-    , largeData = leadingTo [ ( "LargeData", "LargeData" ) ]
     , incomparable =
         leadingTo
             ([ ( "Json.Encode", "Value" ), ( "Json.Decode", "Value" ) ]
@@ -3930,9 +3925,6 @@ unchangedOf : Ctx -> Ty -> String
 unchangedOf ctx ty =
     if mentionsAny ctx.pieces.incomparable ty then
         "Pieces.DontCompare"
-
-    else if mentionsAny ctx.pieces.largeData ty then
-        "Pieces.EncodeAgain"
 
     else
         "Pieces.Keep"

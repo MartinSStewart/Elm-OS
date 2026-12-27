@@ -49,16 +49,16 @@ runJob job =
                 done =
                     Wire.toBytes (WireCodecs.encodeAnswer (Workers.run decoded))
             in
-            { answer = done, large = Wire.afterSnapshot done }
+            { answer = done, large = Wire.afterSnapshot done [] }
 
         Nothing ->
-            { answer = Bytes.Encode.encode (Bytes.Encode.sequence []), large = [] }
+            { answer = Bytes.Encode.encode (Bytes.Encode.sequence []), large = Bytes.Encode.encode (Bytes.Encode.sequence []) }
 
 
 {-| A job's answer in bytes, and the files that the LargeData in it is in.
 -}
 type alias JobDone =
-    { answer : Bytes, large : List String }
+    { answer : Bytes, large : Bytes }
 
 
 {-| A worker's answer (HostMessage.AsyncAnswer's bytes, in a file when they are big).

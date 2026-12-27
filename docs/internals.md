@@ -92,8 +92,8 @@ Drawing is left out of `update` (`Main.draw`), so replaying is quick.
   pieces are the same as before. `tools/wire` generates, for each of the Model's types that can
   be big, the `w3_split_T` function that does this. The pieces of one snapshot, joined up, are
   exactly what encoding the Model whole gives, so reading a snapshot and migrating it know
-  nothing of pieces. Values with a `LargeData` in them are encoded every time, because encoding
-  is how `LargeData` finds the files a snapshot needs. After a restart the first snapshot is
+  nothing of pieces. For each piece Elm also keeps which `LargeData` are named in it, so that the
+  files of those in unchanged pieces are kept too (`LargeData.afterSnapshot`). After a restart the first snapshot is
   encoded whole, but the host writes only the pieces it doesn't have.
 - **Files:** `/data/snapshot` lists the pieces, with a CRC-32 of its own
   (`host/common/src/pieces.rs`). A piece of 32 KB or more is a file in `/data/pieces`, named by its
