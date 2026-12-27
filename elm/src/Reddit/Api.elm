@@ -34,6 +34,7 @@ See <https://www.reddit.com/dev/api>
 
 import Json.Decode
 import Reddit.CommentId
+import Reddit.Messages
 import Reddit.PostId
 import WebViewer.Page
 import WebViewer.Types
@@ -56,6 +57,11 @@ type Screen
       -- A post and its comments, by its path ("/r/elm/comments/abc/title/"). A path that
       -- goes on to a comment's id shows that comment and the replies to it.
     | ThreadScreen String
+      -- The chats, one of them, the old private messages' conversations, and one of those.
+    | ChatsScreen
+    | ChatScreen Reddit.Messages.RoomId
+    | OldMessagesScreen
+    | OldMessageScreen Reddit.Messages.MessageId
 
 
 type alias Post =
@@ -132,10 +138,11 @@ pageSize =
     25
 
 
-{-| The address of what a screen is read from first: a listing's page, or a thread's JSON.
-`after` is the name of the last post of the page before, for the next one.
+{-| The address of what a screen of posts is read from first: a listing's page, or a
+thread's JSON. `after` is the name of the last post of the page before, for the next one.
+Nothing for the screens of messages (see Reddit.Messages).
 -}
-screenUrl : Screen -> Maybe String -> String
+screenUrl : Screen -> Maybe String -> Maybe String
 screenUrl screen after =
     case screen of
         ListingScreen listing sort ->
@@ -164,7 +171,7 @@ screenUrl screen after =
                         Subreddit name ->
                             "/r/" ++ name
             in
-            host
+            (host
                 ++ prefix
                 ++ "/"
                 ++ sortName
@@ -187,6 +194,8 @@ screenUrl screen after =
                         Nothing ->
                             ""
                    )
+            )
+                |> Just
 
         ThreadScreen path ->
             let
@@ -200,7 +209,19 @@ screenUrl screen after =
                         _ ->
                             path
             in
-            host ++ short ++ ".json?raw_json=1&limit=200&depth=8"
+            Just (host ++ short ++ ".json?raw_json=1&limit=200&depth=8")
+
+        ChatsScreen ->
+            Nothing
+
+        ChatScreen _ ->
+            Nothing
+
+        OldMessagesScreen ->
+            Nothing
+
+        OldMessageScreen _ ->
+            Nothing
 
 
 {-| What Reddit calls a post: "t3\_" and its id.

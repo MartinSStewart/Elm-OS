@@ -1832,9 +1832,7 @@ step event unnoted =
                                 ( reddit, effects ) =
                                     Reddit.gotHttpRequest request result model.reddit
                             in
-                            ( { model | reddit = reddit }
-                            , List.map redditEffect effects
-                            )
+                            performReddit effects { model | reddit = reddit }
 
                         WorldMapRequest request ->
                             let
@@ -3646,22 +3644,77 @@ savedPicturesEffect effect =
             Async.run (asyncRequestIdToString (SavePictureJob number)) (Workers.StudyPicture body)
 
 
-redditEffect : Reddit.Effect -> Effect
+{-| Does what the Reddit app asked for, given the model after the change that asked.
+-}
+performReddit : List Reddit.Effect -> Model -> ( Model, List Effect )
+performReddit asked model =
+    ( List.foldl scrollReddit model asked, List.filterMap redditEffect asked )
+
+
+scrollReddit : Reddit.Effect -> Model -> Model
+scrollReddit effect model =
+    case effect of
+        Reddit.ScrollToEnd number ->
+            let
+                viewportId : UiId
+                viewportId =
+                    UiId.Reddit (Reddit.Types.PostsViewport number)
+
+                size : Coord Units.UiPixels
+                size =
+                    appUiSize UiId.RedditApp model
+            in
+            case
+                Ui.viewportScroll
+                    viewportId
+                    (Reddit.view model.savedPictures size model.time model.utcOffsetMinutes model.reddit)
+                    model.uiState
+            of
+                Just { maxScroll } ->
+                    { model | uiState = Ui.scrollViewportTo viewportId (ceiling maxScroll) model.uiState }
+
+                Nothing ->
+                    model
+
+        Reddit.Fetch _ _ _ ->
+            model
+
+        Reddit.Send _ _ _ _ ->
+            model
+
+        Reddit.Decode _ _ _ ->
+            model
+
+
+{-| What the host is asked to do for it.
+-}
+redditEffect : Reddit.Effect -> Maybe Effect
 redditEffect effect =
     case effect of
         Reddit.Fetch request url headers ->
-            Effect.Http
-                { id = httpRequestIdToString (RedditRequest request)
-                , method = "GET"
-                , url = url
-                , headers = headers
-                , body = Effect.noBody
-                , timeoutMs = Just (Duration.seconds 30)
-                , maxBytes = Nothing
-                }
+            Just (redditHttp request "GET" url headers Effect.noBody)
+
+        Reddit.Send request url headers body ->
+            Just (redditHttp request "POST" url headers (Bytes.Encode.encode (Bytes.Encode.string body)))
 
         Reddit.Decode request maxSize body ->
-            Async.run (asyncRequestIdToString (RedditJob request)) (Workers.DecodePicture maxSize body)
+            Just (Async.run (asyncRequestIdToString (RedditJob request)) (Workers.DecodePicture maxSize body))
+
+        Reddit.ScrollToEnd _ ->
+            Nothing
+
+
+redditHttp : Reddit.RequestId -> String -> String -> List ( String, String ) -> Bytes -> Effect
+redditHttp request method url headers body =
+    Effect.Http
+        { id = httpRequestIdToString (RedditRequest request)
+        , method = method
+        , url = url
+        , headers = headers
+        , body = body
+        , timeoutMs = Just (Duration.seconds 30)
+        , maxBytes = Nothing
+        }
 
 
 worldMapEffect : WorldMap.Effect -> Effect
@@ -7011,7 +7064,7 @@ pressElement model =
                     Just url ->
                         case Reddit.openLink url model.reddit of
                             Just ( reddit, Reddit.Requests effects ) ->
-                                ( { model | reddit = reddit }, List.map redditEffect effects )
+                                performReddit effects { model | reddit = reddit }
 
                             Just ( reddit, Reddit.NoOutMsg ) ->
                                 ( { model | reddit = reddit }, [] )
@@ -9237,7 +9290,7 @@ redditApp _ =
                     ( model, [] )
 
                 Reddit.Requests effects ->
-                    ( model, List.map redditEffect effects )
+                    performReddit effects model
     , handlers =
         { onAppOpen = Reddit.onAppOpen
         , onAppClose = Reddit.onAppClose
@@ -10529,7 +10582,7 @@ appConfig app model =
 
         UiId.RedditApp ->
             { name = "Reddit"
-            , view = \size -> Reddit.view model.savedPictures size model.time model.reddit
+            , view = \size -> Reddit.view model.savedPictures size model.time model.utcOffsetMinutes model.reddit
             , sizes = Reddit.windowSizes
             }
 

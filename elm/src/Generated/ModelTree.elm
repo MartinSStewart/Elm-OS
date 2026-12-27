@@ -13007,7 +13007,7 @@ field_PictureZoom_Zoom put value i =
 
 
 tree_Reddit_Model put value =
-    ModelTree.record [ "cookie", "name", "visit", "back", "pictures", "counter", "revealed", "loginProblem" ] (field_Reddit_Model put value)
+    ModelTree.record [ "cookie", "name", "visit", "back", "pictures", "counter", "revealed", "loginProblem", "oldMessages", "oldLoading", "chatLogin", "chats", "chatLoading", "older" ] (field_Reddit_Model put value)
 
 
 field_Reddit_Model put value i =
@@ -13033,8 +13033,39 @@ field_Reddit_Model put value i =
         6 ->
             ModelTree.seqSet (ModelTree.opaqueTree "Reddit.PostId.PostId") (ModelTree.Put (\x -> ModelTree.apply put { value | revealed = x })) value.revealed
 
-        _ ->
+        7 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | loginProblem = x })) value.loginProblem
+
+        8 ->
+            ModelTree.seqDict (ModelTree.opaqueTree "Reddit.Messages.MessageId") tree_Reddit_Messages_PrivateMessage (ModelTree.Put (\x -> ModelTree.apply put { value | oldMessages = x })) value.oldMessages
+
+        9 ->
+            ModelTree.opaqueTree "Reddit.Loading" (ModelTree.Put (\x -> ModelTree.apply put { value | oldLoading = x })) value.oldLoading
+
+        10 ->
+            ModelTree.maybe tree_Reddit_Messages_ChatLogin (ModelTree.Put (\x -> ModelTree.apply put { value | chatLogin = x })) value.chatLogin
+
+        11 ->
+            ModelTree.seqDict (ModelTree.opaqueTree "Reddit.Messages.RoomId") tree_Reddit_Messages_Room (ModelTree.Put (\x -> ModelTree.apply put { value | chats = x })) value.chats
+
+        12 ->
+            ModelTree.opaqueTree "Reddit.Loading" (ModelTree.Put (\x -> ModelTree.apply put { value | chatLoading = x })) value.chatLoading
+
+        _ ->
+            ModelTree.maybe tree_Reddit_OlderMessages (ModelTree.Put (\x -> ModelTree.apply put { value | older = x })) value.older
+
+
+tree_Reddit_OlderMessages put value =
+    ModelTree.record [ "room", "loading" ] (field_Reddit_OlderMessages put value)
+
+
+field_Reddit_OlderMessages put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "Reddit.Messages.RoomId" (ModelTree.Put (\x -> ModelTree.apply put { value | room = x })) value.room
+
+        _ ->
+            ModelTree.opaqueTree "Reddit.Loading" (ModelTree.Put (\x -> ModelTree.apply put { value | loading = x })) value.loading
 
 
 tree_Reddit_PictureEntry put value =
@@ -13240,10 +13271,22 @@ field_Reddit_Api_Post put value i =
 tree_Reddit_Api_Screen put value =
     case value of
         Reddit.Api.ListingScreen _ _ ->
-            ModelTree.variant "ListingScreen" 2 (args_Reddit_Api_Screen put value) [] (ModelTree.unchanged put value)
+            ModelTree.variant "ListingScreen" 2 (args_Reddit_Api_Screen put value) names_Reddit_Api_Screen (choose_Reddit_Api_Screen put)
 
         Reddit.Api.ThreadScreen _ ->
-            ModelTree.variant "ThreadScreen" 1 (args_Reddit_Api_Screen put value) [] (ModelTree.unchanged put value)
+            ModelTree.variant "ThreadScreen" 1 (args_Reddit_Api_Screen put value) names_Reddit_Api_Screen (choose_Reddit_Api_Screen put)
+
+        Reddit.Api.ChatsScreen ->
+            ModelTree.variant "ChatsScreen" 0 (args_Reddit_Api_Screen put value) names_Reddit_Api_Screen (choose_Reddit_Api_Screen put)
+
+        Reddit.Api.ChatScreen _ ->
+            ModelTree.variant "ChatScreen" 1 (args_Reddit_Api_Screen put value) names_Reddit_Api_Screen (choose_Reddit_Api_Screen put)
+
+        Reddit.Api.OldMessagesScreen ->
+            ModelTree.variant "OldMessagesScreen" 0 (args_Reddit_Api_Screen put value) names_Reddit_Api_Screen (choose_Reddit_Api_Screen put)
+
+        Reddit.Api.OldMessageScreen _ ->
+            ModelTree.variant "OldMessageScreen" 1 (args_Reddit_Api_Screen put value) names_Reddit_Api_Screen (choose_Reddit_Api_Screen put)
 
 
 args_Reddit_Api_Screen put value i =
@@ -13258,6 +13301,33 @@ args_Reddit_Api_Screen put value i =
 
         Reddit.Api.ThreadScreen a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.ThreadScreen new))) a0
+
+        Reddit.Api.ChatsScreen ->
+            ModelTree.noChild i
+
+        Reddit.Api.ChatScreen a0 ->
+            ModelTree.opaqueTree "Reddit.Messages.RoomId" (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.ChatScreen new))) a0
+
+        Reddit.Api.OldMessagesScreen ->
+            ModelTree.noChild i
+
+        Reddit.Api.OldMessageScreen a0 ->
+            ModelTree.opaqueTree "Reddit.Messages.MessageId" (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.OldMessageScreen new))) a0
+
+
+names_Reddit_Api_Screen =
+    [ "ChatsScreen"
+    , "OldMessagesScreen"
+    ]
+
+
+choose_Reddit_Api_Screen put i =
+    case i of
+        0 ->
+            ModelTree.apply put Reddit.Api.ChatsScreen
+
+        _ ->
+            ModelTree.apply put Reddit.Api.OldMessagesScreen
 
 
 tree_Reddit_Api_Sort put value =
@@ -13289,6 +13359,91 @@ choose_Reddit_Api_Sort put i =
 
         _ ->
             ModelTree.apply put Reddit.Api.Top
+
+
+tree_Reddit_Messages_ChatLogin put value =
+    ModelTree.record [ "accessToken", "userId" ] (field_Reddit_Messages_ChatLogin put value)
+
+
+field_Reddit_Messages_ChatLogin put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | accessToken = x })) value.accessToken
+
+        _ ->
+            ModelTree.opaqueTree "Reddit.Messages.UserId" (ModelTree.Put (\x -> ModelTree.apply put { value | userId = x })) value.userId
+
+
+tree_Reddit_Messages_ChatMessage put value =
+    ModelTree.record [ "id", "sender", "sent", "text" ] (field_Reddit_Messages_ChatMessage put value)
+
+
+field_Reddit_Messages_ChatMessage put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "Reddit.Messages.EventId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.opaqueTree "Reddit.Messages.UserId" (ModelTree.Put (\x -> ModelTree.apply put { value | sender = x })) value.sender
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sent = x })) value.sent
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+
+tree_Reddit_Messages_PrivateMessage put value =
+    ModelTree.record [ "id", "first", "subject", "from", "to", "created", "body" ] (field_Reddit_Messages_PrivateMessage put value)
+
+
+field_Reddit_Messages_PrivateMessage put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "Reddit.Messages.MessageId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.opaqueTree "Reddit.Messages.MessageId" (ModelTree.Put (\x -> ModelTree.apply put { value | first = x })) value.first
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | subject = x })) value.subject
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
+
+        4 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | to = x })) value.to
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | created = x })) value.created
+
+        _ ->
+            ModelTree.list tree_WebViewer_Types_Block (ModelTree.Put (\x -> ModelTree.apply put { value | body = x })) value.body
+
+
+tree_Reddit_Messages_Room put value =
+    ModelTree.record [ "name", "members", "heroes", "messages", "before", "invited" ] (field_Reddit_Messages_Room put value)
+
+
+field_Reddit_Messages_Room put value i =
+    case i of
+        0 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        1 ->
+            ModelTree.seqDict (ModelTree.opaqueTree "Reddit.Messages.UserId") ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | members = x })) value.members
+
+        2 ->
+            ModelTree.list (ModelTree.opaqueTree "Reddit.Messages.UserId") (ModelTree.Put (\x -> ModelTree.apply put { value | heroes = x })) value.heroes
+
+        3 ->
+            ModelTree.list tree_Reddit_Messages_ChatMessage (ModelTree.Put (\x -> ModelTree.apply put { value | messages = x })) value.messages
+
+        4 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | before = x })) value.before
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | invited = x })) value.invited
 
 
 tree_Reddit_Types_UiId put value =
@@ -13331,6 +13486,21 @@ tree_Reddit_Types_UiId put value =
 
         Reddit.Types.MoreButton ->
             ModelTree.variant "MoreButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.MessagesButton ->
+            ModelTree.variant "MessagesButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.ChatsButton ->
+            ModelTree.variant "ChatsButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.OldMessagesButton ->
+            ModelTree.variant "OldMessagesButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.ConversationButton _ ->
+            ModelTree.variant "ConversationButton" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.OlderButton ->
+            ModelTree.variant "OlderButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
 
         Reddit.Types.PostsViewport _ ->
             ModelTree.variant "PostsViewport" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
@@ -13398,6 +13568,21 @@ args_Reddit_Types_UiId put value i =
         Reddit.Types.MoreButton ->
             ModelTree.noChild i
 
+        Reddit.Types.MessagesButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.ChatsButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.OldMessagesButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.ConversationButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.ConversationButton new))) a0
+
+        Reddit.Types.OlderButton ->
+            ModelTree.noChild i
+
         Reddit.Types.PostsViewport a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.PostsViewport new))) a0
 
@@ -13437,6 +13622,10 @@ names_Reddit_Types_UiId =
     , "NewButton"
     , "TopButton"
     , "MoreButton"
+    , "MessagesButton"
+    , "ChatsButton"
+    , "OldMessagesButton"
+    , "OlderButton"
     , "PostLink"
     ]
 
@@ -13481,6 +13670,18 @@ choose_Reddit_Types_UiId put i =
 
         12 ->
             ModelTree.apply put Reddit.Types.MoreButton
+
+        13 ->
+            ModelTree.apply put Reddit.Types.MessagesButton
+
+        14 ->
+            ModelTree.apply put Reddit.Types.ChatsButton
+
+        15 ->
+            ModelTree.apply put Reddit.Types.OldMessagesButton
+
+        16 ->
+            ModelTree.apply put Reddit.Types.OlderButton
 
         _ ->
             ModelTree.apply put Reddit.Types.PostLink

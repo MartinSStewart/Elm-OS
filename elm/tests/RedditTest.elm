@@ -5,7 +5,9 @@ import Json.Decode
 import Reddit
 import Reddit.Api
 import Reddit.CommentId
+import Reddit.Messages
 import Reddit.PostId
+import SeqDict
 import Test exposing (Test)
 
 
@@ -42,6 +44,52 @@ listingPage =
 ids : List String -> List Reddit.PostId.PostId
 ids =
     List.map Reddit.PostId.fromString
+
+
+{-| A private message of Reddit's JSON.
+-}
+message : String -> String -> String -> String -> Int -> String -> String
+message name first from to created replies =
+    """{"kind":"t4","data":{"name":\"""" ++ name ++ """","first_message_name":""" ++ first ++ ""","subject":"Lunch","author":\"""" ++ from ++ """","dest":\"""" ++ to ++ """","subreddit":null,"created_utc":""" ++ String.fromInt created ++ """.0,"body_html":"<div class=\\"md\\"><p>Hi</p></div>","replies":""" ++ replies ++ "}}"
+
+
+mailBox : String
+mailBox =
+    listing
+        (message "t4_a" "null" "friend" "me" 100 (listing (message "t4_b" "\"t4_a\"" "me" "friend" 200 "\"\""))
+            ++ ",{\"kind\":\"t1\",\"data\":{}},"
+            ++ message "t4_c" "null" "Me" "other" 150 "\"\""
+        )
+
+
+{-| A "sync" with one chat and one message request.
+-}
+sync : String
+sync =
+    """{"rooms":{"join":{"!one:reddit.com":{"summary":{"m.heroes":["@t2_bo:reddit.com"]},
+"state":{"events":[{"type":"m.room.member","state_key":"@t2_bo:reddit.com","content":{"displayname":"bo","membership":"join"}},
+{"type":"m.room.member","state_key":"@t2_me:reddit.com","content":{"displayname":"me","membership":"join"}}]},
+"timeline":{"limited":true,"prev_batch":"t1-2","events":[
+{"type":"m.room.message","event_id":"$2","sender":"@t2_bo:reddit.com","origin_server_ts":2000000,"content":{"msgtype":"m.text","body":"Second https://elm-lang.org"}},
+{"type":"m.room.redaction","event_id":"$r","sender":"@t2_bo:reddit.com","origin_server_ts":2500000,"content":{}},
+{"type":"m.room.message","event_id":"$3","sender":"@t2_bo:reddit.com","origin_server_ts":3000000,"content":{"msgtype":"m.image","body":"cat.png","url":"mxc://reddit.com/x"}},
+{"type":"m.room.message","event_id":"$d","sender":"@t2_bo:reddit.com","origin_server_ts":3100000,"content":{}}
+]}}},
+"invite":{"!two:reddit.com":{"invite_state":{"events":[{"type":"m.room.member","state_key":"@t2_cy:reddit.com","content":{"displayname":"cy","membership":"join"}}]}}}}}"""
+
+
+history : String
+history =
+    """{"chunk":[{"type":"m.room.message","event_id":"$1","sender":"@t2_me:reddit.com","origin_server_ts":1000000,"content":{"msgtype":"m.text","body":"First"}},
+{"type":"m.room.message","event_id":"$0","sender":"@t2_me:reddit.com","origin_server_ts":500000,"content":{"msgtype":"m.text","body":"Zeroth"}}],
+"start":"t1-2"}"""
+
+
+{-| The chats' titles and the texts of their messages.
+-}
+chatTexts : List ( Reddit.Messages.RoomId, Reddit.Messages.Room ) -> List ( String, List String, Bool )
+chatTexts rooms =
+    List.map (\( _, room ) -> ( Reddit.Messages.roomTitle Nothing room, List.map .text room.messages, room.before /= Nothing )) rooms
 
 
 {-| Each comment row's id (or what was left out) and depth.
@@ -106,13 +154,13 @@ tests =
                 [ Reddit.Api.screenUrl (Reddit.Api.ListingScreen Reddit.Api.Home Reddit.Api.Hot) Nothing
                 , Reddit.Api.screenUrl (Reddit.Api.ListingScreen (Reddit.Api.Subreddit "elm") Reddit.Api.Top) (Just "t3_two")
                 , Reddit.Api.screenUrl (Reddit.Api.ThreadScreen "/r/elm/comments/abc/hello/def/") Nothing
-                , Reddit.Api.postsUrl (ids [ "one", "two" ])
+                , Just (Reddit.Api.postsUrl (ids [ "one", "two" ]))
                 ]
                     |> Expect.equal
-                        [ "https://old.reddit.com/hot/?limit=25"
-                        , "https://old.reddit.com/r/elm/top/?limit=25&t=week&after=t3_two"
-                        , "https://old.reddit.com/comments/abc/hello/def/.json?raw_json=1&limit=200&depth=8"
-                        , "https://old.reddit.com/api/info.json?raw_json=1&id=t3_one,t3_two"
+                        [ Just "https://old.reddit.com/hot/?limit=25"
+                        , Just "https://old.reddit.com/r/elm/top/?limit=25&t=week&after=t3_two"
+                        , Just "https://old.reddit.com/comments/abc/hello/def/.json?raw_json=1&limit=200&depth=8"
+                        , Just "https://old.reddit.com/api/info.json?raw_json=1&id=t3_one,t3_two"
                         ]
             )
         , Test.test "a request's id comes back from the text Main sends"
@@ -123,10 +171,57 @@ tests =
                         [ Reddit.PostsRequest 3
                         , Reddit.ListedRequest 4 (Just (Reddit.PostId.fromString "abc12"))
                         , Reddit.ListedRequest 5 Nothing
+                        , Reddit.NameRequest 6
+                        , Reddit.PictureRequest 7
+                        , Reddit.OldRequest 8 Reddit.Messages.ReceivedBox 0
+                        , Reddit.OldRequest 9 Reddit.Messages.SentBox 2
+                        , Reddit.ChatTokenRequest 10
+                        , Reddit.ChatLoginRequest 11
+                        , Reddit.SyncRequest 12 Reddit.KeptLogin
+                        , Reddit.SyncRequest 13 Reddit.NewLogin
+                        , Reddit.OlderRequest 14
                         ]
                 in
                 List.map (\request -> Reddit.stringToRequestId (String.split "_" (Reddit.requestIdToString request))) requests
                     |> Expect.equal (List.map Just requests)
+            )
+        , Test.test "old private messages, as conversations with the other named"
+            (\_ ->
+                case Json.Decode.decodeString Reddit.Messages.decodeMailBox mailBox of
+                    Ok box ->
+                        SeqDict.fromList (List.map (\each -> ( each.id, each )) box.messages)
+                            |> Reddit.Messages.conversations (Just "me")
+                            |> List.map (\conversation -> ( conversation.other, conversation.latest, List.map .from conversation.messages ))
+                            |> Expect.equal [ ( "friend", 200, [ "friend", "me" ] ), ( "other", 150, [ "Me" ] ) ]
+
+                    Err error ->
+                        Expect.fail (Json.Decode.errorToString error)
+            )
+        , Test.test "chats and message requests from a sync, then older messages"
+            (\_ ->
+                case
+                    ( Json.Decode.decodeString Reddit.Messages.decodeSync sync
+                    , Json.Decode.decodeString Reddit.Messages.decodeHistory history
+                    )
+                of
+                    ( Ok sent, Ok older ) ->
+                        let
+                            rooms : List ( Reddit.Messages.RoomId, Reddit.Messages.Room )
+                            rooms =
+                                Reddit.Messages.sortedRooms (Reddit.Messages.mergeSync sent SeqDict.empty)
+                        in
+                        ( chatTexts rooms
+                        , List.map (\( _, room ) -> List.map .text (Reddit.Messages.mergeHistory older room).messages) (List.take 1 rooms)
+                        )
+                            |> Expect.equal
+                                ( [ ( "bo, me", [ "Second https://elm-lang.org", "[picture] cat.png" ], True )
+                                  , ( "cy", [], False )
+                                  ]
+                                , [ [ "Zeroth", "First", "Second https://elm-lang.org", "[picture] cat.png" ] ]
+                                )
+
+                    _ ->
+                        Expect.fail "not read"
             )
         , Test.test "the cookie, however it is given"
             (\_ ->

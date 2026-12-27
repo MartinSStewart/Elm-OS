@@ -1,10 +1,13 @@
 module Reddit exposing
     ( Effect(..)
+    , Loading
     , Model
+    , OlderMessages
     , OutMsg(..)
     , PictureEntry
     , PictureState
     , RequestId(..)
+    , SyncLogin(..)
     , Visit
     , Waiting
     , audio
@@ -26,7 +29,8 @@ module Reddit exposing
     , windowSizes
     )
 
-{-| The Reddit app: reads Reddit as the person logged in to it.
+{-| The Reddit app: reads Reddit as the person logged in to it, and their messages (see
+Reddit.Messages).
 
 Reddit answers nothing without a login, and its login page is made for browsers only, so
 the app is given the `reddit_session` cookie of a browser that is logged in, typed or pasted
@@ -40,6 +44,7 @@ import Bytes exposing (Bytes)
 import Clock
 import Color exposing (Color)
 import Coord exposing (Coord)
+import Date
 import Effect
 import Json.Decode
 import Keyboard
@@ -48,6 +53,7 @@ import Layout
 import Nonempty exposing (Nonempty(..))
 import Reddit.Api
 import Reddit.CommentId
+import Reddit.Messages
 import Reddit.PostId
 import Reddit.Types
 import SavedPictures
@@ -88,7 +94,38 @@ type alias Model =
 
     -- Why there is no login.
     , loginProblem : Maybe String
+
+    -- The private messages of the old kind that have come, and how getting them stands.
+    , oldMessages : SeqDict Reddit.Messages.MessageId Reddit.Messages.PrivateMessage
+    , oldLoading : Loading
+
+    -- The chat server's login, the chats, and how getting them stands.
+    , chatLogin : Maybe Reddit.Messages.ChatLogin
+    , chats : SeqDict Reddit.Messages.RoomId Reddit.Messages.Room
+    , chatLoading : Loading
+
+    -- Older messages of one chat that were asked for.
+    , older : Maybe OlderMessages
     }
+
+
+type Loading
+    = NotLoading
+      -- The number of the request awaited.
+    | Loading Int
+    | LoadFailed String
+
+
+type alias OlderMessages =
+    { room : Reddit.Messages.RoomId, loading : Loading }
+
+
+{-| Whether a chat login was kept from before (one that is refused is made anew) or was
+made just now.
+-}
+type SyncLogin
+    = KeptLogin
+    | NewLogin
 
 
 {-| A screen and what has arrived for it.
@@ -134,14 +171,24 @@ type RequestId
     | ListedRequest Int (Maybe Reddit.PostId.PostId)
     | NameRequest Int
     | PictureRequest Int
+      -- A page of a box of old private messages, after this many of that box.
+    | OldRequest Int Reddit.Messages.MailBox Int
+      -- The chats: a token from reddit.com, a login with it, then everything.
+    | ChatTokenRequest Int
+    | ChatLoginRequest Int
+    | SyncRequest Int SyncLogin
+    | OlderRequest Int
 
 
-{-| What Main does for the app: fetch an address (with these headers), or decode a picture
-in a worker, shrunk to at most this many pixels across and down.
+{-| What Main does for the app: fetch an address (with these headers), send it a body with
+POST, decode a picture in a worker, shrunk to at most this many pixels across and down,
+or scroll the screen with this number to its end.
 -}
 type Effect
     = Fetch RequestId String (List ( String, String ))
+    | Send RequestId String (List ( String, String )) String
     | Decode RequestId Int (LargeData Bytes)
+    | ScrollToEnd Int
 
 
 type OutMsg
@@ -159,6 +206,12 @@ init =
     , counter = 1
     , revealed = SeqSet.empty
     , loginProblem = Nothing
+    , oldMessages = SeqDict.empty
+    , oldLoading = NotLoading
+    , chatLogin = Nothing
+    , chats = SeqDict.empty
+    , chatLoading = NotLoading
+    , older = Nothing
     }
 
 
@@ -187,6 +240,13 @@ maxBack =
     8
 
 
+{-| How many pages (of 100) of a box of old messages are got; Reddit lists no more.
+-}
+maxMailPages : Int
+maxMailPages =
+    10
+
+
 {-| The most pixels a picture is decoded at, across and down.
 -}
 picturePixels : Int
@@ -212,6 +272,27 @@ requestIdToString requestId =
         PictureRequest number ->
             "picture_" ++ String.fromInt number
 
+        OldRequest number Reddit.Messages.ReceivedBox pages ->
+            "old_" ++ String.fromInt number ++ "_received_" ++ String.fromInt pages
+
+        OldRequest number Reddit.Messages.SentBox pages ->
+            "old_" ++ String.fromInt number ++ "_sent_" ++ String.fromInt pages
+
+        ChatTokenRequest number ->
+            "token_" ++ String.fromInt number
+
+        ChatLoginRequest number ->
+            "chatlogin_" ++ String.fromInt number
+
+        SyncRequest number KeptLogin ->
+            "sync_" ++ String.fromInt number ++ "_kept"
+
+        SyncRequest number NewLogin ->
+            "sync_" ++ String.fromInt number ++ "_new"
+
+        OlderRequest number ->
+            "older_" ++ String.fromInt number
+
 
 stringToRequestId : List String -> Maybe RequestId
 stringToRequestId parts =
@@ -230,6 +311,27 @@ stringToRequestId parts =
 
         [ "picture", number ] ->
             String.toInt number |> Maybe.map PictureRequest
+
+        [ "old", number, "received", pages ] ->
+            Maybe.map2 (\n after -> OldRequest n Reddit.Messages.ReceivedBox after) (String.toInt number) (String.toInt pages)
+
+        [ "old", number, "sent", pages ] ->
+            Maybe.map2 (\n after -> OldRequest n Reddit.Messages.SentBox after) (String.toInt number) (String.toInt pages)
+
+        [ "token", number ] ->
+            String.toInt number |> Maybe.map ChatTokenRequest
+
+        [ "chatlogin", number ] ->
+            String.toInt number |> Maybe.map ChatLoginRequest
+
+        [ "sync", number, "kept" ] ->
+            String.toInt number |> Maybe.map (\n -> SyncRequest n KeptLogin)
+
+        [ "sync", number, "new" ] ->
+            String.toInt number |> Maybe.map (\n -> SyncRequest n NewLogin)
+
+        [ "older", number ] ->
+            String.toInt number |> Maybe.map OlderRequest
 
         _ ->
             Nothing
@@ -313,6 +415,21 @@ click event uiId model =
 
         Reddit.Types.MoreButton ->
             loadMore model
+
+        Reddit.Types.MessagesButton ->
+            open Reddit.Api.ChatsScreen model
+
+        Reddit.Types.ChatsButton ->
+            messagesTab Reddit.Api.ChatsScreen model
+
+        Reddit.Types.OldMessagesButton ->
+            messagesTab Reddit.Api.OldMessagesScreen model
+
+        Reddit.Types.ConversationButton index ->
+            openConversation index model
+
+        Reddit.Types.OlderButton ->
+            loadOlder model
 
         Reddit.Types.PostsViewport _ ->
             ( model, [] )
@@ -504,6 +621,81 @@ sortBy sort model =
         Reddit.Api.ThreadScreen _ ->
             ( model, [] )
 
+        Reddit.Api.ChatsScreen ->
+            ( model, [] )
+
+        Reddit.Api.ChatScreen _ ->
+            ( model, [] )
+
+        Reddit.Api.OldMessagesScreen ->
+            ( model, [] )
+
+        Reddit.Api.OldMessageScreen _ ->
+            ( model, [] )
+
+
+{-| The chats or the old messages, in place of the other, so Back doesn't step through them.
+-}
+messagesTab : Reddit.Api.Screen -> Model -> ( Model, List Effect )
+messagesTab screen model =
+    if screen == model.visit.screen then
+        refresh model
+
+    else
+        let
+            shown : Model
+            shown =
+                { model | visit = newVisit model.counter screen, counter = model.counter + 1 }
+        in
+        -- The old messages don't change, so they are got once (Refresh gets them again).
+        if screen == Reddit.Api.OldMessagesScreen && not (SeqDict.isEmpty model.oldMessages) then
+            ( shown, [] )
+
+        else
+            load shown
+
+
+{-| The conversation at this place in the list, scrolled to its newest message.
+-}
+openConversation : Int -> Model -> ( Model, List Effect )
+openConversation index model =
+    let
+        screen : Maybe Reddit.Api.Screen
+        screen =
+            case model.visit.screen of
+                Reddit.Api.ChatsScreen ->
+                    Array.get index (Array.fromList (Reddit.Messages.sortedRooms model.chats))
+                        |> Maybe.map (\( room, _ ) -> Reddit.Api.ChatScreen room)
+
+                Reddit.Api.OldMessagesScreen ->
+                    Array.get index (Array.fromList (Reddit.Messages.conversations model.name model.oldMessages))
+                        |> Maybe.map (\conversation -> Reddit.Api.OldMessageScreen conversation.id)
+
+                Reddit.Api.ListingScreen _ _ ->
+                    Nothing
+
+                Reddit.Api.ThreadScreen _ ->
+                    Nothing
+
+                Reddit.Api.ChatScreen _ ->
+                    Nothing
+
+                Reddit.Api.OldMessageScreen _ ->
+                    Nothing
+    in
+    case screen of
+        Just conversation ->
+            ( { model
+                | visit = newVisit model.counter conversation
+                , back = List.take maxBack (model.visit :: model.back)
+                , counter = model.counter + 1
+              }
+            , [ ScrollToEnd model.counter ]
+            )
+
+        Nothing ->
+            ( model, [] )
+
 
 {-| Shows a new screen, after the one shown.
 -}
@@ -530,11 +722,25 @@ goBack model =
                 shown =
                     { model | visit = visit, back = back }
             in
-            if List.isEmpty visit.posts && visit.waiting == NotWaiting then
-                load shown
+            case visit.screen of
+                Reddit.Api.ListingScreen _ _ ->
+                    loadIfEmpty shown
 
-            else
-                fetchPictures shown
+                Reddit.Api.ThreadScreen _ ->
+                    loadIfEmpty shown
+
+                -- The messages are kept apart from the screens, so they are there.
+                Reddit.Api.ChatsScreen ->
+                    ( shown, [] )
+
+                Reddit.Api.ChatScreen _ ->
+                    ( shown, [] )
+
+                Reddit.Api.OldMessagesScreen ->
+                    ( shown, [] )
+
+                Reddit.Api.OldMessageScreen _ ->
+                    ( shown, [] )
 
         [] ->
             ( model, [] )
@@ -551,19 +757,146 @@ load : Model -> ( Model, List Effect )
 load model =
     case model.cookie of
         Just cookie ->
-            let
-                visit : Visit
-                visit =
-                    model.visit
-            in
+            case model.visit.screen of
+                Reddit.Api.ListingScreen _ _ ->
+                    loadPosts cookie model
+
+                Reddit.Api.ThreadScreen _ ->
+                    loadPosts cookie model
+
+                Reddit.Api.ChatsScreen ->
+                    loadChats cookie model
+
+                Reddit.Api.ChatScreen _ ->
+                    loadChats cookie model
+
+                Reddit.Api.OldMessagesScreen ->
+                    loadOldMessages cookie model
+
+                Reddit.Api.OldMessageScreen _ ->
+                    loadOldMessages cookie model
+
+        Nothing ->
+            ( model, [] )
+
+
+loadIfEmpty : Model -> ( Model, List Effect )
+loadIfEmpty model =
+    if List.isEmpty model.visit.posts && model.visit.waiting == NotWaiting then
+        load model
+
+    else
+        fetchPictures model
+
+
+loadPosts : String -> Model -> ( Model, List Effect )
+loadPosts cookie model =
+    let
+        visit : Visit
+        visit =
+            model.visit
+    in
+    case Reddit.Api.screenUrl visit.screen Nothing of
+        Just url ->
             ( { model
                 | visit = { visit | waiting = WaitingForPosts model.counter, error = Nothing }
                 , counter = model.counter + 1
               }
-            , [ fetchFromReddit cookie (PostsRequest model.counter) (Reddit.Api.screenUrl visit.screen Nothing) ]
+            , [ fetchFromReddit cookie (PostsRequest model.counter) url ]
             )
 
         Nothing ->
+            ( model, [] )
+
+
+loadOldMessages : String -> Model -> ( Model, List Effect )
+loadOldMessages cookie model =
+    ( { model | oldLoading = Loading model.counter, counter = model.counter + 1 }
+    , [ fetchMail cookie model.counter Reddit.Messages.ReceivedBox 0 Nothing ]
+    )
+
+
+fetchMail : String -> Int -> Reddit.Messages.MailBox -> Int -> Maybe String -> Effect
+fetchMail cookie number box pages after =
+    fetchFromReddit cookie (OldRequest number box pages) (Reddit.Messages.mailBoxUrl box after)
+
+
+loadChats : String -> Model -> ( Model, List Effect )
+loadChats cookie model =
+    let
+        number : Int
+        number =
+            model.counter
+
+        loading : Model
+        loading =
+            { model | chatLoading = Loading number, counter = number + 1, older = Nothing }
+    in
+    ( loading
+    , case model.chatLogin of
+        Just login ->
+            [ sync number KeptLogin login ]
+
+        Nothing ->
+            [ askForToken number cookie ]
+    )
+
+
+sync : Int -> SyncLogin -> Reddit.Messages.ChatLogin -> Effect
+sync number login chatLogin =
+    Fetch (SyncRequest number login) Reddit.Messages.syncUrl (chatHeaders chatLogin)
+
+
+chatHeaders : Reddit.Messages.ChatLogin -> List ( String, String )
+chatHeaders login =
+    [ userAgent, ( "Authorization", "Bearer " ++ login.accessToken ) ]
+
+
+askForToken : Int -> String -> Effect
+askForToken number cookie =
+    Send (ChatTokenRequest number)
+        Reddit.Messages.chatTokenUrl
+        [ userAgent
+        , ( "Cookie", "reddit_session=" ++ cookie ++ "; csrf_token=" ++ Reddit.Messages.csrfToken )
+        , ( "Content-Type", "application/json" )
+        ]
+        Reddit.Messages.chatTokenBody
+
+
+loadOlder : Model -> ( Model, List Effect )
+loadOlder model =
+    case model.visit.screen of
+        Reddit.Api.ChatScreen room ->
+            case model.chatLogin of
+                Just login ->
+                    case SeqDict.get room model.chats |> Maybe.andThen .before of
+                        Just before ->
+                            ( { model
+                                | older = Just { room = room, loading = Loading model.counter }
+                                , counter = model.counter + 1
+                              }
+                            , [ Fetch (OlderRequest model.counter) (Reddit.Messages.historyUrl room before) (chatHeaders login) ]
+                            )
+
+                        Nothing ->
+                            ( model, [] )
+
+                Nothing ->
+                    ( model, [] )
+
+        Reddit.Api.ChatsScreen ->
+            ( model, [] )
+
+        Reddit.Api.OldMessagesScreen ->
+            ( model, [] )
+
+        Reddit.Api.OldMessageScreen _ ->
+            ( model, [] )
+
+        Reddit.Api.ListingScreen _ _ ->
+            ( model, [] )
+
+        Reddit.Api.ThreadScreen _ ->
             ( model, [] )
 
 
@@ -576,12 +909,17 @@ loadMore model =
     in
     case ( model.cookie, visit.waiting == NotWaiting, visit.after ) of
         ( Just cookie, True, Just after ) ->
-            ( { model
-                | visit = { visit | waiting = WaitingForMore model.counter, error = Nothing }
-                , counter = model.counter + 1
-              }
-            , [ fetchFromReddit cookie (PostsRequest model.counter) (Reddit.Api.screenUrl visit.screen (Just after)) ]
-            )
+            case Reddit.Api.screenUrl visit.screen (Just after) of
+                Just url ->
+                    ( { model
+                        | visit = { visit | waiting = WaitingForMore model.counter, error = Nothing }
+                        , counter = model.counter + 1
+                      }
+                    , [ fetchFromReddit cookie (PostsRequest model.counter) url ]
+                    )
+
+                Nothing ->
+                    ( model, [] )
 
         _ ->
             ( model, [] )
@@ -621,6 +959,21 @@ gotHttpRequest requestId result model =
                             []
             in
             ( shown, postsFetches ++ fetches )
+
+        OldRequest number box pages ->
+            gotMail number box pages result model
+
+        ChatTokenRequest number ->
+            gotToken number result model
+
+        ChatLoginRequest number ->
+            gotChatLogin number result model
+
+        SyncRequest number login ->
+            gotSync number login result model
+
+        OlderRequest number ->
+            gotOlder number result model
 
         ListedRequest number next ->
             fetchPictures
@@ -681,6 +1034,21 @@ gotPicture requestId result model =
         NameRequest _ ->
             model
 
+        OldRequest _ _ _ ->
+            model
+
+        ChatTokenRequest _ ->
+            model
+
+        ChatLoginRequest _ ->
+            model
+
+        SyncRequest _ _ ->
+            model
+
+        OlderRequest _ ->
+            model
+
 
 {-| What a response holds, or what to tell the person instead.
 -}
@@ -739,6 +1107,198 @@ failed error visit =
     { visit | waiting = NotWaiting, error = Just error }
 
 
+gotMail : Int -> Reddit.Messages.MailBox -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotMail number box pages result model =
+    case model.cookie of
+        Just cookie ->
+            if model.oldLoading /= Loading number then
+                ( model, [] )
+
+            else
+                case decodeBody Reddit.Messages.decodeMailBox result of
+                    Ok page ->
+                        let
+                            got : Model
+                            got =
+                                { model
+                                    | oldMessages =
+                                        List.foldl (\message -> SeqDict.insert message.id message) model.oldMessages page.messages
+                                }
+
+                            next : Maybe Effect
+                            next =
+                                case page.after of
+                                    Just after ->
+                                        if pages + 1 < maxMailPages then
+                                            Just (fetchMail cookie number box (pages + 1) (Just after))
+
+                                        else
+                                            otherBox cookie number box
+
+                                    Nothing ->
+                                        otherBox cookie number box
+                        in
+                        case next of
+                            Just fetch ->
+                                ( got, [ fetch ] )
+
+                            Nothing ->
+                                ( { got | oldLoading = NotLoading }, [] )
+
+                    Err error ->
+                        ( { model | oldLoading = LoadFailed ("Old messages: " ++ error) }, [] )
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| The sent messages follow the received ones.
+-}
+otherBox : String -> Int -> Reddit.Messages.MailBox -> Maybe Effect
+otherBox cookie number box =
+    case box of
+        Reddit.Messages.ReceivedBox ->
+            Just (fetchMail cookie number Reddit.Messages.SentBox 0 Nothing)
+
+        Reddit.Messages.SentBox ->
+            Nothing
+
+
+chatFailed : String -> String -> Model -> ( Model, List Effect )
+chatFailed step error model =
+    ( { model | chatLoading = LoadFailed (step ++ ": " ++ error) }, [] )
+
+
+gotToken : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotToken number result model =
+    if model.chatLoading /= Loading number then
+        ( model, [] )
+
+    else
+        case decodeBody Reddit.Messages.decodeChatToken result of
+            Ok token ->
+                ( model
+                , [ Send (ChatLoginRequest number)
+                        Reddit.Messages.loginUrl
+                        [ userAgent, ( "Content-Type", "application/json" ) ]
+                        (Reddit.Messages.loginBody token)
+                  ]
+                )
+
+            Err error ->
+                chatFailed "Chat token from reddit.com" error model
+
+
+gotChatLogin : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotChatLogin number result model =
+    if model.chatLoading /= Loading number then
+        ( model, [] )
+
+    else
+        case decodeBody Reddit.Messages.decodeChatLogin result of
+            Ok login ->
+                ( { model | chatLogin = Just login }, [ sync number NewLogin login ] )
+
+            Err error ->
+                chatFailed "Chat login" error model
+
+
+gotSync : Int -> SyncLogin -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotSync number login result model =
+    case model.cookie of
+        Just cookie ->
+            if model.chatLoading /= Loading number then
+                ( model, [] )
+
+            else
+                case login of
+                    KeptLogin ->
+                        -- The kept login has run out.
+                        if isUnauthorized result then
+                            ( { model | chatLogin = Nothing }, [ askForToken number cookie ] )
+
+                        else
+                            gotChats result model
+
+                    NewLogin ->
+                        gotChats result model
+
+        Nothing ->
+            ( model, [] )
+
+
+gotChats : Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotChats result model =
+    case decodeBody Reddit.Messages.decodeSync result of
+        Ok sent ->
+            ( { model | chats = Reddit.Messages.mergeSync sent model.chats, chatLoading = NotLoading }
+            , if isChatScreen model.visit.screen then
+                [ ScrollToEnd model.visit.number ]
+
+              else
+                []
+            )
+
+        Err error ->
+            chatFailed "Chats" error model
+
+
+isChatScreen : Reddit.Api.Screen -> Bool
+isChatScreen screen =
+    case screen of
+        Reddit.Api.ChatScreen _ ->
+            True
+
+        Reddit.Api.ChatsScreen ->
+            False
+
+        Reddit.Api.OldMessagesScreen ->
+            False
+
+        Reddit.Api.OldMessageScreen _ ->
+            False
+
+        Reddit.Api.ListingScreen _ _ ->
+            False
+
+        Reddit.Api.ThreadScreen _ ->
+            False
+
+
+isUnauthorized : Result Effect.HttpError Effect.HttpResponse -> Bool
+isUnauthorized result =
+    case result of
+        Ok response ->
+            response.status == 401
+
+        Err _ ->
+            False
+
+
+gotOlder : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotOlder number result model =
+    case model.older of
+        Just older ->
+            if older.loading /= Loading number then
+                ( model, [] )
+
+            else
+                case decodeBody Reddit.Messages.decodeHistory result of
+                    Ok history ->
+                        ( { model
+                            | chats = SeqDict.update older.room (Maybe.map (Reddit.Messages.mergeHistory history)) model.chats
+                            , older = Nothing
+                          }
+                        , []
+                        )
+
+                    Err error ->
+                        ( { model | older = Just { older | loading = LoadFailed ("Older messages: " ++ error) } }, [] )
+
+        Nothing ->
+            ( model, [] )
+
+
 {-| The answer to a screen's first request. A thread's is all of it. A listing's page only
 names the posts, so what it says is given back, for them to be asked for.
 -}
@@ -765,6 +1325,18 @@ gotScreen number result visit =
 
                     Err error ->
                         ( failed error visit, Nothing )
+
+            Reddit.Api.ChatsScreen ->
+                ( visit, Nothing )
+
+            Reddit.Api.ChatScreen _ ->
+                ( visit, Nothing )
+
+            Reddit.Api.OldMessagesScreen ->
+                ( visit, Nothing )
+
+            Reddit.Api.OldMessageScreen _ ->
+                ( visit, Nothing )
 
     else
         ( visit, Nothing )
@@ -833,6 +1405,18 @@ shownPictures model visit =
 
                     Reddit.Api.ThreadScreen _ ->
                         post.pictures
+
+                    Reddit.Api.ChatsScreen ->
+                        []
+
+                    Reddit.Api.ChatScreen _ ->
+                        []
+
+                    Reddit.Api.OldMessagesScreen ->
+                        []
+
+                    Reddit.Api.OldMessageScreen _ ->
+                        []
         )
         visit.posts
 
@@ -935,6 +1519,18 @@ pictureBox screen =
         Reddit.Api.ThreadScreen _ ->
             ( 640, 640 )
 
+        Reddit.Api.ChatsScreen ->
+            ( 400, 300 )
+
+        Reddit.Api.ChatScreen _ ->
+            ( 400, 300 )
+
+        Reddit.Api.OldMessagesScreen ->
+            ( 400, 300 )
+
+        Reddit.Api.OldMessageScreen _ ->
+            ( 400, 300 )
+
 
 textInputStyle : TextInput.Style
 textInputStyle =
@@ -951,8 +1547,8 @@ windowSizes =
     Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
 
 
-view : SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view savedPictures windowSize time model =
+view : SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Maybe Int -> Model -> Ui.Element UiId
+view savedPictures windowSize time utcOffsetMinutes model =
     let
         header : Ui.TargetSize -> Ui.Element UiId
         header =
@@ -979,7 +1575,7 @@ view savedPictures windowSize time model =
             (header
                 :: (case model.cookie of
                         Just _ ->
-                            readerView savedPictures time model
+                            readerView savedPictures time utcOffsetMinutes model
 
                         Nothing ->
                             loginView model
@@ -1010,25 +1606,24 @@ loginView model =
     ]
 
 
-readerView : SavedPictures.Model -> Maybe Time.Posix -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
-readerView savedPictures time model =
+readerView : SavedPictures.Model -> Maybe Time.Posix -> Maybe Int -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
+readerView savedPictures time utcOffsetMinutes model =
     let
         visit : Visit
         visit =
             model.visit
 
+        state : { busy : Bool, problem : Maybe String }
+        state =
+            progress model
+
         status : Ui.TargetSize -> Ui.Element UiId
         status =
-            case visit.error of
-                Just _ ->
-                    Ui.fixed2 Ui.empty
+            if state.busy then
+                Ui.ellipsisText2 { color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular } "Loading..."
 
-                Nothing ->
-                    if visit.waiting == NotWaiting then
-                        Ui.fixed2 Ui.empty
-
-                    else
-                        Ui.ellipsisText2 { color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular } "Loading..."
+            else
+                Ui.fixed2 Ui.empty
 
         button : Reddit.Types.UiId -> String -> Color -> Ui.TargetSize -> Ui.Element UiId
         button id label color =
@@ -1061,6 +1656,60 @@ readerView savedPictures time model =
 
                 Reddit.Api.ThreadScreen _ ->
                     ( "Comments", [] )
+
+                Reddit.Api.ChatsScreen ->
+                    ( "Messages", [ messageTabs True ] )
+
+                Reddit.Api.OldMessagesScreen ->
+                    ( "Messages", [ messageTabs False ] )
+
+                Reddit.Api.ChatScreen room ->
+                    ( case SeqDict.get room model.chats of
+                        Just chat ->
+                            Reddit.Messages.roomTitle (Maybe.map .userId model.chatLogin) chat
+
+                        Nothing ->
+                            "Chat"
+                    , []
+                    )
+
+                Reddit.Api.OldMessageScreen id ->
+                    ( case findConversation id model of
+                        Just conversation ->
+                            conversation.other ++ ": " ++ conversation.subject
+
+                        Nothing ->
+                            "Message"
+                    , []
+                    )
+
+        content : List (Ui.TargetSize -> Ui.Element UiId)
+        content =
+            case visit.screen of
+                Reddit.Api.ListingScreen _ _ ->
+                    postViews savedPictures time model
+
+                Reddit.Api.ThreadScreen _ ->
+                    postViews savedPictures time model
+
+                Reddit.Api.ChatsScreen ->
+                    chatRows time model
+
+                Reddit.Api.OldMessagesScreen ->
+                    oldMessageRows time model
+
+                Reddit.Api.ChatScreen room ->
+                    chatView utcOffsetMinutes room model
+
+                Reddit.Api.OldMessageScreen id ->
+                    case findConversation id model of
+                        Just conversation ->
+                            List.map
+                                (\message -> messageView utcOffsetMinutes message.from message.created message.body)
+                                conversation.messages
+
+                        Nothing ->
+                            []
     in
     [ Ui.rowFromLeft
         gap
@@ -1079,6 +1728,7 @@ readerView savedPictures time model =
             )
         , button Reddit.Types.HomeButton "Home" Color.textColor
         , button Reddit.Types.PopularButton "Popular" Color.textColor
+        , button Reddit.Types.MessagesButton "Messages" Color.textColor
         , button Reddit.Types.RefreshButton "Refresh" Color.textColor
         , button Reddit.Types.LogoutButton "Log out" Color.textColor
         , status
@@ -1089,22 +1739,241 @@ readerView savedPictures time model =
             :: sortButtons
             ++ [ Ui.fixed2 Ui.empty ]
         )
-    , case visit.error of
-        Just error ->
-            Ui.colorText2 Color.errorColor error
+    , case state.problem of
+        Just problem ->
+            Ui.colorText2 Color.errorColor problem
 
         Nothing ->
             Ui.fixed2 Ui.empty
     , Ui.viewport2
         (UiId.Reddit (Reddit.Types.PostsViewport visit.number))
-        (Ui.column2
-            postSpacing
-            (List.indexedMap (postView savedPictures time model) visit.posts
-                ++ commentViews time visit
-                ++ footer visit
-            )
-        )
+        (Ui.column2 postSpacing content)
     ]
+
+
+postViews : SavedPictures.Model -> Maybe Time.Posix -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
+postViews savedPictures time model =
+    List.indexedMap (postView savedPictures time model) model.visit.posts
+        ++ commentViews time model.visit
+        ++ footer model.visit
+
+
+{-| Whether the screen shown is waiting for something, and what went wrong getting it.
+-}
+progress : Model -> { busy : Bool, problem : Maybe String }
+progress model =
+    case model.visit.screen of
+        Reddit.Api.ListingScreen _ _ ->
+            postsProgress model.visit
+
+        Reddit.Api.ThreadScreen _ ->
+            postsProgress model.visit
+
+        Reddit.Api.ChatsScreen ->
+            loadingProgress model.chatLoading
+
+        Reddit.Api.ChatScreen room ->
+            case model.older of
+                Just older ->
+                    if older.room == room && model.chatLoading == NotLoading then
+                        loadingProgress older.loading
+
+                    else
+                        loadingProgress model.chatLoading
+
+                Nothing ->
+                    loadingProgress model.chatLoading
+
+        Reddit.Api.OldMessagesScreen ->
+            loadingProgress model.oldLoading
+
+        Reddit.Api.OldMessageScreen _ ->
+            loadingProgress model.oldLoading
+
+
+postsProgress : Visit -> { busy : Bool, problem : Maybe String }
+postsProgress visit =
+    { busy = visit.waiting /= NotWaiting && visit.error == Nothing, problem = visit.error }
+
+
+loadingProgress : Loading -> { busy : Bool, problem : Maybe String }
+loadingProgress loading =
+    case loading of
+        NotLoading ->
+            { busy = False, problem = Nothing }
+
+        Loading _ ->
+            { busy = True, problem = Nothing }
+
+        LoadFailed problem ->
+            { busy = False, problem = Just problem }
+
+
+{-| The choice between chats and the old private messages.
+-}
+messageTabs : Bool -> Ui.TargetSize -> Ui.Element UiId
+messageTabs chatsShown =
+    Ui.radioRow (Ui.padXY 6 0)
+        [ { id = UiId.Reddit Reddit.Types.ChatsButton, isSelected = chatsShown, label = Ui.text "Chat" }
+        , { id = UiId.Reddit Reddit.Types.OldMessagesButton, isSelected = not chatsShown, label = Ui.text "Old inbox" }
+        ]
+        |> Ui.fixed2
+
+
+{-| A conversation in the list of them: who with, how long since the last message, and a
+line of it.
+-}
+conversationRow : Maybe Time.Posix -> Int -> String -> Int -> String -> Ui.TargetSize -> Ui.Element UiId
+conversationRow time index title latest line =
+    textButton (Reddit.Types.ConversationButton index)
+        (Ui.column2
+            2
+            [ Ui.customText2 Sprite.Small
+                [ segment Color.textColor (Sprite.Sans Sprite.Bold) title
+                , segment Color.dimTextColor
+                    (Sprite.Sans Sprite.Regular)
+                    (if latest == 0 then
+                        ""
+
+                     else
+                        "  " ++ Clock.age time latest
+                    )
+                ]
+            , Ui.ellipsisText2 { color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular }
+                (String.join " " (String.lines (String.left 300 line)))
+            ]
+        )
+
+
+chatRows : Maybe Time.Posix -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
+chatRows time model =
+    if SeqDict.isEmpty model.chats then
+        noneYet "No chats." model.chatLoading
+
+    else
+        List.indexedMap
+            (\index ( _, room ) ->
+                let
+                    title : String
+                    title =
+                        Reddit.Messages.roomTitle (Maybe.map .userId model.chatLogin) room
+                in
+                case List.head (List.reverse room.messages) of
+                    Just last ->
+                        conversationRow time index title last.sent (Reddit.Messages.userName room last.sender ++ ": " ++ last.text)
+
+                    Nothing ->
+                        conversationRow time
+                            index
+                            title
+                            0
+                            (if room.invited then
+                                "Message request"
+
+                             else
+                                "No messages"
+                            )
+            )
+            (Reddit.Messages.sortedRooms model.chats)
+
+
+oldMessageRows : Maybe Time.Posix -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
+oldMessageRows time model =
+    if SeqDict.isEmpty model.oldMessages then
+        noneYet "No old messages." model.oldLoading
+
+    else
+        List.indexedMap
+            (\index conversation -> conversationRow time index conversation.other conversation.latest conversation.subject)
+            (Reddit.Messages.conversations model.name model.oldMessages)
+
+
+{-| What an empty list says, once it has been got.
+-}
+noneYet : String -> Loading -> List (Ui.TargetSize -> Ui.Element UiId)
+noneYet text loading =
+    case loading of
+        NotLoading ->
+            [ dimText text ]
+
+        Loading _ ->
+            []
+
+        LoadFailed _ ->
+            []
+
+
+findConversation : Reddit.Messages.MessageId -> Model -> Maybe Reddit.Messages.Conversation
+findConversation id model =
+    Reddit.Messages.conversations model.name model.oldMessages
+        |> List.filter (\conversation -> conversation.id == id)
+        |> List.head
+
+
+chatView : Maybe Int -> Reddit.Messages.RoomId -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
+chatView utcOffsetMinutes roomId model =
+    case SeqDict.get roomId model.chats of
+        Just room ->
+            (if room.invited then
+                [ dimText "A message request. Accept it on reddit.com to read it." ]
+
+             else
+                []
+            )
+                ++ (case room.before of
+                        Just _ ->
+                            [ if isLoadingOlder roomId model.older then
+                                dimText "Loading older messages..."
+
+                              else
+                                smallButton Reddit.Types.OlderButton "Older messages"
+                            ]
+
+                        Nothing ->
+                            []
+                   )
+                ++ List.map
+                    (\message ->
+                        messageView utcOffsetMinutes
+                            (Reddit.Messages.userName room message.sender)
+                            message.sent
+                            (Reddit.Messages.messageBlocks message.text)
+                    )
+                    room.messages
+
+        Nothing ->
+            []
+
+
+isLoadingOlder : Reddit.Messages.RoomId -> Maybe OlderMessages -> Bool
+isLoadingOlder room older =
+    case older of
+        Just asked ->
+            asked.room == room && (loadingProgress asked.loading).busy
+
+        Nothing ->
+            False
+
+
+messageView : Maybe Int -> String -> Int -> List WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+messageView utcOffsetMinutes sender sent body =
+    let
+        posix : Time.Posix
+        posix =
+            Time.millisToPosix (sent * 1000)
+
+        day : String
+        day =
+            Clock.date (Date.fromPosix (Time.customZone (Maybe.withDefault 0 utcOffsetMinutes) []) posix)
+    in
+    Ui.column2
+        4
+        (Ui.customText2 Sprite.Small
+            [ segment Color.textColor (Sprite.Sans Sprite.Bold) sender
+            , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  " ++ day ++ ", " ++ Clock.timeOnly utcOffsetMinutes posix)
+            ]
+            :: bodyView body
+        )
 
 
 {-| A button as wide as its label, on a line of its own or first in a row.
@@ -1145,6 +2014,18 @@ footer visit =
                             []
 
             Reddit.Api.ThreadScreen _ ->
+                []
+
+            Reddit.Api.ChatsScreen ->
+                []
+
+            Reddit.Api.ChatScreen _ ->
+                []
+
+            Reddit.Api.OldMessagesScreen ->
+                []
+
+            Reddit.Api.OldMessageScreen _ ->
                 []
 
 
@@ -1262,6 +2143,18 @@ postView savedPictures time model index post =
 
                 Reddit.Api.ThreadScreen _ ->
                     True
+
+                Reddit.Api.ChatsScreen ->
+                    False
+
+                Reddit.Api.ChatScreen _ ->
+                    False
+
+                Reddit.Api.OldMessagesScreen ->
+                    False
+
+                Reddit.Api.OldMessageScreen _ ->
+                    False
 
         labels : String
         labels =
