@@ -714,12 +714,13 @@ $(BUILD)/libelmos_link.a: $(HOST_SRC) | check-deps
 # executable, with the Elm program's end of its link to the host added (host/link;
 # -u keeps its constructor, which nothing else refers to). eco's runtime still refers
 # to libcurl for elm/http, which we don't use: host/link/src/no_curl.rs stands in for
-# it, so neither libcurl nor OpenSSL is linked.
+# it, so neither libcurl nor OpenSSL is linked. --wrap=pthread_create starts threads
+# through host/link/src/threads.rs, which makes garbage collections quick.
 #
 # ELM_LINK_ARGS(output, elm.o, libelmos_link.a): ld.lld's arguments, which the tools
 # partition carries too (link-args, for host/init/src/build.rs).
 ELM_LINK_ARGS = --eh-frame-hdr --no-dependent-libraries -static --strip-debug -o $(1) \
-	  -u elmos_link_init \
+	  -u elmos_link_init --wrap=pthread_create \
 	  $(RT)/crt/crt1.o $(RT)/crt/crti.o $(RT)/crt/clang_rt.crtbegin-x86_64.o \
 	  $(RT)/mimalloc.o $(RT)/memfuncs.o \
 	  $(2) \
