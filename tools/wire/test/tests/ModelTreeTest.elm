@@ -1,5 +1,6 @@
 module ModelTreeTest exposing (suite)
 
+import Dict exposing (Dict)
 import Expect
 import Generated.ModelTree
 import LargeData exposing (LargeData)
@@ -69,6 +70,28 @@ large values =
     ModelTree.largeData (ModelTree.list ModelTree.int) (ModelTree.Put identity) (LargeData.set values)
 
 
+{-| A list of `count` Ints, each its index, as the viewer shows it.
+-}
+numbers : Int -> Node (List Int)
+numbers count =
+    ModelTree.list ModelTree.int (ModelTree.Put identity) (List.range 0 (count - 1))
+
+
+{-| The labels of a node's children.
+-}
+labelsOf : Node root -> List String
+labelsOf node =
+    case ModelTree.show node of
+        BranchNode branch ->
+            List.map Tuple.first (branch.children ())
+
+        LeafNode _ ->
+            []
+
+        Opaque _ ->
+            []
+
+
 suite : Test
 suite =
     describe "Generated.ModelTree"
@@ -132,6 +155,50 @@ suite =
                 find [ "1", "0" ] (large [ 5 ])
                     |> Maybe.map ModelTree.preview
                     |> Expect.equal (Just "5")
+        , test "a list of up to 100 opens onto its items" <|
+            \_ ->
+                labelsOf (numbers 100)
+                    |> Expect.equal (List.map String.fromInt (List.range 0 99))
+        , test "a longer list opens onto groups of 100" <|
+            \_ ->
+                labelsOf (numbers 250)
+                    |> Expect.equal [ "0–99", "100–199", "200–249" ]
+        , test "a very long list opens onto groups of groups" <|
+            \_ ->
+                labelsOf (numbers 10001)
+                    |> Expect.equal [ "0–9999", "10000–10000" ]
+        , test "a group opens onto its items, labelled with their indexes" <|
+            \_ ->
+                find [ "200–249", "249" ] (numbers 250)
+                    |> Maybe.map ModelTree.preview
+                    |> Expect.equal (Just "249")
+        , test "an item in a group is changed where it is in the list" <|
+            \_ ->
+                case Maybe.map ModelTree.show (find [ "100–199", "150" ] (numbers 250)) of
+                    Just (LeafNode leaf) ->
+                        Maybe.andThen (\edit_ -> edit_ "-1") leaf.edit
+                            |> Expect.equal (Just (List.range 0 149 ++ -1 :: List.range 151 249))
+
+                    _ ->
+                        Expect.fail "no item 150"
+        , test "a long dict's value in a group is changed under its key" <|
+            \_ ->
+                let
+                    values : Dict Int Int
+                    values =
+                        Dict.fromList (List.map (\i -> ( i, i )) (List.range 0 149))
+                in
+                case
+                    ModelTree.dict ModelTree.int ModelTree.int (ModelTree.Put identity) values
+                        |> find [ "100–149", "120" ]
+                        |> Maybe.map ModelTree.show
+                of
+                    Just (LeafNode leaf) ->
+                        Maybe.andThen (\edit_ -> edit_ "-1") leaf.edit
+                            |> Expect.equal (Just (Dict.insert 120 -1 values))
+
+                    _ ->
+                        Expect.fail "no entry 120"
         , test "a generic type, recursive" <|
             \_ ->
                 previewOf [ "tree", "2", "0", "1" ] WireApp.sample

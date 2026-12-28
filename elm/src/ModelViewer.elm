@@ -18,7 +18,8 @@ module ModelViewer exposing
 Each row is a value: a record's field, a list's item, a variant's argument. Click a
 record, list or custom type to open it; an open custom type also shows the variants
 that hold nothing as buttons, which change it to that variant. Click a number, string
-or character to change it: type the new value and press Enter.
+or character to change it: type the new value and press Enter. A list (or other
+collection) of more than 100 opens as groups of 100, so that only a few rows are drawn.
 
 The tree comes from elm/src/Generated/ModelTree.elm, which tools/wire writes from the
 Model's types (see ModelTree.elm). An opaque type shows as its name, unless its module
@@ -349,7 +350,18 @@ pathName path root =
                                     label
 
                                 _ ->
-                                    label ++ "." ++ pathName rest (child ())
+                                    let
+                                        node : ModelTree.Node root
+                                        node =
+                                            child ()
+                                    in
+                                    -- A group of a long list isn't part of the
+                                    -- name: its items are labelled with their index.
+                                    if ModelTree.isGroup node then
+                                        pathName rest node
+
+                                    else
+                                        label ++ "." ++ pathName rest node
 
                         [] ->
                             "?"
