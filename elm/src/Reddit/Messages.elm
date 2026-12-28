@@ -295,7 +295,8 @@ type alias Room =
 
 
 {-| Reddit's chat page gets its token with this, and a token against forgery that the
-cookie and the body both hold: any one will do for a client that isn't a web page.
+cookie and the body both hold: any one will do for a client that isn't a web page. A login
+that has run out gets a token too, which the chat's own login then refuses.
 -}
 csrfToken : String
 csrfToken =

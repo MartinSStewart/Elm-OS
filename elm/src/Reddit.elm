@@ -859,6 +859,9 @@ askForToken number cookie =
         [ userAgent
         , ( "Cookie", "reddit_session=" ++ cookie ++ "; csrf_token=" ++ Reddit.Messages.csrfToken )
         , ( "Content-Type", "application/json" )
+
+        -- Without it the answer is 403, {"error":"Forbidden"}, whoever asks.
+        , ( "Origin", "https://www.reddit.com" )
         ]
         Reddit.Messages.chatTokenBody
 
