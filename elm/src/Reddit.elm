@@ -6,6 +6,7 @@ module Reddit exposing
     , OutMsg(..)
     , PictureEntry
     , PictureState
+    , Problem
     , RequestId(..)
     , SyncLogin(..)
     , Visit
@@ -142,13 +143,21 @@ type alias Visit =
     , folded : SeqSet Reddit.CommentId.CommentId
     , after : Maybe String
     , waiting : Waiting
-    , error : Maybe String
+    , problem : Maybe Problem
     }
+
+
+{-| Why a screen's posts didn't come.
+-}
+type Problem
+    = Problem String
+      -- This subreddit is for adults, and Reddit hasn't heard yet that the person is one.
+    | AdultsOnly String
 
 
 type Waiting
     = NotWaiting
-      -- For the screen's posts, to show in place of any there.
+      -- For the screen's posts, to show in place of any there, or for what has to come first.
     | WaitingForPosts Int
       -- For the next page, to add.
     | WaitingForMore Int
@@ -167,6 +176,11 @@ type PictureState
 type RequestId
     = -- A screen's: a listing's page, or a thread.
       PostsRequest Int
+      -- What is the matter with a subreddit whose listing didn't come.
+    | AboutRequest Int
+      -- Saying to be over 18: what a form sent to Reddit has with it, then the form.
+    | ModhashRequest Int
+    | AllowAdultsRequest Int
     | NameRequest Int
     | PictureRequest Int
       -- A page of a box of old private messages, after this many of that box.
@@ -227,7 +241,7 @@ newVisit number screen =
     , folded = SeqSet.empty
     , after = Nothing
     , waiting = NotWaiting
-    , error = Nothing
+    , problem = Nothing
     }
 
 
@@ -257,6 +271,15 @@ requestIdToString requestId =
     case requestId of
         PostsRequest number ->
             "posts_" ++ String.fromInt number
+
+        AboutRequest number ->
+            "about_" ++ String.fromInt number
+
+        ModhashRequest number ->
+            "modhash_" ++ String.fromInt number
+
+        AllowAdultsRequest number ->
+            "allowadults_" ++ String.fromInt number
 
         NameRequest number ->
             "name_" ++ String.fromInt number
@@ -291,6 +314,15 @@ stringToRequestId parts =
     case parts of
         [ "posts", number ] ->
             String.toInt number |> Maybe.map PostsRequest
+
+        [ "about", number ] ->
+            String.toInt number |> Maybe.map AboutRequest
+
+        [ "modhash", number ] ->
+            String.toInt number |> Maybe.map ModhashRequest
+
+        [ "allowadults", number ] ->
+            String.toInt number |> Maybe.map AllowAdultsRequest
 
         [ "name", number ] ->
             String.toInt number |> Maybe.map NameRequest
@@ -330,8 +362,12 @@ userAgent =
 
 fetchFromReddit : String -> RequestId -> String -> Effect
 fetchFromReddit cookie requestId url =
-    -- over18: without it the page of a subreddit for adults asks first instead of listing it.
-    Fetch requestId url [ userAgent, ( "Cookie", "reddit_session=" ++ cookie ++ "; over18=1" ) ]
+    Fetch requestId url (redditHeaders cookie)
+
+
+redditHeaders : String -> List ( String, String )
+redditHeaders cookie =
+    [ userAgent, ( "Cookie", "reddit_session=" ++ cookie ) ]
 
 
 
@@ -401,6 +437,9 @@ click event uiId model =
 
         Reddit.Types.MoreButton ->
             loadMore model
+
+        Reddit.Types.AllowAdultsButton ->
+            askForModhash model
 
         Reddit.Types.MessagesButton ->
             open Reddit.Api.ChatsScreen model
@@ -788,20 +827,43 @@ loadIfEmpty model =
 loadPosts : String -> Model -> ( Model, List Effect )
 loadPosts cookie model =
     let
+        ( visit, effects ) =
+            askForPosts cookie model.counter model.visit
+    in
+    ( { model | visit = visit, counter = model.counter + 1 }, effects )
+
+
+askForPosts : String -> Int -> Visit -> ( Visit, List Effect )
+askForPosts cookie number visit =
+    case Reddit.Api.screenUrl visit.screen Nothing of
+        Just url ->
+            ( { visit | waiting = WaitingForPosts number, problem = Nothing }
+            , [ fetchFromReddit cookie (PostsRequest number) url ]
+            )
+
+        Nothing ->
+            ( visit, [] )
+
+
+{-| The first step of telling Reddit that the person is over 18, for the subreddit shown.
+-}
+askForModhash : Model -> ( Model, List Effect )
+askForModhash model =
+    let
         visit : Visit
         visit =
             model.visit
     in
-    case Reddit.Api.screenUrl visit.screen Nothing of
-        Just url ->
+    case ( model.cookie, visit.problem ) of
+        ( Just cookie, Just (AdultsOnly _) ) ->
             ( { model
-                | visit = { visit | waiting = WaitingForPosts model.counter, error = Nothing }
+                | visit = { visit | waiting = WaitingForPosts model.counter, problem = Nothing }
                 , counter = model.counter + 1
               }
-            , [ fetchFromReddit cookie (PostsRequest model.counter) url ]
+            , [ fetchFromReddit cookie (ModhashRequest model.counter) Reddit.Api.meUrl ]
             )
 
-        Nothing ->
+        _ ->
             ( model, [] )
 
 
@@ -911,7 +973,7 @@ loadMore model =
             case Reddit.Api.screenUrl visit.screen (Just after) of
                 Just url ->
                     ( { model
-                        | visit = { visit | waiting = WaitingForMore model.counter, error = Nothing }
+                        | visit = { visit | waiting = WaitingForMore model.counter, problem = Nothing }
                         , counter = model.counter + 1
                       }
                     , [ fetchFromReddit cookie (PostsRequest model.counter) url ]
@@ -934,12 +996,23 @@ gotHttpRequest : RequestId -> Result Effect.HttpError Effect.HttpResponse -> Mod
 gotHttpRequest requestId result model =
     case requestId of
         PostsRequest number ->
-            -- At most one screen is waiting for this answer: the one shown, or one behind it.
-            fetchPictures
-                { model
-                    | visit = gotScreen number result model.visit
-                    , back = List.map (gotScreen number result) model.back
-                }
+            let
+                ( answered, asked ) =
+                    changeWaiting number (gotScreen model.counter result) model
+
+                ( shown, fetches ) =
+                    fetchPictures answered
+            in
+            ( shown, asked ++ fetches )
+
+        AboutRequest number ->
+            changeWaiting number (gotAbout model.counter result) model
+
+        ModhashRequest number ->
+            changeWaiting number (gotModhash model.counter result) model
+
+        AllowAdultsRequest number ->
+            changeWaiting number (gotAllowAdults model.counter result) model
 
         OldRequest number box pages ->
             gotMail number box pages result model
@@ -1002,6 +1075,15 @@ gotPicture requestId result model =
         PostsRequest _ ->
             model
 
+        AboutRequest _ ->
+            model
+
+        ModhashRequest _ ->
+            model
+
+        AllowAdultsRequest _ ->
+            model
+
         NameRequest _ ->
             model
 
@@ -1034,7 +1116,8 @@ responseText result =
                 Err "Reddit has nothing there."
 
             else if response.status == 429 then
-                Err "Too many requests. Wait a minute, then refresh."
+                -- It allows 100 in ten minutes (its x-ratelimit headers).
+                Err "Too many requests: Reddit wants a break of up to 10 minutes. Then refresh."
 
             else if response.status >= 200 && response.status < 300 then
                 Ok (Effect.bodyToString response.body |> Maybe.withDefault "")
@@ -1075,7 +1158,7 @@ decodeBody decoder result =
 
 failed : String -> Visit -> Visit
 failed error visit =
-    { visit | waiting = NotWaiting, error = Just error }
+    { visit | waiting = NotWaiting, problem = Just (Problem error) }
 
 
 gotMail : Int -> Reddit.Messages.MailBox -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
@@ -1270,42 +1353,156 @@ gotOlder number result model =
             ( model, [] )
 
 
-{-| The answer to a screen's request.
+{-| Changes the screen that waits for the answer to the request with this number: at most one
+does, the one shown or one behind it.
 -}
-gotScreen : Int -> Result Effect.HttpError Effect.HttpResponse -> Visit -> Visit
-gotScreen number result visit =
-    if visit.waiting == WaitingForPosts number || visit.waiting == WaitingForMore number then
-        case visit.screen of
-            Reddit.Api.ListingScreen _ _ ->
-                case responseText result |> Result.andThen (\body -> Result.fromMaybe runOut (Reddit.Api.readListingPage body)) of
-                    Ok page ->
-                        addPosts page.posts page.next visit
+changeWaiting : Int -> (String -> Visit -> ( Visit, List Effect )) -> Model -> ( Model, List Effect )
+changeWaiting number change model =
+    case model.cookie of
+        Just cookie ->
+            let
+                changeOne : Visit -> ( Visit, List Effect )
+                changeOne visit =
+                    if visit.waiting == WaitingForPosts number || visit.waiting == WaitingForMore number then
+                        change cookie visit
 
-                    Err error ->
-                        failed error visit
+                    else
+                        ( visit, [] )
 
-            Reddit.Api.ThreadScreen _ ->
-                case decodeBody Reddit.Api.decodeThread result of
-                    Ok { post, comments } ->
-                        { visit | posts = [ post ], comments = comments, waiting = NotWaiting }
+                ( visit2, effects ) =
+                    changeOne model.visit
 
-                    Err error ->
-                        failed error visit
+                ( back, backEffects ) =
+                    List.map changeOne model.back |> List.unzip
+            in
+            ( { model | visit = visit2, back = back, counter = model.counter + 1 }, effects ++ List.concat backEffects )
 
-            Reddit.Api.ChatsScreen ->
-                visit
+        Nothing ->
+            ( model, [] )
 
-            Reddit.Api.ChatScreen _ ->
-                visit
 
-            Reddit.Api.OldMessagesScreen ->
-                visit
+{-| The answer to a screen's request. If it isn't what was asked for, `next` is the number of
+the request that finds out why.
+-}
+gotScreen : Int -> Result Effect.HttpError Effect.HttpResponse -> String -> Visit -> ( Visit, List Effect )
+gotScreen next result cookie visit =
+    case visit.screen of
+        Reddit.Api.ListingScreen listing _ ->
+            case responseText result |> Result.andThen (\body -> Result.fromMaybe runOut (Reddit.Api.readListingPage body)) of
+                Ok page ->
+                    ( addPosts page.posts page.next visit, [] )
 
-            Reddit.Api.OldMessageScreen _ ->
-                visit
+                Err error ->
+                    case ( listing, result ) of
+                        ( Reddit.Api.Subreddit name, Ok response ) ->
+                            if response.status == 429 then
+                                ( failed error visit, [] )
 
-    else
-        visit
+                            else
+                                ( { visit | waiting = WaitingForPosts next }
+                                , [ fetchFromReddit cookie (AboutRequest next) (Reddit.Api.aboutUrl name) ]
+                                )
+
+                        _ ->
+                            ( failed error visit, [] )
+
+        Reddit.Api.ThreadScreen _ ->
+            case decodeBody Reddit.Api.decodeThread result of
+                Ok { post, comments } ->
+                    ( { visit | posts = [ post ], comments = comments, waiting = NotWaiting }, [] )
+
+                Err error ->
+                    ( failed error visit, [] )
+
+        Reddit.Api.ChatsScreen ->
+            ( visit, [] )
+
+        Reddit.Api.ChatScreen _ ->
+            ( visit, [] )
+
+        Reddit.Api.OldMessagesScreen ->
+            ( visit, [] )
+
+        Reddit.Api.OldMessageScreen _ ->
+            ( visit, [] )
+
+
+{-| What Reddit says of the subreddit whose listing didn't come. Under a name that isn't in
+Reddit's own capitals none comes, so then it is asked for under that one.
+-}
+gotAbout : Int -> Result Effect.HttpError Effect.HttpResponse -> String -> Visit -> ( Visit, List Effect )
+gotAbout next result cookie visit =
+    case visit.screen of
+        Reddit.Api.ListingScreen (Reddit.Api.Subreddit name) sort ->
+            case ( decodeBody Reddit.Api.decodeAbout result, result ) of
+                ( Ok about, _ ) ->
+                    if about.name /= name then
+                        askForPosts cookie
+                            next
+                            { visit | screen = Reddit.Api.ListingScreen (Reddit.Api.Subreddit about.name) sort }
+
+                    else if about.forAdults then
+                        ( { visit | waiting = NotWaiting, problem = Just (AdultsOnly name) }, [] )
+
+                    else
+                        ( failed "Reddit answered with another page than the posts." visit, [] )
+
+                ( Err error, Ok response ) ->
+                    ( failed
+                        (case Reddit.Api.closedReason name (Effect.bodyToString response.body |> Maybe.withDefault "") of
+                            Just reason ->
+                                reason
+
+                            Nothing ->
+                                -- A name nobody has is sent on to a search, which gives a web
+                                -- page. (To a login that has run out, the answer is 403.)
+                                if response.status == 200 || response.status == 404 then
+                                    "There is no r/" ++ name ++ "."
+
+                                else
+                                    error
+                        )
+                        visit
+                    , []
+                    )
+
+                ( Err error, Err _ ) ->
+                    ( failed error visit, [] )
+
+        _ ->
+            ( failed runOut visit, [] )
+
+
+gotModhash : Int -> Result Effect.HttpError Effect.HttpResponse -> String -> Visit -> ( Visit, List Effect )
+gotModhash next result cookie visit =
+    case ( visit.screen, decodeBody Reddit.Api.decodeModhash result ) of
+        ( Reddit.Api.ListingScreen (Reddit.Api.Subreddit name) _, Ok modhash ) ->
+            ( { visit | waiting = WaitingForPosts next }
+            , [ Send (AllowAdultsRequest next)
+                    (Reddit.Api.allowAdultsUrl name)
+                    (( "Content-Type", "application/x-www-form-urlencoded" ) :: redditHeaders cookie)
+                    (Reddit.Api.allowAdultsBody modhash)
+              ]
+            )
+
+        ( _, Err error ) ->
+            ( failed error visit, [] )
+
+        ( _, Ok _ ) ->
+            ( failed runOut visit, [] )
+
+
+{-| Reddit has heard that the person is over 18. It sends on to the subreddit, but the login
+isn't sent along with that, so the listing is asked for again.
+-}
+gotAllowAdults : Int -> Result Effect.HttpError Effect.HttpResponse -> String -> Visit -> ( Visit, List Effect )
+gotAllowAdults next result cookie visit =
+    case responseText result of
+        Ok _ ->
+            askForPosts cookie next visit
+
+        Err error ->
+            ( failed error visit, [] )
 
 
 {-| A page of a listing has come: in place of the posts there, or after them.
@@ -1743,7 +1940,17 @@ progress model =
 
 postsProgress : Visit -> { busy : Bool, problem : Maybe String }
 postsProgress visit =
-    { busy = visit.waiting /= NotWaiting && visit.error == Nothing, problem = visit.error }
+    { busy = visit.waiting /= NotWaiting && visit.problem == Nothing, problem = Maybe.map problemText visit.problem }
+
+
+problemText : Problem -> String
+problemText problem =
+    case problem of
+        Problem text ->
+            text
+
+        AdultsOnly name ->
+            "r/" ++ name ++ " is only for people over 18, and Reddit asks you to say that you are."
 
 
 loadingProgress : Loading -> { busy : Bool, problem : Maybe String }
@@ -1948,8 +2155,17 @@ footer visit =
         case visit.screen of
             Reddit.Api.ListingScreen _ _ ->
                 if List.isEmpty visit.posts then
-                    case visit.error of
-                        Just _ ->
+                    case visit.problem of
+                        Just (AdultsOnly name) ->
+                            [ smallButton Reddit.Types.AllowAdultsButton "I'm over 18, show it"
+                            , dimText
+                                ("Your Reddit account remembers this, for all such subreddits. If it doesn't work, open old.reddit.com/r/"
+                                    ++ name
+                                    ++ " in a browser where you are logged in, press \"continue\" there, and refresh here."
+                                )
+                            ]
+
+                        Just (Problem _) ->
                             []
 
                         Nothing ->

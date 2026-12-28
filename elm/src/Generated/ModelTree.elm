@@ -13085,7 +13085,7 @@ field_Reddit_PictureEntry put value i =
 
 
 tree_Reddit_Visit put value =
-    ModelTree.record [ "number", "screen", "posts", "comments", "folded", "after", "waiting", "error" ] (field_Reddit_Visit put value)
+    ModelTree.record [ "number", "screen", "posts", "comments", "folded", "after", "waiting", "problem" ] (field_Reddit_Visit put value)
 
 
 field_Reddit_Visit put value i =
@@ -13112,7 +13112,7 @@ field_Reddit_Visit put value i =
             ModelTree.opaqueTree "Reddit.Waiting" (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
 
         _ ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+            ModelTree.maybe (ModelTree.opaqueTree "Reddit.Problem") (ModelTree.Put (\x -> ModelTree.apply put { value | problem = x })) value.problem
 
 
 tree_Reddit_Api_Comment put value =
@@ -13490,6 +13490,9 @@ tree_Reddit_Types_UiId put value =
         Reddit.Types.MoreButton ->
             ModelTree.variant "MoreButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
 
+        Reddit.Types.AllowAdultsButton ->
+            ModelTree.variant "AllowAdultsButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
         Reddit.Types.MessagesButton ->
             ModelTree.variant "MessagesButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
 
@@ -13571,6 +13574,9 @@ args_Reddit_Types_UiId put value i =
         Reddit.Types.MoreButton ->
             ModelTree.noChild i
 
+        Reddit.Types.AllowAdultsButton ->
+            ModelTree.noChild i
+
         Reddit.Types.MessagesButton ->
             ModelTree.noChild i
 
@@ -13625,6 +13631,7 @@ names_Reddit_Types_UiId =
     , "NewButton"
     , "TopButton"
     , "MoreButton"
+    , "AllowAdultsButton"
     , "MessagesButton"
     , "ChatsButton"
     , "OldMessagesButton"
@@ -13675,15 +13682,18 @@ choose_Reddit_Types_UiId put i =
             ModelTree.apply put Reddit.Types.MoreButton
 
         13 ->
-            ModelTree.apply put Reddit.Types.MessagesButton
+            ModelTree.apply put Reddit.Types.AllowAdultsButton
 
         14 ->
-            ModelTree.apply put Reddit.Types.ChatsButton
+            ModelTree.apply put Reddit.Types.MessagesButton
 
         15 ->
-            ModelTree.apply put Reddit.Types.OldMessagesButton
+            ModelTree.apply put Reddit.Types.ChatsButton
 
         16 ->
+            ModelTree.apply put Reddit.Types.OldMessagesButton
+
+        17 ->
             ModelTree.apply put Reddit.Types.OlderButton
 
         _ ->

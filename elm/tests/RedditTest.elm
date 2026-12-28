@@ -1,14 +1,18 @@
 module RedditTest exposing (tests)
 
+import Bytes.Encode
 import Expect
 import Json.Decode
+import LargeData
 import Reddit
 import Reddit.Api
 import Reddit.CommentId
 import Reddit.Messages
 import Reddit.PostId
+import Reddit.Types
 import SeqDict
 import Test exposing (Test)
+import TestEvent
 
 
 post : String
@@ -24,6 +28,101 @@ comment id replies =
 listing : String -> String
 listing children =
     """{"kind":"Listing","data":{"after":null,"children":[""" ++ children ++ "]}}"
+
+
+{-| What a login that isn't sent along gets.
+-}
+loginPage : String
+loginPage =
+    """<html><body><form id="login-form"></form></body></html>"""
+
+
+about : String -> Bool -> String
+about name forAdults =
+    """{"kind":"t5","data":{"display_name":\""""
+        ++ name
+        ++ """","over18":"""
+        ++ (if forAdults then
+                "true"
+
+            else
+                "false"
+           )
+        ++ "}}"
+
+
+{-| Opens a subreddit, and gives each request the next of these answers (status and body). The
+addresses asked for, without the pictures', and the posts shown at the end.
+-}
+openThenAnswer : String -> List ( Int, String ) -> ( List String, List Reddit.Api.Post )
+openThenAnswer name answers =
+    let
+        ( urls, model ) =
+            answerAll answers (openSubreddit name)
+    in
+    ( urls, model.visit.posts )
+
+
+openSubreddit : String -> ( Reddit.Model, Reddit.OutMsg )
+openSubreddit name =
+    let
+        init : Reddit.Model
+        init =
+            Reddit.init
+    in
+    Reddit.openLink ("https://www.reddit.com/r/" ++ name ++ "/") { init | cookie = Just "cookie" }
+        |> Maybe.withDefault ( init, Reddit.NoOutMsg )
+
+
+answerAll : List ( Int, String ) -> ( Reddit.Model, Reddit.OutMsg ) -> ( List String, Reddit.Model )
+answerAll answers ( start, outMsg ) =
+    let
+        started : List Reddit.Effect
+        started =
+            case outMsg of
+                Reddit.Requests effects ->
+                    effects
+
+                Reddit.NoOutMsg ->
+                    []
+
+        step : ( Int, String ) -> ( Reddit.Model, List Reddit.Effect, List String ) -> ( Reddit.Model, List Reddit.Effect, List String )
+        step ( status, body ) ( model, effects, urls ) =
+            case List.filterMap asked effects of
+                ( id, url ) :: _ ->
+                    let
+                        ( model2, effects2 ) =
+                            Reddit.gotHttpRequest id
+                                (Ok { status = status, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string body)) })
+                                model
+                    in
+                    ( model2, effects2, url :: urls )
+
+                [] ->
+                    ( model, [], urls )
+
+        asked : Reddit.Effect -> Maybe ( Reddit.RequestId, String )
+        asked effect =
+            case effect of
+                Reddit.Fetch (Reddit.PictureRequest _) _ _ ->
+                    Nothing
+
+                Reddit.Fetch id url _ ->
+                    Just ( id, url )
+
+                Reddit.Send id url _ body ->
+                    Just ( id, url ++ " " ++ body )
+
+                Reddit.Decode _ _ _ ->
+                    Nothing
+
+                Reddit.ScrollToEnd _ ->
+                    Nothing
+
+        ( end, _, asks ) =
+            List.foldl step ( start, started, [] ) answers
+    in
+    ( List.reverse asks, end )
 
 
 {-| A listing page of old.reddit.com, cut down: an advert, a text post, a picture, a link and the
@@ -227,12 +326,69 @@ tests =
                     , Reddit.Api.refusal 401 ""
                     ]
             )
+        , Test.test "a subreddit in other capitals than Reddit's is asked for again in those"
+            (\_ ->
+                openThenAnswer "askreddit"
+                    [ ( 200, loginPage ), ( 200, about "AskReddit" False ), ( 200, listingPage ) ]
+                    |> Expect.equal
+                        ( [ "https://old.reddit.com/r/askreddit/hot/?limit=25"
+                          , "https://old.reddit.com/r/askreddit/about.json?raw_json=1"
+                          , "https://old.reddit.com/r/AskReddit/hot/?limit=25"
+                          ]
+                        , listedPosts
+                        )
+            )
+        , Test.test "a subreddit for adults isn't asked for again and again"
+            (\_ ->
+                openThenAnswer "nsfw" [ ( 200, loginPage ), ( 200, about "nsfw" True ), ( 200, listingPage ) ]
+                    |> Expect.equal
+                        ( [ "https://old.reddit.com/r/nsfw/hot/?limit=25"
+                          , "https://old.reddit.com/r/nsfw/about.json?raw_json=1"
+                          ]
+                        , []
+                        )
+            )
+        , Test.test "saying to be over 18, then the subreddit's posts"
+            (\_ ->
+                let
+                    ( _, refused ) =
+                        answerAll [ ( 200, loginPage ), ( 200, about "nsfw" True ) ] (openSubreddit "nsfw")
+
+                    ( urls, model ) =
+                        Reddit.onClick TestEvent.event Reddit.Types.AllowAdultsButton refused
+                            |> answerAll [ ( 200, """{"data":{"name":"me","modhash":"abc1"}}""" ), ( 200, loginPage ), ( 200, listingPage ) ]
+                in
+                ( urls, model.visit.posts )
+                    |> Expect.equal
+                        ( [ "https://old.reddit.com/api/me.json?raw_json=1"
+                          , "https://old.reddit.com/over18?dest=https%3A%2F%2Fold.reddit.com%2Fr%2Fnsfw%2F uh=abc1&over18=yes"
+                          , "https://old.reddit.com/r/nsfw/hot/?limit=25"
+                          ]
+                        , listedPosts
+                        )
+            )
+        , Test.test "after too many requests, no other is made"
+            (\_ ->
+                openThenAnswer "elm" [ ( 429, "" ), ( 200, about "elm" False ) ]
+                    |> Expect.equal ( [ "https://old.reddit.com/r/elm/hot/?limit=25" ], [] )
+            )
+        , Test.test "why a subreddit is closed"
+            (\_ ->
+                [ Reddit.Api.closedReason "a" """{"reason": "private", "message": "Forbidden", "error": 403}"""
+                , Reddit.Api.closedReason "a" """{"reason": "new", "message": "Forbidden", "error": 403}"""
+                , Reddit.Api.closedReason "a" loginPage
+                ]
+                    |> Expect.equal [ Just "r/a is private.", Just "Reddit doesn't show r/a (new).", Nothing ]
+            )
         , Test.test "a request's id comes back from the text Main sends"
             (\_ ->
                 let
                     requests : List Reddit.RequestId
                     requests =
                         [ Reddit.PostsRequest 3
+                        , Reddit.AboutRequest 4
+                        , Reddit.ModhashRequest 5
+                        , Reddit.AllowAdultsRequest 15
                         , Reddit.NameRequest 6
                         , Reddit.PictureRequest 7
                         , Reddit.OldRequest 8 Reddit.Messages.ReceivedBox 0

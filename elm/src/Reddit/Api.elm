@@ -8,7 +8,13 @@ module Reddit.Api exposing
     , Screen(..)
     , Sort(..)
     , Thread
+    , aboutUrl
+    , allowAdultsBody
+    , allowAdultsUrl
+    , closedReason
     , cookieFromText
+    , decodeAbout
+    , decodeModhash
     , decodeName
     , decodeThread
     , fullname
@@ -131,6 +137,28 @@ host =
 meUrl : String
 meUrl =
     host ++ "/api/me.json?raw_json=1"
+
+
+{-| What Reddit says of a subreddit, asked when its listing doesn't come. This answers to a
+name in any capitals, unlike the listing, which sends on to the name in Reddit's own (and the
+login isn't sent along with that).
+-}
+aboutUrl : String -> String
+aboutUrl name =
+    host ++ "/r/" ++ name ++ "/about.json?raw_json=1"
+
+
+{-| Reddit's page that asks whether someone is over 18, for this subreddit. It sends the answer
+to its own address, and Reddit then keeps it as a setting of their account.
+-}
+allowAdultsUrl : String -> String
+allowAdultsUrl name =
+    host ++ "/over18?dest=https%3A%2F%2Fold.reddit.com%2Fr%2F" ++ name ++ "%2F"
+
+
+allowAdultsBody : String -> String
+allowAdultsBody modhash =
+    "uh=" ++ modhash ++ "&over18=yes"
 
 
 pageSize : Int
@@ -634,6 +662,48 @@ linkedScreen url =
 decodeName : Json.Decode.Decoder String
 decodeName =
     Json.Decode.at [ "data", "name" ] Json.Decode.string
+
+
+{-| What a form sent to Reddit has with it, to show that it comes from the one logged in.
+-}
+decodeModhash : Json.Decode.Decoder String
+decodeModhash =
+    Json.Decode.at [ "data", "modhash" ] Json.Decode.string
+
+
+{-| A subreddit's name in Reddit's own capitals, and whether it is for adults only.
+-}
+decodeAbout : Json.Decode.Decoder { name : String, forAdults : Bool }
+decodeAbout =
+    Json.Decode.field "data"
+        (Json.Decode.map2 (\name forAdults -> { name = name, forAdults = forAdults })
+            (Json.Decode.field "display_name" Json.Decode.string)
+            (Json.Decode.field "over18" Json.Decode.bool)
+        )
+
+
+{-| Why Reddit doesn't show a subreddit, if its answer about that subreddit says so.
+-}
+closedReason : String -> String -> Maybe String
+closedReason name body =
+    case Json.Decode.decodeString (Json.Decode.field "reason" Json.Decode.string) body of
+        Ok "private" ->
+            Just ("r/" ++ name ++ " is private.")
+
+        Ok "banned" ->
+            Just ("Reddit has banned r/" ++ name ++ ".")
+
+        Ok "gold_only" ->
+            Just ("r/" ++ name ++ " is only for Reddit Premium members.")
+
+        Ok "quarantined" ->
+            Just ("r/" ++ name ++ " is quarantined: Reddit wants you to agree to see it first. Open it once in a browser where you are logged in, then refresh here.")
+
+        Ok reason ->
+            Just ("Reddit doesn't show r/" ++ name ++ " (" ++ reason ++ ").")
+
+        Err _ ->
+            Nothing
 
 
 decodeListing : Json.Decode.Decoder { posts : List Post, after : Maybe String }

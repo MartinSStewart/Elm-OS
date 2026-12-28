@@ -19,6 +19,8 @@ type UiId
     | NewButton
     | TopButton
     | MoreButton
+      -- Saying to be over 18, where Reddit asks it.
+    | AllowAdultsButton
       -- The messages: opening them, which kind, a conversation by its place in the list,
       -- and a chat's older messages.
     | MessagesButton
