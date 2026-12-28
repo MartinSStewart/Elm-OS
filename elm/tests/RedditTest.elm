@@ -26,24 +26,78 @@ listing children =
     """{"kind":"Listing","data":{"after":null,"children":[""" ++ children ++ "]}}"
 
 
-{-| A listing page of old.reddit.com, cut down: an advert, two posts, and the next button.
+{-| A listing page of old.reddit.com, cut down: an advert, a text post, a picture, a link and the
+next button.
 -}
 listingPage : String
 listingPage =
     """<html><body><div class="side"><div class="thing" data-fullname="t5_abc"></div></div>
 <div id="siteTable_organic" class="organic-listing"><div class="thing" data-fullname="t3_organic" data-promoted="true"></div></div>
 <div id="siteTable" class="sitetable linklisting">
-<div class=" thing id-t3_one odd&#32;&#32;link " id="thing_t3_one" onclick="click_thing(this)" data-fullname="t3_one" data-promoted="false"><div class="entry"><p class="title">One</p></div></div>
+<div class=" thing id-t3_one odd&#32; stickied link self" id="thing_t3_one" onclick="click_thing(this)" data-fullname="t3_one" data-type="link" data-author="ann" data-subreddit="elm" data-timestamp="1700000000000" data-url="/r/elm/comments/one/a_b/" data-permalink="/r/elm/comments/one/a_b/" data-domain="self.elm" data-comments-count="12" data-score="34" data-promoted="false" data-nsfw="false" data-spoiler="false"><p class="parent"></p><div class="midcol unvoted"><div class="score unvoted" title="34">34</div></div><div class="entry unvoted"><div class="top-matter"><p class="title"><a class="title may-blank " href="/r/elm/comments/one/a_b/" tabindex="1">Q &amp; A: <b>one</b></a><span class="linkflairlabel " title="Help">Help</span> <span class="domain">(<a href="/r/elm/">self.elm</a>)</span></p></div></div><div class="child"></div></div>
 <div class="clearleft"></div>
-<div class=" thing id-t3_ad promoted promotedlink " id="thing_t3_ad" data-fullname="t3_ad" data-promoted="true"><p class="title">Buy this</p></div>
-<div class=" thing id-t3_two even&#32;&#32;link " id="thing_t3_two" data-url="/r/elm/comments/two/a/" data-fullname="t3_two"><p class="title">Two</p></div>
+<div class=" thing id-t3_ad promoted promotedlink " id="thing_t3_ad" data-fullname="t3_ad" data-promoted="true"><p class="title"><a class="title" href="https://ad.example/">Buy this</a></p></div>
+<div class=" thing id-t3_two even&#32;link " id="thing_t3_two" data-fullname="t3_two" data-author="bo" data-subreddit="pics" data-timestamp="1700000060000" data-url="https://i.redd.it/x.jpg" data-permalink="/r/pics/comments/two/c/" data-domain="i.redd.it" data-comments-count="0" data-score="0" data-nsfw="true"><a class="thumbnail may-blank" href="https://i.redd.it/x.jpg"><img src="//b.thumbs.redditmedia.com/x.jpg" width="70" height="52" alt=""></a><div class="entry unvoted"><p class="title"><a class="title may-blank" href="https://i.redd.it/x.jpg">Two</a></p><div class="expando expando-uninitialized" data-cachedhtml=" &lt;div class=&quot;media-preview&quot;&gt;&lt;a href=&quot;https://i.redd.it/x.jpg&quot;&gt;&lt;img class=&quot;preview&quot; src=&quot;https://preview.redd.it/x.jpg?width=108&amp;amp;s=2&quot; width=&quot;108&quot; height=&quot;81&quot;&gt;&lt;img class=&quot;preview&quot; src=&quot;https://preview.redd.it/x.jpg?width=640&amp;amp;s=1&quot; width=&quot;640&quot; height=&quot;480&quot;&gt;&lt;/a&gt;&lt;/div&gt; "></div></div></div>
+<div class=" thing link " data-fullname="t3_three" data-url="https://example.com/a?b=1&amp;c=2" data-domain="example.com"><a class="thumbnail" href="#"><img src="//b.thumbs.redditmedia.com/y.jpg" width='70' height='52'></a><p class="title"><a class="title" href="#">Three</a></p></div>
 <div class="nav-buttons"><span class="nextprev">view more: <span class="next-button"><a href="https://old.reddit.com/r/elm/new/?count=25&amp;after=t3_two" rel="nofollow next">next &rsaquo;</a></span></span></div>
 </div></body></html>"""
 
 
-ids : List String -> List Reddit.PostId.PostId
-ids =
-    List.map Reddit.PostId.fromString
+listedPosts : List Reddit.Api.Post
+listedPosts =
+    [ { id = Reddit.PostId.fromString "one"
+      , title = "Q & A: one"
+      , subreddit = "elm"
+      , author = "ann"
+      , score = 34
+      , comments = 12
+      , created = 1700000000
+      , permalink = "/r/elm/comments/one/a_b/"
+      , url = Nothing
+      , domain = "self.elm"
+      , flair = "Help"
+      , pinned = True
+      , hidden = Nothing
+      , video = False
+      , pictures = []
+      , body = []
+      }
+    , { id = Reddit.PostId.fromString "two"
+      , title = "Two"
+      , subreddit = "pics"
+      , author = "bo"
+      , score = 0
+      , comments = 0
+      , created = 1700000060
+      , permalink = "/r/pics/comments/two/c/"
+      , url = Just "https://i.redd.it/x.jpg"
+      , domain = "i.redd.it"
+      , flair = ""
+      , pinned = False
+      , hidden = Just "NSFW"
+      , video = False
+      , pictures = [ { url = "https://preview.redd.it/x.jpg?width=640&s=1", width = 640, height = 480 } ]
+      , body = []
+      }
+    , -- Little is known about it, and it is still there.
+      { id = Reddit.PostId.fromString "three"
+      , title = "Three"
+      , subreddit = ""
+      , author = "[deleted]"
+      , score = 0
+      , comments = 0
+      , created = 0
+      , permalink = "/comments/three/"
+      , url = Just "https://example.com/a?b=1&c=2"
+      , domain = "example.com"
+      , flair = ""
+      , pinned = False
+      , hidden = Nothing
+      , video = False
+      , pictures = [ { url = "https://b.thumbs.redditmedia.com/y.jpg", width = 70, height = 52 } ]
+      , body = []
+      }
+    ]
 
 
 {-| A private message of Reddit's JSON.
@@ -140,27 +194,25 @@ tests =
             (\_ ->
                 Reddit.Api.readListingPage listingPage
                     |> Expect.equal
-                        (Just { ids = ids [ "one", "two" ], next = Just (Reddit.PostId.fromString "two") })
+                        (Just { posts = listedPosts, next = Just (Reddit.PostId.fromString "two") })
             )
         , Test.test "the last page has no next one, and a login page is no listing"
             (\_ ->
                 ( Reddit.Api.readListingPage """<div id="siteTable" class="sitetable linklisting"><p id="noresults">there doesn't seem to be anything here</p></div>"""
                 , Reddit.Api.readListingPage """<html><body><form id="login-form"></form></body></html>"""
                 )
-                    |> Expect.equal ( Just { ids = [], next = Nothing }, Nothing )
+                    |> Expect.equal ( Just { posts = [], next = Nothing }, Nothing )
             )
         , Test.test "listings are read from their pages, not from the JSON Reddit refuses"
             (\_ ->
                 [ Reddit.Api.screenUrl (Reddit.Api.ListingScreen Reddit.Api.Home Reddit.Api.Hot) Nothing
                 , Reddit.Api.screenUrl (Reddit.Api.ListingScreen (Reddit.Api.Subreddit "elm") Reddit.Api.Top) (Just "t3_two")
                 , Reddit.Api.screenUrl (Reddit.Api.ThreadScreen "/r/elm/comments/abc/hello/def/") Nothing
-                , Just (Reddit.Api.postsUrl (ids [ "one", "two" ]))
                 ]
                     |> Expect.equal
                         [ Just "https://old.reddit.com/hot/?limit=25"
                         , Just "https://old.reddit.com/r/elm/top/?limit=25&t=week&after=t3_two"
                         , Just "https://old.reddit.com/comments/abc/hello/def/.json?raw_json=1&limit=200&depth=8"
-                        , Just "https://old.reddit.com/api/info.json?raw_json=1&id=t3_one,t3_two"
                         ]
             )
         , Test.test "a block by the network filter is told apart from a refusal"
@@ -181,8 +233,6 @@ tests =
                     requests : List Reddit.RequestId
                     requests =
                         [ Reddit.PostsRequest 3
-                        , Reddit.ListedRequest 4 (Just (Reddit.PostId.fromString "abc12"))
-                        , Reddit.ListedRequest 5 Nothing
                         , Reddit.NameRequest 6
                         , Reddit.PictureRequest 7
                         , Reddit.OldRequest 8 Reddit.Messages.ReceivedBox 0

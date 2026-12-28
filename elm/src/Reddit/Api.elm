@@ -9,13 +9,11 @@ module Reddit.Api exposing
     , Sort(..)
     , Thread
     , cookieFromText
-    , decodeListing
     , decodeName
     , decodeThread
     , fullname
     , linkedScreen
     , meUrl
-    , postsUrl
     , readListingPage
     , refusal
     , screenFromTyped
@@ -26,13 +24,14 @@ module Reddit.Api exposing
 for someone logged in: their `reddit_session` cookie goes with each request.
 
 Since November 2026 it refuses (403) a login cookie the sorted listings as JSON ("hot.json"
-and the like). So a listing is read in two steps: old.reddit.com's page says which posts it
-holds (`readListingPage`), and they are then asked for by name (`postsUrl`).
+and the like), and since December posts by name too ("api/info.json"). So a listing is read
+from old.reddit.com's page (`readListingPage`).
 
 See <https://www.reddit.com/dev/api>
 
 -}
 
+import HtmlParser
 import Json.Decode
 import Reddit.CommentId
 import Reddit.Messages
@@ -119,7 +118,7 @@ type alias Thread =
 (Nothing on the last page).
 -}
 type alias ListingPage =
-    { ids : List Reddit.PostId.PostId, next : Maybe Reddit.PostId.PostId }
+    { posts : List Post, next : Maybe Reddit.PostId.PostId }
 
 
 host : String
@@ -250,13 +249,6 @@ fullname id =
     "t3_" ++ Reddit.PostId.toString id
 
 
-{-| The address of these posts' JSON, which comes as a listing of them in this order.
--}
-postsUrl : List Reddit.PostId.PostId -> String
-postsUrl ids =
-    host ++ "/api/info.json?raw_json=1&id=" ++ String.join "," (List.map fullname ids)
-
-
 {-| The posts on one of old.reddit.com's listing pages, in its order and without the
 adverts. Nothing if it isn't a listing's page, as the login page (where a login that has
 run out is sent) isn't.
@@ -266,7 +258,7 @@ readListingPage html =
     case String.split "id=\"siteTable\"" html of
         _ :: table :: _ ->
             Just
-                { ids = List.filterMap listedPost (String.split "<div" table)
+                { posts = HtmlParser.parse ("<div " ++ table) |> elements "div" |> List.filterMap listedPost
                 , next = nextPage table
                 }
 
@@ -274,25 +266,200 @@ readListingPage html =
             Nothing
 
 
-{-| The post that an element of the listing is, from what follows its "<div".
+{-| What an element of a page says of itself, and what is in it.
 -}
-listedPost : String -> Maybe Reddit.PostId.PostId
+type alias PageElement =
+    { attributes : List ( String, String ), children : List HtmlParser.Node }
+
+
+{-| The elements with this tag, at any depth.
+-}
+elements : String -> List HtmlParser.Node -> List PageElement
+elements tag nodes =
+    let
+        withTag : HtmlParser.Node -> Maybe ( HtmlParser.Attributes, List HtmlParser.Node )
+        withTag node =
+            case node of
+                HtmlParser.Element name attributes children ->
+                    if name == tag then
+                        Just ( attributes, children )
+
+                    else
+                        Nothing
+
+                HtmlParser.Text _ ->
+                    Nothing
+
+                HtmlParser.Comment _ ->
+                    Nothing
+    in
+    HtmlParser.findAll (\node -> withTag node /= Nothing) nodes
+        |> List.filterMap withTag
+        |> List.map (\( attributes, children ) -> { attributes = HtmlParser.attributeList attributes, children = children })
+
+
+attribute : String -> PageElement -> Maybe String
+attribute name element =
+    List.filter (\( key, _ ) -> key == name) element.attributes
+        |> List.head
+        |> Maybe.map Tuple.second
+
+
+hasClass : String -> PageElement -> Bool
+hasClass name element =
+    attribute "class" element
+        |> Maybe.withDefault ""
+        |> String.words
+        |> List.member name
+
+
+{-| The post that an element of the listing is. The page writes most about it in the
+element's "data-" attributes; what is missing there is left empty, so that a post is still
+shown if Reddit changes some of it.
+-}
+listedPost : PageElement -> Maybe Post
 listedPost element =
     let
-        tag : String
-        tag =
-            String.split ">" element |> List.head |> Maybe.withDefault ""
+        data : String -> String
+        data name =
+            attribute ("data-" ++ name) element |> Maybe.withDefault ""
+
+        number : String -> Int
+        number name =
+            String.toInt (data name) |> Maybe.withDefault 0
+
+        fullnameHere : String
+        fullnameHere =
+            data "fullname"
     in
-    if String.contains "data-promoted=\"true\"" tag then
-        Nothing
+    if String.startsWith "t3_" fullnameHere && data "promoted" /= "true" then
+        Maybe.map2
+            (\id title ->
+                { id = id
+                , title = HtmlParser.textContent title.children |> String.trim
+                , subreddit = data "subreddit"
+                , author =
+                    case data "author" of
+                        "" ->
+                            "[deleted]"
+
+                        author ->
+                            author
+                , score = number "score"
+                , comments = number "comments-count"
+                , created = number "timestamp" // 1000
+                , permalink =
+                    case data "permalink" of
+                        "" ->
+                            "/comments/" ++ Reddit.PostId.toString id ++ "/"
+
+                        permalink ->
+                            permalink
+                , url =
+                    -- A text post's is its own path.
+                    if String.startsWith "http" (data "url") then
+                        Just (data "url")
+
+                    else
+                        Nothing
+                , domain = data "domain"
+                , flair =
+                    elements "span" element.children
+                        |> List.filter (hasClass "linkflairlabel")
+                        |> List.head
+                        |> Maybe.map (\label -> HtmlParser.textContent label.children |> String.trim)
+                        |> Maybe.withDefault ""
+                , pinned = hasClass "stickied" element
+                , hidden =
+                    if data "nsfw" == "true" then
+                        Just "NSFW"
+
+                    else if data "spoiler" == "true" then
+                        Just "spoiler"
+
+                    else
+                        Nothing
+                , video = data "domain" == "v.redd.it"
+                , pictures = listedPictures element
+
+                -- Only shown with the comments, which come with it.
+                , body = []
+                }
+            )
+            (idAtStart (String.dropLeft 3 fullnameHere))
+            (elements "a" element.children |> List.filter (hasClass "title") |> List.head)
 
     else
-        case String.split "data-fullname=\"t3_" tag of
-            _ :: rest :: _ ->
-                idAtStart rest
+        Nothing
 
-            _ ->
-                Nothing
+
+{-| A listed post's pictures: those the page would show when the post is unfolded, which it
+has as HTML inside an attribute, or else the small one beside the title.
+-}
+listedPictures : PageElement -> List Picture
+listedPictures element =
+    let
+        unfolded : List Picture
+        unfolded =
+            elements "div" element.children
+                |> List.filterMap (attribute "data-cachedhtml")
+                |> List.concatMap (\html -> HtmlParser.parse html |> elements "img")
+                |> List.filter (hasClass "preview")
+                |> List.filterMap pagePicture
+                |> oneSizeEach
+    in
+    if List.isEmpty unfolded then
+        elements "a" element.children
+            |> List.filter (hasClass "thumbnail")
+            |> List.concatMap (\link -> elements "img" link.children)
+            |> List.filterMap pagePicture
+
+    else
+        unfolded
+
+
+{-| A gallery has each of its pictures twice, small and large: one of the two, by what the
+addresses have before the "?".
+-}
+oneSizeEach : List Picture -> List Picture
+oneSizeEach pictures =
+    let
+        file : Picture -> String
+        file picture =
+            String.split "?" picture.url |> List.head |> Maybe.withDefault picture.url
+    in
+    List.foldl
+        (\picture files ->
+            if List.member (file picture) files then
+                files
+
+            else
+                file picture :: files
+        )
+        []
+        pictures
+        |> List.reverse
+        |> List.filterMap (\name -> List.filter (\picture -> file picture == name) pictures |> bestSize)
+
+
+pagePicture : PageElement -> Maybe Picture
+pagePicture element =
+    Maybe.map3 Picture
+        (attribute "src" element
+            |> Maybe.andThen
+                (\url ->
+                    if String.startsWith "//" url then
+                        Just ("https:" ++ url)
+
+                    else if String.startsWith "https://" url then
+                        Just url
+
+                    else
+                        Nothing
+                )
+        )
+        (attribute "width" element |> Maybe.andThen String.toInt)
+        (attribute "height" element |> Maybe.andThen String.toInt)
 
 
 {-| The post in the address of the "next" button.

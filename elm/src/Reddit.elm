@@ -165,10 +165,8 @@ type PictureState
 
 
 type RequestId
-    = -- A screen's first: a listing's page, or a thread.
+    = -- A screen's: a listing's page, or a thread.
       PostsRequest Int
-      -- The posts a listing's page named, with the one its next page comes after.
-    | ListedRequest Int (Maybe Reddit.PostId.PostId)
     | NameRequest Int
     | PictureRequest Int
       -- A page of a box of old private messages, after this many of that box.
@@ -260,12 +258,6 @@ requestIdToString requestId =
         PostsRequest number ->
             "posts_" ++ String.fromInt number
 
-        ListedRequest number (Just next) ->
-            "listed_" ++ String.fromInt number ++ "_" ++ Reddit.PostId.toString next
-
-        ListedRequest number Nothing ->
-            "listed_" ++ String.fromInt number
-
         NameRequest number ->
             "name_" ++ String.fromInt number
 
@@ -299,12 +291,6 @@ stringToRequestId parts =
     case parts of
         [ "posts", number ] ->
             String.toInt number |> Maybe.map PostsRequest
-
-        [ "listed", number, next ] ->
-            String.toInt number |> Maybe.map (\int -> ListedRequest int (Just (Reddit.PostId.fromString next)))
-
-        [ "listed", number ] ->
-            String.toInt number |> Maybe.map (\int -> ListedRequest int Nothing)
 
         [ "name", number ] ->
             String.toInt number |> Maybe.map NameRequest
@@ -948,30 +934,12 @@ gotHttpRequest : RequestId -> Result Effect.HttpError Effect.HttpResponse -> Mod
 gotHttpRequest requestId result model =
     case requestId of
         PostsRequest number ->
-            let
-                -- At most one screen is waiting for this answer: the one shown, or one behind it.
-                answered : List ( Visit, Maybe Reddit.Api.ListingPage )
-                answered =
-                    List.map (gotScreen number result) model.back
-
-                ( visit, page ) =
-                    gotScreen number result model.visit
-
-                ( shown, fetches ) =
-                    fetchPictures { model | visit = visit, back = List.map Tuple.first answered }
-
-                postsFetches : List Effect
-                postsFetches =
-                    case model.cookie of
-                        Just cookie ->
-                            List.filterMap identity (page :: List.map Tuple.second answered)
-                                |> List.map
-                                    (\listed -> fetchFromReddit cookie (ListedRequest number listed.next) (Reddit.Api.postsUrl listed.ids))
-
-                        Nothing ->
-                            []
-            in
-            ( shown, postsFetches ++ fetches )
+            -- At most one screen is waiting for this answer: the one shown, or one behind it.
+            fetchPictures
+                { model
+                    | visit = gotScreen number result model.visit
+                    , back = List.map (gotScreen number result) model.back
+                }
 
         OldRequest number box pages ->
             gotMail number box pages result model
@@ -987,13 +955,6 @@ gotHttpRequest requestId result model =
 
         OlderRequest number ->
             gotOlder number result model
-
-        ListedRequest number next ->
-            fetchPictures
-                { model
-                    | visit = gotListed number next result model.visit
-                    , back = List.map (gotListed number next result) model.back
-                }
 
         NameRequest _ ->
             case ( model.cookie, decodeBody Reddit.Api.decodeName result ) of
@@ -1039,9 +1000,6 @@ gotPicture requestId result model =
                 model
 
         PostsRequest _ ->
-            model
-
-        ListedRequest _ _ ->
             model
 
         NameRequest _ ->
@@ -1312,60 +1270,39 @@ gotOlder number result model =
             ( model, [] )
 
 
-{-| The answer to a screen's first request. A thread's is all of it. A listing's page only
-names the posts, so what it says is given back, for them to be asked for.
+{-| The answer to a screen's request.
 -}
-gotScreen : Int -> Result Effect.HttpError Effect.HttpResponse -> Visit -> ( Visit, Maybe Reddit.Api.ListingPage )
+gotScreen : Int -> Result Effect.HttpError Effect.HttpResponse -> Visit -> Visit
 gotScreen number result visit =
     if visit.waiting == WaitingForPosts number || visit.waiting == WaitingForMore number then
         case visit.screen of
             Reddit.Api.ListingScreen _ _ ->
                 case responseText result |> Result.andThen (\body -> Result.fromMaybe runOut (Reddit.Api.readListingPage body)) of
                     Ok page ->
-                        if List.isEmpty page.ids then
-                            ( addPosts [] Nothing visit, Nothing )
-
-                        else
-                            ( visit, Just page )
+                        addPosts page.posts page.next visit
 
                     Err error ->
-                        ( failed error visit, Nothing )
+                        failed error visit
 
             Reddit.Api.ThreadScreen _ ->
                 case decodeBody Reddit.Api.decodeThread result of
                     Ok { post, comments } ->
-                        ( { visit | posts = [ post ], comments = comments, waiting = NotWaiting }, Nothing )
+                        { visit | posts = [ post ], comments = comments, waiting = NotWaiting }
 
                     Err error ->
-                        ( failed error visit, Nothing )
+                        failed error visit
 
             Reddit.Api.ChatsScreen ->
-                ( visit, Nothing )
+                visit
 
             Reddit.Api.ChatScreen _ ->
-                ( visit, Nothing )
+                visit
 
             Reddit.Api.OldMessagesScreen ->
-                ( visit, Nothing )
+                visit
 
             Reddit.Api.OldMessageScreen _ ->
-                ( visit, Nothing )
-
-    else
-        ( visit, Nothing )
-
-
-{-| The answer with the posts a listing's page named.
--}
-gotListed : Int -> Maybe Reddit.PostId.PostId -> Result Effect.HttpError Effect.HttpResponse -> Visit -> Visit
-gotListed number next result visit =
-    if visit.waiting == WaitingForPosts number || visit.waiting == WaitingForMore number then
-        case decodeBody Reddit.Api.decodeListing result of
-            Ok listing ->
-                addPosts listing.posts next visit
-
-            Err error ->
-                failed ("Posts: " ++ error) visit
+                visit
 
     else
         visit
