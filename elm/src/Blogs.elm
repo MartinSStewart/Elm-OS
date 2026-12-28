@@ -424,9 +424,6 @@ onClick event uiId model =
         Blogs.Types.PostViewport _ ->
             ( model, NoOutMsg )
 
-        Blogs.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| Enter in the address box opens what is typed, Escape goes back a page, and Ctrl+R
 loads the page shown again.
@@ -1388,9 +1385,8 @@ textInputStyle windowSize =
 
 view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view lazyCache savedPictures windowSize model =
-    Ui.elWithId2
-        (UiId.Blogs Blogs.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el2
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (case model.page of
             BlogsPage ->
                 blogsView windowSize model
@@ -1864,7 +1860,7 @@ commentView lazyCache (Blogs.Types.Comment comment) =
 
         row : List Sprite.Segment -> Ui.TargetSize -> Ui.Element UiId
         row segments =
-            Ui.rowFromLeft
+            Ui.rowFromLeftTop
                 4
                 [ toggle
                 , \target -> Ui.customText2 Sprite.Small segments target |> Ui.links (UiId.Blogs Blogs.Types.Link)

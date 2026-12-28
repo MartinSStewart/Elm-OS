@@ -108,11 +108,12 @@ type Effect
     | SwitchReady
       -- The Model on the data disk (Persist.elm, host/init/src/persist.rs). The host
       -- logs every message it sends; ReadSnapshot is answered with the snapshot file's
-      -- bytes, WriteSnapshot replaces it (sent in pieces: Pieces.elm) and
+      -- bytes, WriteSnapshot replaces it (sent in pieces: Pieces.elm; `large` is the names
+      -- of the files it needs, as Wire.afterSnapshot gives them) and
       -- drops the logged messages up to that number, and ReplayLog has the host send
       -- the logged messages after that number again, then ReplayDone.
     | ReadSnapshot
-    | WriteSnapshot { pieces : List Pieces.Piece, seq : Int, large : List String }
+    | WriteSnapshot { pieces : List Pieces.Piece, seq : Int, large : Bytes }
     | ReplayLog { after : Int }
       -- WebSockets (host/init/src/websocket.rs), ws:// or wss://, with extra request
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
@@ -161,7 +162,8 @@ type Effect
       -- its Model, and Persist starts them again after a restart.
     | Async { id : String, job : Workers.Job }
       -- From a worker only (Persist.elm): the answer to its job, a Workers.Answer.
-    | AsyncDone { id : String, answer : Bytes }
+      -- `large`: the files the LargeData in it is in, as in WriteSnapshot.
+    | AsyncDone { id : String, answer : Bytes, large : Bytes }
       -- What should be playing (AudioMix.encodeGraph), with the sources the audio
       -- process doesn't have yet. Persist.elm sends it when it changes; the host passes
       -- it on to the audio process (host/init/src/audio.rs).
@@ -182,7 +184,8 @@ type Effect
       -- HostMessage.Certificate.
     | MakeCertificate String
       -- Like TlsOpen, to a peer known by its certificate (host/init/src/tls_socket.rs),
-      -- which HostMessage.TlsPeerOpened brings: check it before sending anything.
+      -- which HostMessage.TlsPeerOpened brings: check it before sending anything. What it sends
+      -- comes as HostMessage.PeerMessage.
     | TlsOpenPeer { id : TlsId, host : String, portNumber : Int, certificate : Bytes, key : Bytes, protocol : String }
       -- The UDP packets to this port, broadcasts too, come as HostMessage.UdpPacket until
       -- the computer restarts. Asking again changes nothing.
@@ -199,6 +202,12 @@ type Effect
       -- Has a laptop's sound go through the older of the kernel's two drivers (True), which plays but has no built-in
       -- microphones. Nothing on other computers.
     | SoundDriver { older : Bool }
+      -- How many of a connection's HostMessage.PeerMessages are dealt with: while too many aren't, the host
+      -- reads no more from the other computer. Saying it again changes nothing.
+    | PeerMessagesDone { id : TlsId, count : Int }
+      -- Puts parts of a file that came in PeerMessages together, in this order, and checks their SHA-256s.
+      -- Answered with HostMessage.PartsJoined.
+    | JoinParts { id : String, parts : List { name : String, sha256 : Bytes } }
       -- Hides the mouse cursor and keeps it where it is, or lets it go. Meanwhile the mouse's movement comes as
       -- HostMessage.MouseMotion, and its buttons as always. A new program starts with the cursor let go.
     | CapturePointer Bool
@@ -464,7 +473,7 @@ encode effect =
             Postcard.variant 16 []
 
         WriteSnapshot { pieces, seq, large } ->
-            Postcard.variant 17 [ Postcard.list encodePiece pieces, Postcard.unsigned seq, Postcard.list Postcard.string large ]
+            Postcard.variant 17 [ Postcard.list encodePiece pieces, Postcard.unsigned seq, largeFiles large ]
 
         ReplayLog { after } ->
             Postcard.variant 18 [ Postcard.unsigned after ]
@@ -550,8 +559,8 @@ encode effect =
         Async { id, job } ->
             Postcard.variant 32 [ Postcard.string id, Postcard.bytes (Wire.toBytes (WireCodecs.encodeJob job)) ]
 
-        AsyncDone { id, answer } ->
-            Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer ]
+        AsyncDone { id, answer, large } ->
+            Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer, largeFiles large ]
 
         Audio { graph, sources } ->
             Postcard.variant 34 [ Postcard.bytes graph, Postcard.list AudioMix.encodeSource sources ]
@@ -623,8 +632,17 @@ encode effect =
         MicrophoneCleaned samples ->
             Postcard.variant 45 [ Postcard.bytes samples ]
 
+        PeerMessagesDone { id, count } ->
+            Postcard.variant 46 [ Postcard.string (tlsIdText id), Postcard.unsigned count ]
+
+        JoinParts { id, parts } ->
+            Postcard.variant 47
+                [ Postcard.string id
+                , Postcard.list (\{ name, sha256 } -> Bytes.Encode.sequence [ Postcard.string name, Postcard.bytes sha256 ]) parts
+                ]
+
         CapturePointer isCaptured ->
-            Postcard.variant 46 [ encodeBool isCaptured ]
+            Postcard.variant 48 [ encodeBool isCaptured ]
 
 
 encodeBool : Bool -> Bytes.Encode.Encoder
@@ -636,6 +654,15 @@ encodeBool bool =
          else
             0
         )
+
+
+{-| The names of LargeData files, as Wire.afterSnapshot gives them: 64 letters each, after a byte with that
+number. That is how Postcard writes a list of them after its length. There can be 100,000s, so they aren't made
+Strings on the way.
+-}
+largeFiles : Bytes -> Bytes.Encode.Encoder
+largeFiles names =
+    Bytes.Encode.sequence [ Postcard.unsigned (Bytes.width names // 65), Bytes.Encode.bytes names ]
 
 
 encodePiece : Pieces.Piece -> Bytes.Encode.Encoder

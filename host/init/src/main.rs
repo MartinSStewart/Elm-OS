@@ -61,6 +61,8 @@ mod video;
 mod stats;
 mod sys;
 mod tls_socket;
+mod bep;
+mod parts;
 mod websocket;
 mod workers;
 

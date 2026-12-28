@@ -188,9 +188,6 @@ stashAction id =
         Git.Types.OlderButton ->
             Nothing
 
-        Git.Types.AppFrame ->
-            Nothing
-
 
 {-| Up and Down go through the commits, showing what each changed, and Escape closes that.
 Holding a key down goes no further: each commit is a request to GitHub, which allows only 60
@@ -327,9 +324,6 @@ click id request model =
 
             else
                 select request sha model
-
-        Git.Types.AppFrame ->
-            ( model, [] )
 
 
 {-| Shows what a commit (or the uncommitted changes) changed, asking GitHub for it if it isn't
@@ -1318,7 +1312,7 @@ windowSizes =
 view : Ui.LazyCache UiId -> Git.Types.Context -> Git.Types.Model -> Coord Units.UiPixels -> Ui.Element UiId
 view lazyCache context model size =
     App.smallWindow2
-        { id = UiId.Git Git.Types.AppFrame, title = "Git" }
+        "Git"
         (body lazyCache context model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

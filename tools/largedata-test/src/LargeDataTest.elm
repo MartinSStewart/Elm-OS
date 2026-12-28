@@ -16,6 +16,24 @@ encodeText s =
     BE.encode (BE.sequence [ BE.unsignedInt32 Bytes.BE (BE.getStringWidth s), BE.string s ])
 
 
+{-| The names `LargeData.afterSnapshot` gives.
+-}
+filesOf : Bytes -> List String
+filesOf names =
+    BD.decode
+        (BD.loop []
+            (\done ->
+                if List.length done * 65 == Bytes.width names then
+                    BD.succeed (BD.Done (List.reverse done))
+
+                else
+                    BD.unsignedInt8 |> BD.andThen BD.string |> BD.map (\name -> BD.Loop (name :: done))
+            )
+        )
+        names
+        |> Maybe.withDefault []
+
+
 textDecoder : BD.Decoder String
 textDecoder =
     BD.unsignedInt32 Bytes.BE |> BD.andThen BD.string
@@ -254,9 +272,32 @@ run () =
           , \() ->
                 let
                     files =
-                        LargeData.afterSnapshot (encodeText (keyA () ++ storeText big))
+                        filesOf (LargeData.afterSnapshot (encodeText (keyA () ++ storeText big)) [])
                 in
                 List.member (String.left 64 (keyA ())) files && List.member (String.left 64 (storeText big)) files
+          )
+        , ( "afterSnapshot lists the files of the parts that were kept, and no others"
+          , \() ->
+                let
+                    key =
+                        keyA ()
+
+                    -- A snapshot with everything stored so far. The next one encodes nothing.
+                    before =
+                        filesOf (LargeData.afterSnapshot (encodeText key) [])
+
+                    kept =
+                        [ LargeData.refsIn (encodeText (String.repeat 64 "0" ++ "-u-0")), LargeData.refsIn (encodeText ("a-" ++ key ++ "-b")) ]
+                in
+                List.member (String.left 64 key) before
+                    -- More than once, as a migrated value is in the same file.
+                    && (case filesOf (LargeData.afterSnapshot (encodeText (String.concat before)) kept) of
+                            first :: rest ->
+                                List.all (\file -> file == String.left 64 key) (first :: rest)
+
+                            [] ->
+                                False
+                       )
           )
         ]
         |> List.reverse

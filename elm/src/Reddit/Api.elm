@@ -2,17 +2,26 @@ module Reddit.Api exposing
     ( Comment
     , CommentRow(..)
     , Listing(..)
+    , ListingPage
     , Picture
     , Post
     , Screen(..)
     , Sort(..)
     , Thread
+    , aboutUrl
+    , allowAdultsBody
+    , allowAdultsUrl
+    , closedReason
     , cookieFromText
-    , decodeListing
+    , decodeAbout
+    , decodeModhash
     , decodeName
     , decodeThread
+    , fullname
     , linkedScreen
     , meUrl
+    , readListingPage
+    , refusal
     , screenFromTyped
     , screenUrl
     )
@@ -20,12 +29,18 @@ module Reddit.Api exposing
 {-| Reddit's own JSON (the addresses its website has, with ".json"), which it only answers
 for someone logged in: their `reddit_session` cookie goes with each request.
 
+Since November 2026 it refuses (403) a login cookie the sorted listings as JSON ("hot.json"
+and the like), and since December posts by name too ("api/info.json"). So a listing is read
+from old.reddit.com's page (`readListingPage`).
+
 See <https://www.reddit.com/dev/api>
 
 -}
 
+import HtmlParser
 import Json.Decode
 import Reddit.CommentId
+import Reddit.Messages
 import Reddit.PostId
 import WebViewer.Page
 import WebViewer.Types
@@ -48,6 +63,11 @@ type Screen
       -- A post and its comments, by its path ("/r/elm/comments/abc/title/"). A path that
       -- goes on to a comment's id shows that comment and the replies to it.
     | ThreadScreen String
+      -- The chats, one of them, the old private messages' conversations, and one of those.
+    | ChatsScreen
+    | ChatScreen Reddit.Messages.RoomId
+    | OldMessagesScreen
+    | OldMessageScreen Reddit.Messages.MessageId
 
 
 type alias Post =
@@ -100,6 +120,13 @@ type alias Thread =
     { post : Post, comments : List CommentRow }
 
 
+{-| What a listing's page says: the posts it holds, and the one the next page comes after
+(Nothing on the last page).
+-}
+type alias ListingPage =
+    { posts : List Post, next : Maybe Reddit.PostId.PostId }
+
+
 host : String
 host =
     "https://old.reddit.com"
@@ -112,14 +139,56 @@ meUrl =
     host ++ "/api/me.json?raw_json=1"
 
 
+{-| What Reddit says of a subreddit, asked when its listing doesn't come. This answers to a
+name in any capitals, unlike the listing, which sends on to the name in Reddit's own (and the
+login isn't sent along with that).
+-}
+aboutUrl : String -> String
+aboutUrl name =
+    host ++ "/r/" ++ name ++ "/about.json?raw_json=1"
+
+
+{-| Reddit's page that asks whether someone is over 18, for this subreddit. It sends the answer
+to its own address, and Reddit then keeps it as a setting of their account.
+-}
+allowAdultsUrl : String -> String
+allowAdultsUrl name =
+    host ++ "/over18?dest=https%3A%2F%2Fold.reddit.com%2Fr%2F" ++ name ++ "%2F"
+
+
+allowAdultsBody : String -> String
+allowAdultsBody modhash =
+    "uh=" ++ modhash ++ "&over18=yes"
+
+
 pageSize : Int
 pageSize =
     25
 
 
-{-| The address of a screen's JSON; `after` is the last listing's, for the next page.
+{-| What to tell the person about an answer of 401 or 403, given its body. Reddit's network
+filter turns requests away with a page of its own, both when it dislikes how the request was
+made and when the login has run out; Reddit itself gives a reason.
 -}
-screenUrl : Screen -> Maybe String -> String
+refusal : Int -> String -> String
+refusal status body =
+    if String.contains "network policy" body || String.contains "network security" body then
+        "Reddit's network filter blocked this (" ++ String.fromInt status ++ "). The login may have run out."
+
+    else
+        case Json.Decode.decodeString (Json.Decode.field "error" Json.Decode.string) body of
+            Ok reason ->
+                "Reddit refused (" ++ String.fromInt status ++ ", " ++ reason ++ "): the login may have run out, or you can't see this."
+
+            Err _ ->
+                "Reddit refused (" ++ String.fromInt status ++ "): the login may have run out, or you can't see this."
+
+
+{-| The address of what a screen of posts is read from first: a listing's page, or a
+thread's JSON. `after` is the name of the last post of the page before, for the next one.
+Nothing for the screens of messages (see Reddit.Messages).
+-}
+screenUrl : Screen -> Maybe String -> Maybe String
 screenUrl screen after =
     case screen of
         ListingScreen listing sort ->
@@ -148,11 +217,11 @@ screenUrl screen after =
                         Subreddit name ->
                             "/r/" ++ name
             in
-            host
+            (host
                 ++ prefix
                 ++ "/"
                 ++ sortName
-                ++ ".json?raw_json=1&limit="
+                ++ "/?limit="
                 ++ String.fromInt pageSize
                 ++ (case sort of
                         Top ->
@@ -171,9 +240,292 @@ screenUrl screen after =
                         Nothing ->
                             ""
                    )
+            )
+                |> Just
 
         ThreadScreen path ->
-            host ++ path ++ ".json?raw_json=1&limit=200&depth=8"
+            let
+                -- Without the "/r/name" in front, which Reddit doesn't need.
+                short : String
+                short =
+                    case String.split "/comments/" path of
+                        _ :: rest :: _ ->
+                            "/comments/" ++ rest
+
+                        _ ->
+                            path
+            in
+            Just (host ++ short ++ ".json?raw_json=1&limit=200&depth=8")
+
+        ChatsScreen ->
+            Nothing
+
+        ChatScreen _ ->
+            Nothing
+
+        OldMessagesScreen ->
+            Nothing
+
+        OldMessageScreen _ ->
+            Nothing
+
+
+{-| What Reddit calls a post: "t3\_" and its id.
+-}
+fullname : Reddit.PostId.PostId -> String
+fullname id =
+    "t3_" ++ Reddit.PostId.toString id
+
+
+{-| The posts on one of old.reddit.com's listing pages, in its order and without the
+adverts. Nothing if it isn't a listing's page, as the login page (where a login that has
+run out is sent) isn't.
+-}
+readListingPage : String -> Maybe ListingPage
+readListingPage html =
+    case String.split "id=\"siteTable\"" html of
+        _ :: table :: _ ->
+            Just
+                { posts = HtmlParser.parse ("<div " ++ table) |> elements "div" |> List.filterMap listedPost
+                , next = nextPage table
+                }
+
+        _ ->
+            Nothing
+
+
+{-| What an element of a page says of itself, and what is in it.
+-}
+type alias PageElement =
+    { attributes : List ( String, String ), children : List HtmlParser.Node }
+
+
+{-| The elements with this tag, at any depth.
+-}
+elements : String -> List HtmlParser.Node -> List PageElement
+elements tag nodes =
+    let
+        withTag : HtmlParser.Node -> Maybe ( HtmlParser.Attributes, List HtmlParser.Node )
+        withTag node =
+            case node of
+                HtmlParser.Element name attributes children ->
+                    if name == tag then
+                        Just ( attributes, children )
+
+                    else
+                        Nothing
+
+                HtmlParser.Text _ ->
+                    Nothing
+
+                HtmlParser.Comment _ ->
+                    Nothing
+    in
+    HtmlParser.findAll (\node -> withTag node /= Nothing) nodes
+        |> List.filterMap withTag
+        |> List.map (\( attributes, children ) -> { attributes = HtmlParser.attributeList attributes, children = children })
+
+
+attribute : String -> PageElement -> Maybe String
+attribute name element =
+    List.filter (\( key, _ ) -> key == name) element.attributes
+        |> List.head
+        |> Maybe.map Tuple.second
+
+
+hasClass : String -> PageElement -> Bool
+hasClass name element =
+    attribute "class" element
+        |> Maybe.withDefault ""
+        |> String.words
+        |> List.member name
+
+
+{-| The post that an element of the listing is. The page writes most about it in the
+element's "data-" attributes; what is missing there is left empty, so that a post is still
+shown if Reddit changes some of it.
+-}
+listedPost : PageElement -> Maybe Post
+listedPost element =
+    let
+        data : String -> String
+        data name =
+            attribute ("data-" ++ name) element |> Maybe.withDefault ""
+
+        number : String -> Int
+        number name =
+            String.toInt (data name) |> Maybe.withDefault 0
+
+        fullnameHere : String
+        fullnameHere =
+            data "fullname"
+    in
+    if String.startsWith "t3_" fullnameHere && data "promoted" /= "true" then
+        Maybe.map2
+            (\id title ->
+                { id = id
+                , title = HtmlParser.textContent title.children |> String.trim
+                , subreddit = data "subreddit"
+                , author =
+                    case data "author" of
+                        "" ->
+                            "[deleted]"
+
+                        author ->
+                            author
+                , score = number "score"
+                , comments = number "comments-count"
+                , created = number "timestamp" // 1000
+                , permalink =
+                    case data "permalink" of
+                        "" ->
+                            "/comments/" ++ Reddit.PostId.toString id ++ "/"
+
+                        permalink ->
+                            permalink
+                , url =
+                    -- A text post's is its own path.
+                    if String.startsWith "http" (data "url") then
+                        Just (data "url")
+
+                    else
+                        Nothing
+                , domain = data "domain"
+                , flair =
+                    elements "span" element.children
+                        |> List.filter (hasClass "linkflairlabel")
+                        |> List.head
+                        |> Maybe.map (\label -> HtmlParser.textContent label.children |> String.trim)
+                        |> Maybe.withDefault ""
+                , pinned = hasClass "stickied" element
+                , hidden =
+                    if data "nsfw" == "true" then
+                        Just "NSFW"
+
+                    else if data "spoiler" == "true" then
+                        Just "spoiler"
+
+                    else
+                        Nothing
+                , video = data "domain" == "v.redd.it"
+                , pictures = listedPictures element
+
+                -- Only shown with the comments, which come with it.
+                , body = []
+                }
+            )
+            (idAtStart (String.dropLeft 3 fullnameHere))
+            (elements "a" element.children |> List.filter (hasClass "title") |> List.head)
+
+    else
+        Nothing
+
+
+{-| A listed post's pictures: those the page would show when the post is unfolded, which it
+has as HTML inside an attribute, or else the small one beside the title.
+-}
+listedPictures : PageElement -> List Picture
+listedPictures element =
+    let
+        unfolded : List Picture
+        unfolded =
+            elements "div" element.children
+                |> List.filterMap (attribute "data-cachedhtml")
+                |> List.concatMap (\html -> HtmlParser.parse html |> elements "img")
+                |> List.filter (hasClass "preview")
+                |> List.filterMap pagePicture
+                |> oneSizeEach
+    in
+    if List.isEmpty unfolded then
+        elements "a" element.children
+            |> List.filter (hasClass "thumbnail")
+            |> List.concatMap (\link -> elements "img" link.children)
+            |> List.filterMap pagePicture
+
+    else
+        unfolded
+
+
+{-| A gallery has each of its pictures twice, small and large: one of the two, by what the
+addresses have before the "?".
+-}
+oneSizeEach : List Picture -> List Picture
+oneSizeEach pictures =
+    let
+        file : Picture -> String
+        file picture =
+            String.split "?" picture.url |> List.head |> Maybe.withDefault picture.url
+    in
+    List.foldl
+        (\picture files ->
+            if List.member (file picture) files then
+                files
+
+            else
+                file picture :: files
+        )
+        []
+        pictures
+        |> List.reverse
+        |> List.filterMap (\name -> List.filter (\picture -> file picture == name) pictures |> bestSize)
+
+
+pagePicture : PageElement -> Maybe Picture
+pagePicture element =
+    Maybe.map3 Picture
+        (attribute "src" element
+            |> Maybe.andThen
+                (\url ->
+                    if String.startsWith "//" url then
+                        Just ("https:" ++ url)
+
+                    else if String.startsWith "https://" url then
+                        Just url
+
+                    else
+                        Nothing
+                )
+        )
+        (attribute "width" element |> Maybe.andThen String.toInt)
+        (attribute "height" element |> Maybe.andThen String.toInt)
+
+
+{-| The post in the address of the "next" button.
+-}
+nextPage : String -> Maybe Reddit.PostId.PostId
+nextPage table =
+    case String.split "class=\"next-button\"" table of
+        _ :: button :: _ ->
+            case String.split "after=t3_" (String.split "</a>" button |> List.head |> Maybe.withDefault "") of
+                _ :: rest :: _ ->
+                    idAtStart rest
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The id that ends at the next quote or "&".
+-}
+idAtStart : String -> Maybe Reddit.PostId.PostId
+idAtStart text =
+    let
+        id : String
+        id =
+            String.split "\"" text
+                |> List.head
+                |> Maybe.withDefault ""
+                |> String.split "&"
+                |> List.head
+                |> Maybe.withDefault ""
+    in
+    if id /= "" && String.all Char.isAlphaNum id then
+        Just (Reddit.PostId.fromString id)
+
+    else
+        Nothing
 
 
 {-| The `reddit_session` cookie in what was typed or read from a file: its value alone,
@@ -310,6 +662,48 @@ linkedScreen url =
 decodeName : Json.Decode.Decoder String
 decodeName =
     Json.Decode.at [ "data", "name" ] Json.Decode.string
+
+
+{-| What a form sent to Reddit has with it, to show that it comes from the one logged in.
+-}
+decodeModhash : Json.Decode.Decoder String
+decodeModhash =
+    Json.Decode.at [ "data", "modhash" ] Json.Decode.string
+
+
+{-| A subreddit's name in Reddit's own capitals, and whether it is for adults only.
+-}
+decodeAbout : Json.Decode.Decoder { name : String, forAdults : Bool }
+decodeAbout =
+    Json.Decode.field "data"
+        (Json.Decode.map2 (\name forAdults -> { name = name, forAdults = forAdults })
+            (Json.Decode.field "display_name" Json.Decode.string)
+            (Json.Decode.field "over18" Json.Decode.bool)
+        )
+
+
+{-| Why Reddit doesn't show a subreddit, if its answer about that subreddit says so.
+-}
+closedReason : String -> String -> Maybe String
+closedReason name body =
+    case Json.Decode.decodeString (Json.Decode.field "reason" Json.Decode.string) body of
+        Ok "private" ->
+            Just ("r/" ++ name ++ " is private.")
+
+        Ok "banned" ->
+            Just ("Reddit has banned r/" ++ name ++ ".")
+
+        Ok "gold_only" ->
+            Just ("r/" ++ name ++ " is only for Reddit Premium members.")
+
+        Ok "quarantined" ->
+            Just ("r/" ++ name ++ " is quarantined: Reddit wants you to agree to see it first. Open it once in a browser where you are logged in, then refresh here.")
+
+        Ok reason ->
+            Just ("Reddit doesn't show r/" ++ name ++ " (" ++ reason ++ ").")
+
+        Err _ ->
+            Nothing
 
 
 decodeListing : Json.Decode.Decoder { posts : List Post, after : Maybe String }

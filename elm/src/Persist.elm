@@ -131,7 +131,7 @@ type alias Config model msg =
     -- In a worker process (host/init/src/workers.rs): runs a job (Effect.Async's
     -- bytes) and gives the answer's. A worker gets jobs and nothing else, so it never
     -- reads the snapshot or runs the program.
-    , runJob : Bytes -> Bytes
+    , runJob : Bytes -> { answer : Bytes, large : Bytes }
 
     -- What should be playing (Audio.elm), worked out after each message once the Model
     -- is restored. When it changes it goes to the audio process (AudioMix.elm), which
@@ -155,7 +155,7 @@ type alias Config model msg =
     , isSlowToReplay : msg -> model -> Bool
 
     -- Told after a snapshot is written (not logged: it only tells the Model how big the
-    -- snapshot was, in bytes, for the debug app), so it isn't part of the snapshot itself.
+    -- snapshot was, in bytes, for the System info app), so it isn't part of the snapshot itself.
     , snapshotWritten : Int -> msg
     }
 
@@ -730,7 +730,11 @@ update config codecs msg model =
                     ( model, [] )
 
         RunJob id job ->
-            ( model, [ Effect.AsyncDone { id = id, answer = config.runJob job } ] )
+            let
+                { answer, large } =
+                    config.runJob job
+            in
+            ( model, [ Effect.AsyncDone { id = id, answer = answer, large = large } ] )
 
         Mix _ ->
             -- `processUpdate`'s.
@@ -1052,12 +1056,12 @@ writeSnapshot config codecs app pending since =
 
         -- The LargeData files it needs; and the values nothing saved or reached are
         -- dropped (LargeData.afterSnapshot), so every LargeData the program keeps must
-        -- be in its Model (tools/wire checks the rest of what it keeps has none), and is
-        -- encoded each time (Pieces.EncodeAgain). It is given `before`, which has the Model's
-        -- length, so that it is called once the Model is encoded.
-        large : List String
+        -- be in its Model (tools/wire checks the rest of what it keeps has none). `model.refs`
+        -- are those in it, also in the pieces that weren't encoded again. It is given `before`,
+        -- which has the Model's length, so that it is called once the Model is encoded.
+        large : Bytes
         large =
-            Wire.afterSnapshot before
+            Wire.afterSnapshot before model.refs
 
         ( noted, noteEffects ) =
             config.update (config.snapshotWritten (Bytes.width before + model.width + Bytes.width after)) app

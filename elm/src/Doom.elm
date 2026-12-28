@@ -210,9 +210,6 @@ onClick event id before =
             { before | removing = Nothing }
     in
     case id of
-        Doom.Types.AppFrame ->
-            ( model, NoOutMsg )
-
         Doom.Types.GamesViewport ->
             ( model, NoOutMsg )
 
@@ -684,7 +681,7 @@ textInputStyle =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow
-        { id = UiId.Doom Doom.Types.AppFrame, title = "Doom", size = windowSize }
+        { title = "Doom", size = windowSize }
         (\size ->
             case playedGame model of
                 Just game ->

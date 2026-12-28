@@ -1289,9 +1289,6 @@ onClick event uiId model =
         AsciiCollab.Types.CancelButton ->
             ( { model | notifyMe = NotShown }, FocusGrid [] )
 
-        AsciiCollab.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 
 -- EMAIL NOTIFICATIONS
@@ -1393,28 +1390,23 @@ cursorEnabled model =
     (model.tool /= AsciiCollab.Types.HighlightTool) && (model.notifyMe == NotShown)
 
 
-{-| Keys type on the grid while anything in the app has the focus, unless the form for email
+{-| Keys type on the grid while the app has the focus, unless the form for email
 notifications is in front of it.
 -}
 onKey : String -> App.Event AsciiCollab.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey clipboard event press model =
-    case event.focus of
-        Just _ ->
-            if model.notifyMe == NotShown then
-                if event.ctrl then
-                    ctrlKey clipboard press.key model
+    if event.hasFocus && model.notifyMe == NotShown then
+        if event.ctrl then
+            ctrlKey clipboard press.key model
 
-                else if cursorEnabled model then
-                    ( key event.shift press.key model, NoOutMsg )
+        else if cursorEnabled model then
+            ( key event.shift press.key model, NoOutMsg )
 
-                else
-                    ( model, NoOutMsg )
-
-            else
-                ( model, NoOutMsg )
-
-        _ ->
+        else
             ( model, NoOutMsg )
+
+    else
+        ( model, NoOutMsg )
 
 
 ctrlKey : String -> Keyboard.Key -> Model -> ( Model, OutMsg )
@@ -1630,9 +1622,8 @@ view lazyCache window focused time model =
         ( width, height ) =
             Coord.toTuple canvas
     in
-    Ui.elWithId
-        (UiId.AsciiCollab AsciiCollab.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.inFrontClipped canvas
             (case model.state of
                 Loaded local ->

@@ -1,10 +1,10 @@
 """Boot Elm OS headless in QEMU, drive it through QMP, and check what it does.
 
 A smoke test of the plumbing under Elm, not of Elm OS's UI: it passes when Elm OS boots,
-mounts the data disk, draws, the cursor follows the mouse, a worker process answers, the
-audio process plays the test sound, and the power button powers off. It clicks no buttons,
-so moving or renaming them can't break it (Martin, 2026-12-15: the button-clicking part
-broke on every UI change and never found a bug).
+mounts the data disk, draws, the cursor follows the mouse, a worker process answers, Float
+math gives the answers it should, the audio process plays the test sound, and the power button
+powers off. It clicks no buttons, so moving or renaming them can't break it (Martin,
+2026-12-15: the button-clicking part broke on every UI change and never found a bug).
 
 Apart from one look at the screen (something is drawn, and the cursor moves with the
 mouse), the test reads the facts Elm writes to the serial log (scripts/testfacts.py,
@@ -135,7 +135,7 @@ if not usb:
     print("cursor:", "cursor plane" if hw_cursor else "drawn by Elm")
     if gpu and not hw_cursor:
         fail("expected the GPU renderer to put the cursor on the cursor plane")
-    # The debug overlay's build hash: the initramfs QEMU was handed, byte for byte.
+    # The System info app's build hash: the initramfs QEMU was handed, byte for byte.
     wait_for("[boot] first frame", timeout=60)
     wait_for("[files] sha256 /sys/firmware/initrd ", timeout=60)
     want = hashlib.sha256(open(f"{ROOT}/build/initramfs-qemu.cpio", "rb").read()).hexdigest()
@@ -329,6 +329,13 @@ print("a 100-count mouse flick moves the pointer 200 UI pixels")
 # same program started again by the host (host/init/src/workers.rs), answering through it.
 facts.wait("worker", lambda answer: answer == {"count": 1000, "sum": 500500}, "a worker process to add up 1..1000")
 print("a worker process added up 1..1000 for Elm")
+
+# The same Float math as when elm/src/FloatCheck.elm's checksums were written down. A new
+# eco can change it: the names and checksums it prints then go into that file.
+wrong = facts.wait("floatMath", lambda answer: True, "the Float math check")
+if wrong:
+    fail("Float math gives other answers than elm/src/FloatCheck.elm expects: " + ", ".join(wrong))
+print("Float math gives the answers it should")
 
 
 

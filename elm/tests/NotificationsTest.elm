@@ -48,10 +48,10 @@ displaysAgain =
 suite : Test
 suite =
     Test.describe "Notifications"
-        [ Test.test "switching to a build shows a notice, and doesn't open the Debug app"
+        [ Test.test "switching to a build shows a notice, and doesn't open the System info app"
             (\_ ->
                 run [ HostMessage.Switching "b2" ]
-                    |> (\model -> ( texts model, SeqDict.member UiId.DebugApp model.appDisplays ))
+                    |> (\model -> ( texts model, SeqDict.member UiId.SystemInfoApp model.appDisplays ))
                     |> Expect.equal ( [ "Upgrade to b2 in progress" ], False )
             )
         , Test.test "the new build says it is running, for a few seconds"
@@ -73,7 +73,7 @@ suite =
         , Test.test "a build that needs a reflash is said once"
             (\_ ->
                 run [ HostMessage.ReflashNeeded "b2", HostMessage.ReflashNeeded "b2" ]
-                    |> (\model -> ( List.length (texts model), SeqDict.member UiId.DebugApp model.appDisplays ))
+                    |> (\model -> ( List.length (texts model), SeqDict.member UiId.SystemInfoApp model.appDisplays ))
                     |> Expect.equal ( 1, False )
             )
         , Test.test "low memory is said until there is enough again"

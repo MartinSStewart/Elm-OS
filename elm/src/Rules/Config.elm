@@ -260,7 +260,7 @@ isIn moduleName folder =
 
 systemIds : List Rules.OnlyOwnUiIds.SystemIds
 systemIds =
-    [ { moduleName = "DebugInfo"
+    [ { moduleName = "SystemInfo"
       , variants =
             [ "RetryJobButton"
             , "StopJobButton"

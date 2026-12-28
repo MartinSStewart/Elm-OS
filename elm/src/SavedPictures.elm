@@ -213,9 +213,9 @@ gotStudied now number result model =
                                 , description = description
                                 , savedAt = now
                                 , file = file
-                                , fileSize = Bytes.width (LargeData.get file)
-                                , picture = LargeData.set studied.picture
-                                , preview = LargeData.set studied.preview
+                                , fileSize = LargeData.width file
+                                , picture = studied.picture
+                                , preview = studied.preview
                                 , info = studied.info
                                 }
                             )

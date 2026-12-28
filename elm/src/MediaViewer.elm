@@ -8,6 +8,7 @@ module MediaViewer exposing
     , isPlayingAt
     , itemAdded
     , itemRemoved
+    , itemsRemoved
     , keepInSight
     , onAppClose
     , onAppOpen
@@ -304,6 +305,28 @@ itemRemoved { scale, window } items index model =
 
             else
                 model
+
+        Nothing ->
+            model
+
+
+{-| Many items were taken out by another app: those that aren't in `items` any more, of which `wasTaken` says which they
+were in `before`.
+-}
+itemsRemoved : { scale : Units.UiScale, window : Coord Units.UiPixels, before : List Item, items : List Item } -> (Item -> Bool) -> Model -> Model
+itemsRemoved { scale, window, before, items } wasTaken model =
+    case model.selected of
+        Just selected ->
+            let
+                index : Int
+                index =
+                    selected - List.length (List.filter wasTaken (List.take selected before))
+            in
+            if Maybe.map wasTaken (nth selected before) == Just True then
+                select scale window items index { model | deleting = False, dragging = False }
+
+            else
+                { model | selected = Just index }
 
         Nothing ->
             model
@@ -741,9 +764,6 @@ onSlide items event id level model =
         MediaViewer.Types.FilmButton _ ->
             ( model, NoOutMsg )
 
-        MediaViewer.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 onTextInput : App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id string model =
@@ -827,9 +847,6 @@ click scale window items id model =
 
                 Nothing ->
                     model
-
-        MediaViewer.Types.AppFrame ->
-            model
 
 
 {-| The item of Main's list shown, if one is.
@@ -1327,13 +1344,12 @@ view lazyCache utcOffsetMinutes scale now window items model =
                     )
                 )
     in
-    Ui.elWithId
-        (UiId.MediaViewer MediaViewer.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.column
             gap
             [ header
-            , Ui.row
+            , Ui.rowTop
                 gap
                 [ Ui.column gap
                     [ previewList lazyCache scale (Coord.yRaw area) items model
@@ -1604,7 +1620,7 @@ controls windowWidth area maybeLength position model =
                 Ui.row gap
                     [ playButton playing
                     , seekBar (seekBarWidth playing length windowWidth) position length
-                    , Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (text (timeText position length))
+                    , text (timeText position length)
                     ]
 
             else

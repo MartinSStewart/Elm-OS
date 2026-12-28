@@ -6,8 +6,8 @@
 //!
 //!   Effect::Async { id, job }       from the program
 //!   -> ToElm::AsyncJob { id, job }  to a worker, which runs it (Persist.elm) and answers
-//!   <- Effect::AsyncDone { id, answer }
-//!   -> ToElm::AsyncAnswer { id, answer }   to the program, logged like any answer
+//!   <- Effect::AsyncDone { id, answer, large }
+//!   -> ToElm::AsyncAnswer { id, answer, large }   to the program, logged like any answer
 //!   or ToElm::AsyncFailed { id, message }  if the worker crashed or couldn't start
 //!   or ToElm::AsyncOutOfMemory { id }      if the OOM killer killed it
 //!
@@ -209,10 +209,10 @@ fn run_on(mut worker: Worker, id: &str, job: Vec<u8>) -> (ToElm, Option<Worker>)
                 Ok(effects) => {
                     for effect in effects {
                         match effect {
-                            Effect::AsyncDone { id: done, answer } if done == id => {
+                            Effect::AsyncDone { id: done, answer, large } if done == id => {
                                 // A big answer goes in a LargeData file, like a big HTTP body.
                                 let answer = crate::http::stored(answer);
-                                return (ToElm::AsyncAnswer { id: done, answer }, Some(worker));
+                                return (ToElm::AsyncAnswer { id: done, answer, large }, Some(worker));
                             }
                             Effect::Log { text } => log!("elm worker", "{text}"),
                             other => log!("workers", "a worker sent {}; ignored", protocol::effect_name(&other)),

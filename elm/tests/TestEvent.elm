@@ -25,6 +25,7 @@ sized size =
     , alt = False
     , time = Nothing
     , size = size
+    , hasFocus = False
     , focus = Nothing
     , uiState = Ui.init.uiState
     }

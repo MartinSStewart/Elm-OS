@@ -224,9 +224,6 @@ onClick root event id model =
         ModelViewer.Types.ListViewport ->
             ( model, NoOutMsg )
 
-        ModelViewer.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| A key typed in the edit box: Enter saves, Escape cancels.
 -}
@@ -277,7 +274,7 @@ editId =
 view : ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 view root model size =
     App.smallWindow2
-        { id = UiId.ModelViewer ModelViewer.Types.AppFrame, title = "Model" }
+        "Model"
         (\target ->
             Ui.columnFromBottom 8
                 [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children (Coord.xRaw size - 40) model 0 [] root)))

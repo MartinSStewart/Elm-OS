@@ -339,9 +339,6 @@ click event uiId model =
             -- Main finds the link under the mouse and gives it to `openLink`.
             ( model, [] )
 
-        Bluesky.Types.AppFrame ->
-            ( model, [] )
-
 
 withEntry : Int -> Model -> (Bluesky.Api.Entry -> ( Model, List Effect )) -> ( Model, List Effect )
 withEntry index model change =
@@ -934,9 +931,8 @@ view savedPictures windowSize time model =
         button id label color =
             Ui.button2 { id = UiId.Bluesky id, pad = Ui.padXY 6 0 } (Ui.colorText2 color label)
     in
-    Ui.elWithId2
-        (UiId.Bluesky Bluesky.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el2
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.columnFromTop
             gap
             [ Ui.customText2 Sprite.Small [ { text = "Bluesky", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
@@ -1260,7 +1256,7 @@ picturesRow savedPictures pictures shown target =
         shown
         |> List.foldl add []
         |> List.reverse
-        |> List.map (\row -> Ui.row pictureGap (List.reverse row))
+        |> List.map (\row -> Ui.rowTop pictureGap (List.reverse row))
         |> Ui.column pictureGap
         |> (\column -> Ui.fixed2 column target)
 
@@ -1469,7 +1465,7 @@ entryView savedPictures time model index entry =
 
         row : Ui.TargetSize -> Ui.Element UiId
         row =
-            Ui.rowFromLeft
+            Ui.rowFromLeftTop
                 gap
                 [ avatarView model.pictures (avatarUrl model post.author)
                 , Ui.column2 4 body
@@ -1526,7 +1522,7 @@ profileView model profile =
                 []
     in
     boxed
-        (Ui.rowFromLeft
+        (Ui.rowFromLeftTop
             gap
             [ avatarView model.pictures (avatarUrl model profile.author)
             , Ui.column2

@@ -50,6 +50,7 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Dict exposing (Dict)
 import Kv exposing (Kv)
+import LargeData
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Set exposing (Set)
@@ -80,8 +81,8 @@ limits =
 {-| What a value was encoded as in the last snapshot.
 -}
 type Part
-    = -- One piece: its number, and its bytes.
-      Leaf Int Int
+    = -- One piece: its number, how many bytes it is, and the LargeData whose keys are in it.
+      Leaf Int Int LargeData.Refs
       -- A record's or a variant's parts, or a tuple's. With their bytes, as below.
     | Group Int (List Part)
       -- A collection: its length, and then its items.
@@ -112,9 +113,6 @@ type alias Before a =
 type Unchanged
     = -- A value that is `==` to the one before needn't be encoded.
       Keep
-      -- It must be all the same, as LargeData is in it: LargeData.afterSnapshot takes the ones
-      -- that weren't encoded for unused. It can be compared, to find what it was before.
-    | EncodeAgain
       -- It can't even be compared: a cache is in it, which may hold functions, or a JSON value.
     | DontCompare
 
@@ -147,9 +145,6 @@ splitter unchanged encode split =
 
                             else
                                 split before value
-
-                        EncodeAgain ->
-                            split before value
 
                         DontCompare ->
                             split before value
@@ -231,7 +226,7 @@ childAt index part =
         Group _ parts ->
             List.drop index parts |> List.head
 
-        Leaf _ _ ->
+        Leaf _ _ _ ->
             Nothing
 
         Items _ _ _ ->
@@ -284,17 +279,6 @@ both a b =
     case a of
         Keep ->
             b
-
-        EncodeAgain ->
-            case b of
-                Keep ->
-                    EncodeAgain
-
-                EncodeAgain ->
-                    EncodeAgain
-
-                DontCompare ->
-                    DontCompare
 
         DontCompare ->
             DontCompare
@@ -390,7 +374,7 @@ items encodeLength toArray item =
                         Just ( oldValue, Items _ _ oldChunks ) ->
                             ( toArray oldValue, oldChunks )
 
-                        Just ( _, Leaf _ _ ) ->
+                        Just ( _, Leaf _ _ _ ) ->
                             ( Array.empty, [] )
 
                         Just ( _, Group _ _ ) ->
@@ -510,9 +494,6 @@ match : Source -> List OldChunk -> List Segment
 match source chunks =
     case source.unchanged of
         Keep ->
-            matchFrom (2 * List.length chunks + 1) source (searchBudget source chunks) 0 chunks []
-
-        EncodeAgain ->
             matchFrom (2 * List.length chunks + 1) source (searchBudget source chunks) 0 chunks []
 
         DontCompare ->
@@ -708,9 +689,6 @@ segmentDrafts source segment =
                 Keep ->
                     [ ( chunk.count, Kept chunk.part ) ]
 
-                EncodeAgain ->
-                    changedDrafts source at chunk.count [ ( start, chunk ) ]
-
                 DontCompare ->
                     changedDrafts source at chunk.count [ ( start, chunk ) ]
 
@@ -852,7 +830,7 @@ join all =
 partWidth : Part -> Int
 partWidth part =
     case part of
-        Leaf _ width ->
+        Leaf _ width _ ->
             width
 
         Group width _ ->
@@ -876,10 +854,10 @@ type Piece
 
 
 {-| The pieces of a value, in order, how many bytes they are, what to give as `Before` the
-next time, and the next number a piece can have.
+next time, the next number a piece can have, and the LargeData in all the pieces.
 -}
 type alias Saved =
-    { pieces : List Piece, width : Int, part : Part, next : Int }
+    { pieces : List Piece, width : Int, part : Part, next : Int, refs : List LargeData.Refs }
 
 
 {-| Numbers a value's new pieces, from `next` on.
@@ -888,15 +866,16 @@ save : Int -> Draft -> Saved
 save next draft =
     let
         ( part, numbered ) =
-            number draft { next = next, pieces = [] }
+            number draft { next = next, pieces = [], refs = [] }
     in
-    { pieces = List.reverse numbered.pieces, width = partWidth part, part = part, next = numbered.next }
+    { pieces = List.reverse numbered.pieces, width = partWidth part, part = part, next = numbered.next, refs = numbered.refs }
 
 
 type alias Numbered =
     { next : Int
     , -- The last one first.
       pieces : List Piece
+    , refs : List LargeData.Refs
     }
 
 
@@ -904,7 +883,7 @@ number : Draft -> Numbered -> ( Part, Numbered )
 number draft state =
     case draft of
         Kept part ->
-            ( part, { state | pieces = again part state.pieces } )
+            ( part, again part state )
 
         Fresh bytes ->
             numberBytes bytes state
@@ -934,7 +913,14 @@ number draft state =
 
 numberBytes : Bytes -> Numbered -> ( Part, Numbered )
 numberBytes bytes state =
-    ( Leaf state.next (Bytes.width bytes), { next = state.next + 1, pieces = New state.next bytes :: state.pieces } )
+    let
+        refs : LargeData.Refs
+        refs =
+            Wire.refsIn bytes
+    in
+    ( Leaf state.next (Bytes.width bytes) refs
+    , { next = state.next + 1, pieces = New state.next bytes :: state.pieces, refs = refs :: state.refs }
+    )
 
 
 numberAll : List Draft -> Numbered -> ( List Part, Numbered )
@@ -954,14 +940,14 @@ numberAll drafts state =
 
 {-| A kept part's pieces, onto the ones before (the last one first).
 -}
-again : Part -> List Piece -> List Piece
-again part pieces =
+again : Part -> Numbered -> Numbered
+again part state =
     case part of
-        Leaf id _ ->
-            Again id :: pieces
+        Leaf id _ refs ->
+            { state | pieces = Again id :: state.pieces, refs = refs :: state.refs }
 
         Group _ parts ->
-            List.foldl again pieces parts
+            List.foldl again state parts
 
         Items _ length chunks ->
-            List.foldl (\chunk done -> again chunk.part done) (again length pieces) chunks
+            List.foldl (\chunk done -> again chunk.part done) (again length state) chunks

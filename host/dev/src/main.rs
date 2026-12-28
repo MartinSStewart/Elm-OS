@@ -19,9 +19,9 @@
 //!     keep its shortcuts (PrintScreen, say) to itself while a window has the focus,
 //!     as QEMU does (shortcuts.rs). The cursor is your desktop's, showing Elm's
 //!     picture of it, as if it were on a cursor plane, so Elm draws its orange "frame
-//!     lag" copy.
+//!     lag" copy. `make paste` types the clipboard, through a socket (`listen_for_keys`).
 //!   - HTTP is real: host/init's http.rs, compiled in as it is.
-//!   - Reading files is real too (host/init's files.rs): the debug overlay shows your
+//!   - Reading files is real too (host/init's files.rs): the System info app shows your
 //!     computer's battery, for instance. Writing kernel settings (writeSys) is ignored.
 //!   - The data disk is a directory (--data): Persist.elm's snapshot and log go there,
 //!     so the Model comes back the next time, as on Elm OS.
@@ -29,7 +29,7 @@
 //!   - MIDI is real (host/init's midi.rs): a USB piano keyboard plugged into your
 //!     computer shows in the MIDI app, unless another program has it open.
 //!   - So is the microphone (microphone.rs), but not the sound that Elm plays: there is none.
-//!   - The debug overlay's stats are host/init's stats.rs, measuring this process
+//!   - The System info app's stats are host/init's stats.rs, measuring this process
 //!     and the Elm program's.
 //!
 //! Given a command to rebuild the program with (--rebuild; `make dev` gives it
@@ -61,6 +61,10 @@ mod files;
 mod http;
 #[path = "../../init/src/tls_socket.rs"]
 mod tls_socket;
+#[path = "../../init/src/bep.rs"]
+mod bep;
+#[path = "../../init/src/parts.rs"]
+mod parts;
 #[path = "../../init/src/udp.rs"]
 mod udp;
 #[path = "../../init/src/websocket.rs"]
@@ -87,8 +91,9 @@ mod shortcuts;
 mod sys;
 
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::num::NonZeroU32;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::rc::Rc;
@@ -451,7 +456,7 @@ impl Runner {
                 }
                 self.awaiting_frame = false;
                 // Elm draws every frame; most are the same as the last. (Unlike /init,
-                // which draws them all, so the debug overlay's raster time is lower here.)
+                // which draws them all, so the System info app's raster time is lower here.)
                 if scenes == self.shown {
                     return;
                 }
@@ -506,6 +511,8 @@ impl Runner {
             Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
             Effect::TlsSend { id, data } => tls_socket::send(&id, data),
             Effect::TlsClose { id } => tls_socket::close(&id),
+            Effect::PeerMessagesDone { id, count } => tls_socket::peer_messages_done(&id, count),
+            Effect::JoinParts { id, parts } => parts::join(id, parts),
             Effect::MakeCertificate { name } => tls_socket::make_certificate(&name),
             Effect::TlsOpenPeer { id, host, port, certificate, key, protocol } => {
                 tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
@@ -721,7 +728,7 @@ impl Runner {
             screen.present();
         }
         if self.boot.is_none() {
-            // Since the dev runner started, for the debug overlay's boot time.
+            // Since the dev runner started, for the System info app's boot time.
             let ms = |d: Duration| (d.as_secs_f64() * 1000.0).round();
             let elm_at = self.running.as_ref().map_or(Duration::ZERO, |r| r.started - self.started);
             let boot = ToElm::Boot { init_ms: 0.0, elm_ms: ms(elm_at), frame_ms: ms(self.started.elapsed()) };
@@ -1001,6 +1008,29 @@ fn system(commit: &str) -> ToElm {
     ToElm::System { kernel: format!("Linux {kernel} (dev runner)"), cpu, commit: commit.to_owned(), build: String::new(), restarts: Vec::new() }
 }
 
+/// Takes keys from other programs, for `make paste` (scripts/paste.py), on a socket at `path`:
+/// each line is a key's Linux code, then 1 as it goes down or 0 as it comes up.
+fn listen_for_keys(path: &Path) {
+    // One left behind by a runner that was killed.
+    let _ = std::fs::remove_file(path);
+    let listener = match UnixListener::bind(path) {
+        Ok(listener) => listener,
+        Err(e) => {
+            log!("dev", "make paste won't work: {}: {e}", path.display());
+            return;
+        }
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                if let Some((code, down)) = line.split_once(' ').and_then(|(code, down)| Some((code.parse().ok()?, down == "1"))) {
+                    elm::send(&ToElm::Key { code, down, repeat: false });
+                }
+            }
+        }
+    });
+}
+
 fn main() {
     let o = options();
     // A dead Elm program must not take us with it mid-write.
@@ -1030,6 +1060,7 @@ fn main() {
     let _ = LARGE_DATA_DIR.set(data.join(protocol::LARGE_DATA_DIR));
     elm::clean_large_data(&data);
     midi::start();
+    listen_for_keys(&run_dir.join("dev-keys.sock"));
     let mut runner = Runner {
         o,
         screens: Vec::new(),

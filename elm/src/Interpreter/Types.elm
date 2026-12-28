@@ -3,6 +3,7 @@ module Interpreter.Types exposing
     , Expression
     , Function(..)
     , LetPart(..)
+    , Loop(..)
     , Native
     , Node(..)
     , Pattern(..)
@@ -50,10 +51,23 @@ type Function
         , scope : Scope
         , -- The functions of the `let` it is from, which can call each other.
           siblings : List ( String, Code )
+
+        -- For the functions of List that are called the most: running their code takes many times the steps.
+        , loop : Maybe Loop
         }
     | Builtin Native
     | Constructor String Int
     | RecordConstructor (List String)
+
+
+type Loop
+    = -- Gives what the function gives for each: `List.map` and `List.map2`
+      MapLoop
+    | -- `List.foldl`, and `List.foldr` from the end
+      FoldLoop
+    | FoldFromEndLoop
+    | FilterLoop
+    | AnyLoop
 
 
 type alias Native =
@@ -85,8 +99,8 @@ type alias Expression =
 type Node
     = Literal Value
     | Local String
-      -- A module and a name in it
-    | Global String String
+      -- Its module, its name in that, and both, such as "Paint.onClick"
+    | Global { module_ : String, name : String, fullName : String }
     | Lambda Code
     | Call Expression (List Expression)
     | Operator Native Expression Expression

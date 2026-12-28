@@ -6,9 +6,7 @@ imports them and can't import a module that imports it.
 
 
 type UiId
-    = -- The whole window: it gets the focus when a click in it gives it to nothing else.
-      AppFrame
-    | GamesViewport
+    = GamesViewport
       -- By their place in the player's games.
     | PlayButton Int
     | RemoveButton Int

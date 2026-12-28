@@ -6,8 +6,7 @@ imports them and can't import a module that imports it.
 
 
 type UiId
-    = AppFrame
-    | SearchInput
+    = SearchInput
     | SearchButton
     | ZoomInButton
     | ZoomOutButton

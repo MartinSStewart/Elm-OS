@@ -40,6 +40,7 @@ suite =
             (\() ->
                 Wire.toBytes (WireCodecs.encodeJob (Workers.SelfTest [ 1, 2, 3, 4 ]))
                     |> Main.persistConfig.runJob
+                    |> .answer
                     |> LargeData.set
                     |> Async.answer
                     |> Expect.equal (Ok (Workers.SelfTestDone { count = 4, sum = 10 }))
@@ -48,6 +49,7 @@ suite =
             (\() ->
                 Bytes.Encode.encode (Bytes.Encode.unsignedInt8 200)
                     |> Main.persistConfig.runJob
+                    |> .answer
                     |> LargeData.set
                     |> Async.answer
                     |> Result.toMaybe

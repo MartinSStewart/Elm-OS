@@ -22,7 +22,7 @@ The details behind the short overview in the [README](../README.md).
 - When something goes wrong that the Elm program can't show, the host draws an error screen
   itself (`host/init/src/error_screen.rs`, in the pixel font):
   - The Elm program ends five times in a row within 30 s of starting (a crash loop), or hangs
-    (a frame unanswered for 30 s, `ELMOS_HANG_SECS`; the host stops it): the host stops
+    (a frame unanswered for 30 s, or 5 minutes for the first one, `ELMOS_HANG_SECS`; the host stops it): the host stops
     starting it and shows how each run ended (exit status or signal, or hung) and the last
     lines it wrote on stderr or `Effect.Log`. Enter starts it again. The program's stderr goes
     through the host, line by line, to the console as before.
@@ -92,8 +92,8 @@ Drawing is left out of `update` (`Main.draw`), so replaying is quick.
   pieces are the same as before. `tools/wire` generates, for each of the Model's types that can
   be big, the `w3_split_T` function that does this. The pieces of one snapshot, joined up, are
   exactly what encoding the Model whole gives, so reading a snapshot and migrating it know
-  nothing of pieces. Values with a `LargeData` in them are encoded every time, because encoding
-  is how `LargeData` finds the files a snapshot needs. After a restart the first snapshot is
+  nothing of pieces. For each piece Elm also keeps which `LargeData` are named in it, so that the
+  files of those in unchanged pieces are kept too (`LargeData.afterSnapshot`). After a restart the first snapshot is
   encoded whole, but the host writes only the pieces it doesn't have.
 - **Files:** `/data/snapshot` lists the pieces, with a CRC-32 of its own
   (`host/common/src/pieces.rs`). A piece of 32 KB or more is a file in `/data/pieces`, named by its
@@ -132,8 +132,12 @@ Evergreen does, so a Model saved by an older build is migrated rather than lost:
    it) and writes `elm/src/Evergreen/Migrate/V<n+1>.elm`, a function from version n's Model to
    version n+1's. It writes all it can (fields and variants that are still there, through Lists,
    Dicts, Maybes and the like); where it can't (a new field, a variant that's gone, a type that
-   changed) it writes `Unimplemented`, which doesn't compile.
-3. Replace each `Unimplemented`. The migration can call the program's own code as it is now,
+   changed) it writes `Unimplemented`, which doesn't compile, with why in a comment. When there's
+   a likely answer (`guess` in `elm/src/WireGen/Generate.elm`) it comes after that: a new field
+   gets what the program's `init` gives it, or an empty value; a type that was renamed, or a value
+   put in a type of its own, is converted; a variant that's gone becomes the one that replaced it.
+3. Replace each `Unimplemented`; where there's a guess, check it, and delete only the word and its
+   comment. The migration can call the program's own code as it is now,
    frozen: `Evergreen.V<n+1>.HackerNews.init`, say, rather than a copy written out by hand. The
    starting values of the types that changed or are new are there already: every value whose
    signature is just the type (`init : Model`), in the type's own module or its parent

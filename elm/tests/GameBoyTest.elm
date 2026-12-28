@@ -464,7 +464,7 @@ suite =
                 Expect.all
                     [ \() -> machine later |> Expect.notEqual (machine saved)
                     , \() -> machine loadedAgain |> Expect.equal (machine saved)
-                    , \() -> Maybe.map .stateNotice loadedAgain.playing |> Expect.equal (Just (GameBoy.StateLoaded 1))
+                    , \() -> Maybe.map .stateNotice loadedAgain.playing |> Expect.equal (Just (GameBoy.StateLoaded GameBoy.Types.Slot1))
                     ]
                     ()
             )
@@ -483,7 +483,7 @@ suite =
                 ( Maybe.map .machine pressed.playing == Maybe.map .machine other.playing
                 , Maybe.map .stateNotice pressed.playing
                 )
-                    |> Expect.equal ( True, Just (GameBoy.SlotEmpty 2) )
+                    |> Expect.equal ( True, Just (GameBoy.SlotEmpty GameBoy.Types.Slot2) )
             )
         , Test.test "a game with a save state isn't taken out when its file is deleted"
             (\() ->

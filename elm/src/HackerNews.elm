@@ -537,9 +537,6 @@ click uiId model =
                 PostsPage ->
                     ( model, [] )
 
-        HackerNews.Types.AppFrame ->
-            ( model, [] )
-
 
 {-| Drops the comments opened longest ago while more than `maxKeptComments` are kept.
 -}
@@ -1086,9 +1083,8 @@ windowSizes =
 -}
 view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view lazyCache windowSize model =
-    Ui.elWithId2
-        (UiId.HackerNews HackerNews.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el2
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (case model.page of
             PostsPage ->
                 postsView lazyCache model
@@ -1429,7 +1425,7 @@ commentView lazyCache (HackerNews.Types.Comment comment) =
     if comment.isExpanded then
         Ui.column2
             commentSpacing
-            [ Ui.rowFromLeft
+            [ Ui.rowFromLeftTop
                 toggleSpacing
                 [ repliesButton
                 , \target ->

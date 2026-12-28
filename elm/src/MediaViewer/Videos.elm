@@ -17,10 +17,8 @@ films to start with.
 -}
 
 import App
-import Bytes exposing (Bytes)
 import Color
 import Effect
-import LargeData exposing (LargeData)
 import MediaViewer.Types
 import TextInput
 import Ui
@@ -190,9 +188,9 @@ gotHttpRequest number result model =
 
 {-| A video that another app got (Syncthing).
 -}
-fromFile : { url : String, name : String } -> LargeData Bytes -> Result String Video
-fromFile { url, name } bytes =
-    VideoFile.fromBytes bytes |> Result.map (\file -> { title = withoutEnding name, url = url, file = file })
+fromFile : { url : String, name : String } -> VideoFile -> Video
+fromFile { url, name } file =
+    { title = withoutEnding name, url = url, file = file }
 
 
 

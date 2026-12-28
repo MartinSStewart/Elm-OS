@@ -205,9 +205,37 @@ addToMigration f env types sources =
         Err { text, renames } ->
             Task.succeed [ String.join "\n" (text :: List.map (\( old, new ) -> "    make migration " ++ old ++ " " ++ new) renames) ]
 
-        Ok { path, source, added } ->
+        Ok { path, source, added, moved } ->
             writeIfChanged f.src { path = path, source = source }
-                |> Task.andThen (\_ -> Stream.logLine ("wire: added " ++ String.join ", " added ++ " to " ++ f.src ++ "/" ++ path) env.stdout)
+                |> Task.andThen
+                    (\_ ->
+                        Stream.logLine
+                            ((case moved of
+                                Just { old, new, guessed } ->
+                                    "wire: "
+                                        ++ new
+                                        ++ " was "
+                                        ++ old
+                                        ++ " in the old version"
+                                        ++ (if guessed then
+                                                " (a guess, marked with Unimplemented: they aren't the same)\n"
+
+                                            else
+                                                "\n"
+                                           )
+
+                                Nothing ->
+                                    ""
+                             )
+                                ++ "wire: added "
+                                ++ String.join ", " added
+                                ++ " to "
+                                ++ f.src
+                                ++ "/"
+                                ++ path
+                            )
+                            env.stdout
+                    )
                 |> Task.map (\_ -> [])
 
 

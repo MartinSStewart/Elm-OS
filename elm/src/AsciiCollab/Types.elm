@@ -212,8 +212,7 @@ type alias CellStyle =
 {-| The ids of the app's elements.
 -}
 type UiId
-    = AppFrame
-    | GridArea
+    = GridArea
     | ZoomButton Int
     | ToolButton Tool
     | UndoButton

@@ -1,8 +1,8 @@
-From 6e9a93f25e933f554edfa5335742afba8625fe53 Mon Sep 17 00:00:00 2001
+From 0645ed2ac50ff63bcfadca10ba91a9edd3c8ec94 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 11 Dec 2026 22:02:55 +0000
-Subject: [PATCH 1/2] Add eco/system's LargeData, values kept out of the heap and
- on disk
+Subject: [PATCH 1/2] Add eco/system's LargeData, values kept out of the heap
+ and on disk
 
 `LargeData a` keeps a value in a kernel table, and the handle is the entry's id. `set` interns: an
 entry holding an equal value (found by the value hash, settled with `==`) is reused, so `==` on two
@@ -34,10 +34,10 @@ and sliced in memory.
  runtime/src/codegen/CMakeLists.txt            |   2 +-
  system-kernel/CMakeLists.txt                  |   6 +-
  system-kernel/elm.json                        |   3 +-
- system-kernel/src/Eco/Kernel/LargeData.js     | 363 ++++++++
- system-kernel/src/LargeData.elm               | 218 +++++
- .../eco-system/LargeData/LargeDataExports.cpp | 784 ++++++++++++++++++
- 6 files changed, 1373 insertions(+), 3 deletions(-)
+ system-kernel/src/Eco/Kernel/LargeData.js     | 396 ++++++++
+ system-kernel/src/LargeData.elm               | 238 +++++
+ .../eco-system/LargeData/LargeDataExports.cpp | 850 ++++++++++++++++++
+ 6 files changed, 1492 insertions(+), 3 deletions(-)
  create mode 100644 system-kernel/src/Eco/Kernel/LargeData.js
  create mode 100644 system-kernel/src/LargeData.elm
  create mode 100644 system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
@@ -88,10 +88,10 @@ index 29ac48b5..086b40b4 100644
      "dependencies": {
 diff --git a/system-kernel/src/Eco/Kernel/LargeData.js b/system-kernel/src/Eco/Kernel/LargeData.js
 new file mode 100644
-index 00000000..1756407b
+index 00000000..61d27cde
 --- /dev/null
 +++ b/system-kernel/src/Eco/Kernel/LargeData.js
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,396 @@
 +/*
 +import Elm.Kernel.Utils exposing (eq)
 +import Eco.Kernel.FNV exposing (hash)
@@ -109,6 +109,7 @@ index 00000000..1756407b
 +var _LargeData_entries = new Map();      // id -> entry
 +var _LargeData_byHash = new Map();       // value hash -> [id]
 +var _LargeData_bySha = new Map();        // stored file, type and format -> id
++var _LargeData_idsOfSha = new Map();     // the hash in a key -> [id]
 +var _LargeData_unknownHash = [];
 +var _LargeData_nextId = 1;
 +var _LargeData_snapshots = 0;
@@ -345,6 +346,7 @@ index 00000000..1756407b
 +		.update(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)).digest('hex');
 +	e.size = bytes.byteLength;
 +	e.format = format;
++	_LargeData_addSha(sha, id);
 +	if (!_LargeData_dir) return _LargeData_keyOf(sha, e);
 +	_LargeData_write(sha, bytes);
 +	e.sha = sha;
@@ -398,6 +400,7 @@ index 00000000..1756407b
 +		createdAt: _LargeData_snapshots, visitedAt: -1, format: format, migrated: false, asset: inAssets
 +	};
 +	_LargeData_entries.set(id, entry);
++	_LargeData_addSha(sha, id);
 +	_LargeData_bySha.set(sha + '|' + type + '|' + format, id);
 +	if (!current) {}
 +	else if (match[2] === _LargeData_hashTag()) _LargeData_setHash(id, entry, Number(match[3]));
@@ -416,6 +419,7 @@ index 00000000..1756407b
 +	};
 +	var newId = _LargeData_nextId++;
 +	_LargeData_entries.set(newId, made);
++	_LargeData_addSha(made.sha, newId);
 +	return newId;
 +};
 +
@@ -425,16 +429,44 @@ index 00000000..1756407b
 +	return 0;
 +}
 +
-+function _LargeData_afterSnapshot(snapshot)
++function _LargeData_addSha(sha, id)
 +{
-+	var refs = '';
++	var ids = _LargeData_idsOfSha.get(sha);
++	if (ids) ids.push(id); else _LargeData_idsOfSha.set(sha, [id]);
++}
++
++// Natively: Eco_Kernel_LargeData_refsIn. The ids are doubles here.
++function _LargeData_refsIn(bytes)
++{
++	var text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
++	var found = new Set();
++	for (var match of text.matchAll(/(?<=([0-9a-f]{64}))-/g))
++	{
++		(_LargeData_idsOfSha.get(match[1]) || []).forEach(function(id)
++		{
++			var e = _LargeData_entries.get(id);
++			if (e && !e.asset) found.add(id);
++		});
++	}
++	return new DataView(Float64Array.from(found).buffer);
++}
++
++var _LargeData_afterSnapshot = F2(function(snapshot, kept)
++{
++	var ids = new Float64Array(kept.buffer.slice(kept.byteOffset, kept.byteOffset + kept.byteLength));
++	ids.forEach(function(id)
++	{
++		var e = _LargeData_entries.get(id);
++		if (e) e.visitedAt = _LargeData_snapshots;
++	});
++	var refs = [];
 +	var dropped = [];
 +	_LargeData_entries.forEach(function(e, id)
 +	{
 +		var visited = e.visitedAt === _LargeData_snapshots;
 +		if (e.sha)
 +		{
-+			if (visited) refs += e.sha + '\n';
++			if (visited) refs.push(String.fromCharCode(e.sha.length) + e.sha);
 +		}
 +		else if (!visited && e.createdAt < _LargeData_snapshots)
 +		{
@@ -453,17 +485,18 @@ index 00000000..1756407b
 +		_LargeData_entries.delete(dropped[i]);
 +	}
 +	_LargeData_snapshots++;
-+	return refs;
-+}
++	var bytes = Buffer.from(refs.join(''), 'latin1');
++	return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++});
 diff --git a/system-kernel/src/LargeData.elm b/system-kernel/src/LargeData.elm
 new file mode 100644
-index 00000000..11f11765
+index 00000000..de59f309
 --- /dev/null
 +++ b/system-kernel/src/LargeData.elm
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,238 @@
 +module LargeData exposing
 +    ( LargeData, set, get, decodeBytes, slice, width, migrate
-+    , store, stored, asset, keyFormat, afterSnapshot
++    , store, stored, asset, keyFormat, afterSnapshot, Refs, refsIn
 +    , evict
 +    )
 +
@@ -496,8 +529,10 @@ index 00000000..11f11765
 +which values the program still has, so it drops the values that were not saved and that the snapshot did not
 +reach (unless they were made since the snapshot before). So every `LargeData` a program keeps must be in
 +what its snapshots encode; `get` of a dropped value stops the program.
++A snapshot can use the bytes of an earlier one again for a part of the state that hasn't changed, with what
++`refsIn` found in them.
 +
-+@docs store, stored, asset, keyFormat, afterSnapshot
++@docs store, stored, asset, keyFormat, afterSnapshot, Refs, refsIn
 +
 +
 +# Memory
@@ -508,6 +543,7 @@ index 00000000..11f11765
 +
 +import Bytes exposing (Bytes)
 +import Bytes.Decode
++import Bytes.Encode
 +import Eco.Kernel.LargeData
 +
 +
@@ -672,19 +708,36 @@ index 00000000..11f11765
 +
 +
 +{-| To call once the snapshot `snapshot` is encoded: the files it needs (each the start of a key, before
-+the first `-`), and the values nothing saved or reached are dropped.
++the first `-`), and the values nothing saved or reached are dropped. `kept` are the values in the parts of the
++snapshot that weren't encoded this time, as they are the bytes of an earlier one.
++
++Each name is 64 letters, after a byte with that number.
++
 +-}
-+afterSnapshot : Bytes -> List String
-+afterSnapshot snapshot =
++afterSnapshot : Bytes -> List Refs -> Bytes
++afterSnapshot snapshot kept =
 +    Eco.Kernel.LargeData.afterSnapshot snapshot
-+        |> String.lines
-+        |> List.filter (\line -> line /= "")
++        (List.map (\(Refs ids) -> Bytes.Encode.bytes ids) kept |> Bytes.Encode.sequence |> Bytes.Encode.encode)
++
++
++{-| The values whose keys are in some encoded bytes. It is only of use to the running program.
++-}
++type Refs
++    = Refs Bytes
++
++
++{-| Finds the keys of saved values in the bytes of a part of a snapshot. Every key counts that is there as
++`store` gave it, in UTF-8.
++-}
++refsIn : Bytes -> Refs
++refsIn bytes =
++    Refs (Eco.Kernel.LargeData.refsIn bytes)
 diff --git a/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp b/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
 new file mode 100644
-index 00000000..fb7014f1
+index 00000000..c2136157
 --- /dev/null
 +++ b/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
-@@ -0,0 +1,784 @@
+@@ -0,0 +1,850 @@
 +//===- LargeDataExports.cpp - C-linkage exports for eco/system's LargeData kernel --------------------===//
 +//
 +// `LargeData a` (system-kernel/src/LargeData.elm) is a value kept in this kernel's table rather than in
@@ -732,6 +785,10 @@ index 00000000..fb7014f1
 +// OS's codec (Wire.encodeBytes) and its host write a Bytes: the length, as Lamdera writes an Int, then the bytes,
 +// and nothing more. A file that isn't is loaded and sliced in memory.
 +//
++// Parts of a snapshot. A codec needn't encode a part of the program's state again that is as it was in the
++// last snapshot: it keeps the part's bytes and `refsIn` them, the entries whose keys are in there, and gives
++// those to `afterSnapshot`, which counts them as reached.
++//
 +// Unused entries. There are no weak references, so the table cannot tell when the last handle to an entry
 +// goes. `afterSnapshot`, called once a snapshot of everything the program keeps has been encoded, drops
 +// the entries that were not stored and that the snapshot did not reach, unless they were made since the
@@ -750,6 +807,7 @@ index 00000000..fb7014f1
 +#include "allocator/StringOps.hpp"
 +#include "allocator/ValueHash.hpp"
 +
++#include <algorithm>
 +#include <cerrno>
 +#include <cstdint>
 +#include <cstdio>
@@ -873,10 +931,8 @@ index 00000000..fb7014f1
 +// ============================================================================
 +
 +struct Entry {
-+    uint64_t value = 0;        // the value's word, when `resident` (a GC root)
-+    uint64_t decoder = 0;      // its decoding function (Bytes -> Maybe a), once `store` or `stored` gave one (a GC root)
-+    bool resident = false;
-+    bool hasDecoder = false;
++    int64_t value = -1;        // the root (see Roots) that is the value, when it is in memory
++    int64_t decoder = -1;      // the root that is its decoding function (Bytes -> Maybe a), once `store` or `stored` gave one
 +    bool hashKnown = false;
 +    int64_t hash = 0;          // eco_hash_value of the value, when `hashKnown`
 +    std::string sha;           // the stored file's name; empty until stored
@@ -890,9 +946,15 @@ index 00000000..fb7014f1
 +    int64_t bytesAt = -1;      // where a Bytes starts in the file (see Slices), once `bytesInFile` has found it
 +};
 +
++// Roots. Every GC, minor ones too, goes through the words that the entries hold, and there can be 100,000s of
++// entries: so the words are next to each other here, and only as many as there are values in memory and decoders.
++std::vector<uint64_t> s_roots;
++std::vector<int64_t> s_freeRoots;    // those not in use, which hold a constant
++
 +std::unordered_map<int64_t, Entry> s_entries;
 +std::unordered_multimap<int64_t, int64_t> s_byHash;    // value hash -> ids
 +std::unordered_map<std::string, int64_t> s_bySha;       // stored file, type and format -> id
++std::unordered_map<std::string, std::vector<int64_t>> s_idsOfSha;  // the hash in a key -> the entries saved as it
 +std::vector<int64_t> s_unknownHash;                     // stored entries whose value hash isn't known yet
 +int64_t s_nextId = 1;
 +uint64_t s_clock = 0;
@@ -912,13 +974,31 @@ index 00000000..fb7014f1
 +    std::abort();
 +}
 +
++int64_t addRoot(uint64_t word) {
++    if (s_freeRoots.empty()) {
++        s_roots.push_back(word);
++        return static_cast<int64_t>(s_roots.size()) - 1;
++    }
++    const int64_t at = s_freeRoots.back();
++    s_freeRoots.pop_back();
++    s_roots[static_cast<size_t>(at)] = word;
++    return at;
++}
++
++// Lets go of the root `at`, if it is one.
++void dropRoot(int64_t& at) {
++    if (at < 0) return;
++    s_roots[static_cast<size_t>(at)] = Export::encode(alloc::listNil());
++    s_freeRoots.push_back(at);
++    at = -1;
++}
++
++HPtr rootAt(int64_t at) { return HPtr::fromBits(s_roots[static_cast<size_t>(at)]); }
++
 +void addRootScanner() {
 +    Allocator::instance().getRootSet().addExternalRootScanner(
 +        [](RootSet::EvacuateFn evacuate) {
-+            for (auto& [id, e] : s_entries) {
-+                if (e.resident) evacuate(e.value);
-+                if (e.hasDecoder) evacuate(e.decoder);
-+            }
++            for (uint64_t& word : s_roots) evacuate(word);
 +        },
 +        "eco-large-data");
 +}
@@ -929,8 +1009,11 @@ index 00000000..fb7014f1
 +    const uint64_t gen = Allocator::instance().heapGeneration();
 +    if (s_generation != gen) {
 +        s_entries.clear();
++        s_roots.clear();
++        s_freeRoots.clear();
 +        s_byHash.clear();
 +        s_bySha.clear();
++        s_idsOfSha.clear();
 +        s_unknownHash.clear();
 +        s_residentStored = 0;
 +        s_generation = gen;
@@ -979,9 +1062,8 @@ index 00000000..fb7014f1
 +}
 +
 +void evict(Entry& e) {
-+    if (!e.resident || e.sha.empty()) return;
-+    e.resident = false;
-+    e.value = 0;
++    if (e.value < 0 || e.sha.empty()) return;
++    dropRoot(e.value);
 +    s_residentStored -= e.size;
 +}
 +
@@ -990,7 +1072,7 @@ index 00000000..fb7014f1
 +    while (s_residentStored > s_budget) {
 +        Entry* oldest = nullptr;
 +        for (auto& [id, e] : s_entries) {
-+            if (id == keep || !e.resident || e.sha.empty()) continue;
++            if (id == keep || e.value < 0 || e.sha.empty()) continue;
 +            if (!oldest || e.lastUse < oldest->lastUse) oldest = &e;
 +        }
 +        if (!oldest) return;
@@ -1089,9 +1171,9 @@ index 00000000..fb7014f1
 +void load(int64_t id) {
 +    {
 +        Entry& e = entryOf(id);
-+        if (e.resident) return;
++        if (e.value >= 0) return;
 +        if (e.migrated) fail("value " + e.sha + " was passed on by `migrate`, so it can't be read until the program that migrated it has saved it and read it back with its own types");
-+        if (!e.hasDecoder) fail("value " + e.sha + " has no decoder");
++        if (e.decoder < 0) fail("value " + e.sha + " has no decoder");
 +        if (s_dir.empty() && !e.asset) fail("value " + e.sha + " is not in memory and there is no ECO_LARGE_DATA_DIR");
 +    }
 +    std::vector<uint8_t> data;
@@ -1099,7 +1181,7 @@ index 00000000..fb7014f1
 +    if (!readFile(path, data)) fail("can't read " + path + ": " + std::strerror(errno));
 +    HPointer bytes = alloc::allocByteBuffer(data.data(), data.size());
 +    std::vector<uint8_t>().swap(data);
-+    HPtr decoder = HPtr::fromBits(entryOf(id).decoder);
++    HPtr decoder = rootAt(entryOf(id).decoder);
 +    uint64_t arg = Export::encode(bytes);
 +    HPtr result = eco_apply_closure(decoder, &arg, 1);
 +    HPointer resultHP = result.toHPointer();
@@ -1116,8 +1198,7 @@ index 00000000..fb7014f1
 +        word = Export::encode(v.p);
 +    }
 +    Entry& e = entryOf(id);
-+    e.value = word;
-+    e.resident = true;
++    e.value = addRoot(word);
 +    if (!e.hashKnown) setHash(id, e, eco_hash_value(HPtr::fromBits(word)));
 +    e.lastUse = ++s_clock;
 +    s_residentStored += e.size;
@@ -1164,14 +1245,14 @@ index 00000000..fb7014f1
 +// Whether the Bytes of entry `id` can be read from its file; if not it is in memory once this returns. A GC point.
 +bool readsFromFile(int64_t id) {
 +    Entry& e = entryOf(id);
-+    if (e.resident) return false;
++    if (e.value >= 0) return false;
 +    if (!e.migrated && (e.asset || !s_dir.empty()) && bytesInFile(e)) return true;
 +    load(id);
 +    return false;
 +}
 +
 +alloc::ByteBufferView residentBytes(int64_t id) {
-+    return alloc::byteBufferView(alloc::resolveBytesOrNull(HPtr::fromBits(entryOf(id).value).toHPointer()));
++    return alloc::byteBufferView(alloc::resolveBytesOrNull(rootAt(entryOf(id).value).toHPointer()));
 +}
 +
 +// Loads and hashes the stored values whose value hash isn't known (they were stored by a runtime that hashes
@@ -1182,7 +1263,7 @@ index 00000000..fb7014f1
 +        s_unknownHash.pop_back();
 +        auto it = entries().find(id);
 +        if (it == s_entries.end() || it->second.hashKnown) continue;
-+        bool wasResident = it->second.resident;
++        bool wasResident = it->second.value >= 0;
 +        load(id);
 +        if (!wasResident) evict(entryOf(id));
 +    }
@@ -1222,10 +1303,7 @@ index 00000000..fb7014f1
 +    auto found = s_bySha.find(shaKey(sha, typeName, format));
 +    if (found != s_bySha.end() && s_entries.count(found->second)) {
 +        Entry& e = s_entries[found->second];
-+        if (!e.hasDecoder) {
-+            e.decoder = decoder.toBits();
-+            e.hasDecoder = true;
-+        }
++        if (e.decoder < 0) e.decoder = addRoot(decoder.toBits());
 +        return found->second;
 +    }
 +    struct stat st;
@@ -1237,14 +1315,14 @@ index 00000000..fb7014f1
 +    const int64_t id = s_nextId++;
 +    Entry& e = s_entries[id];
 +    e.asset = inAssets;
-+    e.decoder = decoder.toBits();
-+    e.hasDecoder = true;
++    e.decoder = addRoot(decoder.toBits());
 +    e.sha = sha;
 +    e.size = static_cast<uint64_t>(st.st_size);
 +    e.format = format;
 +    e.createdAt = s_snapshots;
 +    e.lastUse = ++s_clock;
 +    s_bySha[shaKey(sha, typeName, format)] = id;
++    s_idsOfSha[sha].push_back(id);
 +    if (!current) {
 +        // Another format: the hash is learnt when the value is loaded (see the top of this file).
 +    } else if (tag == hashTag()) {
@@ -1274,7 +1352,7 @@ index 00000000..fb7014f1
 +    for (int64_t id : candidates) {
 +        load(id);
 +        Entry& e = entryOf(id);
-+        HPtr eq = Elm_Kernel_Utils_equal(HPtr::fromBits(e.value), HPtr::fromHPointer(roots[0]));
++        HPtr eq = Elm_Kernel_Utils_equal(rootAt(e.value), HPtr::fromHPointer(roots[0]));
 +        if (Export::decodeBoxedBool(eq.toBits())) {
 +            Entry& found = entryOf(id);
 +            found.createdAt = s_snapshots;
@@ -1284,8 +1362,7 @@ index 00000000..fb7014f1
 +    }
 +    const int64_t id = s_nextId++;
 +    Entry& e = s_entries[id];
-+    e.value = Export::encode(roots[0]);
-+    e.resident = true;
++    e.value = addRoot(Export::encode(roots[0]));
 +    e.createdAt = s_snapshots;
 +    e.lastUse = ++s_clock;
 +    setHash(id, e, h);
@@ -1297,7 +1374,7 @@ index 00000000..fb7014f1
 +    load(id);
 +    Entry& e = entryOf(id);
 +    e.lastUse = ++s_clock;
-+    return HPtr::fromBits(e.value);
++    return rootAt(e.value);
 +}
 +
 +// `width`: the length of the Bytes entry `id` holds.
@@ -1335,10 +1412,7 @@ index 00000000..fb7014f1
 +    {
 +        Entry& e = entryOf(id);
 +        e.visitedAt = s_snapshots;
-+        if (!e.hasDecoder && !e.migrated) {
-+            e.decoder = decoder.toBits();
-+            e.hasDecoder = true;
-+        }
++        if (e.decoder < 0 && !e.migrated) e.decoder = addRoot(decoder.toBits());
 +        if (!e.sha.empty()) {
 +            if (e.asset && !s_dir.empty()) {
 +                // An asset the snapshot reaches is copied to the program's own files, so the snapshot
@@ -1354,7 +1428,7 @@ index 00000000..fb7014f1
 +    }
 +    HPointer roots[1] = {encode.toHPointer()};
 +    StackRootRangeGuard guard(roots, 1, 0x1);
-+    uint64_t arg = entryOf(id).value;
++    uint64_t arg = rootAt(entryOf(id).value).toBits();
 +    HPtr bytes = eco_apply_closure(HPtr::fromHPointer(roots[0]), &arg, 1);
 +    // No GC point from here until the file is written.
 +    alloc::ByteBufferView view = alloc::byteBufferView(alloc::resolveBytesOrNull(bytes.toHPointer()));
@@ -1365,6 +1439,7 @@ index 00000000..fb7014f1
 +    Entry& e = entryOf(id);
 +    e.size = view.length;
 +    e.format = format;
++    s_idsOfSha[hex].push_back(id);
 +    if (s_dir.empty()) {
 +        // Nowhere to write: the value stays in memory, as an entry not yet stored does.
 +        Entry unstored = e;
@@ -1415,6 +1490,7 @@ index 00000000..fb7014f1
 +    made.lastUse = ++s_clock;
 +    const int64_t newId = s_nextId++;
 +    s_entries[newId] = made;
++    s_idsOfSha[made.sha].push_back(newId);
 +    return newId;
 +}
 +
@@ -1431,19 +1507,60 @@ index 00000000..fb7014f1
 +    return static_cast<int64_t>(before - s_residentStored);
 +}
 +
-+// `afterSnapshot`: the stored files the snapshot just encoded reaches, one per line; then drops the entries
-+// it didn't reach (see the top of this file). `snapshot` is only there to order the call after the encoding.
-+HPtr Eco_Kernel_LargeData_afterSnapshot(HPtr snapshot) {
++// `refsIn`: the ids (8 bytes each) of the entries whose keys are in `bytes`, found by what keys start with: a
++// SHA-256 in lowercase hex and a dash. Text that merely looks like the key of an entry counts too, which does no
++// harm: its file is kept a while longer. Not that of an asset, which a snapshot has copied if its key is in there.
++HPtr Eco_Kernel_LargeData_refsIn(HPtr bytes) {
++    entries();
++    std::vector<int64_t> found;
++    {
++        alloc::ByteBufferView view = alloc::byteBufferView(alloc::resolveBytesOrNull(bytes.toHPointer()));
++        const uint8_t* const begin = view.data;
++        const uint8_t* const end = view.data + view.length;
++        const auto isHex = [](uint8_t c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
++        for (const uint8_t* at = begin; at < end; at++) {
++            at = static_cast<const uint8_t*>(std::memchr(at, '-', static_cast<size_t>(end - at)));
++            if (!at) break;
++            if (at - begin < 64 || !std::all_of(at - 64, at, isHex)) continue;
++            auto ids = s_idsOfSha.find(std::string(at - 64, at));
++            if (ids == s_idsOfSha.end()) continue;
++            for (int64_t id : ids->second) {
++                auto it = s_entries.find(id);
++                if (it != s_entries.end() && !it->second.asset) found.push_back(id);
++            }
++        }
++    }
++    std::sort(found.begin(), found.end());
++    found.erase(std::unique(found.begin(), found.end()), found.end());
++    std::vector<uint8_t> data(found.size() * sizeof(int64_t));
++    if (!found.empty()) std::memcpy(data.data(), found.data(), data.size());
++    return HPtr::fromHPointer(alloc::allocByteBuffer(data.data(), data.size()));
++}
++
++// `afterSnapshot`: the stored files the snapshot just encoded reaches, each name after a byte with its length
++// (there can be 100,000s, and a list of them would take the program longer to make); then drops the entries
++// it didn't reach (see the top of this file). `kept` are the `refsIn` of the parts of it that weren't encoded
++// again. `snapshot` is only there to order the call after the encoding.
++HPtr Eco_Kernel_LargeData_afterSnapshot(HPtr snapshot, HPtr kept) {
 +    (void)snapshot;
 +    auto& table = entries();
-+    std::string refs;
++    {
++        alloc::ByteBufferView view = alloc::byteBufferView(alloc::resolveBytesOrNull(kept.toHPointer()));
++        for (size_t at = 0; at + sizeof(int64_t) <= view.length; at += sizeof(int64_t)) {
++            int64_t id;
++            std::memcpy(&id, view.data + at, sizeof id);
++            auto it = table.find(id);
++            if (it != table.end()) it->second.visitedAt = s_snapshots;
++        }
++    }
++    std::vector<uint8_t> refs;
 +    std::vector<int64_t> dropped;
 +    for (auto& [id, e] : table) {
 +        const bool visited = e.visitedAt == s_snapshots;
 +        if (!e.sha.empty()) {
 +            if (visited) {
-+                refs += e.sha;
-+                refs += '\n';
++                refs.push_back(static_cast<uint8_t>(e.sha.size()));
++                refs.insert(refs.end(), e.sha.begin(), e.sha.end());
 +            } else {
 +                evict(e);
 +            }
@@ -1462,10 +1579,12 @@ index 00000000..fb7014f1
 +                }
 +            }
 +        }
++        dropRoot(e.value);
++        dropRoot(e.decoder);
 +        table.erase(id);
 +    }
 +    s_snapshots++;
-+    return string(refs);
++    return HPtr::fromHPointer(alloc::allocByteBuffer(refs.data(), refs.size()));
 +}
 +
 +}  // extern "C"

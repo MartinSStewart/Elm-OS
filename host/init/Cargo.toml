@@ -19,7 +19,7 @@ libc = "0.2"
 # compiled in (webpki-roots), so no OpenSSL and no certificate files. `make refresh`
 # updates these with `cargo update`.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
-# SHA-256 of the boot image for the debug overlay (bootinfo.rs); rustls already uses it.
+# SHA-256 of the boot image for the System info app (bootinfo.rs); rustls already uses it.
 ring = "0.17"
 # WebSockets for Elm (websocket.rs): tungstenite for the protocol, over our own rustls
 # stream (ring and webpki-roots, as ureq's), so no OpenSSL and no aws-lc.

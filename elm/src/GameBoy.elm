@@ -52,7 +52,7 @@ game itself (its ROM) isn't in the Game Boy that is saved, but next to it as Lar
 never changes and can be megabytes: `emulate` puts it in for a frame at a time.
 
 A save state is a copy of the whole Game Boy, the cartridge's RAM included, so loading one also
-takes what the game itself has saved back to how it was then. Each game has `slotCount` of them.
+takes what the game itself has saved back to how it was then. Each game has a few, one a `Slot`.
 
 -}
 
@@ -61,13 +61,13 @@ import Array exposing (Array)
 import Audio exposing (Audio)
 import Bitwise
 import Bytes exposing (Bytes)
-import Bytes.Decode
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Duration exposing (Duration)
 import Effect
 import Elmboy
 import GameBoy.Catalogue
+import GameBoy.Rom
 import GameBoy.Types
 import Image exposing (Image)
 import Json.Decode
@@ -97,8 +97,8 @@ type alias Model =
       brightness : Float
     , contrast : Float
     , catalogue : Catalogue
-    , -- Where Save state puts the game, and where Load state takes it from: 1 to slotCount.
-      slot : Int
+    , -- Where Save state puts the game, and where Load state takes it from.
+      slot : GameBoy.Types.Slot
     , -- What is typed to search it.
       search : Search
     , -- How many of the games found are shown.
@@ -124,8 +124,8 @@ type alias Game =
     , address : String
     , rom : LargeData (Array Int)
     , machine : Maybe Machine
-    , -- By slot. Only the list's copy of the game is kept up to date, not `Playing.game`.
-      saveStates : SeqDict Int SaveState
+    , -- Only the list's copy of the game is kept up to date, not `Playing.game`.
+      saveStates : SeqDict GameBoy.Types.Slot SaveState
     }
 
 
@@ -139,9 +139,9 @@ type alias SaveState =
 -}
 type StateNotice
     = NoStateNotice
-    | StateSaved Int
-    | StateLoaded Int
-    | SlotEmpty Int
+    | StateSaved GameBoy.Types.Slot
+    | StateLoaded GameBoy.Types.Slot
+    | SlotEmpty GameBoy.Types.Slot
 
 
 {-| A Game Boy with a cartridge whose ROM is taken out (`withRom`).
@@ -232,6 +232,8 @@ type OutMsg
     | Requests (List Effect)
     | -- Put these in the search boxes.
       ShowSearch Search (List Effect)
+    | -- The game from this address was removed.
+      GameRemoved String
 
 
 init : Model
@@ -242,7 +244,7 @@ init =
     , brightness = 0.5
     , contrast = 0.5
     , catalogue = NotLoaded
-    , slot = 1
+    , slot = GameBoy.Types.Slot1
     , search = noSearch
     , shownCount = morePerClick
     , pictures = SeqDict.empty
@@ -314,7 +316,7 @@ onClick _ id before =
                 Just game ->
                     if before.removing == Just game.address then
                         ( { model | games = List.take index model.games ++ List.drop (index + 1) model.games }
-                        , NoOutMsg
+                        , GameRemoved game.address
                         )
 
                     else
@@ -335,9 +337,6 @@ onClick _ id before =
             loadCatalogue model
 
         GameBoy.Types.GamesViewport ->
-            ( model, NoOutMsg )
-
-        GameBoy.Types.AppFrame ->
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesButton ->
@@ -428,17 +427,20 @@ pressHotkey character model =
         "l" ->
             loadState model
 
+        "1" ->
+            pickSlot GameBoy.Types.Slot1 model
+
+        "2" ->
+            pickSlot GameBoy.Types.Slot2 model
+
+        "3" ->
+            pickSlot GameBoy.Types.Slot3 model
+
+        "4" ->
+            pickSlot GameBoy.Types.Slot4 model
+
         _ ->
-            case String.toInt character of
-                Just slot ->
-                    if slot >= 1 && slot <= slotCount then
-                        pickSlot slot model
-
-                    else
-                        model
-
-                Nothing ->
-                    model
+            model
 
 
 {-| A key was let go of, whatever has the focus now, so no button stays pressed.
@@ -498,9 +500,6 @@ onSlide _ id level model =
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesViewport ->
-            ( model, NoOutMsg )
-
-        GameBoy.Types.AppFrame ->
             ( model, NoOutMsg )
 
         GameBoy.Types.GamesButton ->
@@ -647,7 +646,7 @@ play game model =
                     { model | playing = Just (start game machine), notice = NoNotice }
 
                 Nothing ->
-                    { model | notice = Problem unsupported }
+                    { model | notice = Problem GameBoy.Rom.unsupported }
 
 
 start : Game -> Machine -> Playing
@@ -682,12 +681,30 @@ startOver playing =
 -- SAVE STATES
 
 
-slotCount : Int
-slotCount =
-    4
+slots : List GameBoy.Types.Slot
+slots =
+    [ GameBoy.Types.Slot1, GameBoy.Types.Slot2, GameBoy.Types.Slot3, GameBoy.Types.Slot4 ]
 
 
-pickSlot : Int -> Model -> Model
+{-| What the player calls a slot.
+-}
+slotName : GameBoy.Types.Slot -> String
+slotName slot =
+    case slot of
+        GameBoy.Types.Slot1 ->
+            "1"
+
+        GameBoy.Types.Slot2 ->
+            "2"
+
+        GameBoy.Types.Slot3 ->
+            "3"
+
+        GameBoy.Types.Slot4 ->
+            "4"
+
+
+pickSlot : GameBoy.Types.Slot -> Model -> Model
 pickSlot slot model =
     updatePlaying (\playing -> { playing | stateNotice = NoStateNotice }) { model | slot = slot }
 
@@ -782,13 +799,8 @@ releaseButtons machine =
 
 newMachine : Array Int -> Maybe Machine
 newMachine rom =
-    if Array.length rom < 0x0150 then
-        -- Not even a whole header.
-        Nothing
-
-    else
-        Elmboy.cartridgeFromBytes rom
-            |> Maybe.map (\cartridge -> Elmboy.gameBoyInit cartridge True |> withRom Array.empty)
+    GameBoy.Rom.cartridge rom
+        |> Maybe.map (\cartridge -> Elmboy.gameBoyInit cartridge True |> withRom Array.empty)
 
 
 withRom : Array Int -> Machine -> Machine
@@ -1322,6 +1334,10 @@ withPictures ( model, outMsg ) =
             -- A game is played, so the lists are out of sight.
             ( model, TakeFocus )
 
+        GameRemoved address ->
+            -- The next event fetches.
+            ( model, GameRemoved address )
+
         Requests others ->
             ( fetching, Requests (others ++ effects) )
 
@@ -1401,7 +1417,7 @@ gotArchive identifier result model =
 
 gotRom : Download -> Result String (LargeData Bytes) -> Model -> Model
 gotRom wanted result model =
-    case result |> Result.andThen (\body -> readRom (LargeData.get body)) of
+    case result |> Result.andThen (\body -> GameBoy.Rom.fromBytes (LargeData.get body)) of
         Ok rom ->
             { model
                 | games =
@@ -1422,22 +1438,18 @@ gotRom wanted result model =
 {-| Adds a game that another app got (Syncthing). `address` tells it apart, and the game there was
 with the same one goes.
 -}
-addFile : { address : String, title : String } -> LargeData Bytes -> Model -> Result String Model
-addFile { address, title } bytes model =
-    readRom (LargeData.get bytes)
-        |> Result.map
-            (\rom ->
-                { model
-                    | games =
-                        { title = title
-                        , address = address
-                        , rom = LargeData.set rom
-                        , machine = Nothing
-                        , saveStates = SeqDict.empty
-                        }
-                            :: List.filter (\game -> game.address /= address) model.games
-                }
-            )
+addFile : { address : String, title : String } -> LargeData (Array Int) -> Model -> Model
+addFile { address, title } rom model =
+    { model
+        | games =
+            { title = title
+            , address = address
+            , rom = rom
+            , machine = Nothing
+            , saveStates = SeqDict.empty
+            }
+                :: List.filter (\game -> game.address /= address) model.games
+    }
 
 
 {-| Takes out a game that was deleted where it came from, unless it has been played: how far
@@ -1451,72 +1463,6 @@ removeFile address model =
                 (\game -> game.address /= address || game.machine /= Nothing || not (SeqDict.isEmpty game.saveStates))
                 model.games
     }
-
-
-{-| The biggest Game Boy games there are.
--}
-maxRomBytes : Int
-maxRomBytes =
-    8 * 1024 * 1024
-
-
-readRom : Bytes -> Result String (Array Int)
-readRom bytes =
-    if Bytes.width bytes > maxRomBytes then
-        Err "it is too big for a Game Boy game."
-
-    else
-        case Bytes.Decode.decode (decodeRom (Bytes.width bytes)) bytes of
-            Just rom ->
-                if Array.slice 0 2 rom == Array.fromList [ 0x50, 0x4B ] then
-                    Err "it is a zip file. The address has to be of the game itself (a .gb file)."
-
-                else if not (hasHeader rom) then
-                    Err "it isn't a Game Boy game."
-
-                else if Array.get 0x0143 rom == Just 0xC0 then
-                    Err "it only works on a Game Boy Color."
-
-                else if newMachine rom == Nothing then
-                    Err unsupported
-
-                else
-                    Ok rom
-
-            Nothing ->
-                Err "it isn't a Game Boy game."
-
-
-decodeRom : Int -> Bytes.Decode.Decoder (Array Int)
-decodeRom size =
-    Bytes.Decode.loop ( size, Array.empty )
-        (\( left, rom ) ->
-            if left <= 0 then
-                Bytes.Decode.succeed (Bytes.Decode.Done rom)
-
-            else
-                Bytes.Decode.map
-                    (\byte -> Bytes.Decode.Loop ( left - 1, Array.push byte rom ))
-                    Bytes.Decode.unsignedInt8
-        )
-
-
-{-| Whether the checksum in a game's header (the byte at 0x14D) is right, as the Game Boy
-itself checks before it starts one.
--}
-hasHeader : Array Int -> Bool
-hasHeader rom =
-    let
-        sum : Int
-        sum =
-            Array.foldl (\byte total -> modBy 256 (total - byte - 1)) 0 (Array.slice 0x0134 0x014D rom)
-    in
-    Array.get 0x014D rom == Just sum
-
-
-unsupported : String
-unsupported =
-    "The emulator can't play this kind of cartridge."
 
 
 
@@ -1550,7 +1496,7 @@ searchStyle =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow
-        { id = UiId.GameBoy GameBoy.Types.AppFrame, title = "Game Boy", size = windowSize }
+        { title = "Game Boy", size = windowSize }
         (\size ->
             let
                 target : Ui.TargetSize
@@ -1608,7 +1554,7 @@ playingView model playing size =
                 , Ui.text "Contrast"
                 , slider GameBoy.Types.Contrast 100 model.contrast
                 , Ui.text "  State"
-                , Ui.radioRow (Ui.padXY 6 0) (List.map (slotOption model) (List.range 1 slotCount))
+                , Ui.radioRow (Ui.padXY 6 0) (List.map (slotOption model) slots)
                 , Ui.button { id = UiId.GameBoy GameBoy.Types.SaveStateButton, pad = Ui.padXY 6 0 }
                     (App.hotkeyLabel "" "S" "ave")
                 , Ui.button { id = UiId.GameBoy GameBoy.Types.LoadStateButton, pad = Ui.padXY 6 0 }
@@ -1633,11 +1579,11 @@ playingView model playing size =
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
-slotOption : Model -> Int -> Ui.RadioOption UiId
+slotOption : Model -> GameBoy.Types.Slot -> Ui.RadioOption UiId
 slotOption model slot =
     { id = UiId.GameBoy (GameBoy.Types.SlotButton slot)
     , isSelected = model.slot == slot
-    , label = Ui.text (String.fromInt slot)
+    , label = Ui.text (slotName slot)
     }
 
 
@@ -1648,13 +1594,13 @@ stateNoticeText notice =
             ""
 
         StateSaved slot ->
-            "Saved to " ++ String.fromInt slot
+            "Saved to " ++ slotName slot
 
         StateLoaded slot ->
-            "Loaded " ++ String.fromInt slot
+            "Loaded " ++ slotName slot
 
         SlotEmpty slot ->
-            "Nothing saved in " ++ String.fromInt slot
+            "Nothing saved in " ++ slotName slot
 
 
 slider : GameBoy.Types.Slider -> Int -> Float -> Ui.Element UiId
@@ -1941,7 +1887,6 @@ offerRow pictures downloading index offer =
                                     :: List.intersperse
                                         (plain Color.dimTextColor ", ")
                                         (List.map authorLink offer.authors)
-                                    ++ [ plain Color.dimTextColor "\n" ]
                            )
                     )
                     target

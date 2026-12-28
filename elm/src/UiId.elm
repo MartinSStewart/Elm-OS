@@ -13,7 +13,6 @@ An app can only make its own ids: the code rule OnlyOwnUiIds checks that.
 
 -}
 
-import About.Types
 import AsciiCollab.Types
 import AtChat.Types
 import Blogs.Types
@@ -22,13 +21,13 @@ import Calculator.Types
 import Calendar.Types
 import Chess.Types
 import Code.Types
-import DebugInfo.Types
 import Doom.Types
 import Editor.Types
 import Email.Types
 import FilePicker.Types
 import GameBoy.Types
 import Git.Types
+import GoGame.Types
 import HackerNews.Types
 import Install.Types
 import MediaViewer.Types
@@ -42,6 +41,7 @@ import Reddit.Types
 import Replay.Types
 import Spreadsheet.Types
 import Syncthing.Types
+import SystemInfo.Types
 import TicTacToe.Types
 import VectorEditor.Types
 import Weather.Types
@@ -52,8 +52,7 @@ import YouTube.Types
 
 
 type UiId
-    = DebugInfo DebugInfo.Types.UiId
-    | About About.Types.UiId
+    = SystemInfo SystemInfo.Types.UiId
     | Editor Editor.Types.UiId
     | Weather Weather.Types.UiId
     | PowerOffButton
@@ -110,11 +109,15 @@ type UiId
       -- The file picker, over the window of the app that asked for a file (FilePicker.elm).
     | FilePicker FilePicker.Types.UiId
     | YouTube YouTube.Types.UiId
+    | GoGame GoGame.Types.UiId
     | Doom Doom.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
     | Lazy LazyKey
+      -- The window of an app, which all of the app's elements are in (Main.windowView). It has the
+      -- focus when the app does, but nothing in it that takes keys itself, such as a text box.
+    | AppFrame App
     | AppListOverlay
     | AppListStart App
       -- The parts of the app list that aren't buttons: a click there doesn't close the list.
@@ -146,7 +149,7 @@ type App
     | GitApp
     | ModelViewerApp
     | MidiViewerApp
-    | DebugApp
+    | SystemInfoApp
     | NetworkApp
     | WeatherApp
     | ChessApp
@@ -162,6 +165,7 @@ type App
     | AtChatApp
     | CalendarApp
     | YouTubeApp
+    | GoGameApp
     | DoomApp
 
 

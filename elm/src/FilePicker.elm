@@ -13,8 +13,8 @@ module FilePicker exposing
 {-| Picking one of the files Elm OS has, for an app to send somewhere (at-chat's attachments).
 Elm OS has no folders of files, so the picker lists what the apps keep: pictures saved in the Media
 viewer (those from Syncthing too), Paint and Vector editor pictures, songs in Music, videos, and
-the text files Syncthing brought. Pictures and drawings show a small preview, and a Vector editor
-drawing can go as a WebP picture or as SVG.
+the text files saved in the Text editor or brought by Syncthing. Pictures and drawings show a
+small preview, and a Vector editor drawing can go as a WebP picture or as SVG.
 
 It goes over the window of the app that asked, and only the file picked goes to that app: the
 app never sees the others.
@@ -28,6 +28,7 @@ import Bytes.Encode
 import Color
 import Coord exposing (Coord)
 import Drawing
+import Editor.Types
 import FilePicker.Types
 import Image
 import LargeData exposing (LargeData)
@@ -61,6 +62,7 @@ type alias Sources =
     , paintings : List Drawing.Saved
     , vectorDrawings : List Drawing.Saved
     , songs : List Music.Song
+    , textFiles : List Editor.Types.TextFile
     , syncthing : Syncthing.Model
     }
 
@@ -88,6 +90,8 @@ type Contents
       -- A Vector editor drawing (its file, VectorEditor.Shape's text): drawn into a WebP picture
       -- when it is picked.
     | VectorDrawing (LargeData Bytes)
+      -- A text saved in the Text editor: made into a file when it is picked.
+    | TypedText String
 
 
 type VectorFormat
@@ -196,6 +200,14 @@ chosen format file =
     case file.contents of
         Ready ready ->
             Just { name = file.name, mimeType = ready.mimeType, bytes = ready.bytes, imageSize = ready.imageSize }
+
+        TypedText text ->
+            Just
+                { name = file.name
+                , mimeType = textMimeType file.name
+                , bytes = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string text))
+                , imageSize = Nothing
+                }
 
         VectorDrawing text ->
             Drawing.vectorLayers text
@@ -340,15 +352,34 @@ files tab sources =
 
         FilePicker.Types.TextFiles ->
             List.map
-                (\text ->
-                    { id = text.file.address
-                    , name = text.file.name
-                    , detail = "From Syncthing, " ++ size text.size
+                (\file ->
+                    let
+                        (Editor.Types.FileName name) =
+                            file.name
+                    in
+                    { id = "editor/" ++ name
+                    , name =
+                        if String.contains "." name then
+                            name
+
+                        else
+                            name ++ ".txt"
+                    , detail = "From the Text editor, " ++ size (Bytes.Encode.getStringWidth file.text)
                     , preview = NoPreview
-                    , contents = Ready { mimeType = textMimeType text.file.name, bytes = text.bytes, imageSize = Nothing }
+                    , contents = TypedText file.text
                     }
                 )
-                (Syncthing.textFiles sources.syncthing)
+                sources.textFiles
+                ++ List.map
+                    (\text ->
+                        { id = text.file.address
+                        , name = text.file.name
+                        , detail = "From Syncthing, " ++ size text.size
+                        , preview = NoPreview
+                        , contents = Ready { mimeType = textMimeType text.file.name, bytes = text.bytes, imageSize = Nothing }
+                        }
+                    )
+                    (Syncthing.textFiles sources.syncthing)
 
 
 videoFile : MediaViewer.Videos.Video -> Maybe File
@@ -422,7 +453,7 @@ view lazyCache window sources picking =
             files picking.tab sources
     in
     App.smallWindow2
-        { id = UiId.FilePicker FilePicker.Types.Overlay, title = "Attach a file" }
+        "Attach a file"
         (Ui.columnFromTop
             gap
             [ Ui.rowFromRight gap
@@ -453,6 +484,7 @@ view lazyCache window sources picking =
             ]
         )
         { width = Just (Coord.xRaw window), height = Just (Coord.yRaw window) }
+        |> Ui.elWithId (UiId.FilePicker FilePicker.Types.Overlay) { pad = Ui.noPadding, style = Ui.windowBorderAndFill }
 
 
 tabName : FilePicker.Types.Tab -> String
@@ -490,7 +522,7 @@ emptyText tab =
             "No videos yet. Add some in the Media viewer, or get some with Syncthing."
 
         FilePicker.Types.TextFiles ->
-            "No text files yet. Text files come with Syncthing."
+            "No text files yet. Save one in the Text editor, or get some with Syncthing."
 
 
 fileView : Ui.LazyCache UiId -> File -> Ui.TargetSize -> Ui.Element UiId
@@ -504,6 +536,9 @@ fileView lazyCache file =
         attach =
             case file.contents of
                 Ready _ ->
+                    [ button (FilePicker.Types.ChooseButton file.id) "Attach" ]
+
+                TypedText _ ->
                     [ button (FilePicker.Types.ChooseButton file.id) "Attach" ]
 
                 VectorDrawing _ ->

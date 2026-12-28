@@ -1,6 +1,7 @@
 module Sprite exposing
     ( Decoration(..)
     , Disc
+    , EditedPart
     , Font(..)
     , FontSize(..)
     , Sampling(..)
@@ -15,6 +16,7 @@ module Sprite exposing
     , asciiIndex
     , atlasRectangle
     , caretPositions
+    , caretPositionsInParts
     , circle
     , clipTo
     , colorAt
@@ -37,6 +39,7 @@ module Sprite exposing
     , roundedRectangle
     , sampled
     , scaleAndMove
+    , segmentLines
     , stretchAndMove
     , text
     , textSize
@@ -402,11 +405,13 @@ outside where they were meant to.
 -}
 clipTo : { left : Float, top : Float, right : Float, bottom : Float } -> List (Triangle units) -> List (Triangle units)
 clipTo area triangles =
-    List.concatMap (clipTriangle area) triangles
+    List.foldr (clipTriangle area) [] triangles
 
 
-clipTriangle : { left : Float, top : Float, right : Float, bottom : Float } -> Triangle units -> List (Triangle units)
-clipTriangle area (Triangle t) =
+{-| The parts of a triangle inside `area`, in front of `acc`.
+-}
+clipTriangle : { left : Float, top : Float, right : Float, bottom : Float } -> Triangle units -> List (Triangle units) -> List (Triangle units)
+clipTriangle area ((Triangle t) as whole) acc =
     let
         -- Not with lists of the corners: this runs for every triangle on screen, every frame.
         smallest : Float -> Float -> Float -> Float
@@ -434,10 +439,10 @@ clipTriangle area (Triangle t) =
             largest t.a.y t.b.y t.c.y
     in
     if right <= area.left || left >= area.right || bottom <= area.top || top >= area.bottom then
-        []
+        acc
 
     else if left >= area.left && right <= area.right && top >= area.top && bottom <= area.bottom then
-        [ Triangle t ]
+        whole :: acc
 
     else
         case
@@ -463,9 +468,10 @@ clipTriangle area (Triangle t) =
                     )
                     (second :: rest)
                     rest
+                    ++ acc
 
             _ ->
-                []
+                acc
 
 
 {-| Cuts a polygon at one side of a rectangle, keeping the corners at or beyond `limit`
@@ -1056,16 +1062,16 @@ atlasRectangle color position size atlasTopLeft =
 takes up the same line height at a given size, so fonts can be mixed on one line
 (`customText`) without the line changing height.
 
-  - `Sans` is Noto Sans (what at-chat uses) in a `Style`, 16 UI pixels (`Small`) or 24
-    (`Big`), drawn natively at that many device pixels times the UI scale, with
+  - `Sans` is Noto Sans (what at-chat uses) in a `Style`, 16 UI pixels (`Small`), 24
+    (`Big`) or 32 (`VeryBig`), drawn natively at that many device pixels times the UI scale, with
     antialiasing and kerning.
   - `Mono` is town-collab's 10 x 18 pixel font, a monospace "Courier New", one font
-    pixel per UI pixel (`Small`) or two (`Big`). The debug overlay uses it.
+    pixel per UI pixel (`Small`) or two (`Big` and `VeryBig`). The System info app uses it.
 
 Both sit on the same baseline in a line as tall as the taller of the two needs (see
 `lineMetrics`). Their letters still differ in size, since the pixel font only scales by
 whole numbers: capitals are 9 UI pixels tall in `Mono Small` and 12 in `Sans Small`,
-18 in `Mono Big` and 17 in `Sans Big`.
+18 in `Mono Big` and 17 in `Sans Big`, 18 in `Mono VeryBig` and 23 in `Sans VeryBig`.
 
 -}
 type Font
@@ -1088,6 +1094,7 @@ type Style
 type FontSize
     = Small
     | Big
+    | VeryBig
 
 
 {-| A run of text in one font and colour, for `customText`, with lines drawn across it.
@@ -1117,6 +1124,9 @@ monoScale fontSize =
         Big ->
             2
 
+        VeryBig ->
+            2
+
 
 {-| In UI pixels.
 -}
@@ -1128,6 +1138,9 @@ sansSize fontSize =
 
         Big ->
             24
+
+        VeryBig ->
+            32
 
 
 {-| How many UI pixels across and down emoji are: 1.4 times the text's size, as in at-chat
@@ -1141,6 +1154,9 @@ emojiSize fontSize =
 
         Big ->
             32
+
+        VeryBig ->
+            44
 
 
 {-| How far an emoji moves the pen in Noto Sans, in font units (1/1000 of the text's size).
@@ -1331,7 +1347,7 @@ unitsTo64 size units =
 {-| How far a line's baseline is below its top, and how far its bottom is below the
 baseline, in UI pixels: enough for both Noto Sans (all its styles share these) and the
 pixel font. 18 and 5 at `Small` (Noto Sans's), 28 and 8 at `Big` (the pixel font's
-ascent, Noto Sans's descent).
+ascent, Noto Sans's descent), 35 and 10 at `VeryBig` (Noto Sans's).
 -}
 lineMetrics : FontSize -> { ascent : Int, descent : Int }
 lineMetrics fontSize =
@@ -1558,21 +1574,54 @@ two, or an emoji that counts as more, has all its positions where it starts.
 -}
 caretPositions : FontSize -> Font -> String -> List (Quantity Int Units.UiPixels)
 caretPositions fontSize font string =
-    let
-        ( placed, end ) =
-            layoutLine fontSize font string
-    in
-    List.concatMap
-        (\( at, cluster ) ->
-            case cluster of
-                OneChar char ->
-                    List.repeat (Emoji.charLength char) (Quantity (toUiRound at))
+    caretPositionsInParts fontSize [ { text = string, shown = Nothing, font = font } ]
 
-                OneEmoji emoji ->
-                    List.repeat (String.length emoji) (Quantity (toUiRound at))
-        )
-        placed
-        ++ [ Quantity (toUiRound end) ]
+
+{-| A part of a line of text that is edited, in one font. With `shown`, that is drawn in
+place of its text, and the cursor steps over it whole.
+-}
+type alias EditedPart =
+    { text : String, shown : Maybe String, font : Font }
+
+
+{-| `caretPositions` of a line whose parts have their own fonts, placed as `customText` places
+segments. The characters of a part with `shown` are all where it starts.
+-}
+caretPositionsInParts : FontSize -> List EditedPart -> List (Quantity Int Units.UiPixels)
+caretPositionsInParts fontSize parts =
+    let
+        ( end, positions ) =
+            List.foldl
+                (\part ( start, done ) ->
+                    case part.shown of
+                        Just shown ->
+                            ( start + Tuple.second (layoutLine fontSize part.font shown)
+                            , List.repeat (String.length part.text) (Quantity (toUiRound start)) :: done
+                            )
+
+                        Nothing ->
+                            let
+                                ( placed, width ) =
+                                    layoutLine fontSize part.font part.text
+                            in
+                            ( start + width
+                            , List.concatMap
+                                (\( at, cluster ) ->
+                                    case cluster of
+                                        OneChar char ->
+                                            List.repeat (Emoji.charLength char) (Quantity (toUiRound (start + at)))
+
+                                        OneEmoji emoji ->
+                                            List.repeat (String.length emoji) (Quantity (toUiRound (start + at)))
+                                )
+                                placed
+                                :: done
+                            )
+                )
+                ( 0, [] )
+                parts
+    in
+    List.concat (List.reverse ([ Quantity (toUiRound end) ] :: positions))
 
 
 {-| Text in one colour and font at a position (its top left). '\\n' starts a new line.
@@ -2922,59 +2971,38 @@ advanceAfter m previous code =
         advanceOf m code
 
 
-{-| Where the rows of one line of Noto Sans start and end when it wraps to `limit` UI pixels:
+{-| Where the rows of one line of text start and end when it wraps to `limit` UI pixels:
 after the last space that fits, or within a word that is wider than a row by itself. Unlike
 `wrapLines`, every character is on a row, for text that is edited: the spaces a row ends with
-may go past its edge.
+may go past its edge. A part with `shown` isn't broken.
 -}
-wrapWords : FontSize -> Style -> Int -> String -> List ( Int, Int )
-wrapWords fontSize style limit line =
+wrapWords : FontSize -> Int -> List EditedPart -> List ( Int, Int )
+wrapWords fontSize limit parts =
     let
-        m : Metrics
-        m =
-            metrics style
+        limit64 : Int
+        limit64 =
+            limit * 64
 
-        size : Int
-        size =
-            sansSize fontSize
-
-        fits : Int -> Bool
-        fits units =
-            unitsTo64 size units <= limit * 64
-
-        stepChar : Char -> WordWrap -> WordWrap
-        stepChar char state =
-            let
-                code : Int
-                code =
-                    Char.toCode char
-            in
-            step (char == ' ') code (Emoji.charLength char) (advanceAfter m state.previous code) state
-
-        -- Onto the row: a character (its code), or an emoji (as kerning goes, a space),
-        -- `length` long in the String and this far across.
-        step : Bool -> Int -> Int -> Int -> WordWrap -> WordWrap
-        step isSpace code length advance state =
+        -- Onto the row: a character, an emoji or a part with `shown`, `length` long in the
+        -- String, which ends `end` from the left of the line.
+        step : Bool -> Int -> Int -> WordWrap -> WordWrap
+        step isSpace length end state =
             let
                 next : Int
                 next =
                     state.index + length
-
-                end : Int
-                end =
-                    state.pen + advance
             in
             if isSpace then
-                { state | index = next, pen = end, previous = code, break = next, breakPen = end }
+                { state | index = next, pen = end, break = next, breakPen = end }
 
-            else if fits (end - state.startPen) then
-                { state | index = next, pen = end, previous = code }
+            else if end - state.startPen <= limit64 then
+                { state | index = next, pen = end }
 
             else
                 let
                     -- What is left of the word on the new row, which may still be too wide.
                     ( start, startPen, done ) =
-                        if state.break > state.start && fits (end - state.breakPen) then
+                        if state.break > state.start && end - state.breakPen <= limit64 then
                             ( state.break, state.breakPen, ( state.start, state.break ) :: state.done )
 
                         else if state.break > state.start && state.break < state.index then
@@ -2989,32 +3017,102 @@ wrapWords fontSize style limit line =
                 { state
                     | index = next
                     , pen = end
-                    , previous = code
                     , start = start
                     , startPen = startPen
                     , done = done
                 }
 
+        partStep : EditedPart -> WordWrap -> WordWrap
+        partStep part before =
+            case part.shown of
+                Just shown ->
+                    step False (String.length part.text) (before.pen + Tuple.second (layoutLine fontSize part.font shown)) before
+
+                Nothing ->
+                    case part.font of
+                        Mono ->
+                            let
+                                advance : Int
+                                advance =
+                                    Tuple.first monoCharSize * monoScale fontSize * 64
+                            in
+                            List.foldl
+                                (\piece state ->
+                                    case piece of
+                                        Emoji.Plain plain ->
+                                            String.foldl
+                                                (\char next ->
+                                                    step (char == ' ') (Emoji.charLength char) (next.pen + Emoji.charLength char * advance) next
+                                                )
+                                                state
+                                                plain
+
+                                        Emoji.Emoji _ emoji ->
+                                            step False (String.length emoji) (state.pen + String.length emoji * advance) state
+                                )
+                                before
+                                (Emoji.pieces (hasGlyph Mono) part.text)
+
+                        Sans style ->
+                            let
+                                m : Metrics
+                                m =
+                                    metrics style
+
+                                size : Int
+                                size =
+                                    sansSize fontSize
+
+                                -- The pen in font units from where the part starts, so that
+                                -- rounding never adds up along it.
+                                stepChar : Char -> ( Int, Int, WordWrap ) -> ( Int, Int, WordWrap )
+                                stepChar char ( units, previous, state ) =
+                                    let
+                                        code : Int
+                                        code =
+                                            Char.toCode char
+
+                                        end : Int
+                                        end =
+                                            units + advanceAfter m previous code
+                                    in
+                                    ( end
+                                    , code
+                                    , step (char == ' ') (Emoji.charLength char) (before.pen + unitsTo64 size end) state
+                                    )
+
+                                ( _, _, after ) =
+                                    List.foldl
+                                        (\piece state ->
+                                            case piece of
+                                                Emoji.Plain plain ->
+                                                    String.foldl stepChar state plain
+
+                                                Emoji.Emoji _ emoji ->
+                                                    let
+                                                        ( units, _, wrap2 ) =
+                                                            state
+                                                    in
+                                                    ( units + emojiAdvance
+                                                    , Char.toCode ' '
+                                                    , step False (String.length emoji) (before.pen + unitsTo64 size (units + emojiAdvance)) wrap2
+                                                    )
+                                        )
+                                        ( 0, Char.toCode ' ', before )
+                                        (Emoji.pieces (hasGlyph part.font) part.text)
+                            in
+                            after
+
         wrapped : WordWrap
         wrapped =
-            List.foldl
-                (\piece state ->
-                    case piece of
-                        Emoji.Plain plain ->
-                            String.foldl stepChar state plain
-
-                        Emoji.Emoji _ emoji ->
-                            step False (Char.toCode ' ') (String.length emoji) emojiAdvance state
-                )
-                { done = [], start = 0, startPen = 0, break = 0, breakPen = 0, index = 0, pen = 0, previous = Char.toCode ' ' }
-                (Emoji.pieces (hasGlyph (Sans style)) line)
+            List.foldl partStep { done = [], start = 0, startPen = 0, break = 0, breakPen = 0, index = 0, pen = 0 } parts
     in
-    List.reverse (( wrapped.start, String.length line ) :: wrapped.done)
+    List.reverse (( wrapped.start, wrapped.index ) :: wrapped.done)
 
 
 {-| Where `wrapWords` has got to: the rows done (last first), where the current row starts, the
-last place it could wrap, and the next character (each with where the pen is there, in font
-units).
+last place it could wrap, and the next character (each with where the pen is there, in 1/64 UI
+pixels from the left of the line).
 -}
 type alias WordWrap =
     { done : List ( Int, Int )
@@ -3024,7 +3122,6 @@ type alias WordWrap =
     , breakPen : Int
     , index : Int
     , pen : Int
-    , previous : Int
     }
 
 

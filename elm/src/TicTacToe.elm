@@ -211,9 +211,6 @@ onClick _ id model =
         TicTacToe.Types.Square i ->
             ( press i model, NoOutMsg )
 
-        TicTacToe.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| The digits are the squares, laid out as on the number pad (7 is the top left one), and
 Enter starts a new game.
@@ -267,7 +264,7 @@ onTextInput _ _ _ model =
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
     App.smallWindow
-        { id = UiId.TicTacToe TicTacToe.Types.AppFrame, title = "Tic Tac Toe", size = windowSize }
+        { title = "Tic Tac Toe", size = windowSize }
         (\size ->
             let
                 newGame : Ui.Element UiId

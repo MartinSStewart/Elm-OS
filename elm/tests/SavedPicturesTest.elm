@@ -246,7 +246,7 @@ suite =
                         let
                             map : WorldMap.Model
                             map =
-                                WorldMap.showPicture { name = "a", lat = 0, lon = 90, picture = LargeData.set studied.preview } WorldMap.init
+                                WorldMap.showPicture { name = "a", lat = 0, lon = 90, picture = studied.preview } WorldMap.init
                         in
                         Expect.equal ( ( 0.75, 0.5 ), 16, Just "a" ) ( ( map.x, map.y ), map.zoom, Maybe.map (\marker -> marker.place.name) map.marker )
 
@@ -278,7 +278,7 @@ zoomedPicture () =
             PictureZoom.gotHttpRequest 0 (Ok { status = 200, body = LargeData.set (bytes "") }) opened
                 |> Tuple.first
     in
-    PictureZoom.gotDecoded 0 (Result.map .picture (WebViewer.Picture.study (bytes cameraJpeg))) fetched
+    PictureZoom.gotDecoded 0 (Result.map (\studied -> LargeData.get studied.picture) (WebViewer.Picture.study (bytes cameraJpeg))) fetched
         |> Tuple.first
 
 
