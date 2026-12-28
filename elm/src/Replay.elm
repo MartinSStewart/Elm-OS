@@ -8,6 +8,7 @@ module Replay exposing
     , init
     , isShown
     , leave
+    , logSearchStyle
     , onAppClose
     , onAppOpen
     , onClick
@@ -28,16 +29,21 @@ interpreter (Replay.Stepper), and a function it called can be stepped into in th
 
 The code is always the running program's, and can't be changed here: that is what ran for the msg.
 
+Its other side is the log of months (AuditLog.elm): only a line of text for each msg and effect.
+
 It has its own Model, next to the Code app's, and Main shows this instead of the Code app's own view
 while `isShown`.
 
 -}
 
 import App
+import AuditLog exposing (AuditLog)
+import Clock
 import Code
 import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
+import Date exposing (Date)
 import Dict
 import ElmSyntax
 import Inspect
@@ -49,6 +55,7 @@ import Replay.Stepper
 import Replay.Types
 import Set exposing (Set)
 import Sprite
+import TextInput
 import Time
 import Ui
 import UiId exposing (UiId)
@@ -82,6 +89,18 @@ type alias Model =
     -- The values shown open, by their paths.
     , expanded : Set (List Int)
     , stepper : Replay.Stepper.Stepper
+
+    -- The page of the log that is shown, instead of the msgs of the last minutes.
+    , log : Maybe LogPage
+    }
+
+
+type alias LogPage =
+    { reader : AuditLog.Reader
+
+    -- Where the newer pages start, the one after this first.
+    , newer : List (Maybe AuditLog.EntryId)
+    , start : Maybe AuditLog.EntryId
     }
 
 
@@ -94,6 +113,8 @@ type OutMsg
     | BackToEditing
       -- It does so with its version of the function that is at this line in the running program.
     | EditFunction { module_ : String, line : Int }
+      -- Puts text on the clipboard.
+    | Copy String
 
 
 init : Model
@@ -109,6 +130,7 @@ init =
     , hovered = Nothing
     , expanded = Set.empty
     , stepper = Replay.Stepper.empty
+    , log = Nothing
     }
 
 
@@ -160,8 +182,8 @@ recordAgain shown model =
     { init | isShown = shown, showRoutine = model.showRoutine }
 
 
-onClick : MsgHistory -> App.Event Replay.Types.UiId -> Replay.Types.UiId -> Model -> ( Model, OutMsg )
-onClick history event id model =
+onClick : Maybe Int -> MsgHistory -> App.Event Replay.Types.UiId -> Replay.Types.UiId -> Model -> ( Model, OutMsg )
+onClick utcOffsetMinutes history event id model =
     case id of
         Replay.Types.ModulesTab ->
             backToEditing model
@@ -196,6 +218,58 @@ onClick history event id model =
 
         Replay.Types.ShowRoutineCheckbox ->
             ( { model | showRoutine = not model.showRoutine }, NoOutMsg )
+
+        Replay.Types.RecentTab ->
+            ( { model | log = Nothing }, NoOutMsg )
+
+        Replay.Types.LogTab ->
+            if model.log == Nothing then
+                -- The msg that was looked at is let go, as the list of them isn't there any more.
+                ( showLog utcOffsetMinutes event [] AuditLog.newest (recordAgain True model), SetRecording True )
+
+            else
+                ( model, NoOutMsg )
+
+        Replay.Types.LogSearchInput ->
+            ( model, NoOutMsg )
+
+        Replay.Types.LogNewestButton ->
+            ( showLog utcOffsetMinutes event [] AuditLog.newest model, NoOutMsg )
+
+        Replay.Types.LogNewerButton ->
+            case Maybe.map .newer model.log of
+                Just (start :: newer) ->
+                    ( showLog utcOffsetMinutes event newer start model, NoOutMsg )
+
+                Just [] ->
+                    ( model, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        Replay.Types.LogOlderButton ->
+            case model.log of
+                Just page ->
+                    case AuditLog.older page.reader of
+                        Just start ->
+                            ( showLog utcOffsetMinutes event (page.start :: page.newer) (Just start) model, NoOutMsg )
+
+                        Nothing ->
+                            ( model, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        Replay.Types.LogCopyButton ->
+            case model.log of
+                Just page ->
+                    ( model, Copy (AuditLog.copyText (Maybe.withDefault 0 utcOffsetMinutes) page.reader) )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        Replay.Types.LogViewport ->
+            ( model, NoOutMsg )
 
         Replay.Types.RecordButton ->
             ( recordAgain True model, SetRecording True )
@@ -253,6 +327,20 @@ onClick history event id model =
             ( { model | expanded = toggled path model.expanded }, NoOutMsg )
 
 
+{-| Shows the page of the log that starts at `start`, with what is searched for.
+-}
+showLog : Maybe Int -> App.Event Replay.Types.UiId -> List (Maybe AuditLog.EntryId) -> Maybe AuditLog.EntryId -> Model -> Model
+showLog utcOffsetMinutes event newer start model =
+    { model
+        | log =
+            Just
+                { reader = AuditLog.reader (Maybe.withDefault 0 utcOffsetMinutes) (Ui.getTextInput (UiId.Replay Replay.Types.LogSearchInput) event).current.text start
+                , newer = newer
+                , start = start
+                }
+    }
+
+
 backToEditing : Model -> ( Model, OutMsg )
 backToEditing model =
     if model.isShown then
@@ -290,11 +378,15 @@ onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-{-| There is nothing to type in.
+{-| The log is searched as it is typed. That is the only text box.
 -}
-onTextInput : App.Event Replay.Types.UiId -> Replay.Types.UiId -> String -> Model -> ( Model, OutMsg )
-onTextInput _ _ _ model =
-    ( model, NoOutMsg )
+onTextInput : Maybe Int -> App.Event Replay.Types.UiId -> Replay.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput utcOffsetMinutes event _ _ model =
+    if model.log == Nothing then
+        ( model, NoOutMsg )
+
+    else
+        ( showLog utcOffsetMinutes event [] AuditLog.newest model, NoOutMsg )
 
 
 
@@ -354,10 +446,24 @@ shownIn history model =
                 NothingPicked
 
 
-{-| Runs the interpreter a little further, for what is shown.
+{-| Runs the interpreter a little further, for what is shown, or reads the log a little further.
 -}
-frame : MsgHistory -> Model -> Model
-frame history model =
+frame : AuditLog -> MsgHistory -> Model -> Model
+frame auditLog history model =
+    case model.log of
+        Just page ->
+            if model.isShown then
+                { model | log = Just { page | reader = AuditLog.read auditLog page.reader } }
+
+            else
+                model
+
+        Nothing ->
+            interpret history model
+
+
+interpret : MsgHistory -> Model -> Model
+interpret history model =
     if model.isShown then
         let
             search : Maybe { for : Replay.Stepper.SearchFor, jobs : () -> List Replay.Stepper.Job }
@@ -507,8 +613,8 @@ dimText text =
 
 {-| The Code app's window. `versionHere` is what the Code app has of a module of the running program.
 -}
-view : { size : Coord Units.UiPixels, versionHere : String -> Code.VersionHere } -> MsgHistory -> Model -> Ui.Element UiId
-view { size, versionHere } history model =
+view : { size : Coord Units.UiPixels, versionHere : String -> Code.VersionHere, utcOffsetMinutes : Maybe Int } -> MsgHistory -> Model -> Ui.Element UiId
+view { size, versionHere, utcOffsetMinutes } history model =
     let
         shown : Shown
         shown =
@@ -587,19 +693,28 @@ view { size, versionHere } history model =
 
                 FoundCalls _ ->
                     scrolling Replay.Types.FoundCallsViewport (\width -> foundCalls (Replay.Stepper.foundCalls model.stepper) width (newestTime history) model)
+
+        recent : Ui.TargetSize -> Ui.Element UiId
+        recent =
+            if not (Code.narrow size) then
+                Ui.rowFromLeftTop gap [ list, pane ]
+
+            else if model.showList then
+                list
+
+            else
+                pane
     in
     Ui.el2
         { pad = { top = 8, bottom = 8, left = 8, right = 8 }, style = Ui.NoBorderOrFill }
         (Ui.columnFromTop 6
             [ Ui.fixed2 header
-            , if not (Code.narrow size) then
-                Ui.rowFromLeftTop gap [ list, pane ]
+            , case model.log of
+                Just page ->
+                    logPane (Maybe.withDefault 0 utcOffsetMinutes) page
 
-              else if model.showList then
-                list
-
-              else
-                pane
+                Nothing ->
+                    recent
             ]
         )
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
@@ -615,10 +730,165 @@ scrolling id content =
         )
 
 
+{-| What switches between the msgs of the last minutes and the log.
+-}
+sides : Bool -> Ui.Element UiId
+sides isLog =
+    Ui.radioRow small
+        [ { id = UiId.Replay Replay.Types.RecentTab, isSelected = not isLog, label = Ui.text "Last minutes" }
+        , { id = UiId.Replay Replay.Types.LogTab, isSelected = isLog, label = Ui.text "Months" }
+        ]
+
+
+logSearchStyle : TextInput.Style
+logSearchStyle =
+    { font = App.sans, fontSize = App.bodySize, width = Units.ui 240, masked = False }
+
+
+{-| A page of the log, the newest first.
+-}
+logPane : Int -> LogPage -> Ui.TargetSize -> Ui.Element UiId
+logPane utcOffsetMinutes page =
+    let
+        found : List AuditLog.Entry
+        found =
+            page.reader.found
+
+        older : List (Ui.Element UiId)
+        older =
+            if AuditLog.older page.reader == Nothing then
+                []
+
+            else
+                [ button Replay.Types.LogOlderButton "Older" ]
+
+        newer : List (Ui.Element UiId)
+        newer =
+            if List.isEmpty page.newer then
+                []
+
+            else
+                [ button Replay.Types.LogNewerButton "Newer" ]
+    in
+    Ui.columnFromTop 6
+        [ Ui.fixed2
+            (Ui.row 6
+                [ sides True
+                , Ui.textInput { id = UiId.Replay Replay.Types.LogSearchInput, style = logSearchStyle, isValid = True }
+                , dimText "Search for words, or a day such as 2026-12-28"
+                ]
+            )
+        , Ui.fixed2
+            (Ui.row 6
+                (button Replay.Types.LogNewestButton "Newest"
+                    :: newer
+                    ++ older
+                    ++ (if List.isEmpty found then
+                            []
+
+                        else
+                            [ button Replay.Types.LogCopyButton "Copy these" ]
+                       )
+                    ++ [ dimText
+                            (case page.reader.state of
+                                AuditLog.Reading ->
+                                    "Searching..."
+
+                                AuditLog.PageFull ->
+                                    ""
+
+                                AuditLog.AtEnd ->
+                                    if List.isEmpty found then
+                                        "Nothing found"
+
+                                    else
+                                        "That is all"
+                            )
+                       ]
+                )
+            )
+        , scrolling Replay.Types.LogViewport (\width -> Ui.column 2 (logRows width utcOffsetMinutes Nothing found))
+        ]
+
+
+{-| The entries, with the day above the first one of each. `day` is that of the entry above these.
+-}
+logRows : Int -> Int -> Maybe Date -> List AuditLog.Entry -> List (Ui.Element UiId)
+logRows width utcOffsetMinutes day entries =
+    case entries of
+        entry :: rest ->
+            let
+                entryDay : Maybe Date
+                entryDay =
+                    AuditLog.entryDate utcOffsetMinutes entry
+            in
+            (case ( entryDay, entryDay == day ) of
+                ( Just date, False ) ->
+                    [ App.heading (Clock.date date) ]
+
+                _ ->
+                    []
+            )
+                ++ logRow width utcOffsetMinutes entry
+                :: logRows width utcOffsetMinutes entryDay rest
+
+        [] ->
+            []
+
+
+logRow : Int -> Int -> AuditLog.Entry -> Ui.Element UiId
+logRow width utcOffsetMinutes entry =
+    let
+        time : Maybe Time.Posix -> String
+        time at =
+            Maybe.map (Clock.timeWithSeconds utcOffsetMinutes) at |> Maybe.withDefault "-"
+    in
+    Ui.customTextWrapped App.bodySize
+        (Units.ui width)
+        [ segment Color.dimTextColor (time entry.from ++ "  ")
+        , case entry.source of
+            AuditLog.User ->
+                segment Color.linkColor entry.text
+
+            AuditLog.Host ->
+                segment Color.dimTextColor entry.text
+
+            AuditLog.Asked ->
+                segment Color.textColor entry.text
+        , segment Color.dimTextColor
+            ((if entry.count > 1 then
+                "  " ++ String.fromInt entry.count ++ " times, until " ++ time entry.to
+
+              else
+                ""
+             )
+                ++ (if entry.bytes > 0 then
+                        "  " ++ sizeText entry.bytes
+
+                    else
+                        ""
+                   )
+            )
+        ]
+
+
+sizeText : Int -> String
+sizeText bytes =
+    if bytes < 1000 then
+        String.fromInt bytes ++ " bytes"
+
+    else if bytes < 1000000 then
+        String.fromInt (bytes // 1000) ++ " KB"
+
+    else
+        String.fromInt (bytes // 1000000) ++ " MB"
+
+
 controls : Bool -> Model -> Ui.Element UiId
 controls isRecording model =
     Ui.column 4
-        [ if isRecording then
+        [ sides False
+        , if isRecording then
             dimText "Recording. Click a msg."
 
           else

@@ -23,6 +23,7 @@ import AtChat.SafeFloat
 import AtChat.TimeInMinutes
 import AtChat.Types
 import AtChat.Url
+import AuditLog
 import Blogs
 import Blogs.Types
 import Bluesky.Api
@@ -2619,6 +2620,118 @@ field_AtChat_Url_Url put value i =
 
         _ ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | fragment = x })) value.fragment
+
+
+tree_AuditLog_Entry put value =
+    ModelTree.record [ "id", "source", "text", "from", "to", "count", "bytes" ] (field_AuditLog_Entry put value)
+
+
+field_AuditLog_Entry put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "AuditLog.EntryId" (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            tree_AuditLog_Source (ModelTree.Put (\x -> ModelTree.apply put { value | source = x })) value.source
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        3 ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
+
+        4 ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | to = x })) value.to
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | count = x })) value.count
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bytes = x })) value.bytes
+
+
+tree_AuditLog_Reader put value =
+    ModelTree.record [ "words", "upTo", "before", "found", "state" ] (field_AuditLog_Reader put value)
+
+
+field_AuditLog_Reader put value i =
+    case i of
+        0 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | words = x })) value.words
+
+        1 ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | upTo = x })) value.upTo
+
+        2 ->
+            ModelTree.maybe (ModelTree.opaqueTree "AuditLog.EntryId") (ModelTree.Put (\x -> ModelTree.apply put { value | before = x })) value.before
+
+        3 ->
+            ModelTree.list tree_AuditLog_Entry (ModelTree.Put (\x -> ModelTree.apply put { value | found = x })) value.found
+
+        _ ->
+            tree_AuditLog_ReaderState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_AuditLog_ReaderState put value =
+    case value of
+        AuditLog.Reading ->
+            ModelTree.variant "Reading" 0 ModelTree.noChild names_AuditLog_ReaderState (choose_AuditLog_ReaderState put)
+
+        AuditLog.PageFull ->
+            ModelTree.variant "PageFull" 0 ModelTree.noChild names_AuditLog_ReaderState (choose_AuditLog_ReaderState put)
+
+        AuditLog.AtEnd ->
+            ModelTree.variant "AtEnd" 0 ModelTree.noChild names_AuditLog_ReaderState (choose_AuditLog_ReaderState put)
+
+
+names_AuditLog_ReaderState =
+    [ "Reading"
+    , "PageFull"
+    , "AtEnd"
+    ]
+
+
+choose_AuditLog_ReaderState put i =
+    case i of
+        0 ->
+            ModelTree.apply put AuditLog.Reading
+
+        1 ->
+            ModelTree.apply put AuditLog.PageFull
+
+        _ ->
+            ModelTree.apply put AuditLog.AtEnd
+
+
+tree_AuditLog_Source put value =
+    case value of
+        AuditLog.User ->
+            ModelTree.variant "User" 0 ModelTree.noChild names_AuditLog_Source (choose_AuditLog_Source put)
+
+        AuditLog.Host ->
+            ModelTree.variant "Host" 0 ModelTree.noChild names_AuditLog_Source (choose_AuditLog_Source put)
+
+        AuditLog.Asked ->
+            ModelTree.variant "Asked" 0 ModelTree.noChild names_AuditLog_Source (choose_AuditLog_Source put)
+
+
+names_AuditLog_Source =
+    [ "User"
+    , "Host"
+    , "Asked"
+    ]
+
+
+choose_AuditLog_Source put i =
+    case i of
+        0 ->
+            ModelTree.apply put AuditLog.User
+
+        1 ->
+            ModelTree.apply put AuditLog.Host
+
+        _ ->
+            ModelTree.apply put AuditLog.Asked
 
 
 tree_Blogs_Blog put value =
@@ -10914,7 +11027,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "textCursor", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "appVolumes", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "editor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "olderSoundDriver", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "calendar", "youTube", "goGame", "doom", "pointerCaptured" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "textCursor", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "timeZone", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "appVolumes", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "editor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "filePicker", "testFacts", "testSoundAt", "olderSoundDriver", "startupSound", "lidClosed", "notificationSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "appListShortcut", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "replay", "msgHistory", "auditLog", "calendar", "youTube", "goGame", "doom", "pointerCaptured" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -11196,15 +11309,18 @@ field_Main_Model put value i =
             ModelTree.opaqueTree "MsgHistory.MsgHistory (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | msgHistory = x })) value.msgHistory
 
         92 ->
-            tree_Calendar_Model (ModelTree.Put (\x -> ModelTree.apply put { value | calendar = x })) value.calendar
+            ModelTree.opaqueTree "AuditLog.AuditLog" (ModelTree.Put (\x -> ModelTree.apply put { value | auditLog = x })) value.auditLog
 
         93 ->
-            tree_YouTube_Model (ModelTree.Put (\x -> ModelTree.apply put { value | youTube = x })) value.youTube
+            tree_Calendar_Model (ModelTree.Put (\x -> ModelTree.apply put { value | calendar = x })) value.calendar
 
         94 ->
-            tree_GoGame_Model (ModelTree.Put (\x -> ModelTree.apply put { value | goGame = x })) value.goGame
+            tree_YouTube_Model (ModelTree.Put (\x -> ModelTree.apply put { value | youTube = x })) value.youTube
 
         95 ->
+            tree_GoGame_Model (ModelTree.Put (\x -> ModelTree.apply put { value | goGame = x })) value.goGame
+
+        96 ->
             tree_Doom_Model (ModelTree.Put (\x -> ModelTree.apply put { value | doom = x })) value.doom
 
         _ ->
@@ -14240,8 +14356,24 @@ choose_Reddit_Types_UiId put i =
             ModelTree.apply put Reddit.Types.PostLink
 
 
+tree_Replay_LogPage put value =
+    ModelTree.record [ "reader", "newer", "start" ] (field_Replay_LogPage put value)
+
+
+field_Replay_LogPage put value i =
+    case i of
+        0 ->
+            tree_AuditLog_Reader (ModelTree.Put (\x -> ModelTree.apply put { value | reader = x })) value.reader
+
+        1 ->
+            ModelTree.list (ModelTree.maybe (ModelTree.opaqueTree "AuditLog.EntryId")) (ModelTree.Put (\x -> ModelTree.apply put { value | newer = x })) value.newer
+
+        _ ->
+            ModelTree.maybe (ModelTree.opaqueTree "AuditLog.EntryId") (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
+
+
 tree_Replay_Model put value =
-    ModelTree.record [ "isShown", "selected", "start", "places", "wanted", "showRoutine", "showList", "picked", "hovered", "expanded", "stepper" ] (field_Replay_Model put value)
+    ModelTree.record [ "isShown", "selected", "start", "places", "wanted", "showRoutine", "showList", "picked", "hovered", "expanded", "stepper", "log" ] (field_Replay_Model put value)
 
 
 field_Replay_Model put value i =
@@ -14276,8 +14408,11 @@ field_Replay_Model put value i =
         9 ->
             ModelTree.set (ModelTree.list ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | expanded = x })) value.expanded
 
-        _ ->
+        10 ->
             ModelTree.opaqueTree "Replay.Stepper.Stepper (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | stepper = x })) value.stepper
+
+        _ ->
+            ModelTree.maybe tree_Replay_LogPage (ModelTree.Put (\x -> ModelTree.apply put { value | log = x })) value.log
 
 
 tree_Replay_Types_Key put value =
@@ -14392,6 +14527,30 @@ tree_Replay_Types_UiId put value =
         Replay.Types.ShowRoutineCheckbox ->
             ModelTree.variant "ShowRoutineCheckbox" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
 
+        Replay.Types.RecentTab ->
+            ModelTree.variant "RecentTab" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LogTab ->
+            ModelTree.variant "LogTab" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LogSearchInput ->
+            ModelTree.variant "LogSearchInput" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LogNewestButton ->
+            ModelTree.variant "LogNewestButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LogNewerButton ->
+            ModelTree.variant "LogNewerButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LogOlderButton ->
+            ModelTree.variant "LogOlderButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LogCopyButton ->
+            ModelTree.variant "LogCopyButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.LogViewport ->
+            ModelTree.variant "LogViewport" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
         Replay.Types.RecordButton ->
             ModelTree.variant "RecordButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
 
@@ -14452,6 +14611,30 @@ args_Replay_Types_UiId put value i =
         Replay.Types.ShowRoutineCheckbox ->
             ModelTree.noChild i
 
+        Replay.Types.RecentTab ->
+            ModelTree.noChild i
+
+        Replay.Types.LogTab ->
+            ModelTree.noChild i
+
+        Replay.Types.LogSearchInput ->
+            ModelTree.noChild i
+
+        Replay.Types.LogNewestButton ->
+            ModelTree.noChild i
+
+        Replay.Types.LogNewerButton ->
+            ModelTree.noChild i
+
+        Replay.Types.LogOlderButton ->
+            ModelTree.noChild i
+
+        Replay.Types.LogCopyButton ->
+            ModelTree.noChild i
+
+        Replay.Types.LogViewport ->
+            ModelTree.noChild i
+
         Replay.Types.RecordButton ->
             ModelTree.noChild i
 
@@ -14505,6 +14688,14 @@ names_Replay_Types_UiId =
     , "MsgsTab"
     , "MsgsViewport"
     , "ShowRoutineCheckbox"
+    , "RecentTab"
+    , "LogTab"
+    , "LogSearchInput"
+    , "LogNewestButton"
+    , "LogNewerButton"
+    , "LogOlderButton"
+    , "LogCopyButton"
+    , "LogViewport"
     , "RecordButton"
     , "BackToEditingButton"
     , "EditFunctionButton"
@@ -14531,24 +14722,48 @@ choose_Replay_Types_UiId put i =
             ModelTree.apply put Replay.Types.ShowRoutineCheckbox
 
         4 ->
-            ModelTree.apply put Replay.Types.RecordButton
+            ModelTree.apply put Replay.Types.RecentTab
 
         5 ->
-            ModelTree.apply put Replay.Types.BackToEditingButton
+            ModelTree.apply put Replay.Types.LogTab
 
         6 ->
-            ModelTree.apply put Replay.Types.EditFunctionButton
+            ModelTree.apply put Replay.Types.LogSearchInput
 
         7 ->
-            ModelTree.apply put Replay.Types.FoundCallsButton
+            ModelTree.apply put Replay.Types.LogNewestButton
 
         8 ->
-            ModelTree.apply put Replay.Types.FoundCallsViewport
+            ModelTree.apply put Replay.Types.LogNewerButton
 
         9 ->
-            ModelTree.apply put Replay.Types.CodeViewport
+            ModelTree.apply put Replay.Types.LogOlderButton
 
         10 ->
+            ModelTree.apply put Replay.Types.LogCopyButton
+
+        11 ->
+            ModelTree.apply put Replay.Types.LogViewport
+
+        12 ->
+            ModelTree.apply put Replay.Types.RecordButton
+
+        13 ->
+            ModelTree.apply put Replay.Types.BackToEditingButton
+
+        14 ->
+            ModelTree.apply put Replay.Types.EditFunctionButton
+
+        15 ->
+            ModelTree.apply put Replay.Types.FoundCallsButton
+
+        16 ->
+            ModelTree.apply put Replay.Types.FoundCallsViewport
+
+        17 ->
+            ModelTree.apply put Replay.Types.CodeViewport
+
+        18 ->
             ModelTree.apply put Replay.Types.StackViewport
 
         _ ->

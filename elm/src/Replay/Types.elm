@@ -13,6 +13,15 @@ type UiId
       -- A msg in the list, by its number (MsgHistory.Entry).
     | MsgButton Int
     | ShowRoutineCheckbox
+      -- Beside each other: the msgs of the last minutes, with what they did, or the log of months (AuditLog.elm).
+    | RecentTab
+    | LogTab
+    | LogSearchInput
+    | LogNewestButton
+    | LogNewerButton
+    | LogOlderButton
+    | LogCopyButton
+    | LogViewport
     | RecordButton
     | BackToEditingButton
       -- Opens the Code app's own version of the function shown.

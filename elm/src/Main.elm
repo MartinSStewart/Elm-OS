@@ -25,6 +25,7 @@ import AtChat
 import AtChat.Types
 import Atlas
 import Audio exposing (Audio)
+import AuditLog exposing (AuditLog)
 import Blogs
 import Blogs.Types
 import Bluesky
@@ -683,6 +684,8 @@ type alias Model =
     , replay : Replay.Model
     , -- The last msgs, for the Code app's Msgs tab: never saved (tools/wire saves it as empty).
       msgHistory : MsgHistory
+    , -- What was done for months, in words, for the same tab.
+      auditLog : AuditLog
     , calendar : Calendar.Model
     , youTube : YouTube.Model
     , goGame : GoGame.Model
@@ -860,6 +863,7 @@ init =
     , atChat = AtChat.init
     , replay = Replay.init
     , msgHistory = MsgHistory.empty
+    , auditLog = AuditLog.empty
     , calendar = Calendar.init
     , youTube = YouTube.init
     , goGame = GoGame.init
@@ -888,7 +892,7 @@ update msg model =
         ( updated, effects ) =
             updateModel msg model
     in
-    ( { updated | msgHistory = remember msg model updated }, effects )
+    ( { updated | msgHistory = remember msg model updated, auditLog = audit msg model updated effects }, effects )
 
 
 {-| The msgs so far, for the Code app's Msgs tab (Replay.elm), with `msg`, which made `after` of `before`. What the Models
@@ -938,6 +942,399 @@ remember msg before after =
 
     else
         after.msgHistory
+
+
+{-| The log of what was done, with `msg`, which made `after` of `before`, and the effects it gave.
+-}
+audit : Msg -> Model -> Model -> List Effect -> AuditLog
+audit msg before after effects =
+    let
+        told : List AuditLog.Line
+        told =
+            case auditMsg msg before of
+                Just line ->
+                    [ line ]
+
+                Nothing ->
+                    []
+    in
+    AuditLog.record { time = after.time, isNow = tellsTime msg }
+        (told ++ List.filterMap AuditLog.asked effects)
+        (if startsProgram msg then
+            AuditLog.starts after.auditLog
+
+         else
+            after.auditLog
+        )
+
+
+tellsTime : Msg -> Bool
+tellsTime msg =
+    case msg of
+        GotInput (Ok (Frame _ _)) ->
+            True
+
+        GotInput _ ->
+            False
+
+        Tick _ ->
+            True
+
+        SnapshotWritten _ ->
+            False
+
+
+{-| The host's first msg to a program.
+-}
+startsProgram : Msg -> Bool
+startsProgram msg =
+    case msg of
+        GotInput (Ok (Displays _)) ->
+            True
+
+        GotInput _ ->
+            False
+
+        Tick _ ->
+            False
+
+        SnapshotWritten _ ->
+            False
+
+
+{-| What the audit log says of a msg. Nothing for those that come all the time while nothing happens; AuditLog.elm
+says what else is left out.
+-}
+auditMsg : Msg -> Model -> Maybe AuditLog.Line
+auditMsg msg model =
+    case msg of
+        Tick _ ->
+            Nothing
+
+        SnapshotWritten _ ->
+            Nothing
+
+        GotInput (Err error) ->
+            Just (AuditLog.line AuditLog.Host ("A message that couldn't be read: " ++ error))
+
+        GotInput (Ok input) ->
+            auditInput input model
+
+
+auditInput : Input -> Model -> Maybe AuditLog.Line
+auditInput input model =
+    let
+        user : String -> Maybe AuditLog.Line
+        user text =
+            Just (AuditLog.line AuditLog.User text)
+
+        host : String -> Maybe AuditLog.Line
+        host text =
+            Just (AuditLog.line AuditLog.Host text)
+
+        received : String -> Int -> Maybe AuditLog.Line
+        received text bytes =
+            Just { source = AuditLog.Host, text = text, bytes = bytes }
+
+        -- What the input says, for one that has nothing big or secret in it.
+        itself : Maybe AuditLog.Line
+        itself =
+            host (Inspect.preview (withoutWrapper (inspectMsg (GotInput (Ok input)))))
+
+        socket : Effect.SocketId -> String
+        socket (Effect.SocketId id) =
+            id
+
+        tls : Effect.TlsId -> String
+        tls (Effect.TlsId id) =
+            id
+    in
+    case input of
+        Displays _ ->
+            host "Elm OS started"
+
+        DisplaysChanged displays ->
+            host ("The displays now: " ++ String.join ", " (List.map .name displays))
+
+        Frame _ _ ->
+            Nothing
+
+        HttpResponse id (Ok response) ->
+            received ("Answer " ++ String.fromInt response.status ++ " to " ++ id) (LargeData.width response.body)
+
+        HttpResponse id (Err error) ->
+            host ("No answer to " ++ id ++ ": " ++ Effect.httpErrorToString error)
+
+        Mouse _ _ ->
+            Nothing
+
+        MouseMotion _ _ ->
+            Nothing
+
+        Button button True ->
+            user
+                ((case button of
+                    0 ->
+                        "Click"
+
+                    1 ->
+                        "Right click"
+
+                    2 ->
+                        "Middle click"
+
+                    _ ->
+                        "Click of button " ++ String.fromInt button
+                 )
+                    ++ (case hover model of
+                            ( id, _ ) :: _ ->
+                                " on " ++ Inspect.preview (inspectUiId id)
+
+                            [] ->
+                                " on nothing"
+                       )
+                )
+
+        Button _ False ->
+            Nothing
+
+        Wheel _ ->
+            Nothing
+
+        Scroll _ _ _ ->
+            Nothing
+
+        ScrollMomentum _ ->
+            Nothing
+
+        Key code True False ->
+            auditKey code model |> Maybe.andThen user
+
+        Key _ True True ->
+            Nothing
+
+        Key _ False _ ->
+            Nothing
+
+        Renderer _ ->
+            itself
+
+        Stats _ _ ->
+            Nothing
+
+        WifiDevice _ ->
+            itself
+
+        WifiScan networks ->
+            -- How strong each is changes all the time.
+            host ("Found " ++ String.fromInt (List.length networks) ++ " wifi networks")
+
+        WifiStatus _ ->
+            itself
+
+        WiredLinks _ ->
+            itself
+
+        NetConfig _ ->
+            itself
+
+        System _ ->
+            itself
+
+        BootInfo _ ->
+            Nothing
+
+        Brightness _ ->
+            Nothing
+
+        Switching build ->
+            host ("Switching to the build " ++ build)
+
+        ReflashNeeded _ ->
+            itself
+
+        WebSocketsOpen ids ->
+            if List.isEmpty ids then
+                Nothing
+
+            else
+                host ("The WebSockets that are open: " ++ String.join ", " (List.map socket ids))
+
+        WebSocketOpened id _ ->
+            host ("The WebSocket " ++ socket id ++ " opened")
+
+        WebSocketMessage id data ->
+            received ("Message on the WebSocket " ++ socket id) (Bytes.width data)
+
+        WebSocketClosed id why ->
+            host ("The WebSocket " ++ socket id ++ " closed: " ++ why)
+
+        TlsOpened id ->
+            host ("The connection " ++ tls id ++ " opened")
+
+        TlsData id data ->
+            received ("Data on the connection " ++ tls id) (Bytes.width data)
+
+        TlsClosed id why ->
+            host ("The connection " ++ tls id ++ " closed: " ++ why)
+
+        CertificateMade _ ->
+            host "A certificate was made"
+
+        TlsPeerOpened id _ ->
+            host ("The connection " ++ tls id ++ " to a device opened")
+
+        PeerMessage id _ ->
+            host ("Message from the device on the connection " ++ tls id)
+
+        PartsJoined id (Ok file) ->
+            received ("The file " ++ id ++ " was put together") (LargeData.width file)
+
+        PartsJoined id (Err why) ->
+            host ("The file " ++ id ++ " couldn't be put together: " ++ why)
+
+        UdpPacket { portNumber, from, data } ->
+            received ("UDP packet from " ++ from ++ " to port " ++ String.fromInt portNumber) (Bytes.width data)
+
+        MicrophoneSound { samples } ->
+            received "Sound from the microphone" (Bytes.width samples)
+
+        MicrophoneFailed _ ->
+            itself
+
+        MicrophoneUsed _ ->
+            itself
+
+        BuildUpdate _ ->
+            itself
+
+        BuildMigrationNeeded _ ->
+            host "The build needs a migration"
+
+        BuildLocalTypes _ ->
+            Nothing
+
+        DisksListed disks ->
+            host ("Found " ++ String.fromInt (List.length disks) ++ " disks")
+
+        InstallUpdate (Install.Types.Running running) ->
+            host ("Installing: " ++ running.step)
+
+        InstallUpdate (Install.Types.Failed _) ->
+            itself
+
+        InstallUpdate (Install.Types.Installed _) ->
+            itself
+
+        RandomBytes _ ->
+            host "Got random bytes"
+
+        CommandLine _ ->
+            itself
+
+        Lid _ ->
+            itself
+
+        Sleeps _ ->
+            itself
+
+        MidiDevices _ ->
+            itself
+
+        MidiInput device _ data ->
+            received ("Notes from the MIDI input " ++ String.fromInt device) (Bytes.width data)
+
+        UnaskedFile ->
+            itself
+
+        AsyncResponse id (Ok _) ->
+            host ("The worker " ++ id ++ " answered")
+
+        AsyncResponse id (Err why) ->
+            host ("The worker " ++ id ++ " failed: " ++ why)
+
+        AsyncOutOfMemory _ ->
+            itself
+
+        MemoryLow _ ->
+            itself
+
+        StorageChanged _ ->
+            itself
+
+
+{-| A key that went down. Of a character that is typed, only where: it can be part of a password.
+Nothing for Shift, Ctrl and the like alone.
+-}
+auditKey : Int -> Model -> Maybe String
+auditKey code model =
+    let
+        place : String
+        place =
+            case model.uiState.focus of
+                Just id ->
+                    " in " ++ Inspect.preview (inspectUiId id)
+
+                Nothing ->
+                    ""
+
+        pressed : String -> Maybe String
+        pressed name =
+            Just
+                ("Pressed "
+                    ++ (if model.ctrl then
+                            "Ctrl+"
+
+                        else
+                            ""
+                       )
+                    ++ (if model.alt then
+                            "Alt+"
+
+                        else
+                            ""
+                       )
+                    ++ (if model.shift then
+                            "Shift+"
+
+                        else
+                            ""
+                       )
+                    ++ name
+                    ++ place
+                )
+    in
+    if Keyboard.isShift code || Keyboard.isCtrl code || Keyboard.isAlt code || Keyboard.isCapsLock code then
+        Nothing
+
+    else
+        case Keyboard.fromCode { shift = False, capsLock = False } code of
+            Keyboard.Character character ->
+                if model.ctrl || model.alt then
+                    pressed (String.toUpper character)
+
+                else
+                    Just ("Typed" ++ place)
+
+            Keyboard.Spacebar ->
+                if model.ctrl || model.alt then
+                    pressed "Space"
+
+                else
+                    Just ("Typed" ++ place)
+
+            Keyboard.Other ->
+                pressed ("key " ++ String.fromInt code)
+
+            key ->
+                pressed (Inspect.preview (inspectKey key))
+
+
+{-| Written by tools/wire.
+-}
+inspectUiId : UiId -> Inspect.Value
+inspectUiId =
+    Inspect.byWire
 
 
 {-| What the Msgs tab of the Code app calls instead of going through its code step by step, unless it is stepped into:
@@ -6012,6 +6409,9 @@ dragSelect focus mouse position model =
         UiId.AtChat _ ->
             model
 
+        UiId.Replay Replay.Types.LogSearchInput ->
+            dragSelectSingleLine Replay.logSearchStyle focus mouse position model
+
         UiId.Replay _ ->
             model
 
@@ -10400,6 +10800,9 @@ replayApp main_ =
                     -- What is typed goes nowhere, rather than into the code that isn't shown now.
                     focusOn Nothing { model | msgHistory = MsgHistory.setRecording recording model.msgHistory }
 
+                Replay.Copy text ->
+                    ( { model | clipboard = text }, [] )
+
                 Replay.BackToEditing ->
                     focusOn (Just (UiId.Code Code.Types.Input)) (showCodeEditor model)
 
@@ -10412,10 +10815,10 @@ replayApp main_ =
     , handlers =
         { onAppOpen = Replay.onAppOpen
         , onAppClose = Replay.onAppClose
-        , onClick = Replay.onClick main_.msgHistory
+        , onClick = Replay.onClick main_.utcOffsetMinutes main_.msgHistory
         , onKey = Replay.onKey
         , onSlide = Replay.onSlide
-        , onTextInput = Replay.onTextInput
+        , onTextInput = Replay.onTextInput main_.utcOffsetMinutes
         }
     }
 
@@ -10895,7 +11298,7 @@ appConfig app model =
             , view =
                 \size ->
                     if Replay.isShown model.replay then
-                        Replay.view { size = size, versionHere = Code.versionHere model.uiState model.code } model.msgHistory model.replay
+                        Replay.view { size = size, versionHere = Code.versionHere model.uiState model.code, utcOffsetMinutes = model.utcOffsetMinutes } model.msgHistory model.replay
 
                     else
                         Code.view
@@ -11140,7 +11543,7 @@ draw msg beforeDraw =
                         -- The Msgs tab's interpreter goes further here for the same reason.
                         stepped : Model
                         stepped =
-                            { beforeDraw | replay = Replay.frame beforeDraw.msgHistory beforeDraw.replay }
+                            { beforeDraw | replay = Replay.frame beforeDraw.auditLog beforeDraw.msgHistory beforeDraw.replay }
                     in
                     ( case TypeCheck.toSave checked of
                         Just ( saved, cache ) ->
