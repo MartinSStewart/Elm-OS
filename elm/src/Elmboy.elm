@@ -3936,7 +3936,7 @@ cartridgeFromBytes romBytes =
                 , selectedRomBank = 0x01
                 , selectedRamBank = 0x00
                 , ramEnabled = False
-                , mbc1BankingMode = RAMBanking
+                , mbc1BankingMode = ROMBanking
                 , memoryBankController = memoryBankController2
                 }
             )
@@ -3974,18 +3974,18 @@ cartridgeReadWord8 cartridge address =
         let
             selectedRomBank =
                 if cartridge.memoryBankController == MBC1 then
-                    case cartridge.mbc1BankingMode of
-                        ROMBanking ->
-                            cartridge.selectedRomBank + Bitwise.shiftLeftBy 5 cartridge.selectedRamBank
-
-                        RAMBanking ->
-                            cartridge.selectedRomBank
+                    -- The two bits written at 0x4000 are the bank's high bits in both modes.
+                    cartridge.selectedRomBank + Bitwise.shiftLeftBy 5 (Bitwise.and 0x03 cartridge.selectedRamBank)
 
                 else
                     cartridge.selectedRomBank
 
+            -- A cartridge only looks at as many of the bits as it has banks for.
+            romBanks =
+                max 2 ((Array.length cartridge.bytes + romBankSize - 1) // romBankSize)
+
             offset =
-                (address - 0x4000) + (selectedRomBank * romBankSize)
+                (address - 0x4000) + (modBy romBanks selectedRomBank * romBankSize)
         in
         case Array.get offset cartridge.bytes of
             Just byte ->
@@ -3995,23 +3995,7 @@ cartridgeReadWord8 cartridge address =
                 0xFF
 
     else if address >= 0xA000 && address <= 0xBFFF then
-        let
-            selectedRamBank =
-                if cartridge.memoryBankController == MBC1 then
-                    case cartridge.mbc1BankingMode of
-                        ROMBanking ->
-                            0
-
-                        RAMBanking ->
-                            cartridge.selectedRamBank
-
-                else
-                    cartridge.selectedRamBank
-
-            offset =
-                (address - 0xA000) + (selectedRamBank * ramBankSize)
-        in
-        ramReadWord8 cartridge.ram offset
+        ramReadWord8 cartridge.ram (cartridgeRamOffset address cartridge)
 
     else
         0xFF
@@ -4074,11 +4058,7 @@ cartridgeWriteWord8 address value cartridge =
         setMbc1BankingMode mode cartridge
 
     else if address >= 0xA000 && address <= 0xBFFF then
-        let
-            offset =
-                (address - 0xA000) + (cartridge.selectedRamBank * ramBankSize)
-        in
-        setRam (ramWriteWord8 offset value cartridge.ram) cartridge
+        setRam (ramWriteWord8 (cartridgeRamOffset address cartridge) value cartridge.ram) cartridge
 
     else
         cartridge
@@ -4086,6 +4066,26 @@ cartridgeWriteWord8 address value cartridge =
 
 
 -- Internal
+
+
+{-| Where in the cartridge's RAM an address from 0xA000 to 0xBFFF is.
+-}
+cartridgeRamOffset : MemoryAddress -> Cartridge -> Int
+cartridgeRamOffset address cartridge =
+    let
+        selectedRamBank =
+            if cartridge.memoryBankController == MBC1 then
+                case cartridge.mbc1BankingMode of
+                    ROMBanking ->
+                        0
+
+                    RAMBanking ->
+                        modBy (max 1 (cartridgeRamSize cartridge.bytes // ramBankSize)) (Bitwise.and 0x03 cartridge.selectedRamBank)
+
+            else
+                cartridge.selectedRamBank
+    in
+    (address - 0xA000) + (selectedRamBank * ramBankSize)
 
 
 romBankSize : Int

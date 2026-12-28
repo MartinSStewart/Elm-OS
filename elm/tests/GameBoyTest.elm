@@ -403,6 +403,44 @@ suite =
         , drawsWindow "the window layer starts with its own first column" 107 (List.range 100 107)
         , drawsWindow "a window left of the screen's edge is cut off there" 3 (List.range 0 3)
         , drawsWindow "a window right of the screen is out of sight" 200 []
+        , Test.test "a cartridge ignores the bank bits it has no banks or RAM for"
+            (\() ->
+                let
+                    -- ld a,value; ld (address),a
+                    write : Int -> Int -> List Int
+                    write value address =
+                        [ 0x3E, value, 0xEA, Bitwise.and 0xFF address, Bitwise.shiftRightZfBy 8 address ]
+
+                    -- Bank 3 of 4, then 1 as the high bits, which these 64 KiB don't have.
+                    -- What is read from the bank and from the 8 KiB of RAM goes to 0xC000.
+                    program : List Int
+                    program =
+                        write 0x03 0x2000
+                            ++ write 0x01 0x4000
+                            ++ write 0x42 0xA000
+                            ++ [ 0xFA, 0x00, 0x40, 0xEA, 0x00, 0xC0, 0xFA, 0x00, 0xA0, 0xEA, 0x01, 0xC0, 0x18, 0xFE ]
+
+                    banks : Array Int
+                    banks =
+                        Array.append
+                            (List.indexedMap (\i byte -> ( 0x0150 + i, byte )) program
+                                |> (::) ( 0x0147, 0x03 )
+                                |> romWith
+                                |> toArray
+                            )
+                            (Array.repeat 0x8000 0 |> Array.set 0x4000 0x33)
+                in
+                Elmboy.cartridgeFromBytes banks
+                    |> Maybe.map
+                        (\cartridge ->
+                            let
+                                machine =
+                                    Elmboy.gameBoyInit cartridge False |> Elmboy.emulateCycles 70224
+                            in
+                            ( Elmboy.mmuReadWord8 machine 0xC000, Elmboy.mmuReadWord8 machine 0xC001 )
+                        )
+                    |> Expect.equal (Just ( 0x33, 0x42 ))
+            )
         , Test.test "the timer starts over from the value in TMA"
             (\() ->
                 afterWrites 2 [ ( 0x06, 0xF0 ), ( 0x07, 0x05 ) ]
