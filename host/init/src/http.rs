@@ -16,13 +16,8 @@
 
 use protocol::{Body, HttpFailure, ToElm};
 use std::io::{Read, Seek, Write};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
-use ureq::unversioned::resolver::DefaultResolver;
-use ureq::unversioned::transport::{
-    Buffers, ConnectProxyConnector, ConnectionDetails, Connector, Either, LazyBuffers, NextTimeout, TcpConnector, Transport,
-    TransportAdapter,
-};
 
 use crate::elm;
 
@@ -32,95 +27,17 @@ pub use protocol::HttpRequest as Request;
 /// takes longer ones (`HttpRequest::max_bytes`): those go to the disk as they come.
 const MAX_BODY: u64 = 16 << 20;
 
+/// ureq's own TLS, which doesn't say in the handshake that it speaks HTTP/1.1 (ALPN). With that
+/// added, Reddit's network filter answered every new connection with 403 (2026-12-28).
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        let config = ureq::Agent::config_builder().http_status_as_error(false).user_agent("ElmOS").build();
-        // ureq's own steps, but for ours in place of its TLS.
-        let connector = ().chain(ConnectProxyConnector::default()).chain(TcpConnector::default()).chain(TlsConnector);
-        ureq::Agent::with_parts(config, connector, DefaultResolver::default())
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .user_agent("ElmOS")
+            .build()
+            .new_agent()
     })
-}
-
-/// TLS for ureq, as its own RustlsConnector but for one thing: it says in the handshake that it
-/// speaks HTTP/1.1 (ALPN), as browsers and curl do. ureq doesn't, and has no setting for it
-/// (3.6). Reddit answers 403 to many addresses without it, since October 2026
-/// (https://github.com/thanegill/pinboard-sync/issues/78).
-///
-/// ureq may change what is in `unversioned` in any release. Its own connector can come back
-/// once it has ALPN (`says_http_1_1` below checks that).
-#[derive(Debug)]
-struct TlsConnector;
-
-fn tls_config() -> Arc<rustls::ClientConfig> {
-    static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| {
-            let mut config = (*crate::websocket::tls_config()).clone();
-            config.alpn_protocols = vec![b"http/1.1".to_vec()];
-            Arc::new(config)
-        })
-        .clone()
-}
-
-impl<In: Transport> Connector<In> for TlsConnector {
-    type Out = Either<In, TlsTransport>;
-
-    fn connect(&self, details: &ConnectionDetails, chained: Option<In>) -> Result<Option<Self::Out>, ureq::Error> {
-        let Some(transport) = chained else {
-            return Ok(None);
-        };
-        if !details.needs_tls() || transport.is_tls() {
-            return Ok(Some(Either::A(transport)));
-        }
-        // An IPv6 address is in brackets in a URL.
-        let host = details.uri.host().unwrap_or_default().trim_start_matches('[').trim_end_matches(']');
-        let name = rustls::pki_types::ServerName::try_from(host.to_owned()).map_err(|_| ureq::Error::Tls("not a server's name"))?;
-        let mut conn = rustls::ClientConnection::new(tls_config(), name)?;
-        let mut sock = TransportAdapter::new(transport.boxed(), details.current_time.clone());
-        sock.set_timeout(details.timeout);
-        conn.complete_io(&mut sock)?;
-        let buffers = LazyBuffers::new(details.config.input_buffer_size(), details.config.output_buffer_size());
-        Ok(Some(Either::B(TlsTransport { buffers, stream: rustls::StreamOwned { conn, sock } })))
-    }
-}
-
-struct TlsTransport {
-    buffers: LazyBuffers,
-    stream: rustls::StreamOwned<rustls::ClientConnection, TransportAdapter>,
-}
-
-impl Transport for TlsTransport {
-    fn buffers(&mut self) -> &mut dyn Buffers {
-        &mut self.buffers
-    }
-
-    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
-        self.stream.get_mut().set_timeout(timeout);
-        self.stream.write_all(&self.buffers.output()[..amount])?;
-        Ok(())
-    }
-
-    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
-        self.stream.get_mut().set_timeout(timeout);
-        let amount = self.stream.read(self.buffers.input_append_buf())?;
-        self.buffers.input_appended(amount);
-        Ok(amount > 0)
-    }
-
-    fn is_open(&mut self) -> bool {
-        self.stream.get_mut().get_mut().is_open()
-    }
-
-    fn is_tls(&self) -> bool {
-        true
-    }
-}
-
-impl std::fmt::Debug for TlsTransport {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("TlsTransport")
-    }
 }
 
 enum Failure {
@@ -369,28 +286,6 @@ mod tests {
     fn logged_addresses() {
         assert_eq!(super::logged("https://a.example/b/c?key=1&d=2#e"), "https://a.example/b/c");
         assert_eq!(super::logged("https://a.example/b"), "https://a.example/b");
-    }
-
-    /// What a server hears when a request's connection starts.
-    #[test]
-    fn says_http_1_1() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("https://{}/", listener.local_addr().unwrap());
-        let asked = std::thread::spawn(move || super::agent().get(&url).config().proxy(None).build().call().is_err());
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut acceptor = rustls::server::Acceptor::default();
-        let accepted = loop {
-            acceptor.read_tls(&mut stream).unwrap();
-            if let Some(accepted) = acceptor.accept().map_err(|(e, _)| e).unwrap() {
-                break accepted;
-            }
-        };
-        let protocols: Vec<Vec<u8>> =
-            accepted.client_hello().alpn().into_iter().flatten().map(|name| name.to_vec()).collect();
-        assert_eq!(protocols, [b"http/1.1"]);
-        // It has no certificate to give, so the request fails.
-        drop(stream);
-        assert!(asked.join().unwrap());
     }
 
     /// A long body's file is the one `store` would write.
