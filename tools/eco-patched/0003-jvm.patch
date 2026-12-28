@@ -1,0 +1,1048 @@
+From 1ef9ff0d7ea46939a677ab611fc9e4d7dd95cf7c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 18:34:31 +0000
+Subject: [PATCH 3/5] Make LargeData and NaN equality work on the JVM, and
+ write jars of over 65535 classes
+
+The Java side of patches 0001 and 0002: eco/system's LargeData kernel, and Float equality and hashing
+where NaN equals NaN, both the same as the native ones. A jar's entry count goes into a ZIP64 end
+record from 65535 on (Elm OS has 67,000 classes). sin and cos are StrictMath's, so that their answers
+don't depend on the CPU.
+---
+ elm-kernel/jvm/src/eco/kernel/elm/Basics.java |   4 +-
+ elm-kernel/jvm/src/eco/kernel/elm/Utils.java  |   4 +-
+ .../src/eco/kernel/elm/bytes/ElmBytes.java    |   5 +
+ runtime/jvm/src/eco/runtime/HashOps.java      |   2 +-
+ runtime/jvm/src/eco/runtime/Rt.java           |   7 +-
+ runtime/jvm/src/eco/runtime/Structural.java   |  25 +-
+ runtime/jvm/src/eco/runtime/ValueHash.java    |   4 +-
+ runtime/src/codegen/jvm/EcoToJvmEquality.cpp  |   6 +-
+ runtime/src/codegen/jvm/EcoToJvmScalar.cpp    |   9 +-
+ runtime/src/codegen/jvm/JarWriter.cpp         |  32 +-
+ runtime/src/codegen/jvm/JarWriter.h           |   4 +-
+ runtime/src/codegen/jvm/JvmSymbols.cpp        |   2 +-
+ runtime/src/codegen/jvm/README.md             |   2 +-
+ .../jvm/src/eco/kernel/system/LargeData.java  | 576 ++++++++++++++++++
+ test/jvm/classfile/ClassFileTest.cpp          |  20 +-
+ test/jvm/selftest/kernel/BasicsTest.java      |   2 +-
+ test/jvm/selftest/runtime/RtTest.java         |   2 +-
+ 17 files changed, 665 insertions(+), 41 deletions(-)
+ create mode 100644 system-kernel/jvm/src/eco/kernel/system/LargeData.java
+
+diff --git a/elm-kernel/jvm/src/eco/kernel/elm/Basics.java b/elm-kernel/jvm/src/eco/kernel/elm/Basics.java
+index b867d330..b445ee9a 100644
+--- a/elm-kernel/jvm/src/eco/kernel/elm/Basics.java
++++ b/elm-kernel/jvm/src/eco/kernel/elm/Basics.java
+@@ -39,11 +39,11 @@ public final class Basics {
+     }
+ 
+     public static double cos(double x) {
+-        return Math.cos(x);
++        return StrictMath.cos(x);
+     }
+ 
+     public static double sin(double x) {
+-        return Math.sin(x);
++        return StrictMath.sin(x);
+     }
+ 
+     /** As {@code eco.float.tan} ({@link Rt#floatTan}). */
+diff --git a/elm-kernel/jvm/src/eco/kernel/elm/Utils.java b/elm-kernel/jvm/src/eco/kernel/elm/Utils.java
+index 23ef7bf6..9518aabb 100644
+--- a/elm-kernel/jvm/src/eco/kernel/elm/Utils.java
++++ b/elm-kernel/jvm/src/eco/kernel/elm/Utils.java
+@@ -122,7 +122,7 @@ public final class Utils {
+     }
+ 
+     public static Object equal_Float(double a, double b) {
+-        return bool(a == b);
++        return bool(eco.runtime.Structural.floatEqual(a, b));
+     }
+ 
+     public static Object equal_Char(int a, int b) {
+@@ -134,7 +134,7 @@ public final class Utils {
+     }
+ 
+     public static Object notEqual_Float(double a, double b) {
+-        return bool(a != b);
++        return bool(!eco.runtime.Structural.floatEqual(a, b));
+     }
+ 
+     public static Object notEqual_Char(int a, int b) {
+diff --git a/elm-kernel/jvm/src/eco/kernel/elm/bytes/ElmBytes.java b/elm-kernel/jvm/src/eco/kernel/elm/bytes/ElmBytes.java
+index eaa71b94..98d49a72 100644
+--- a/elm-kernel/jvm/src/eco/kernel/elm/bytes/ElmBytes.java
++++ b/elm-kernel/jvm/src/eco/kernel/elm/bytes/ElmBytes.java
+@@ -86,6 +86,11 @@ public final class ElmBytes implements DebugRender, StructuralValue {
+         }
+     }
+ 
++    /** The {@code count} bytes from {@code from} of the Bytes value {@code v}, which must have them, as a Bytes value. */
++    public static Object copyRange(Object v, int from, int count) {
++        return count == 0 ? Empty.INSTANCE : slice((ElmBytes) v, from, count);
++    }
++
+     /** The number of bytes (at least 1). */
+     public int length() {
+         return length;
+diff --git a/runtime/jvm/src/eco/runtime/HashOps.java b/runtime/jvm/src/eco/runtime/HashOps.java
+index b5eb1161..96d1902c 100644
+--- a/runtime/jvm/src/eco/runtime/HashOps.java
++++ b/runtime/jvm/src/eco/runtime/HashOps.java
+@@ -34,7 +34,7 @@ public final class HashOps {
+         return ValueHash.mix64(ValueHash.mix((int) state, ValueHash.K_INT), v) & U32;
+     }
+ 
+-    /** Kind {@code float}: {@code kFloat}, -0.0 as 0.0, the raw bits' halves (NaN not canonicalised). */
++    /** Kind {@code float}: {@code kFloat}, -0.0 as 0.0, the bits' halves, every NaN as the one quiet NaN. */
+     public static long mixFloat(long state, double v) {
+         return ValueHash.mixFloatValue((int) state, v) & U32;
+     }
+diff --git a/runtime/jvm/src/eco/runtime/Rt.java b/runtime/jvm/src/eco/runtime/Rt.java
+index 25b5d5a5..23076da4 100644
+--- a/runtime/jvm/src/eco/runtime/Rt.java
++++ b/runtime/jvm/src/eco/runtime/Rt.java
+@@ -264,7 +264,7 @@ public final class Rt {
+ 
+     /** {@code eco.float.tan}: lowered as {@code sin(x) / cos(x)}, not libm tan (EcoToLLVMArith). */
+     public static double floatTan(double x) {
+-        return Math.sin(x) / Math.cos(x);
++        return StrictMath.sin(x) / StrictMath.cos(x);
+     }
+ 
+     /**
+@@ -283,6 +283,11 @@ public final class Rt {
+ 
+     // --- Char ------------------------------------------------------------------------------------------
+ 
++    /** {@code eco.float.ne}: the negation of {@link Structural#floatEqual}. */
++    public static boolean floatNotEqual(double a, double b) {
++        return !Structural.floatEqual(a, b);
++    }
++
+     /** {@code eco.char.fromInt}: the value when in 0..0x10FFFF (surrogates included), else U+FFFD. */
+     public static int charFromInt(long v) {
+         return (v >= 0 && v <= 0x10FFFF) ? (int) v : 0xFFFD;
+diff --git a/runtime/jvm/src/eco/runtime/Structural.java b/runtime/jvm/src/eco/runtime/Structural.java
+index cf2c6153..fea80208 100644
+--- a/runtime/jvm/src/eco/runtime/Structural.java
++++ b/runtime/jvm/src/eco/runtime/Structural.java
+@@ -180,6 +180,11 @@ public final class Structural {
+      */
+     private static final int MAX_DEPTH = 6;
+ 
++    /** Float {@code ==}: IEEE equality, except that NaN equals NaN ({@code Utils::floatEqual}). */
++    public static boolean floatEqual(double a, double b) {
++        return a == b || (a != a && b != b);
++    }
++
+     /**
+      * Returns whether {@code a} and {@code b} are equal Elm values ({@code Elm_Kernel_Utils_equal},
+      * {@code eco.value.eq}). The same object is equal to itself, NaN-holding or not. A constant (Empty,
+@@ -245,7 +250,7 @@ public final class Structural {
+         }
+         switch (x) {
+             case Double dx -> {
+-                return y instanceof Double dy && dx.doubleValue() == dy.doubleValue();
++                return y instanceof Double dy && floatEqual(dx, dy);
+             }
+             case ElmChar cx -> {
+                 return y instanceof ElmChar cy && cx.code == cy.code;
+@@ -275,7 +280,7 @@ public final class Structural {
+      */
+     private static int leaf(Object p, Object q) {
+         if (p instanceof Double dp) {
+-            return q instanceof Double dq && dp.doubleValue() == dq.doubleValue() ? 1 : 0;
++            return q instanceof Double dq && floatEqual(dp, dq) ? 1 : 0;
+         }
+         if (p == q) {
+             return 1;
+@@ -333,7 +338,7 @@ public final class Structural {
+             int k = x.kind(i);
+             if (k != Shapes.KIND_BOXED && (same || k == y.kind(i))) {
+                 if (k == Shapes.KIND_INT ? x.getLong(i) != y.getLong(i)
+-                        : k == Shapes.KIND_FLOAT ? !(x.getDouble(i) == y.getDouble(i))
++                        : k == Shapes.KIND_FLOAT ? !floatEqual(x.getDouble(i), y.getDouble(i))
+                         : x.getChar(i) != y.getChar(i)) {
+                     return false;
+                 }
+@@ -371,7 +376,7 @@ public final class Structural {
+             int k = x.kind(i);
+             if (k != Shapes.KIND_BOXED && (same || k == y.kind(i))) {
+                 if (k == Shapes.KIND_INT ? x.getLong(i) != y.getLong(i)
+-                        : k == Shapes.KIND_FLOAT ? !(x.getDouble(i) == y.getDouble(i))
++                        : k == Shapes.KIND_FLOAT ? !floatEqual(x.getDouble(i), y.getDouble(i))
+                         : x.getChar(i) != y.getChar(i)) {
+                     return false;
+                 }
+@@ -405,7 +410,7 @@ public final class Structural {
+             int k = x.kind(i);
+             if (k != Shapes.KIND_BOXED && (same || k == y.kind(i))) {
+                 if (k == Shapes.KIND_INT ? x.getLong(i) != y.getLong(i)
+-                        : k == Shapes.KIND_FLOAT ? !(x.getDouble(i) == y.getDouble(i))
++                        : k == Shapes.KIND_FLOAT ? !floatEqual(x.getDouble(i), y.getDouble(i))
+                         : x.getChar(i) != y.getChar(i)) {
+                     return false;
+                 }
+@@ -439,7 +444,7 @@ public final class Structural {
+             int k = x.kind(i);
+             if (k != Shapes.KIND_BOXED && (same || k == y.kind(i))) {
+                 if (k == Shapes.KIND_INT ? x.getLong(i) != y.getLong(i)
+-                        : k == Shapes.KIND_FLOAT ? !(x.getDouble(i) == y.getDouble(i))
++                        : k == Shapes.KIND_FLOAT ? !floatEqual(x.getDouble(i), y.getDouble(i))
+                         : x.getChar(i) != y.getChar(i)) {
+                     return false;
+                 }
+@@ -485,7 +490,7 @@ public final class Structural {
+             int k = pc.headKind();
+             if (k != Shapes.KIND_BOXED && (pc.getClass() == qc.getClass() || k == qc.headKind())) {
+                 if (k == Shapes.KIND_INT ? pc.headLong() != qc.headLong()
+-                        : k == Shapes.KIND_FLOAT ? !(pc.headDouble() == qc.headDouble())
++                        : k == Shapes.KIND_FLOAT ? !floatEqual(pc.headDouble(), qc.headDouble())
+                         : pc.headChar() != qc.headChar()) {
+                     return false;
+                 }
+@@ -534,7 +539,7 @@ public final class Structural {
+             int k = a.headKind();
+             if (k != Shapes.KIND_BOXED && k == b.headKind()) {
+                 if (k == Shapes.KIND_INT ? a.headLong() != b.headLong()
+-                        : k == Shapes.KIND_FLOAT ? !(a.headDouble() == b.headDouble())
++                        : k == Shapes.KIND_FLOAT ? !floatEqual(a.headDouble(), b.headDouble())
+                         : a.headChar() != b.headChar()) {
+                     return false;
+                 }
+@@ -631,7 +636,7 @@ public final class Structural {
+         int k = an.kind(i);
+         if (k != Shapes.KIND_BOXED && k == bn.kind(i)) {
+             return (k == Shapes.KIND_INT ? an.getLong(i) == bn.getLong(i)
+-                    : k == Shapes.KIND_FLOAT ? an.getDouble(i) == bn.getDouble(i)
++                    : k == Shapes.KIND_FLOAT ? floatEqual(an.getDouble(i), bn.getDouble(i))
+                     : an.getChar(i) == bn.getChar(i)) ? 1 : 0;
+         }
+         return nested(an.get(i), bn.get(i), w, d);
+@@ -744,7 +749,7 @@ public final class Structural {
+         if (k != 0 && k == b.kind(j)) {
+             return switch (k) {
+                 case 1 -> a.getLong(i) == b.getLong(j);
+-                case 2 -> a.getDouble(i) == b.getDouble(j);
++                case 2 -> floatEqual(a.getDouble(i), b.getDouble(j));
+                 default -> a.getChar(i) == b.getChar(j);
+             };
+         }
+diff --git a/runtime/jvm/src/eco/runtime/ValueHash.java b/runtime/jvm/src/eco/runtime/ValueHash.java
+index e4625b96..dda2759c 100644
+--- a/runtime/jvm/src/eco/runtime/ValueHash.java
++++ b/runtime/jvm/src/eco/runtime/ValueHash.java
+@@ -215,12 +215,12 @@ public final class ValueHash {
+         return mix(mix(h, (int) x), (int) (x >>> 32));
+     }
+ 
+-    /** {@code floatValue}: {@code kFloat}, -0.0 as 0.0, then the raw bits (NaN not canonicalised). */
++    /** {@code floatValue}: {@code kFloat}, -0.0 as 0.0, then the bits, every NaN as the one quiet NaN. */
+     static int mixFloatValue(int h, double f) {
+         if (f == 0.0) {
+             f = 0.0; // -0.0 == 0.0
+         }
+-        return mix64(mix(h, K_FLOAT), Double.doubleToRawLongBits(f));
++        return mix64(mix(h, K_FLOAT), Double.doubleToLongBits(f));
+     }
+ 
+     /** MurmurHash3's {@code fmix32}. */
+diff --git a/runtime/src/codegen/jvm/EcoToJvmEquality.cpp b/runtime/src/codegen/jvm/EcoToJvmEquality.cpp
+index 7d3a5f0a..0420f9de 100644
+--- a/runtime/src/codegen/jvm/EcoToJvmEquality.cpp
++++ b/runtime/src/codegen/jvm/EcoToJvmEquality.cpp
+@@ -364,9 +364,9 @@ struct EqPlan::Impl {
+             cb.ifZero(Cond::Ne, unequal);
+             return;
+         case 'D':
+-            // IEEE ==: NaN unequal (dcmpl gives -1), -0.0 equals 0.0.
+-            cb.op(Op::DCmpL);
+-            cb.ifZero(Cond::Ne, unequal);
++            // IEEE ==, except that NaN equals NaN.
++            cb.invokeStatic("eco/runtime/Structural", "floatEqual", "(DD)Z");
++            cb.ifZero(Cond::Eq, unequal);
+             return;
+         case 'C':
+             cb.ifICmp(Cond::Ne, unequal);
+diff --git a/runtime/src/codegen/jvm/EcoToJvmScalar.cpp b/runtime/src/codegen/jvm/EcoToJvmScalar.cpp
+index c01b0829..0a37a996 100644
+--- a/runtime/src/codegen/jvm/EcoToJvmScalar.cpp
++++ b/runtime/src/codegen/jvm/EcoToJvmScalar.cpp
+@@ -60,6 +60,8 @@ struct StaticCall {
+ 
+ constexpr const char *RtC = "eco/runtime/Rt";
+ constexpr const char *MathC = "java/lang/Math";
++// Math.sin and Math.cos may be approximations that differ between CPUs. StrictMath's never do.
++constexpr const char *StrictMathC = "java/lang/StrictMath";
+ 
+ constexpr StaticCall StaticCalls[] = {
+     {"eco.int.div", RtC, "intDiv", "(JJ)J"},
+@@ -73,8 +75,8 @@ constexpr StaticCall StaticCalls[] = {
+     {"eco.float.pow", RtC, "floatPow", "(DD)D"},
+     {"eco.float.sqrt", MathC, "sqrt", "(D)D"},
+     {"eco.float.log", MathC, "log", "(D)D"},
+-    {"eco.float.sin", MathC, "sin", "(D)D"},
+-    {"eco.float.cos", MathC, "cos", "(D)D"},
++    {"eco.float.sin", StrictMathC, "sin", "(D)D"},
++    {"eco.float.cos", StrictMathC, "cos", "(D)D"},
+     {"eco.float.tan", RtC, "floatTan", "(D)D"},
+     {"eco.float.asin", MathC, "asin", "(D)D"},
+     {"eco.float.acos", MathC, "acos", "(D)D"},
+@@ -87,6 +89,8 @@ constexpr StaticCall StaticCalls[] = {
+     {"eco.float.floor", RtC, "floatFloor", "(D)J"},
+     {"eco.float.ceiling", RtC, "floatCeiling", "(D)J"},
+     {"eco.float.truncate", RtC, "floatTruncate", "(D)J"},
++    {"eco.float.eq", "eco/runtime/Structural", "floatEqual", "(DD)Z"},
++    {"eco.float.ne", RtC, "floatNotEqual", "(DD)Z"},
+     {"eco.float.isNaN", "java/lang/Double", "isNaN", "(D)Z"},
+     {"eco.float.isInfinite", "java/lang/Double", "isInfinite", "(D)Z"},
+     {"eco.float.cmp_order", RtC, "floatCmpOrder", "(DD)Ljava/lang/Object;"},
+@@ -112,7 +116,6 @@ constexpr Compare Compares[] = {
+     {"eco.int.eq", CmpForm::Long, Cond::Eq},      {"eco.int.ne", CmpForm::Long, Cond::Ne},
+     {"eco.int.lt", CmpForm::Long, Cond::Lt},      {"eco.int.le", CmpForm::Long, Cond::Le},
+     {"eco.int.gt", CmpForm::Long, Cond::Gt},      {"eco.int.ge", CmpForm::Long, Cond::Ge},
+-    {"eco.float.eq", CmpForm::DoubleL, Cond::Eq}, {"eco.float.ne", CmpForm::DoubleL, Cond::Ne},
+     {"eco.float.lt", CmpForm::DoubleG, Cond::Lt}, {"eco.float.le", CmpForm::DoubleG, Cond::Le},
+     {"eco.float.gt", CmpForm::DoubleL, Cond::Gt}, {"eco.float.ge", CmpForm::DoubleL, Cond::Ge},
+     {"eco.char.eq", CmpForm::Int, Cond::Eq},      {"eco.char.ne", CmpForm::Int, Cond::Ne},
+diff --git a/runtime/src/codegen/jvm/JarWriter.cpp b/runtime/src/codegen/jvm/JarWriter.cpp
+index 7dff2666..2e41cd92 100644
+--- a/runtime/src/codegen/jvm/JarWriter.cpp
++++ b/runtime/src/codegen/jvm/JarWriter.cpp
+@@ -115,9 +115,6 @@ Status JarWriter::addEntry(std::string_view path, std::vector<u8> data) {
+     if (path == ManifestPath) {
+         return Error{"jar: META-INF/MANIFEST.MF is written by the jar writer; set manifest attributes instead"};
+     }
+-    if (entries.size() >= 65534) {
+-        return Error{"jar: more than 65535 entries (ZIP64 is not supported)"};
+-    }
+     if (!entries.emplace(std::string(path), std::move(data)).second) {
+         return Error{"jar: duplicate entry '" + std::string(path) + "'"};
+     }
+@@ -216,11 +213,36 @@ Result<std::vector<u8>> JarWriter::build() const {
+     }
+     u32 central_offset = static_cast<u32>(out.size());
+     out.insert(out.end(), central.begin(), central.end());
++    // The end record counts entries in 16 bits. From 65535 on it says 0xFFFF, and the count is in
++    // a ZIP64 end record before it, which a ZIP64 locator points to (APPNOTE.TXT 4.3.14, 4.3.15).
++    u32 count = static_cast<u32>(order.size());
++    if (count >= 0xFFFF) {
++        u32 zip64_offset = static_cast<u32>(out.size());
++        auto le8 = [&out](u32 v) {
++            le4(out, v);
++            le4(out, 0);
++        };
++        le4(out, 0x06064b50);
++        le8(44);     // Size of the rest of this record.
++        le2(out, 45); // Version made by: MS-DOS, 4.5.
++        le2(out, 45); // Version needed: 4.5 (ZIP64).
++        le4(out, 0);  // This disk.
++        le4(out, 0);  // Disk with the central directory.
++        le8(count);
++        le8(count);
++        le8(static_cast<u32>(central.size()));
++        le8(central_offset);
++        le4(out, 0x07064b50);
++        le4(out, 0); // Disk with the ZIP64 end record.
++        le8(zip64_offset);
++        le4(out, 1); // Number of disks.
++        count = 0xFFFF;
++    }
+     le4(out, 0x06054b50);
+     le2(out, 0); // This disk.
+     le2(out, 0); // Disk with the central directory.
+-    le2(out, static_cast<u32>(order.size()));
+-    le2(out, static_cast<u32>(order.size()));
++    le2(out, count);
++    le2(out, count);
+     le4(out, static_cast<u32>(central.size()));
+     le4(out, central_offset);
+     le2(out, 0); // Comment length.
+diff --git a/runtime/src/codegen/jvm/JarWriter.h b/runtime/src/codegen/jvm/JarWriter.h
+index fcd9af62..b31f4c1d 100644
+--- a/runtime/src/codegen/jvm/JarWriter.h
++++ b/runtime/src/codegen/jvm/JarWriter.h
+@@ -7,8 +7,8 @@
+ // the same classes always give the same bytes.
+ //
+ // Local headers carry the CRC-32 and sizes (no data descriptors), which
+-// java.util.zip.ZipInputStream needs for STORED entries. No ZIP64: more than
+-// 65,535 entries or an archive over 4 GiB is an error.
++// java.util.zip.ZipInputStream needs for STORED entries. ZIP64 is used only for
++// the entry count, from 65,535 on. An archive over 4 GiB is an error.
+ //
+ // The CRC is a std-only table implementation (crc32 below) so the library
+ // needs nothing from LLVM; it computes the same function as llvm::crc32.
+diff --git a/runtime/src/codegen/jvm/JvmSymbols.cpp b/runtime/src/codegen/jvm/JvmSymbols.cpp
+index 6c333531..ced80274 100644
+--- a/runtime/src/codegen/jvm/JvmSymbols.cpp
++++ b/runtime/src/codegen/jvm/JvmSymbols.cpp
+@@ -90,7 +90,7 @@ const std::vector<KernelBindingRule> &kernelBindingRules() {
+         // checked against the jar by test/scripts/jvm-check-kernel-table.sh.
+         {"Eco_Kernel_", "eco/kernel/eco/", "", "", {"Crash", "GC", "Hash", "MVar", "NativeDriver"}},
+         {"Eco_Kernel_", "eco/kernel/system/", "", "",
+-         {"Bitmap", "ChildProcess", "Dom", "FileSystem", "FNV", "HttpServer", "HttpStream", "SeqDictTrie",
++         {"Bitmap", "ChildProcess", "Dom", "FileSystem", "FNV", "HttpServer", "HttpStream", "LargeData", "SeqDictTrie",
+           "Socket", "Stream", "System", "Terminal", "Tls", "WebSocket"}},
+         {"Eco_Kernel_", "eco/kernel/experimental/", "", "", {"Dynamic", "JsonAuto", "Tensor"}},
+         // eco/test's worker kernel (eco-test/package/jvm/src/eco/kernel/test/TestRunner.java, plans/eco-0.3.0-
+diff --git a/runtime/src/codegen/jvm/README.md b/runtime/src/codegen/jvm/README.md
+index be6af50e..e0cda951 100644
+--- a/runtime/src/codegen/jvm/README.md
++++ b/runtime/src/codegen/jvm/README.md
+@@ -124,7 +124,7 @@ Status w = jar.writeFile("out.jar");      // or jar.writeToDirectory("classes")
+ `JarWriter` writes STORED entries only, `META-INF/MANIFEST.MF` first (always
+ `Manifest-Version: 1.0`, then attributes in the order set, CRLF, lines wrapped at 72 bytes),
+ then the entries sorted by name, every timestamp DOS 1980-01-01 00:00:00, sizes and CRC-32 in
+-the local headers (no data descriptors), no extra fields. Same input, same bytes. No ZIP64.
++the local headers (no data descriptors), no extra fields. Same input, same bytes. ZIP64 only for a count of 65,535 entries or more.
+ `writeToDirectory` writes the same entries as files for `java -cp <dir>`.
+ 
+ ## The lowering and `eco-jvmc` (sub-plan 05)
+diff --git a/system-kernel/jvm/src/eco/kernel/system/LargeData.java b/system-kernel/jvm/src/eco/kernel/system/LargeData.java
+new file mode 100644
+index 00000000..580e0965
+--- /dev/null
++++ b/system-kernel/jvm/src/eco/kernel/system/LargeData.java
+@@ -0,0 +1,576 @@
++package eco.kernel.system;
++
++import eco.kernel.elm.bytes.ElmBytes;
++import eco.runtime.Closure;
++import eco.runtime.Custom;
++import eco.runtime.EStrs;
++import eco.runtime.Empty;
++import eco.runtime.Structural;
++import eco.runtime.ValueHash;
++import java.io.IOException;
++import java.io.RandomAccessFile;
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++import java.nio.channels.FileChannel;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.StandardCopyOption;
++import java.nio.file.StandardOpenOption;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HexFormat;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeSet;
++
++/**
++ * eco/system's LargeData kernel, a port of
++ * system-kernel/src/eco-system/LargeData/LargeDataExports.cpp, which explains interning, keys, formats,
++ * assets, slices and snapshots. The files and keys are the native ones: ValueHash gives native's hashes, so
++ * the tag of the hash's definition is the same and a directory can be passed between the two.
++ *
++ * <p>The native table's garbage collector roots are plain fields here. Eco thread only.
++ */
++public final class LargeData {
++    private LargeData() {}
++
++    private static final class Entry {
++        final long id;
++        /** The value, boxed, when it is in memory; null otherwise. */
++        Object value;
++        /** Its decoding function (Bytes -> Maybe a), once `store` or `stored` gave one. */
++        Object decoder;
++        boolean hashKnown;
++        long hash;
++        /** The stored file's name; empty until stored. */
++        String sha = "";
++        long size;
++        long lastUse;
++        long createdAt;
++        long visitedAt = -1;
++        long format;
++        boolean migrated;
++        boolean asset;
++        /** Where a Bytes starts in the file, once `bytesInFile` has found it. */
++        long bytesAt = -1;
++
++        Entry(long id) {
++            this.id = id;
++        }
++    }
++
++    private static final Map<Long, Entry> ENTRIES = new LinkedHashMap<>();
++    private static final Map<Long, List<Entry>> BY_HASH = new HashMap<>();
++    private static final Map<String, Entry> BY_SHA = new HashMap<>();
++    private static final Map<String, List<Entry>> OF_SHA = new HashMap<>();
++    private static final ArrayList<Entry> UNKNOWN_HASH = new ArrayList<>();
++    private static long nextId = 1;
++    private static long clock;
++    private static long snapshots;
++    /** The sizes of the stored entries that are in memory. */
++    private static long residentStored;
++
++    private static final String DIR = env("ECO_LARGE_DATA_DIR");
++    private static final String ASSETS = env("ECO_LARGE_DATA_ASSETS");
++    private static long budget = budget();
++    private static final String HASH_TAG = hashTag();
++
++    private static String env(String name) {
++        String v = java.lang.System.getenv(name);
++        return v == null ? "" : v;
++    }
++
++    private static long budget() {
++        try {
++            return Long.parseLong(env("ECO_LARGE_DATA_RAM"));
++        } catch (NumberFormatException e) {
++            return 512L << 20;
++        }
++    }
++
++    private static String hashTag() {
++        long h = ValueHash.hash(EStrs.fromJava("LargeData value hash"));
++        h = h * 31 + ValueHash.hashInt(1234567891011L);
++        h = h * 31 + ValueHash.hashFloat(0.5);
++        h = h * 31 + ValueHash.hashChar('L');
++        return String.format("n%08x", (int) (h ^ (h >>> 32)));
++    }
++
++    /** The message on stderr, then exit status 134, as native's abort. */
++    private static Error fail(String message) {
++        java.lang.System.out.flush();
++        java.lang.System.err.print("LargeData: " + message + "\n");
++        java.lang.System.err.flush();
++        throw eco.runtime.EcoMain.terminate(134);
++    }
++
++    private static Entry entryOf(long id) {
++        Entry e = ENTRIES.get(id);
++        if (e == null) {
++            throw fail("value " + id + " is gone: it wasn't saved, and the last snapshot didn't reach it (a LargeData "
++                    + "kept only outside the Model?)");
++        }
++        return e;
++    }
++
++    private static Entry newEntry() {
++        Entry e = new Entry(nextId++);
++        e.createdAt = snapshots;
++        e.lastUse = ++clock;
++        ENTRIES.put(e.id, e);
++        return e;
++    }
++
++    private static void evict(Entry e) {
++        if (e.value == null || e.sha.isEmpty()) {
++            return;
++        }
++        e.value = null;
++        residentStored -= e.size;
++    }
++
++    /** Evicts least recently used stored values until those left fit the budget, never {@code keep}. */
++    private static void fitBudget(Entry keep) {
++        while (residentStored > budget) {
++            Entry oldest = null;
++            for (Entry e : ENTRIES.values()) {
++                if (e == keep || e.value == null || e.sha.isEmpty()) {
++                    continue;
++                }
++                if (oldest == null || e.lastUse < oldest.lastUse) {
++                    oldest = e;
++                }
++            }
++            if (oldest == null) {
++                return;
++            }
++            evict(oldest);
++        }
++    }
++
++    private static Path fileOf(Entry e) {
++        return Path.of(e.asset ? ASSETS : DIR, e.sha);
++    }
++
++    private static byte[] readRange(Path path, long from, int length) {
++        byte[] out = new byte[length];
++        try (RandomAccessFile f = new RandomAccessFile(path.toFile(), "r")) {
++            f.seek(from);
++            f.readFully(out);
++            return out;
++        } catch (IOException x) {
++            throw fail("can't read " + path + ": " + x);
++        }
++    }
++
++    private static byte[] readFile(Path path) {
++        try {
++            return Files.readAllBytes(path);
++        } catch (IOException x) {
++            throw fail("can't read " + path + ": " + x);
++        }
++    }
++
++    /** Writes a file whole or not at all: a temporary file, fsync, rename, fsync of the directory. */
++    private static void writeFile(String sha, byte[] data) {
++        Path dir = Path.of(DIR);
++        Path path = dir.resolve(sha);
++        try {
++            if (Files.exists(path) && Files.size(path) == data.length) {
++                return;
++            }
++            // Made with the first file, and not its parents: it may be on a disk that isn't mounted yet at the start.
++            if (!Files.isDirectory(dir)) {
++                Files.createDirectory(dir);
++            }
++            Path tmp = dir.resolve(".tmp-" + ProcessHandle.current().pid() + "-" + sha);
++            try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
++                    StandardOpenOption.WRITE)) {
++                ByteBuffer b = ByteBuffer.wrap(data);
++                while (b.hasRemaining()) {
++                    out.write(b);
++                }
++                out.force(true);
++            } catch (IOException x) {
++                Files.deleteIfExists(tmp);
++                throw x;
++            }
++            Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
++            try (FileChannel d = FileChannel.open(dir, StandardOpenOption.READ)) {
++                d.force(true);
++            }
++        } catch (IOException x) {
++            throw fail("can't write " + path + ": " + x);
++        }
++    }
++
++    private static void setHash(Entry e, long h) {
++        e.hash = h;
++        e.hashKnown = true;
++        BY_HASH.computeIfAbsent(h, k -> new ArrayList<>(1)).add(e);
++    }
++
++    /** Reads the stored value of {@code e} back into memory, learning its value hash if it isn't known. */
++    private static void load(Entry e) {
++        if (e.value != null) {
++            return;
++        }
++        if (e.migrated) {
++            throw fail("value " + e.sha + " was passed on by `migrate`, so it can't be read until the program that "
++                    + "migrated it has saved it and read it back with its own types");
++        }
++        if (e.decoder == null) {
++            throw fail("value " + e.sha + " has no decoder");
++        }
++        if (DIR.isEmpty() && !e.asset) {
++            throw fail("value " + e.sha + " is not in memory and there is no ECO_LARGE_DATA_DIR");
++        }
++        Path path = fileOf(e);
++        Object result = ((Closure) e.decoder).call1(ElmBytes.wrap(readFile(path)));
++        if (result == Empty.INSTANCE) {
++            throw fail("the file " + path + " doesn't decode");
++        }
++        e.value = ((Custom) result).get(0);
++        if (!e.hashKnown) {
++            setHash(e, ValueHash.hash(e.value));
++        }
++        e.lastUse = ++clock;
++        residentStored += e.size;
++        fitBudget(e);
++    }
++
++    /** Whether {@code e}'s file is a Bytes as Wire.encodeBytes lays it out; if so {@code bytesAt} is where it starts. */
++    private static boolean bytesInFile(Entry e) {
++        if (e.bytesAt >= 0) {
++            return true;
++        }
++        byte[] head = readRange(fileOf(e), 0, (int) Math.min(e.size, 9));
++        if (head.length == 0) {
++            return false;
++        }
++        int first = head[0] & 0xFF;
++        int header = first <= 215 ? 1 : first < 252 ? 2 : first == 255 ? 9 : first - 249;
++        if (head.length < header) {
++            return false;
++        }
++        long length;
++        if (first == 255) {
++            double d = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getDouble(1);
++            if (!(d >= 0 && d < 9e15)) {
++                return false;
++            }
++            length = (long) d;
++        } else {
++            long zigzag = 0;
++            if (header == 1) {
++                zigzag = first;
++            } else if (header == 2) {
++                zigzag = (first - 216) * 256L + (head[1] & 0xFF) + 216;
++            } else {
++                for (int i = 1; i < header; i++) {
++                    zigzag = (zigzag << 8) | (head[i] & 0xFF);
++                }
++            }
++            if ((zigzag & 1) != 0) {
++                return false;
++            }
++            length = zigzag / 2;
++        }
++        if (header + length != e.size) {
++            return false;
++        }
++        e.bytesAt = header;
++        return true;
++    }
++
++    /** Whether the Bytes of {@code e} can be read from its file; if not it is in memory once this returns. */
++    private static boolean readsFromFile(Entry e) {
++        if (e.value != null) {
++            return false;
++        }
++        if (!e.migrated && (e.asset || !DIR.isEmpty()) && bytesInFile(e)) {
++            return true;
++        }
++        load(e);
++        return false;
++    }
++
++    private static void learnUnknownHashes() {
++        while (!UNKNOWN_HASH.isEmpty()) {
++            Entry e = UNKNOWN_HASH.remove(UNKNOWN_HASH.size() - 1);
++            if (ENTRIES.get(e.id) != e || e.hashKnown) {
++                continue;
++            }
++            boolean wasResident = e.value != null;
++            load(e);
++            if (!wasResident) {
++                evict(e);
++            }
++        }
++    }
++
++    private static Object keyOf(Entry e, String sha) {
++        String key = sha + "-" + (e.hashKnown ? HASH_TAG : "u") + "-" + e.hash;
++        return EStrs.fromJava(e.format != 0 ? key + "@" + e.format : key);
++    }
++
++    private static String shaKey(String sha, String type, long format) {
++        return sha + "|" + type + "|" + format;
++    }
++
++    /** Whether a key names a file as {@code store} does: a key can come from anywhere, "../x" too. */
++    private static boolean isSha(String s) {
++        return s.length() == 64 && s.chars().allMatch(LargeData::isHex);
++    }
++
++    private static boolean isHex(int c) {
++        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
++    }
++
++    /** C's strtoll of the start of {@code s}: the digits there are, 0 when there are none. */
++    private static long leadingLong(String s) {
++        int end = s.startsWith("-") ? 1 : 0;
++        while (end < s.length() && Character.isDigit(s.charAt(end))) {
++            end++;
++        }
++        try {
++            return Long.parseLong(s.substring(0, end));
++        } catch (NumberFormatException x) {
++            return 0;
++        }
++    }
++
++    private static long storedId(String typeName, boolean current, Object decoder, String k, boolean asset) {
++        int dash1 = k.indexOf('-');
++        int dash2 = dash1 < 0 ? -1 : k.indexOf('-', dash1 + 1);
++        if (dash2 < 0) {
++            return -1;
++        }
++        String sha = k.substring(0, dash1);
++        if (!isSha(sha)) {
++            return -1;
++        }
++        String tag = k.substring(dash1 + 1, dash2);
++        long h = leadingLong(k.substring(dash2 + 1));
++        int at = k.indexOf('@', dash2);
++        long format = at < 0 ? 0 : leadingLong(k.substring(at + 1));
++        Entry found = BY_SHA.get(shaKey(sha, typeName, format));
++        if (found != null && ENTRIES.get(found.id) == found) {
++            if (found.decoder == null) {
++                found.decoder = decoder;
++            }
++            return found.id;
++        }
++        java.io.File file = DIR.isEmpty() ? null : new java.io.File(DIR, sha);
++        boolean inAssets = false;
++        if (file == null || !file.exists()) {
++            file = new java.io.File(ASSETS, sha);
++            if (!asset || ASSETS.isEmpty() || !file.exists()) {
++                return -1;
++            }
++            inAssets = true;
++        }
++        Entry e = newEntry();
++        e.asset = inAssets;
++        e.decoder = decoder;
++        e.sha = sha;
++        e.size = file.length();
++        e.format = format;
++        BY_SHA.put(shaKey(sha, typeName, format), e);
++        OF_SHA.computeIfAbsent(sha, s -> new ArrayList<>(1)).add(e);
++        // In another format, the hash is learnt when the value is loaded.
++        if (current && tag.equals(HASH_TAG)) {
++            setHash(e, h);
++        } else if (current && !asset) {
++            UNKNOWN_HASH.add(e);
++        }
++        return e.id;
++    }
++
++    /** {@code set}: the id of an entry holding a value equal to {@code value}, made if there is none. */
++    public static long intern(Object value) {
++        learnUnknownHashes();
++        long h = ValueHash.hash(value);
++        List<Entry> candidates = BY_HASH.get(h);
++        if (candidates != null) {
++            for (Entry e : List.copyOf(candidates)) {
++                load(e);
++                if (Structural.equal(e.value, value)) {
++                    e.createdAt = snapshots;
++                    e.lastUse = ++clock;
++                    return e.id;
++                }
++            }
++        }
++        Entry e = newEntry();
++        e.value = value;
++        setHash(e, h);
++        return e.id;
++    }
++
++    public static Object get(long id) {
++        Entry e = entryOf(id);
++        load(e);
++        e.lastUse = ++clock;
++        return e.value;
++    }
++
++    public static long width(long id) {
++        Entry e = entryOf(id);
++        return readsFromFile(e) ? e.size - e.bytesAt : ElmBytes.width(e.value);
++    }
++
++    /** {@code length} bytes from {@code start} of the Bytes entry {@code id} holds, which must have them. */
++    public static Object slice(long start, long length, long id) {
++        Entry e = entryOf(id);
++        boolean fromFile = readsFromFile(e);
++        e.lastUse = ++clock;
++        if (length == 0) {
++            return Empty.INSTANCE;
++        }
++        if (fromFile) {
++            return ElmBytes.wrap(readRange(fileOf(e), e.bytesAt + start, (int) length));
++        }
++        return ElmBytes.copyRange(e.value, (int) start, (int) length);
++    }
++
++    /** Entry {@code id}'s key, after writing its file the first time with {@code encode} (a -> Bytes). */
++    public static Object store(Object type, long format, Object encode, Object decoder, long id) {
++        Entry e = entryOf(id);
++        e.visitedAt = snapshots;
++        if (e.decoder == null && !e.migrated) {
++            e.decoder = decoder;
++        }
++        if (!e.sha.isEmpty()) {
++            if (e.asset && !DIR.isEmpty()) {
++                // Copied to the program's own files, so a build whose assets don't have it can read the snapshot.
++                writeFile(e.sha, readFile(fileOf(e)));
++                e.asset = false;
++            }
++            return keyOf(e, e.sha);
++        }
++        byte[] data = ElmBytes.toByteArray(((Closure) encode).call1(e.value));
++        String hex;
++        try {
++            hex = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
++        } catch (NoSuchAlgorithmException x) {
++            throw fail("no SHA-256: " + x);
++        }
++        e.size = data.length;
++        e.format = format;
++        OF_SHA.computeIfAbsent(hex, s -> new ArrayList<>(1)).add(e);
++        if (DIR.isEmpty()) {
++            // Nowhere to write: the value stays in memory, as an entry not yet stored does.
++            return keyOf(e, hex);
++        }
++        writeFile(hex, data);
++        e.sha = hex;
++        BY_SHA.put(shaKey(hex, EStrs.toJava(type), format), e);
++        residentStored += e.size;
++        fitBudget(e);
++        return keyOf(e, hex);
++    }
++
++    public static long stored(Object type, Object current, Object decoder, Object key) {
++        return storedId(EStrs.toJava(type), current == Boolean.TRUE, decoder, EStrs.toJava(key), false);
++    }
++
++    public static long asset(Object type, Object decoder, Object key) {
++        String k = EStrs.toJava(key);
++        long id = storedId(EStrs.toJava(type), true, decoder, k, true);
++        if (id < 0) {
++            throw fail("the program's asset " + k + " is in neither ECO_LARGE_DATA_DIR (" + DIR
++                    + ") nor ECO_LARGE_DATA_ASSETS (" + ASSETS + ")");
++        }
++        return id;
++    }
++
++    /** A new entry for entry {@code id}'s file, to be saved again with that file's key. */
++    public static long migrate(long id) {
++        Entry old = entryOf(id);
++        if (old.sha.isEmpty()) {
++            throw fail("`migrate` was given a value that isn't stored: a migration's values come from a snapshot");
++        }
++        Entry made = newEntry();
++        made.migrated = true;
++        made.sha = old.sha;
++        made.size = old.size;
++        made.format = old.format;
++        OF_SHA.computeIfAbsent(made.sha, s -> new ArrayList<>(1)).add(made);
++        return made.id;
++    }
++
++    public static long evict(long bytes) {
++        long before = residentStored;
++        long usual = budget;
++        budget = Math.max(0, bytes);
++        fitBudget(null);
++        budget = usual;
++        return before - residentStored;
++    }
++
++    /** The ids (8 bytes each, little-endian) of the entries whose keys are in {@code bytes}. */
++    public static Object refsIn(Object bytes) {
++        byte[] b = ElmBytes.toByteArray(bytes);
++        TreeSet<Long> found = new TreeSet<>();
++        // How many hex digits end just before `at`.
++        int hex = 0;
++        for (int at = 0; at < b.length; at++) {
++            if (isHex(b[at])) {
++                hex++;
++                continue;
++            }
++            if (b[at] == '-' && hex >= 64) {
++                List<Entry> entries = OF_SHA.get(new String(b, at - 64, 64, java.nio.charset.StandardCharsets.ISO_8859_1));
++                if (entries != null) {
++                    for (Entry e : entries) {
++                        if (ENTRIES.get(e.id) == e && !e.asset) {
++                            found.add(e.id);
++                        }
++                    }
++                }
++            }
++            hex = 0;
++        }
++        ByteBuffer out = ByteBuffer.allocate(found.size() * 8).order(ByteOrder.LITTLE_ENDIAN);
++        found.forEach(out::putLong);
++        return ElmBytes.wrap(out.array());
++    }
++
++    /** The files the snapshot just encoded reaches (a length byte, then the name, each); drops what nothing reached. */
++    public static Object afterSnapshot(Object snapshot, Object kept) {
++        ByteBuffer ids = ByteBuffer.wrap(ElmBytes.toByteArray(kept)).order(ByteOrder.LITTLE_ENDIAN);
++        while (ids.remaining() >= 8) {
++            Entry e = ENTRIES.get(ids.getLong());
++            if (e != null) {
++                e.visitedAt = snapshots;
++            }
++        }
++        java.io.ByteArrayOutputStream refs = new java.io.ByteArrayOutputStream();
++        for (var all = ENTRIES.values().iterator(); all.hasNext();) {
++            Entry e = all.next();
++            boolean visited = e.visitedAt == snapshots;
++            if (!e.sha.isEmpty()) {
++                if (visited) {
++                    refs.write(e.sha.length());
++                    refs.writeBytes(e.sha.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
++                } else {
++                    evict(e);
++                }
++            } else if (!visited && e.createdAt < snapshots) {
++                if (e.hashKnown) {
++                    List<Entry> same = BY_HASH.get(e.hash);
++                    if (same != null && same.remove(e) && same.isEmpty()) {
++                        BY_HASH.remove(e.hash);
++                    }
++                }
++                all.remove();
++            }
++        }
++        snapshots++;
++        return ElmBytes.wrap(refs.toByteArray());
++    }
++}
+diff --git a/test/jvm/classfile/ClassFileTest.cpp b/test/jvm/classfile/ClassFileTest.cpp
+index 42c5845e..a552004e 100644
+--- a/test/jvm/classfile/ClassFileTest.cpp
++++ b/test/jvm/classfile/ClassFileTest.cpp
+@@ -1291,16 +1291,24 @@ void testJars() {
+     check(!e.addEntry("a//b", {}).ok(), "jar: empty segment rejected");
+     check(!e.addEntry("META-INF/MANIFEST.MF", {}).ok(), "jar: explicit manifest rejected");
+     check(e.addEntry("x", {}).ok() && !e.addEntry("x", {}).ok(), "jar: duplicate rejected");
+-    // No ZIP64: the entry limit is an error naming it (a program of many closure classes; the
+-    // compiler's jar has about 20,000 entries).
++    // From 65,535 entries on, the count is in a ZIP64 end record, and the end record says 0xFFFF
++    // (Elm OS has about 67,000 classes).
+     JarWriter many;
+     bool all_ok = true;
+-    for (int i = 0; i < 65534; ++i) { // With the manifest: 65,535 entries.
++    for (int i = 0; i < 65600; ++i) {
+         all_ok = all_ok && many.addEntry("e" + std::to_string(i), {}).ok();
+     }
+-    Status over = many.addEntry("one-more", {});
+-    check(all_ok && !over.ok() && over.error().message.find("ZIP64") != std::string::npos,
+-          "jar: more than 65535 entries rejected, naming ZIP64");
++    Result<std::vector<u8>> big = many.build();
++    check(all_ok && big.ok(), "jar: more than 65535 entries written");
++    const std::vector<u8> &b = big.value();
++    size_t end = b.size() - 22;
++    size_t record = end - 20 - 56;
++    check(b[end + 10] == 0xFF && b[end + 11] == 0xFF && b[end - 20] == 0x50 && b[end - 20 + 2] == 0x06 &&
++              b[end - 20 + 3] == 0x07 && b[record + 2] == 0x06 && b[record + 3] == 0x06,
++          "jar: more than 65535 entries: ZIP64 end record and locator");
++    // 65,600 entries and the manifest: 0x10041.
++    check(b[record + 32] == 0x41 && b[record + 33] == 0x00 && b[record + 34] == 0x01,
++          "jar: more than 65535 entries: the count is in the ZIP64 record");
+ }
+ 
+ // ========== Negative tests (no JVM) ==========
+diff --git a/test/jvm/selftest/kernel/BasicsTest.java b/test/jvm/selftest/kernel/BasicsTest.java
+index ad9a12aa..fe5f61cd 100644
+--- a/test/jvm/selftest/kernel/BasicsTest.java
++++ b/test/jvm/selftest/kernel/BasicsTest.java
+@@ -60,7 +60,7 @@ public final class BasicsTest {
+         t.eq("pi", Math.PI, Basics.pi());
+         t.eq("e", Math.E, Basics.e());
+         t.eq("sqrt", 3.0, Basics.sqrt(9));
+-        t.eq("tan as sin/cos", Math.sin(1) / Math.cos(1), Basics.tan(1));
++        t.eq("tan as sin/cos", StrictMath.sin(1) / StrictMath.cos(1), Basics.tan(1));
+         t.eq("atan2", Math.atan2(1, 2), Basics.atan2(1, 2));
+ 
+         t.eq("and", 0b1000L, Bitwise.and(0b1100, 0b1010));
+diff --git a/test/jvm/selftest/runtime/RtTest.java b/test/jvm/selftest/runtime/RtTest.java
+index 81cda326..2298d462 100644
+--- a/test/jvm/selftest/runtime/RtTest.java
++++ b/test/jvm/selftest/runtime/RtTest.java
+@@ -87,7 +87,7 @@ public final class RtTest {
+         t.eq("floatToIntSat", -3L, Rt.floatToIntSat(-3.9));
+ 
+         // Float.
+-        t.eq("tan is sin/cos", Math.sin(1.0) / Math.cos(1.0), Rt.floatTan(1.0));
++        t.eq("tan is sin/cos", StrictMath.sin(1.0) / StrictMath.cos(1.0), Rt.floatTan(1.0));
+         t.eq("pow 1 NaN (C)", 1.0, Rt.floatPow(1.0, Double.NaN));
+         t.eq("pow -1 Infinity (C)", 1.0, Rt.floatPow(-1.0, Double.POSITIVE_INFINITY));
+         t.eq("pow NaN 0", 1.0, Rt.floatPow(Double.NaN, 0.0));
+-- 
+2.43.0
+

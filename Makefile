@@ -89,6 +89,9 @@ ifeq ($(origin ECO),undefined)
 # big ones 8.3 GiB, in the same time (Elm OS on 4 cores, eco f6efcbb, 2026-12-11).
 # host/init/src/build.rs uses the same number.
 export ECO_SPLIT_CODEGEN := 16
+# How many of them at a time: Elm OS takes about 12 GB in this half of the build plus 1 to 2 for
+# each, so one with 16 GB of memory and ten with 32 (2026-12-28).
+export ECO_SPLIT_MAX_WORKERS := $(or $(ECO_SPLIT_MAX_WORKERS),$(shell awk '/^MemTotal/ { n = int(($$2 / 1048576 - 12) / 2); print (n < 1 ? 1 : n) }' /proc/meminfo))
 # eco's "dev" optimization tier with each piece optimized at O1: a
 # one-line rebuild took 145 s instead of 172 s at the default (cgu tier, O2), on 4 cores, and
 # `make bench` ran as fast (2026-11-28). host/init/src/build.rs uses the same.
@@ -159,7 +162,7 @@ PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_L
 
 .PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
-        dev dev-native dev-check bench
+        dev dev-native dev-jvm dev-check bench
 
 all: $(BUILD)/bzImage $(BUILD)/initramfs.cpio $(BUILD)/initramfs-qemu.cpio | check-fresh
 	@echo "Built $(BUILD)/bzImage and $(BUILD)/initramfs.cpio" $(SAY)
@@ -313,7 +316,20 @@ $(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio $(BUILD)/k
 # original line numbers.
 $(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/checked/.done tools/rules/ship.js $(BUILD)/eco-setting $(BUILD)/eco-backend | check-deps
 	$(SHIP_CHECKED_CODE)
+	$(call CHECK_TYPES)
 	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm --output=$(abspath $@)
+
+# eco lets garbage grow to three times what is in use before it collects it, which takes gigabytes
+# here. host/init/src/build.rs has the same settings (ECO_HEAP). Only for these, as programs that eco
+# compiled read the variable too.
+$(BUILD)/elm.o $(BUILD)/elm.jar: export ECO_HEAP_CONFIG := $(abspath tools/eco-heap.json)
+
+# Has eco check most of the program first, in processes of their own: it keeps what it finds on disk, and
+# in memory until it exits. Checking everything in the process that compiles it took 14.6 GB, and this 9.2.
+# (Doom imports most of the apps' modules, Main nearly everything.) Neither module has a `main`, so eco
+# checks it and then says it can't build it. A mistake in the code comes up again in the compile, which shows it.
+CHECK_TYPES = @for module in Doom Main; do (cd $(BUILD)/wire && \
+  $(ECO) make src/$$module.elm $(1) --output=$(abspath $(BUILD)/check-types.mlir) > /dev/null 2>&1) || true; done
 
 # What the type check and the code rules found in every module (`make rules`), and putting it in
 # the program: one that isn't of quite the same code is fine, as the Code app checks the modules
@@ -1062,7 +1078,9 @@ measure-frames: all $(BUILD)/data-empty.img | check-run-deps
 #                    floats there (and `//` and Bitwise are 32-bit), and eco's native
 #                    bugs and speed don't show. So check with dev-native, or `make run`.
 #   make dev-native  the native build/elm that goes into Elm OS: the same bytes, but
-#                    eco takes a minute or more to compile it.
+#                    eco takes a quarter of an hour or more to compile it.
+#   make dev-jvm     eco's JVM build, run by Java: exact Ints and nearly native speed, for less
+#                    time and memory than dev-native (no LLVM). Its first run downloads a JDK.
 #
 # DEV_SIZE sets the window's size (it can be resized too); 3840x2160 gives the 2x UI. A list such as 1920x1080,1920x1080
 # opens a window per display, side by side as Elm sees them. To start afresh, remove the
@@ -1080,6 +1098,30 @@ $(BUILD)/elm.js: $(BUILD)/wire/.done tools/rules/ship.js $(BUILD)/eco-setting | 
 	  || { grep -q 'DEBUG REMNANTS' $(abspath $(BUILD)/elm.js.log) && $(ECO) make src/ElmOs.elm --output=$(abspath $@); } \
 	  || { cat $(abspath $(BUILD)/elm.js.log); exit 1; }; }
 
+# eco's JVM build: the same front end as the native build's, then eco-jvmc (tools/eco-jvm.Dockerfile)
+# in place of LLVM. host/jvm/ElmosHost.java, its link to the host, goes into the jar with eco's runtime.
+JVM_PROFILE := --config=$(ECO_DIR)/jvm/eco-jvm-profile.json
+JDK := $(patsubst %/,%,$(dir $(ECO_DIR)))/jdk-$(JDK_VER)
+$(JDK)/bin/javac:
+	@mkdir -p $(JDK)
+	curl -fsSL --retry 3 -o $(JDK).tar.gz "https://github.com/adoptium/temurin$(firstword $(subst ., ,$(JDK_VER)))-binaries/releases/download/jdk-$(subst +,%2B,$(JDK_VER))/OpenJDK$(firstword $(subst ., ,$(JDK_VER)))U-jdk_x64_linux_hotspot_$(subst +,_,$(JDK_VER)).tar.gz"
+	echo "$(JDK_SHA256)  $(JDK).tar.gz" | sha256sum -c --quiet
+	tar -xzmf $(JDK).tar.gz -C $(JDK) --strip-components=1 && rm $(JDK).tar.gz
+
+$(BUILD)/jvm-runtime.jar: host/jvm/ElmosHost.java $(BUILD)/eco-setting | $(JDK)/bin/javac
+	@rm -rf $(BUILD)/jvm && mkdir -p $(BUILD)/jvm
+	$(JDK)/bin/javac -cp $(ECO_DIR)/jvm/eco-runtime.jar -d $(BUILD)/jvm $<
+	cp $(ECO_DIR)/jvm/eco-runtime.jar $@.tmp
+	$(JDK)/bin/jar uf0 $@.tmp -C $(BUILD)/jvm ElmosHost.class
+	mv $@.tmp $@
+
+$(BUILD)/elm.jar: $(BUILD)/wire/.done $(BUILD)/jvm-runtime.jar tools/rules/ship.js $(BUILD)/eco-setting | check-deps
+	$(SHIP_CHECKED_CODE)
+	$(call CHECK_TYPES,$(JVM_PROFILE))
+	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm $(JVM_PROFILE) --output=$(abspath $(BUILD)/elm-jvm.mlir)
+	$(ECO_DIR)/jvm/eco-jvmc --bundle-runtime=$(BUILD)/jvm-runtime.jar $(BUILD)/elm-jvm.mlir -o $@
+	rm $(BUILD)/elm-jvm.mlir
+
 # For this computer, not Elm OS: no musl target, and the window library is dynamic.
 $(BUILD)/elmos-dev: $(DEV_SRC)
 	cd host && $(CARGO) build --release --locked -p elmos-dev -p elmos-video --target-dir $(abspath $(BUILD)/cargo-dev)
@@ -1096,6 +1138,9 @@ dev: $(BUILD)/elm.js $(BUILD)/elmos-dev
 
 dev-native: $(BUILD)/elm $(BUILD)/elmos-dev
 	$(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm' $(BUILD)/elm
+
+dev-jvm: $(BUILD)/elm.jar $(BUILD)/elmos-dev
+	ELMOS_JAVA=$(JDK)/bin/java $(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm.jar' $(BUILD)/elm.jar
 
 # Times the Hacker News app's slow steps (parsing a big comment page, logging and
 # snapshotting it, laying it out) natively on a saved page: elm/bench. BENCH_ITEM picks

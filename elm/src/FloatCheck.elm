@@ -30,8 +30,9 @@ type alias Calculation =
     { name : String
     , results : List Float
 
-    -- The checksum of the results' bits.
-    , expected : Int
+    -- The checksum of the results' bits: more than one where eco's JVM build (`make dev-jvm`) has another,
+    -- as its `sin` and `cos` are Java's.
+    , expected : List Int
     }
 
 
@@ -56,7 +57,7 @@ failed () =
                         answer =
                             checksum calculation.results
                     in
-                    if answer == calculation.expected then
+                    if List.member answer calculation.expected then
                         Nothing
 
                     else
@@ -76,7 +77,7 @@ isJavaScript () =
             False
 
 
-{-| `expected` is what the native build answers. If a new eco changes some of these on purpose,
+{-| The first of `expected` is what the native build answers. If a new eco changes some of these on purpose,
 take the checksums `make test` fails with.
 -}
 calculations : () -> List Calculation
@@ -106,22 +107,22 @@ calculations () =
     in
     [ { name = "arithmetic"
       , results = List.map2 (\a b -> (a + b) * (a - b) / (b + 0.3)) wide positive
-      , expected = 2273002971
+      , expected = [ 2273002971 ]
       }
     , -- Other answers if the multiplication and the subtraction were done in one step.
-      { name = "multiply then subtract", results = List.map (\a -> a * (1 / a) - 1) positive, expected = 3514406675 }
+      { name = "multiply then subtract", results = List.map (\a -> a * (1 / a) - 1) positive, expected = [ 3514406675 ] }
     , -- Numbers so small that a CPU can be told to take them as 0.
-      { name = "tiny numbers", results = List.map (\a -> a * number "1e-310" / 3) wide, expected = 2067664095 }
-    , { name = "sqrt", results = List.map sqrt positive, expected = 3277866697 }
-    , { name = "sin", results = List.map sin wide, expected = 2057246033 }
-    , { name = "cos", results = List.map cos wide, expected = 2334949807 }
-    , { name = "tan", results = List.map tan wide, expected = 3458868818 }
-    , { name = "asin", results = List.map asin small, expected = 893628498 }
-    , { name = "acos", results = List.map acos small, expected = 4223598650 }
-    , { name = "atan", results = List.map atan wide, expected = 616481974 }
-    , { name = "atan2", results = List.map2 atan2 wide small, expected = 1751184755 }
-    , { name = "logBase", results = List.map (logBase 2) positive, expected = 2849630668 }
-    , { name = "^", results = List.map2 (\a b -> a ^ b) positive wide, expected = 2490963882 }
+      { name = "tiny numbers", results = List.map (\a -> a * number "1e-310" / 3) wide, expected = [ 2067664095 ] }
+    , { name = "sqrt", results = List.map sqrt positive, expected = [ 3277866697 ] }
+    , { name = "sin", results = List.map sin wide, expected = [ 2057246033, 393886509 ] }
+    , { name = "cos", results = List.map cos wide, expected = [ 2334949807, 742324544 ] }
+    , { name = "tan", results = List.map tan wide, expected = [ 3458868818, 3388134557 ] }
+    , { name = "asin", results = List.map asin small, expected = [ 893628498 ] }
+    , { name = "acos", results = List.map acos small, expected = [ 4223598650 ] }
+    , { name = "atan", results = List.map atan wide, expected = [ 616481974 ] }
+    , { name = "atan2", results = List.map2 atan2 wide small, expected = [ 1751184755 ] }
+    , { name = "logBase", results = List.map (logBase 2) positive, expected = [ 2849630668 ] }
+    , { name = "^", results = List.map2 (\a b -> a ^ b) positive wide, expected = [ 2490963882 ] }
     ]
 
 

@@ -2048,397 +2048,10 @@ step event unnoted =
                 ( { model | storage = storage }, [] )
 
         Frame time posix ->
-            let
-                -- The host's clock starts again at each boot, but lastFrame is saved with
-                -- the Model, so the first frame after a restart can come "before" the last
-                -- one. A negative (or huge) step would break the animations.
-                elapsedTime : Duration
-                elapsedTime =
-                    case model.lastFrame of
-                        Just lastFrame ->
-                            time - lastFrame |> clamp 0 1000 |> Duration.milliseconds
-
-                        Nothing ->
-                            Quantity.zero
-
-                ( chess, chessEffects ) =
-                    if appIsOpen UiId.ChessApp model then
-                        Chess.onFrame (Time.posixToMillis posix) model.chess
-
-                    else
-                        ( model.chess, [] )
-
-                ( youTube, youTubeEffects ) =
-                    if appIsOpen UiId.YouTubeApp model then
-                        YouTube.onFrame posix model.youTube |> Tuple.mapSecond (List.map youTubeEffect)
-
-                    else
-                        ( model.youTube, [] )
-
-                next =
-                    { model
-                        | lastFrame = Just time
-                        , time = Just posix
-                        , startupSound = StartupSound.at posix model.startupSound
-                        , frames = model.frames + 1
-                        , frameIntervals =
-                            case model.lastFrame of
-                                Just last ->
-                                    List.take frameWindow ((time - last) :: model.frameIntervals)
-
-                                Nothing ->
-                                    model.frameIntervals
-                        , uiState =
-                            (if model.uiState.focus == Just (UiId.MediaViewer MediaViewer.Types.AddressInput) && not model.mediaViewer.videos.isOpen then
-                                -- The panel the box is in went away, as the video came: keys are for the video now.
-                                Ui.setFocus (Just (UiId.AppFrame UiId.MediaViewerApp)) model.uiState
-
-                             else
-                                model.uiState
-                            )
-                                |> Ui.onAnimationFrame elapsedTime (uiMouse model)
-                        , mediaViewer =
-                            if appIsOpen UiId.MediaViewerApp model then
-                                MediaViewer.onFrame (Just posix) model.media model.mediaViewer
-                                    |> MediaViewer.refit
-                                        (Display.uiScale (displayOf UiId.MediaViewerApp model))
-                                        (appUiSize UiId.MediaViewerApp model)
-                                        model.media
-
-                            else
-                                model.mediaViewer
-                        , notifications = Notifications.onFrame elapsedTime model.notifications
-                        , pictureZoom = PictureZoom.onFrame (Duration.inMilliseconds elapsedTime) model.pictureZoom
-                        , gameBoy =
-                            if appIsOpen UiId.GameBoyApp model then
-                                GameBoy.onFrame elapsedTime posix model.gameBoy
-
-                            else
-                                model.gameBoy
-                        , doom =
-                            if appIsOpen UiId.DoomApp model then
-                                Doom.onFrame { elapsed = elapsedTime, now = posix, isFocused = doomIsPlayed model } model.doom
-
-                            else
-                                model.doom
-                        , youTube = youTube
-                        , chess = chess
-                        , code =
-                            if appIsOpen UiId.CodeApp model then
-                                Code.readModules model.code
-
-                            else
-                                model.code
-                    }
-            in
-            -- `draw` draws it, unless the message is being replayed.
-            case Code.startCheckedBuild next.typeCheck next.code of
-                Just ( code, buildEffects ) ->
-                    let
-                        ( shown, openEffects ) =
-                            if List.isEmpty buildEffects then
-                                -- It has problems: they show at once.
-                                openCodeEditor { next | code = code }
-
-                            else
-                                ( { next | code = code }, [] )
-                    in
-                    ( captureFrame shown, chessEffects ++ youTubeEffects ++ buildEffects ++ openEffects )
-
-                Nothing ->
-                    ( captureFrame next, chessEffects ++ youTubeEffects )
+            newFrame time posix model
 
         HttpResponse id result ->
-            case stringToHttpRequestId id of
-                Just id2 ->
-                    let
-                        decoded : Json.Decode.Decoder value -> Result Effect.HttpError value
-                        decoded decoder =
-                            case result of
-                                Ok response ->
-                                    if response.status >= 200 && response.status < 300 then
-                                        case Effect.bodyToString response.body of
-                                            Just text ->
-                                                Json.Decode.decodeString decoder text
-                                                    |> Result.mapError
-                                                        (\error -> Effect.FailedToDecodeBody (Json.Decode.errorToString error))
-
-                                            Nothing ->
-                                                Err (Effect.badBody response)
-
-                                    else
-                                        Err (Effect.badBody response)
-
-                                Err error ->
-                                    Err error
-                    in
-                    case id2 of
-                        GeoRequest ->
-                            case model.weather of
-                                Weather.FindingPlace ->
-                                    case decoded Weather.decodePlace of
-                                        Ok place ->
-                                            ( { model | weather = Weather.LoadingForecast place }
-                                            , [ httpGet ForecastRequest (Weather.forecastUrl model.weatherUrl place) ]
-                                            )
-
-                                        Err error ->
-                                            ( { model | weather = Weather.WeatherFailed error }
-                                            , []
-                                            )
-
-                                _ ->
-                                    ( model, [] )
-
-                        ForecastRequest ->
-                            ( case model.weather of
-                                Weather.LoadingForecast place ->
-                                    case decoded Weather.decodeForecast of
-                                        Ok forecast ->
-                                            gotForecast place forecast model
-
-                                        Err error ->
-                                            { model | weather = Weather.WeatherFailed error }
-
-                                Weather.GotWeather place _ ->
-                                    -- A newer one for the same place (refreshWeather). Without it
-                                    -- the last one stays.
-                                    case decoded Weather.decodeForecast of
-                                        Ok forecast ->
-                                            gotForecast place forecast model
-
-                                        Err _ ->
-                                            model
-
-                                Weather.NoWeather ->
-                                    model
-
-                                Weather.FindingPlace ->
-                                    model
-
-                                Weather.WeatherFailed _ ->
-                                    model
-                            , []
-                            )
-
-                        NewsRequest ->
-                            ( case decoded News.decoder of
-                                Ok data ->
-                                    { model | news = News.Types.LoadedNews data }
-
-                                Err error ->
-                                    { model | news = News.Types.NewsFailed error }
-                            , []
-                            )
-
-                        ChessRequest tag ->
-                            Chess.httpResponse tag result model.chess
-                                |> Tuple.mapFirst (\chess -> { model | chess = chess })
-
-                        HackerNewsRequest request2 ->
-                            ( { model | hackerNews = HackerNews.gotHttpRequest request2 result model.hackerNews }
-                            , []
-                            )
-
-                        CalendarRequest linkId ->
-                            ( { model | calendar = Calendar.httpResponse linkId result model.calendar }, [] )
-
-                        MusicRequest request ->
-                            ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
-
-                        VideoRequest number ->
-                            let
-                                mediaViewer : MediaViewer.Model
-                                mediaViewer =
-                                    model.mediaViewer
-
-                                ( videos, maybeVideo ) =
-                                    MediaViewer.Videos.gotHttpRequest number result mediaViewer.videos
-
-                                model2 : Model
-                                model2 =
-                                    { model | mediaViewer = { mediaViewer | videos = videos } }
-                            in
-                            ( case maybeVideo of
-                                Just video ->
-                                    addMedia (MediaViewer.Video video) model2
-
-                                Nothing ->
-                                    model2
-                            , []
-                            )
-
-                        WebViewerRequest request ->
-                            let
-                                ( webViewer, requests ) =
-                                    WebViewer.gotHttpRequest request result model.webViewer
-                            in
-                            ( { model | webViewer = webViewer }
-                            , List.map webViewerNext requests
-                            )
-
-                        RedditRequest request ->
-                            let
-                                ( reddit, effects ) =
-                                    Reddit.gotHttpRequest request result model.reddit
-                            in
-                            performReddit effects { model | reddit = reddit }
-
-                        WorldMapRequest request ->
-                            let
-                                ( worldMap, effects ) =
-                                    WorldMap.gotHttpRequest
-                                        (model.time |> Maybe.map Time.posixToMillis |> Maybe.withDefault 0)
-                                        request
-                                        result
-                                        model.worldMap
-                            in
-                            ( { model | worldMap = worldMap }, List.map worldMapEffect effects )
-
-                        BlueskyRequest request ->
-                            let
-                                ( bluesky, effects ) =
-                                    Bluesky.gotHttpRequest request result model.bluesky
-                            in
-                            ( { model | bluesky = bluesky }
-                            , List.map blueskyEffect effects
-                            )
-
-                        YouTubeRequest request ->
-                            let
-                                ( youTube, effects ) =
-                                    YouTube.gotHttpRequest model.time request result model.youTube
-                            in
-                            ( { model | youTube = youTube }
-                            , List.map youTubeEffect effects
-                            )
-
-                        AtChatPictureRequest number ->
-                            let
-                                ( atChat, outMsg ) =
-                                    AtChat.gotPictureResponse number result model.atChat
-                            in
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-
-                        AtChatUploadRequest upload ->
-                            let
-                                ( atChat, outMsg ) =
-                                    AtChat.gotUploadResponse upload result model.atChat
-                            in
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-
-                        ZoomPictureRequest number ->
-                            let
-                                ( pictureZoom, effects ) =
-                                    PictureZoom.gotHttpRequest number result model.pictureZoom
-                            in
-                            ( { model | pictureZoom = pictureZoom }, List.map pictureZoomEffect effects )
-
-                        SavePictureRequest number ->
-                            let
-                                ( savedPictures, effects ) =
-                                    SavedPictures.gotHttpRequest number result model.savedPictures
-                            in
-                            ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
-
-                        WikipediaRequest request ->
-                            let
-                                ( wikipedia, effects ) =
-                                    Wikipedia.gotHttpRequest request result model.wikipedia
-                            in
-                            ( { model | wikipedia = wikipedia }, List.map wikipediaEffect effects )
-
-                        BlogsRequest request ->
-                            let
-                                ( blogs, effects ) =
-                                    Blogs.gotHttpRequest request result model.blogs
-                            in
-                            ( { model | blogs = blogs }, List.map blogsEffect effects )
-
-                        GameBoyRequest request ->
-                            let
-                                ( gameBoy, effects ) =
-                                    GameBoy.gotHttpRequest request result model.gameBoy
-                            in
-                            ( { model | gameBoy = gameBoy }, List.map gameBoyEffect effects )
-
-                        DoomRequest number ->
-                            Doom.gotDownload number result model.doom
-                                |> Tuple.mapBoth (\doom -> { model | doom = doom }) (List.map doomEffect)
-
-                        CodeRequest n ->
-                            Code.httpResponse
-                                n
-                                (case result of
-                                    Ok response ->
-                                        Ok
-                                            { status = response.status
-                                            , body = Effect.bodyToString response.body |> Maybe.withDefault ""
-                                            }
-
-                                    Err (Effect.NetworkError why) ->
-                                        -- What the host said, which tells a missing network from a refused one.
-                                        Err
-                                            ("Couldn't reach GitHub ("
-                                                ++ why
-                                                ++ "). Is Elm OS online? The Network app connects it."
-                                            )
-
-                                    Err error ->
-                                        Err (Effect.httpErrorToString error)
-                                )
-                                model.uiState
-                                model.code
-                                |> (\( code, uiState, effects ) -> ( { model | code = code, uiState = uiState }, effects ))
-
-                        CodeDeployedCheck ->
-                            -- Back to following the deployed builds, if the push is in them
-                            -- and nothing was changed since.
-                            ( model
-                            , case ( Code.awaitedCommit model.code, decoded (Json.Decode.field "status" Json.Decode.string) ) of
-                                ( Just _, Ok "ahead" ) ->
-                                    [ Effect.FollowDeployed ]
-
-                                ( Just _, Ok "identical" ) ->
-                                    [ Effect.FollowDeployed ]
-
-                                ( Just _, Ok _ ) ->
-                                    []
-
-                                ( Just _, Err _ ) ->
-                                    []
-
-                                ( Nothing, _ ) ->
-                                    []
-                            )
-
-                        GitDetailRequest sha ->
-                            ( { model | git = Git.gotDetail sha result model.git }, [] )
-
-                        GitBaseRequest generation i ->
-                            ( { model | git = Git.gotBase generation i result model.git }, [] )
-
-                        GitTreeRequest generation ->
-                            let
-                                ( git, gitEffects ) =
-                                    Git.gotCheckoutTree generation result model.git
-                            in
-                            takeCheckout { model | git = git }
-                                |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
-
-                        GitFileRequest generation i ->
-                            let
-                                ( git, gitEffects ) =
-                                    Git.gotCheckoutFile generation i result model.git
-                            in
-                            takeCheckout { model | git = git }
-                                |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
-
-                        GitRequest generation i ->
-                            ( { model | git = Git.gotResponse generation i result model.git }, [] )
-
-                Nothing ->
-                    ( model, [] )
+            httpResponse id result model
 
         Mouse x y ->
             let
@@ -2533,156 +2146,7 @@ step event unnoted =
                 scrollUnderMouse (hover model) (Scroll.Momentum velocity) model
 
         Key code down repeat ->
-            let
-                -- Caps Lock only changes what letters type, not shortcuts: Ctrl+S is
-                -- still "s", and Ctrl+Shift+Q still "Q".
-                key : Keyboard.Key
-                key =
-                    Keyboard.fromCode
-                        { shift = model.shift
-                        , capsLock = model.capsLock && not model.ctrl && not model.alt
-                        }
-                        code
-
-                typed : Model
-                typed =
-                    if down && not repeat then
-                        { model | lastPressedKeys = code :: List.take 4 model.lastPressedKeys }
-
-                    else
-                        model
-
-                -- What goes up does so for the game while its window is open, whatever has the focus, so no key stays pressed.
-                model2 : Model
-                model2 =
-                    if doomIsPlayed model || (not down && appIsOpen UiId.DoomApp model) then
-                        { typed | doom = Doom.onLinuxKey { code = code, isDown = down } typed.doom }
-
-                    else
-                        typed
-            in
-            if choosingAppListKey model2 && down && not (isModifier code) then
-                if repeat then
-                    ( model2, [] )
-
-                else
-                    ( chooseAppListKey code model2, [] )
-
-            else if AppList.opens code model2.appListShortcut && down then
-                if repeat then
-                    ( model2, [] )
-
-                else if model2.showAppList then
-                    closeAppList model2
-
-                else
-                    ( { model2 | showAppList = True, textCursor = Nothing } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
-
-            else if key == Keyboard.PrintScreen then
-                if repeat then
-                    ( model2, [] )
-
-                else if down then
-                    ( printScreenDown model2, [] )
-
-                else
-                    ( printScreenUp model2, [] )
-
-            else if model2.ctrl && model2.shift && key == Keyboard.Character "Q" && down then
-                ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
-
-            else if Keyboard.isShift code then
-                if down && not repeat && appIsOpen UiId.CodeApp model2 && shiftIsForCode model2 then
-                    let
-                        ( shifted, uiState ) =
-                            Code.shiftPressed
-                                (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model2.time))
-                                model2.uiState
-                                model2.code
-                    in
-                    ( { model2 | shift = down, code = shifted, uiState = uiState }, [] )
-
-                else
-                    ( { model2 | shift = down }, [] )
-
-            else if Keyboard.isCapsLock code then
-                if down && not repeat then
-                    ( { model2 | capsLock = not model2.capsLock }
-                    , [ Effect.KeyboardLights { capsLock = not model2.capsLock } ]
-                    )
-
-                else
-                    ( model2, [] )
-
-            else if Keyboard.isCtrl code then
-                ( { model2 | ctrl = down, vectorEditor = VectorEditor.setCtrl down model2.vectorEditor }, [] )
-
-            else if Keyboard.isAlt code then
-                ( { model2 | alt = down }, [] )
-
-            else if not down then
-                ( { model2 | gameBoy = GameBoy.onKeyUp key model2.gameBoy }, [] )
-
-            else if key == Keyboard.BrightnessUp then
-                changeBrightness 1 model2
-
-            else if key == Keyboard.BrightnessDown then
-                changeBrightness -1 model2
-
-            else if key == Keyboard.VolumeUp then
-                ( { model2 | volume = SoundVolume.step model2.time 1 model2.volume }, [] )
-
-            else if key == Keyboard.VolumeDown then
-                ( { model2 | volume = SoundVolume.step model2.time -1 model2.volume }, [] )
-
-            else if key == Keyboard.VolumeMute then
-                if repeat then
-                    ( model2, [] )
-
-                else
-                    ( { model2 | volume = SoundVolume.toggleMute model2.time model2.volume }, [] )
-
-            else if model2.paint.pickingColor && key == Keyboard.Escape then
-                let
-                    paint =
-                        model2.paint
-                in
-                ( { model2 | paint = { paint | pickingColor = False } }, [] )
-
-            else if key == Keyboard.Escape && isPrintScreenHeld model2 then
-                -- Print Screen is let go without keeping the picture.
-                ( { model2 | screenCapture = Nothing }, [] )
-
-            else
-                case textCursorKey key model2 of
-                    Just moved ->
-                        ( moved, [] )
-
-                    Nothing ->
-                        if model2.showAppList then
-                            -- The list covers the apps, so keys don't go to them.
-                            if model2.ctrl || model2.alt then
-                                ( model2, [] )
-
-                            else
-                                appListKey key model2
-
-                        else
-                            case keyTarget model2 of
-                                Just app ->
-                                    if PictureZoom.holding app model2.pictureZoom then
-                                        -- The picture covers the app, so keys don't go to it.
-                                        if key == Keyboard.Escape then
-                                            ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
-
-                                        else
-                                            ( model2, [] )
-
-                                    else
-                                        signalApp (AppKey { key = key, repeat = repeat }) app model2
-
-                                Nothing ->
-                                    ( model2, [] )
+            keyPressed code down repeat model
 
         Renderer renderer ->
             ( { model | renderer = Just renderer }, [] )
@@ -2947,6 +2411,563 @@ step event unnoted =
               }
             , []
             )
+
+
+{-| A new frame is to be drawn. `step` is in pieces because the JVM build allows a function 64 KB of code.
+-}
+newFrame : Float -> Time.Posix -> Model -> ( Model, List Effect )
+newFrame time posix model =
+    let
+        -- The host's clock starts again at each boot, but lastFrame is saved with
+        -- the Model, so the first frame after a restart can come "before" the last
+        -- one. A negative (or huge) step would break the animations.
+        elapsedTime : Duration
+        elapsedTime =
+            case model.lastFrame of
+                Just lastFrame ->
+                    time - lastFrame |> clamp 0 1000 |> Duration.milliseconds
+
+                Nothing ->
+                    Quantity.zero
+
+        ( chess, chessEffects ) =
+            if appIsOpen UiId.ChessApp model then
+                Chess.onFrame (Time.posixToMillis posix) model.chess
+
+            else
+                ( model.chess, [] )
+
+        ( youTube, youTubeEffects ) =
+            if appIsOpen UiId.YouTubeApp model then
+                YouTube.onFrame posix model.youTube |> Tuple.mapSecond (List.map youTubeEffect)
+
+            else
+                ( model.youTube, [] )
+
+        next =
+            { model
+                | lastFrame = Just time
+                , time = Just posix
+                , startupSound = StartupSound.at posix model.startupSound
+                , frames = model.frames + 1
+                , frameIntervals =
+                    case model.lastFrame of
+                        Just last ->
+                            List.take frameWindow ((time - last) :: model.frameIntervals)
+
+                        Nothing ->
+                            model.frameIntervals
+                , uiState =
+                    (if model.uiState.focus == Just (UiId.MediaViewer MediaViewer.Types.AddressInput) && not model.mediaViewer.videos.isOpen then
+                        -- The panel the box is in went away, as the video came: keys are for the video now.
+                        Ui.setFocus (Just (UiId.AppFrame UiId.MediaViewerApp)) model.uiState
+
+                     else
+                        model.uiState
+                    )
+                        |> Ui.onAnimationFrame elapsedTime (uiMouse model)
+                , mediaViewer =
+                    if appIsOpen UiId.MediaViewerApp model then
+                        MediaViewer.onFrame (Just posix) model.media model.mediaViewer
+                            |> MediaViewer.refit
+                                (Display.uiScale (displayOf UiId.MediaViewerApp model))
+                                (appUiSize UiId.MediaViewerApp model)
+                                model.media
+
+                    else
+                        model.mediaViewer
+                , notifications = Notifications.onFrame elapsedTime model.notifications
+                , pictureZoom = PictureZoom.onFrame (Duration.inMilliseconds elapsedTime) model.pictureZoom
+                , gameBoy =
+                    if appIsOpen UiId.GameBoyApp model then
+                        GameBoy.onFrame elapsedTime posix model.gameBoy
+
+                    else
+                        model.gameBoy
+                , doom =
+                    if appIsOpen UiId.DoomApp model then
+                        Doom.onFrame { elapsed = elapsedTime, now = posix, isFocused = doomIsPlayed model } model.doom
+
+                    else
+                        model.doom
+                , youTube = youTube
+                , chess = chess
+                , code =
+                    if appIsOpen UiId.CodeApp model then
+                        Code.readModules model.code
+
+                    else
+                        model.code
+            }
+    in
+    -- `draw` draws it, unless the message is being replayed.
+    case Code.startCheckedBuild next.typeCheck next.code of
+        Just ( code, buildEffects ) ->
+            let
+                ( shown, openEffects ) =
+                    if List.isEmpty buildEffects then
+                        -- It has problems: they show at once.
+                        openCodeEditor { next | code = code }
+
+                    else
+                        ( { next | code = code }, [] )
+            in
+            ( captureFrame shown, chessEffects ++ youTubeEffects ++ buildEffects ++ openEffects )
+
+        Nothing ->
+            ( captureFrame next, chessEffects ++ youTubeEffects )
+
+
+{-| The answer to an HTTP request goes to the app that made it. `step` is in pieces because the JVM build allows a function 64 KB of code.
+-}
+httpResponse : String -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+httpResponse id result model =
+    case stringToHttpRequestId id of
+        Just id2 ->
+            let
+                decoded : Json.Decode.Decoder value -> Result Effect.HttpError value
+                decoded decoder =
+                    case result of
+                        Ok response ->
+                            if response.status >= 200 && response.status < 300 then
+                                case Effect.bodyToString response.body of
+                                    Just text ->
+                                        Json.Decode.decodeString decoder text
+                                            |> Result.mapError
+                                                (\error -> Effect.FailedToDecodeBody (Json.Decode.errorToString error))
+
+                                    Nothing ->
+                                        Err (Effect.badBody response)
+
+                            else
+                                Err (Effect.badBody response)
+
+                        Err error ->
+                            Err error
+            in
+            case id2 of
+                GeoRequest ->
+                    case model.weather of
+                        Weather.FindingPlace ->
+                            case decoded Weather.decodePlace of
+                                Ok place ->
+                                    ( { model | weather = Weather.LoadingForecast place }
+                                    , [ httpGet ForecastRequest (Weather.forecastUrl model.weatherUrl place) ]
+                                    )
+
+                                Err error ->
+                                    ( { model | weather = Weather.WeatherFailed error }
+                                    , []
+                                    )
+
+                        _ ->
+                            ( model, [] )
+
+                ForecastRequest ->
+                    ( case model.weather of
+                        Weather.LoadingForecast place ->
+                            case decoded Weather.decodeForecast of
+                                Ok forecast ->
+                                    gotForecast place forecast model
+
+                                Err error ->
+                                    { model | weather = Weather.WeatherFailed error }
+
+                        Weather.GotWeather place _ ->
+                            -- A newer one for the same place (refreshWeather). Without it
+                            -- the last one stays.
+                            case decoded Weather.decodeForecast of
+                                Ok forecast ->
+                                    gotForecast place forecast model
+
+                                Err _ ->
+                                    model
+
+                        Weather.NoWeather ->
+                            model
+
+                        Weather.FindingPlace ->
+                            model
+
+                        Weather.WeatherFailed _ ->
+                            model
+                    , []
+                    )
+
+                NewsRequest ->
+                    ( case decoded News.decoder of
+                        Ok data ->
+                            { model | news = News.Types.LoadedNews data }
+
+                        Err error ->
+                            { model | news = News.Types.NewsFailed error }
+                    , []
+                    )
+
+                ChessRequest tag ->
+                    Chess.httpResponse tag result model.chess
+                        |> Tuple.mapFirst (\chess -> { model | chess = chess })
+
+                HackerNewsRequest request2 ->
+                    ( { model | hackerNews = HackerNews.gotHttpRequest request2 result model.hackerNews }
+                    , []
+                    )
+
+                CalendarRequest linkId ->
+                    ( { model | calendar = Calendar.httpResponse linkId result model.calendar }, [] )
+
+                MusicRequest request ->
+                    ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
+
+                VideoRequest number ->
+                    let
+                        mediaViewer : MediaViewer.Model
+                        mediaViewer =
+                            model.mediaViewer
+
+                        ( videos, maybeVideo ) =
+                            MediaViewer.Videos.gotHttpRequest number result mediaViewer.videos
+
+                        model2 : Model
+                        model2 =
+                            { model | mediaViewer = { mediaViewer | videos = videos } }
+                    in
+                    ( case maybeVideo of
+                        Just video ->
+                            addMedia (MediaViewer.Video video) model2
+
+                        Nothing ->
+                            model2
+                    , []
+                    )
+
+                WebViewerRequest request ->
+                    let
+                        ( webViewer, requests ) =
+                            WebViewer.gotHttpRequest request result model.webViewer
+                    in
+                    ( { model | webViewer = webViewer }
+                    , List.map webViewerNext requests
+                    )
+
+                RedditRequest request ->
+                    let
+                        ( reddit, effects ) =
+                            Reddit.gotHttpRequest request result model.reddit
+                    in
+                    performReddit effects { model | reddit = reddit }
+
+                WorldMapRequest request ->
+                    let
+                        ( worldMap, effects ) =
+                            WorldMap.gotHttpRequest
+                                (model.time |> Maybe.map Time.posixToMillis |> Maybe.withDefault 0)
+                                request
+                                result
+                                model.worldMap
+                    in
+                    ( { model | worldMap = worldMap }, List.map worldMapEffect effects )
+
+                BlueskyRequest request ->
+                    let
+                        ( bluesky, effects ) =
+                            Bluesky.gotHttpRequest request result model.bluesky
+                    in
+                    ( { model | bluesky = bluesky }
+                    , List.map blueskyEffect effects
+                    )
+
+                YouTubeRequest request ->
+                    let
+                        ( youTube, effects ) =
+                            YouTube.gotHttpRequest model.time request result model.youTube
+                    in
+                    ( { model | youTube = youTube }
+                    , List.map youTubeEffect effects
+                    )
+
+                AtChatPictureRequest number ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.gotPictureResponse number result model.atChat
+                    in
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                AtChatUploadRequest upload ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.gotUploadResponse upload result model.atChat
+                    in
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                ZoomPictureRequest number ->
+                    let
+                        ( pictureZoom, effects ) =
+                            PictureZoom.gotHttpRequest number result model.pictureZoom
+                    in
+                    ( { model | pictureZoom = pictureZoom }, List.map pictureZoomEffect effects )
+
+                SavePictureRequest number ->
+                    let
+                        ( savedPictures, effects ) =
+                            SavedPictures.gotHttpRequest number result model.savedPictures
+                    in
+                    ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
+
+                WikipediaRequest request ->
+                    let
+                        ( wikipedia, effects ) =
+                            Wikipedia.gotHttpRequest request result model.wikipedia
+                    in
+                    ( { model | wikipedia = wikipedia }, List.map wikipediaEffect effects )
+
+                BlogsRequest request ->
+                    let
+                        ( blogs, effects ) =
+                            Blogs.gotHttpRequest request result model.blogs
+                    in
+                    ( { model | blogs = blogs }, List.map blogsEffect effects )
+
+                GameBoyRequest request ->
+                    let
+                        ( gameBoy, effects ) =
+                            GameBoy.gotHttpRequest request result model.gameBoy
+                    in
+                    ( { model | gameBoy = gameBoy }, List.map gameBoyEffect effects )
+
+                DoomRequest number ->
+                    Doom.gotDownload number result model.doom
+                        |> Tuple.mapBoth (\doom -> { model | doom = doom }) (List.map doomEffect)
+
+                CodeRequest n ->
+                    Code.httpResponse
+                        n
+                        (case result of
+                            Ok response ->
+                                Ok
+                                    { status = response.status
+                                    , body = Effect.bodyToString response.body |> Maybe.withDefault ""
+                                    }
+
+                            Err (Effect.NetworkError why) ->
+                                -- What the host said, which tells a missing network from a refused one.
+                                Err
+                                    ("Couldn't reach GitHub ("
+                                        ++ why
+                                        ++ "). Is Elm OS online? The Network app connects it."
+                                    )
+
+                            Err error ->
+                                Err (Effect.httpErrorToString error)
+                        )
+                        model.uiState
+                        model.code
+                        |> (\( code, uiState, effects ) -> ( { model | code = code, uiState = uiState }, effects ))
+
+                CodeDeployedCheck ->
+                    -- Back to following the deployed builds, if the push is in them
+                    -- and nothing was changed since.
+                    ( model
+                    , case ( Code.awaitedCommit model.code, decoded (Json.Decode.field "status" Json.Decode.string) ) of
+                        ( Just _, Ok "ahead" ) ->
+                            [ Effect.FollowDeployed ]
+
+                        ( Just _, Ok "identical" ) ->
+                            [ Effect.FollowDeployed ]
+
+                        ( Just _, Ok _ ) ->
+                            []
+
+                        ( Just _, Err _ ) ->
+                            []
+
+                        ( Nothing, _ ) ->
+                            []
+                    )
+
+                GitDetailRequest sha ->
+                    ( { model | git = Git.gotDetail sha result model.git }, [] )
+
+                GitBaseRequest generation i ->
+                    ( { model | git = Git.gotBase generation i result model.git }, [] )
+
+                GitTreeRequest generation ->
+                    let
+                        ( git, gitEffects ) =
+                            Git.gotCheckoutTree generation result model.git
+                    in
+                    takeCheckout { model | git = git }
+                        |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
+
+                GitFileRequest generation i ->
+                    let
+                        ( git, gitEffects ) =
+                            Git.gotCheckoutFile generation i result model.git
+                    in
+                    takeCheckout { model | git = git }
+                        |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
+
+                GitRequest generation i ->
+                    ( { model | git = Git.gotResponse generation i result model.git }, [] )
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| A key went down or up, or is held down. `step` is in pieces because the JVM build allows a function 64 KB of code.
+-}
+keyPressed : Int -> Bool -> Bool -> Model -> ( Model, List Effect )
+keyPressed code down repeat model =
+    let
+        -- Caps Lock only changes what letters type, not shortcuts: Ctrl+S is
+        -- still "s", and Ctrl+Shift+Q still "Q".
+        key : Keyboard.Key
+        key =
+            Keyboard.fromCode
+                { shift = model.shift
+                , capsLock = model.capsLock && not model.ctrl && not model.alt
+                }
+                code
+
+        typed : Model
+        typed =
+            if down && not repeat then
+                { model | lastPressedKeys = code :: List.take 4 model.lastPressedKeys }
+
+            else
+                model
+
+        -- What goes up does so for the game while its window is open, whatever has the focus, so no key stays pressed.
+        model2 : Model
+        model2 =
+            if doomIsPlayed model || (not down && appIsOpen UiId.DoomApp model) then
+                { typed | doom = Doom.onLinuxKey { code = code, isDown = down } typed.doom }
+
+            else
+                typed
+    in
+    if choosingAppListKey model2 && down && not (isModifier code) then
+        if repeat then
+            ( model2, [] )
+
+        else
+            ( chooseAppListKey code model2, [] )
+
+    else if AppList.opens code model2.appListShortcut && down then
+        if repeat then
+            ( model2, [] )
+
+        else if model2.showAppList then
+            closeAppList model2
+
+        else
+            ( { model2 | showAppList = True, textCursor = Nothing } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
+
+    else if key == Keyboard.PrintScreen then
+        if repeat then
+            ( model2, [] )
+
+        else if down then
+            ( printScreenDown model2, [] )
+
+        else
+            ( printScreenUp model2, [] )
+
+    else if model2.ctrl && model2.shift && key == Keyboard.Character "Q" && down then
+        ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
+
+    else if Keyboard.isShift code then
+        if down && not repeat && appIsOpen UiId.CodeApp model2 && shiftIsForCode model2 then
+            let
+                ( shifted, uiState ) =
+                    Code.shiftPressed
+                        (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model2.time))
+                        model2.uiState
+                        model2.code
+            in
+            ( { model2 | shift = down, code = shifted, uiState = uiState }, [] )
+
+        else
+            ( { model2 | shift = down }, [] )
+
+    else if Keyboard.isCapsLock code then
+        if down && not repeat then
+            ( { model2 | capsLock = not model2.capsLock }
+            , [ Effect.KeyboardLights { capsLock = not model2.capsLock } ]
+            )
+
+        else
+            ( model2, [] )
+
+    else if Keyboard.isCtrl code then
+        ( { model2 | ctrl = down, vectorEditor = VectorEditor.setCtrl down model2.vectorEditor }, [] )
+
+    else if Keyboard.isAlt code then
+        ( { model2 | alt = down }, [] )
+
+    else if not down then
+        ( { model2 | gameBoy = GameBoy.onKeyUp key model2.gameBoy }, [] )
+
+    else if key == Keyboard.BrightnessUp then
+        changeBrightness 1 model2
+
+    else if key == Keyboard.BrightnessDown then
+        changeBrightness -1 model2
+
+    else if key == Keyboard.VolumeUp then
+        ( { model2 | volume = SoundVolume.step model2.time 1 model2.volume }, [] )
+
+    else if key == Keyboard.VolumeDown then
+        ( { model2 | volume = SoundVolume.step model2.time -1 model2.volume }, [] )
+
+    else if key == Keyboard.VolumeMute then
+        if repeat then
+            ( model2, [] )
+
+        else
+            ( { model2 | volume = SoundVolume.toggleMute model2.time model2.volume }, [] )
+
+    else if model2.paint.pickingColor && key == Keyboard.Escape then
+        let
+            paint =
+                model2.paint
+        in
+        ( { model2 | paint = { paint | pickingColor = False } }, [] )
+
+    else if key == Keyboard.Escape && isPrintScreenHeld model2 then
+        -- Print Screen is let go without keeping the picture.
+        ( { model2 | screenCapture = Nothing }, [] )
+
+    else
+        case textCursorKey key model2 of
+            Just moved ->
+                ( moved, [] )
+
+            Nothing ->
+                if model2.showAppList then
+                    -- The list covers the apps, so keys don't go to them.
+                    if model2.ctrl || model2.alt then
+                        ( model2, [] )
+
+                    else
+                        appListKey key model2
+
+                else
+                    case keyTarget model2 of
+                        Just app ->
+                            if PictureZoom.holding app model2.pictureZoom then
+                                -- The picture covers the app, so keys don't go to it.
+                                if key == Keyboard.Escape then
+                                    ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
+
+                                else
+                                    ( model2, [] )
+
+                            else
+                                signalApp (AppKey { key = key, repeat = repeat }) app model2
+
+                        Nothing ->
+                            ( model2, [] )
 
 
 {-| After a scan, join a saved network if there is reason to (`Network.reconnect`).
@@ -7640,263 +7661,254 @@ pressElement model =
         )
 
     else
-        case hover model of
-            ( UiId.MediaViewer MediaViewer.Types.ImageArea, _ ) :: _ ->
-                ( { model
-                    | mediaViewer = MediaViewer.startDragging model.mediaViewer
-                    , uiState = Ui.setFocus Nothing model.uiState
-                  }
-                , []
+        pressHovered cursor model
+
+
+{-| Presses what the mouse is over. Apart from `pressElement` because the JVM build allows a function
+64 KB of code.
+-}
+pressHovered : Coord Units.UiPixels -> Model -> ( Model, List Effect )
+pressHovered cursor model =
+    case hover model of
+        ( UiId.MediaViewer MediaViewer.Types.ImageArea, _ ) :: _ ->
+            ( { model
+                | mediaViewer = MediaViewer.startDragging model.mediaViewer
+                , uiState = Ui.setFocus Nothing model.uiState
+              }
+            , []
+            )
+
+        ( UiId.WorldMap WorldMap.Types.Canvas, _ ) :: _ ->
+            ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
+
+        ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
+            let
+                press =
+                    if model.shift then
+                        Paint.lineTo
+
+                    else
+                        Paint.startStroke
+            in
+            ( { model
+                | paint = press (Coord.minus relativePositionToUi cursor) model.paint
+                , uiState = Ui.setFocus Nothing model.uiState
+              }
+            , []
+            )
+
+        ( UiId.VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
+            ( { model
+                | vectorEditor =
+                    VectorEditor.mouseDown
+                        (appUiSize UiId.VectorEditorApp model)
+                        { ctrl = model.ctrl, shift = model.shift }
+                        (Coord.minus relativePositionToUi cursor)
+                        model.vectorEditor
+                , uiState = Ui.setFocus Nothing model.uiState
+              }
+            , []
+            )
+
+        ( UiId.Chess (Chess.Types.Square square), { relativePositionToUi } ) :: _ ->
+            pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
+
+        ( UiId.Chess (Chess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
+            pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
+
+        ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
+            pressAsciiCollab AsciiCollab.mouseDown (Coord.minus relativePositionToUi cursor) model
+
+        ( id, element ) :: _ ->
+            case linkOpener id of
+                Just open ->
+                    case Ui.linkAt (Coord.minus element.relativePositionToUi cursor) element.ui of
+                        Just link ->
+                            open link model
+
+                        Nothing ->
+                            ( model, [] )
+
+                Nothing ->
+                    pressInput cursor id element model
+
+        [] ->
+            ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
+
+
+{-| What pressing a link inside this element's text does with the link, or Nothing if the element's text
+has no links to press.
+-}
+linkOpener : UiId -> Maybe (String -> Model -> ( Model, List Effect ))
+linkOpener id =
+    case id of
+        UiId.HackerNews HackerNews.Types.CommentLink ->
+            Just
+                (\url model ->
+                    case HackerNews.linkedPost url of
+                        Just postId ->
+                            click model (UiId.HackerNews (HackerNews.Types.PostButton postId))
+
+                        Nothing ->
+                            if HackerNews.isExternalLink url then
+                                openInWebViewer url model
+
+                            else
+                                ( model, [] )
                 )
 
-            ( UiId.WorldMap WorldMap.Types.Canvas, _ ) :: _ ->
-                ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
+        UiId.Wikipedia Wikipedia.Types.Link ->
+            Just
+                (\url model ->
+                    case Wikipedia.openLink url model.wikipedia of
+                        Just ( wikipedia, outMsg ) ->
+                            performWikipedia outMsg { model | wikipedia = wikipedia }
 
-            ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
-                let
-                    press =
-                        if model.shift then
-                            Paint.lineTo
-
-                        else
-                            Paint.startStroke
-                in
-                ( { model
-                    | paint = press (Coord.minus relativePositionToUi cursor) model.paint
-                    , uiState = Ui.setFocus Nothing model.uiState
-                  }
-                , []
+                        Nothing ->
+                            openInWebViewer url model
                 )
 
-            ( UiId.VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
-                ( { model
-                    | vectorEditor =
-                        VectorEditor.mouseDown
-                            (appUiSize UiId.VectorEditorApp model)
-                            { ctrl = model.ctrl, shift = model.shift }
-                            (Coord.minus relativePositionToUi cursor)
-                            model.vectorEditor
-                    , uiState = Ui.setFocus Nothing model.uiState
-                  }
-                , []
+        UiId.Blogs Blogs.Types.Link ->
+            Just
+                (\url model ->
+                    case Blogs.openLink url model.blogs of
+                        Just ( blogs, outMsg ) ->
+                            performBlogs outMsg { model | blogs = blogs }
+
+                        Nothing ->
+                            openInWebViewer url model
                 )
 
-            ( UiId.Chess (Chess.Types.Square square), { relativePositionToUi } ) :: _ ->
-                pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
+        UiId.GameBoy GameBoy.Types.AuthorLink ->
+            Just
+                (\author model ->
+                    let
+                        ( gameBoy, outMsg ) =
+                            GameBoy.searchAuthor author model.gameBoy
+                    in
+                    (gameBoyApp model).perform outMsg { model | gameBoy = gameBoy }
+                )
 
-            ( UiId.Chess (Chess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
-                pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
+        UiId.GameBoy GameBoy.Types.Link ->
+            Just openInWebViewer
 
-            ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
-                pressAsciiCollab AsciiCollab.mouseDown (Coord.minus relativePositionToUi cursor) model
+        UiId.Doom Doom.Types.Link ->
+            Just openInWebViewer
 
-            ( UiId.HackerNews HackerNews.Types.CommentLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case HackerNews.linkedPost url of
-                            Just postId ->
-                                click model (UiId.HackerNews (HackerNews.Types.PostButton postId))
+        UiId.AtChat (AtChat.Types.MessageLink _) ->
+            Just
+                (\url model ->
+                    case AtChat.openLink url model.atChat of
+                        Just ( atChat, outMsg ) ->
+                            (atChatApp model).perform outMsg { model | atChat = atChat }
 
-                            Nothing ->
-                                if HackerNews.isExternalLink url then
-                                    openInWebViewer url model
+                        Nothing ->
+                            openInWebViewer url model
+                )
 
-                                else
-                                    ( model, [] )
+        UiId.Email Email.Types.MessageLink ->
+            Just openInWebViewer
 
-                    Nothing ->
-                        ( model, [] )
+        UiId.Bluesky Bluesky.Types.PostLink ->
+            Just
+                (\url model ->
+                    case Bluesky.openLink url model.bluesky of
+                        Just ( bluesky, Bluesky.Requests effects ) ->
+                            ( { model | bluesky = bluesky }, List.map blueskyEffect effects )
 
-            ( UiId.Wikipedia Wikipedia.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case Wikipedia.openLink url model.wikipedia of
-                            Just ( wikipedia, outMsg ) ->
-                                performWikipedia outMsg { model | wikipedia = wikipedia }
+                        Just ( bluesky, Bluesky.NoOutMsg ) ->
+                            ( { model | bluesky = bluesky }, [] )
 
-                            Nothing ->
-                                openInWebViewer url model
+                        Nothing ->
+                            openInWebViewer url model
+                )
 
-                    Nothing ->
-                        ( model, [] )
+        UiId.YouTube YouTube.Types.TextLink ->
+            Just openInWebViewer
 
-            ( UiId.Blogs Blogs.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case Blogs.openLink url model.blogs of
-                            Just ( blogs, outMsg ) ->
-                                performBlogs outMsg { model | blogs = blogs }
+        UiId.Reddit Reddit.Types.PostLink ->
+            Just
+                (\url model ->
+                    case Reddit.openLink url model.reddit of
+                        Just ( reddit, Reddit.Requests effects ) ->
+                            performReddit effects { model | reddit = reddit }
 
-                            Nothing ->
-                                openInWebViewer url model
+                        Just ( reddit, Reddit.NoOutMsg ) ->
+                            ( { model | reddit = reddit }, [] )
 
-                    Nothing ->
-                        ( model, [] )
+                        Nothing ->
+                            openInWebViewer url model
+                )
 
-            ( UiId.GameBoy GameBoy.Types.AuthorLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just author ->
-                        let
-                            ( gameBoy, outMsg ) =
-                                GameBoy.searchAuthor author model.gameBoy
-                        in
-                        (gameBoyApp model).perform outMsg { model | gameBoy = gameBoy }
+        UiId.Editor Editor.Types.PreviewText ->
+            Just openInWebViewer
 
-                    Nothing ->
-                        ( model, [] )
+        UiId.WebViewer WebViewer.Types.PageLink ->
+            Just openInWebViewer
 
-            ( UiId.GameBoy GameBoy.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
+        _ ->
+            Nothing
 
-                    Nothing ->
-                        ( model, [] )
 
-            ( UiId.Doom Doom.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
+{-| The left button went down on an element that isn't a canvas or a link: a button, a text box, a slider.
+-}
+pressInput : Coord Units.UiPixels -> UiId -> { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } -> Model -> ( Model, List Effect )
+pressInput cursor id { relativePositionToUi, ui } model =
+    let
+        model2 : Model
+        model2 =
+            { model
+                | uiState =
+                    Ui.onMouseDown
+                        (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                        model.shift
+                        relativePositionToUi
+                        cursor
+                        id
+                        ui
+                        model.uiState
+            }
 
-                    Nothing ->
-                        ( model, [] )
+        ( model3, effects ) =
+            case findInput id model2 of
+                Just ( display, Ui.SliderType slider ) ->
+                    slide display id slider model2
 
-            ( UiId.AtChat (AtChat.Types.MessageLink _), { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case AtChat.openLink url model.atChat of
-                            Just ( atChat, outMsg ) ->
-                                (atChatApp model).perform outMsg { model | atChat = atChat }
+                Just ( _, Ui.ButtonType _ ) ->
+                    click model2 id
 
-                            Nothing ->
-                                openInWebViewer url model
+                Just ( _, Ui.TextInputType _ ) ->
+                    click model2 id
 
-                    Nothing ->
-                        ( model, [] )
+                Just ( _, Ui.TextInputMultilineType _ ) ->
+                    click model2 id
 
-            ( UiId.Email Email.Types.MessageLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
+                Just ( _, Ui.ViewportType _ ) ->
+                    click model2 id
 
-                    Nothing ->
-                        ( model, [] )
+                Nothing ->
+                    click model2 id
+    in
+    case ( id, model3.ctrl ) of
+        ( UiId.Code Code.Types.Input, True ) ->
+            -- Ctrl+click on a name goes to its definition (or from
+            -- its definition to where it is used), and on a picture of
+            -- Assets.Drawings opens it in Paint or the Vector editor.
+            case
+                Code.drawingAt model3.uiState model3.code
+                    |> Maybe.andThen (\function -> openDrawing function model3)
+            of
+                Just ( model4, openEffects ) ->
+                    ( model4, effects ++ openEffects )
 
-            ( UiId.Bluesky Bluesky.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case Bluesky.openLink url model.bluesky of
-                            Just ( bluesky, Bluesky.Requests effects ) ->
-                                ( { model | bluesky = bluesky }, List.map blueskyEffect effects )
+                Nothing ->
+                    ctrlClickName id model3 effects
 
-                            Just ( bluesky, Bluesky.NoOutMsg ) ->
-                                ( { model | bluesky = bluesky }, [] )
-
-                            Nothing ->
-                                openInWebViewer url model
-
-                    Nothing ->
-                        ( model, [] )
-
-            ( UiId.YouTube YouTube.Types.TextLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
-
-                    Nothing ->
-                        ( model, [] )
-
-            ( UiId.Reddit Reddit.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case Reddit.openLink url model.reddit of
-                            Just ( reddit, Reddit.Requests effects ) ->
-                                performReddit effects { model | reddit = reddit }
-
-                            Just ( reddit, Reddit.NoOutMsg ) ->
-                                ( { model | reddit = reddit }, [] )
-
-                            Nothing ->
-                                openInWebViewer url model
-
-                    Nothing ->
-                        ( model, [] )
-
-            ( UiId.Editor Editor.Types.PreviewText, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
-
-                    Nothing ->
-                        ( model, [] )
-
-            ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
-
-                    Nothing ->
-                        ( model, [] )
-
-            ( id, { relativePositionToUi, ui } ) :: _ ->
-                let
-                    model2 : Model
-                    model2 =
-                        { model
-                            | uiState =
-                                Ui.onMouseDown
-                                    (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                                    model.shift
-                                    relativePositionToUi
-                                    cursor
-                                    id
-                                    ui
-                                    model.uiState
-                        }
-
-                    ( model3, effects ) =
-                        case findInput id model2 of
-                            Just ( display, Ui.SliderType slider ) ->
-                                slide display id slider model2
-
-                            Just ( _, Ui.ButtonType _ ) ->
-                                click model2 id
-
-                            Just ( _, Ui.TextInputType _ ) ->
-                                click model2 id
-
-                            Just ( _, Ui.TextInputMultilineType _ ) ->
-                                click model2 id
-
-                            Just ( _, Ui.ViewportType _ ) ->
-                                click model2 id
-
-                            Nothing ->
-                                click model2 id
-                in
-                case ( id, model3.ctrl ) of
-                    ( UiId.Code Code.Types.Input, True ) ->
-                        -- Ctrl+click on a name goes to its definition (or from
-                        -- its definition to where it is used), and on a picture of
-                        -- Assets.Drawings opens it in Paint or the Vector editor.
-                        case
-                            Code.drawingAt model3.uiState model3.code
-                                |> Maybe.andThen (\function -> openDrawing function model3)
-                        of
-                            Just ( model4, openEffects ) ->
-                                ( model4, effects ++ openEffects )
-
-                            Nothing ->
-                                ctrlClickName id model3 effects
-
-                    _ ->
-                        -- Only a press on the focused text box itself starts a
-                        -- drag selection (a button that moves the focus to a
-                        -- text box, like the module list, must not).
-                        ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
-
-            [] ->
-                ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
+        _ ->
+            -- Only a press on the focused text box itself starts a
+            -- drag selection (a button that moves the focus to a
+            -- text box, like the module list, must not).
+            ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
 
 
 {-| A mouse button went up, wherever the mouse is.

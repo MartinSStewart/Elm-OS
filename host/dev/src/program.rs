@@ -1,7 +1,7 @@
 //! Starting the Elm program as /init does, reading what it sends, and watching the Elm
 //! code to rebuild it.
 
-use std::os::unix::io::AsRawFd;
+use std::os::unix::io::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
@@ -18,12 +18,21 @@ pub struct FromProgram(pub u64, pub Option<Vec<Effect>>);
 /// The JavaScript build's end of the link (what host/link is to the native build).
 const LINK_JS: &str = include_str!("../../protocol/link.js");
 
+/// How Java runs the JVM build.
+const JAVA_FLAGS: [&str; 1] = ["-Deco.port.host=ElmosHost"];
+
 /// Starts a copy of the program (so the build can replace the file meanwhile) with
 /// our socket as its ELMOS_HOST_FD, as /init does (host/init/src/elm.rs). A `.js`
-/// program (eco's JavaScript build) runs in Node, with link.js.
+/// program (eco's JavaScript build) runs in Node, with link.js, and a `.jar` one (its JVM
+/// build) in the Java that ELMOS_JAVA names, with host/jvm/ElmosHost.java, which `make`
+/// put in it. Java can only take over a socket that is its standard input.
 pub fn spawn(program: &Path, run_dir: &Path) -> std::io::Result<(Child, UnixStream)> {
     let js = program.extension().is_some_and(|e| e == "js");
-    let copy = run_dir.join(format!("elm-dev-{}{}", std::process::id(), if js { ".js" } else { "" }));
+    let jar = program.extension().is_some_and(|e| e == "jar");
+    let ending = if js { ".js" } else if jar { ".jar" } else { "" };
+    let copy = run_dir.join(format!("elm-dev-{}{ending}", std::process::id()));
+    // A new file, not new content: a Java that is still stopping has the old jar open.
+    let _ = std::fs::remove_file(&copy);
     std::fs::copy(program, &copy)?;
     let (ours, theirs) = UnixStream::pair()?;
     let fd = theirs.as_raw_fd();
@@ -31,10 +40,14 @@ pub fn spawn(program: &Path, run_dir: &Path) -> std::io::Result<(Child, UnixStre
         let mut node = Command::new("node");
         node.arg("-e").arg(LINK_JS).arg(&copy);
         node
+    } else if jar {
+        let mut java = Command::new(std::env::var_os("ELMOS_JAVA").unwrap_or_else(|| "java".into()));
+        java.args(JAVA_FLAGS).arg("-jar").arg(&copy);
+        java
     } else {
         Command::new(&copy)
     };
-    command.env("ELMOS_HOST_FD", "3").stdin(Stdio::null());
+    command.env("ELMOS_HOST_FD", "3").stdin(if jar { Stdio::from(OwnedFd::from(theirs.try_clone()?)) } else { Stdio::null() });
     // Where eco's LargeData kernel keeps the Model's big values, as on Elm OS.
     if let Some(dir) = crate::large_data_dir() {
         command.env("ECO_LARGE_DATA_DIR", dir);
@@ -52,11 +65,13 @@ pub fn spawn(program: &Path, run_dir: &Path) -> std::io::Result<(Child, UnixStre
     }
     let child = command.spawn();
     // spawn returns once the program is running, so the copy can go; but Node reads
-    // the JavaScript after that, so that copy stays until the next start replaces it.
-    if !js {
+    // the JavaScript after that, and Java the classes of the jar as it needs them, so
+    // those copies stay until the next start replaces them.
+    if !js && !jar {
         let _ = std::fs::remove_file(&copy);
     }
-    Ok((child.map_err(|e| if js { std::io::Error::new(e.kind(), format!("node: {e}")) } else { e })?, ours))
+    let runner = if js { "node: " } else if jar { "java: " } else { "" };
+    Ok((child.map_err(|e| std::io::Error::new(e.kind(), format!("{runner}{e}")))?, ours))
 }
 
 /// Reads program number `id`'s messages until it closes the socket, calling `wake`

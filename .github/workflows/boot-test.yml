@@ -39,7 +39,7 @@ jobs:
         # shared cache's folder name): versions.mk's ECO_ lines, the script and the patches.
         # Kernel or other pin changes in versions.mk don't touch it.
         run: |
-          key=$( { grep '^ECO_' versions.mk; cat tools/build-patched-eco.sh; echo "patched=1"
+          key=$( { grep '^ECO_' versions.mk; cat tools/build-patched-eco.sh tools/eco-jvm.Dockerfile; echo "patched=1"
                    for f in tools/eco-patched/*.patch; do [ -e "$f" ] || continue; basename "$f"; cat "$f"; done; } |
                  sha256sum | cut -c1-16)
           echo "key=$key" >> "$GITHUB_OUTPUT"
