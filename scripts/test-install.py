@@ -2,7 +2,7 @@
 """Installs Elm OS from the USB image onto a disk with Linux Mint on it, in QEMU, and
 boots the disk without the stick (make test-install; host/init/src/install.rs).
 
-The disk is an 8 GiB NVMe drive laid out like a dual-boot laptop's: an EFI system
+The disk is a 16 GiB NVMe drive laid out like a dual-boot laptop's: an EFI system
 partition with GRUB's files, an ext4 "Mint" partition, and free space after them. The
 test opens the Install app, picks the free space, installs (taking the data along), and
 checks:
@@ -65,7 +65,7 @@ def run(*args, **kw):
 ESP = (1 * MIB, 512 * MIB)
 MINT = (513 * MIB, 3 * 1024 * MIB)
 with open(disk, "wb") as f:
-    f.truncate(8 << 30)
+    f.truncate(16 << 30)
 run("sfdisk", "--quiet", disk, input=f"""label: gpt
 start={ESP[0] // 512}, size={ESP[1] // 512}, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI System Partition"
 start={MINT[0] // 512}, size={MINT[1] // 512}, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="Mint"
@@ -238,7 +238,7 @@ end = (table["lastlba"] + 1) * 512
 if (data["start"] + data["size"]) * 512 < end - 2 * MIB:
     fail("the data partition doesn't reach the end of the free space")
 part = os.path.join(tmp, "data.img")
-run("dd", f"if={disk}", f"of={part}", "bs=512", f"skip={data['start']}", f"count={data['size']}", "status=none")
+run("dd", f"if={disk}", f"of={part}", "bs=512", f"skip={data['start']}", f"count={data['size']}", "conv=sparse", "status=none")
 run("e2fsck", "-fn", part)
 blocks = int(next(ln for ln in run("dumpe2fs", "-h", part).splitlines() if ln.startswith("Block count:")).split()[-1])
 if blocks * 4096 < data["size"] * 512 - 4 * MIB:
@@ -276,18 +276,27 @@ def partition(name):
 def extract(name):
     start, size = partition(name)
     path = os.path.join(tmp, name.replace(" ", "-") + ".img")
-    run("dd", f"if={disk}", f"of={path}", "bs=1M", f"skip={start // MIB}", f"count={size // MIB}", "status=none")
+    run("dd", f"if={disk}", f"of={path}", "bs=1M", f"skip={start // MIB}", f"count={size // MIB}", "conv=sparse", "status=none")
     return path, start
 
 
 def put_back(path, start):
-    run("dd", f"if={path}", f"of={disk}", "bs=1M", f"seek={start // MIB}", "conv=notrunc", "status=none")
+    """Only what changed: the partition is mostly free space."""
+    with open(path, "rb") as new, open(disk, "r+b") as f:
+        f.seek(start)
+        while chunk := new.read(4 * MIB):
+            if f.read(len(chunk)) != chunk:
+                f.seek(-len(chunk), os.SEEK_CUR)
+                f.write(chunk)
     os.remove(path)
 
 
 esp, start = extract("Elm OS")
 junk = os.path.join(tmp, "junk.efi")
-open(junk, "wb").write(b"not a kernel")
+# So big that the new kernel doesn't fit beside it, as on a disk from when the EFI partition was
+# 256 MiB: the update has to put it in the old one's place.
+with open(junk, "wb") as f:
+    f.truncate(partition("Elm OS")[1] - 64 * MIB)
 run("mcopy", "-o", "-i", esp, junk, "::/EFI/BOOT/BOOTX64.EFI")
 put_back(esp, start)
 tools_start, tools_size = partition("Elm OS tools")

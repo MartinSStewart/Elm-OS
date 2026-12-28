@@ -76,12 +76,13 @@ uiId =
     UiId.Install
 
 
-{-| The space Elm OS needs at least. The host checks exactly (its tools partition can be
-bigger); this only greys out what is clearly too small.
+{-| The space Elm OS needs at least: 1 GiB to start from, 1.5 for the tools, and the data,
+which starts as a copy of the USB stick's 8 GiB. The host checks exactly (its tools partition
+can be bigger); this only greys out what is clearly too small.
 -}
 minimumBytes : Int
 minimumBytes =
-    2304 * 1024 * 1024
+    10752 * 1024 * 1024
 
 
 {-| What the Install app asks of the OS.

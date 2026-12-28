@@ -88,7 +88,7 @@ if [ "$1" = --usb ]; then
     [ -f "$f" ] && OVMF=$f && break
   done
   [ -n "$OVMF" ] || { echo "No UEFI firmware for QEMU found. Install it with: sudo apt install ovmf"; exit 1; }
-  exec qemu-system-x86_64 $ACCEL -machine q35 -m 2G -smp 2 -bios "$OVMF" \
+  exec qemu-system-x86_64 $ACCEL -machine q35 -m 4G -smp 2 -bios "$OVMF" \
     -drive if=none,id=stick,format=raw,file=build/elmos-usb.img,snapshot=on \
     -device qemu-xhci -device usb-storage,drive=stick,bootindex=0 \
     -device usb-kbd -device usb-tablet -vga none -device "$VGA" -nic user,model=e1000e \

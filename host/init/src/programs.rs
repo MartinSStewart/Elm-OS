@@ -14,6 +14,7 @@
 //!
 //! Only the host writes here: Elm's files are directly in /data (persist.rs).
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::persist;
@@ -217,8 +218,49 @@ pub fn install_js(name: &str, program: &[u8], manifest: &str) -> std::io::Result
     install_as(name, "elm.js", program, manifest)
 }
 
+/// Puts a downloaded build on the disk, as `install` does, from `program` as it is read: it needn't
+/// fit in memory. Fails, leaving no program there, if it is over `limit` bytes or its SHA-256
+/// isn't `sha256`.
+pub fn install_download(name: &str, mut program: impl Read, limit: u64, sha256: &str, manifest: &str) -> std::io::Result<()> {
+    install_with(name, "elm", manifest, |f| copy_checked(&mut program, f, limit, sha256))
+}
+
+/// Copies `from` to `to`, and fails if it is over `limit` bytes or its SHA-256 isn't `sha256`.
+fn copy_checked(from: &mut impl Read, to: &mut impl Write, limit: u64, sha256: &str) -> std::io::Result<()> {
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buffer = vec![0; 1 << 20];
+    let mut size = 0;
+    loop {
+        let n = match from.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        size += n as u64;
+        if size > limit {
+            return Err(std::io::Error::other(format!("the program is over {} MiB", limit >> 20)));
+        }
+        hash.update(&buffer[..n]);
+        to.write_all(&buffer[..n])?;
+    }
+    let found: String = hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    if found != sha256 {
+        return Err(std::io::Error::other("the program doesn't match its manifest's SHA-256"));
+    }
+    Ok(())
+}
+
 fn install_as(name: &str, file: &str, program: &[u8], manifest: &str) -> std::io::Result<()> {
-    use std::io::Write;
+    install_with(name, file, manifest, |f| f.write_all(program))
+}
+
+fn install_with(
+    name: &str,
+    file: &str,
+    manifest: &str,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     if !valid_name(name) {
         return Err(std::io::Error::other(format!("{name:?} isn't a build name")));
@@ -228,7 +270,11 @@ fn install_as(name: &str, file: &str, program: &[u8], manifest: &str) -> std::io
     std::fs::write(dir.join("manifest.json"), manifest)?;
     let part = dir.join(format!("{file}.part"));
     let mut f = std::fs::File::create(&part)?;
-    f.write_all(program)?;
+    if let Err(e) = write(&mut f) {
+        // A full disk, say: don't keep it full.
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
     f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
     f.sync_all()?;
     std::fs::rename(&part, dir.join(file))?;
@@ -335,8 +381,8 @@ fn install_assets_with(name: &str, fill: impl FnOnce(&std::path::Path) -> std::i
     std::fs::File::open(&dir)?.sync_all()
 }
 
-/// Removes every build on the disk but `keep` (the data partition holds only a few:
-/// a build is about 9 MB). The built-in one is in the initramfs, so it's always there.
+/// Removes every build on the disk but `keep` (a build is hundreds of
+/// MiB). The built-in one is in the initramfs, so it's always there.
 pub fn remove_all_but(keep: &Build) {
     remove_all_but_these(std::slice::from_ref(keep));
 }
@@ -420,5 +466,24 @@ pub fn drop_stale_local_build() {
         if set_current(&None) {
             remove_all_but(&None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_is_checked_as_it_is_written() {
+        let program = vec![7; 3 << 20];
+        let digest = ring::digest::digest(&ring::digest::SHA256, &program);
+        let sha: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+        let copy = |limit: u64, sha: &str| {
+            let mut to = Vec::new();
+            copy_checked(&mut &program[..], &mut to, limit, sha).map(|()| to).map_err(|e| e.to_string())
+        };
+        assert!(copy(3 << 20, &sha) == Ok(program.clone()));
+        assert!(copy(2 << 20, &sha).unwrap_err().contains("over 2 MiB"));
+        assert!(copy(3 << 20, "00").unwrap_err().contains("SHA-256"));
     }
 }

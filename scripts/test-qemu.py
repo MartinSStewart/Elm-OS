@@ -22,7 +22,7 @@ only that Elm OS boots under UEFI, draws, and that the cursor follows the mouse.
 --gpu needs QEMU's OpenGL support and a host GPU (or Mesa's llvmpipe). It uses
 QEMU's egl-headless display, which needs a GPU render node (/dev/dri/renderD128).
 """
-import hashlib, http.server, json, math, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, zlib
+import hashlib, http.server, json, math, os, socket, struct, subprocess, sys, tempfile, threading, time, zlib
 
 from testfacts import Facts
 
@@ -85,7 +85,7 @@ if usb:
 else:
     # An empty data disk, so the test starts from Elm OS's first boot (and checks it saves).
     data_disk = os.path.join(tmp, "data.img")
-    shutil.copy(f"{ROOT}/build/data-empty.img", data_disk)
+    subprocess.run(["cp", "--sparse=always", f"{ROOT}/build/data-empty.img", data_disk], check=True)
     boot = ["-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs-qemu.cpio",
             "-nic", "user,model=virtio-net-pci", "-drive", f"if=virtio,format=raw,file={data_disk}",
             # make test has Elm draw the cursor, so the screenshots show it; make test-gpu
@@ -98,7 +98,7 @@ else:
             "-device", "intel-hda", "-device", "hda-output,audiodev=snd0"]
 serial_ports = ["-serial", f"file:{serial_path}"]
 qemu = subprocess.Popen(
-    ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2", *boot, "-no-reboot",
+    ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "2", *boot, "-no-reboot",
      *serial_ports, "-qmp", f"unix:{qmp_path},server=on,wait=off"])
 
 

@@ -289,7 +289,7 @@ $(BUILD)/kheaders/include/linux/input.h: $(KOUT)/.config | $(BUILD)/bzImage
 # Rewritten only when it changes (like gpu-setting), so the USB kernel isn't reconfigured for nothing.
 $(BUILD)/usb.config: FORCE
 	@mkdir -p $(BUILD)
-	@{ echo 'CONFIG_INITRAMFS_SOURCE="$(abspath $(BUILD)/initramfs-usb.cpio)"'; \
+	@{ echo 'CONFIG_INITRAMFS_SOURCE="$(abspath $(BUILD)/initramfs-usb.cpio.zst)"'; \
 	  echo 'CONFIG_INITRAMFS_COMPRESSION_NONE=y'; \
 	  echo 'CONFIG_CMDLINE_BOOL=y'; \
 	  echo 'CONFIG_CMDLINE="$(SOUND_CMDLINE) $(USB_CMDLINE)"'; \
@@ -304,7 +304,7 @@ $(KOUT_USB)/.config: kernel/elmos.config $(BUILD)/usb.config $(BUILD)/kernel-ver
 	+$(KMAKE) O=$(abspath $(KOUT_USB)) olddefconfig
 	tools/check-kernel-config.sh $@ kernel/elmos.config $(BUILD)/usb.config || { mv $@ $@.rejected; exit 1; }
 
-$(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio $(BUILD)/kernel-date
+$(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio.zst $(BUILD)/kernel-date
 	+$(KMAKE) O=$(abspath $(KOUT_USB)) bzImage
 	cp $(KOUT_USB)/arch/x86/boot/bzImage $@
 
@@ -957,9 +957,11 @@ $(BUILD)/console.cpio: $(BUILD)/source-date | $(KERNEL_SRC)/Makefile
 	cc -O2 -o $(BUILD)/gen_init_cpio $(KERNEL_SRC)/usr/gen_init_cpio.c
 	$(BUILD)/gen_init_cpio -t $(SOURCE_DATE_EPOCH) $(KERNEL_SRC)/usr/default_cpio_list > $@
 
-# The kernel unpacks concatenated cpio archives one after the other.
-$(BUILD)/initramfs-usb.cpio: $(BUILD)/console.cpio $(BUILD)/initramfs.cpio $(BUILD)/firmware.cpio
-	cat $^ > $@
+# The kernel unpacks concatenated cpio archives one after the other. Compressed, since the
+# kernel with everything in it has to fit in 1 GiB of addresses (KERNEL_IMAGE_SIZE), which the
+# Elm program alone would fill in time; it also takes less memory while starting.
+$(BUILD)/initramfs-usb.cpio.zst: $(BUILD)/console.cpio $(BUILD)/initramfs.cpio $(BUILD)/firmware.cpio | check-usb-deps
+	cat $^ | zstd -q -T0 -12 -f -o $@
 
 # check-migration first, alone, so that when it fails it stops the build at once and is
 # the one thing said, rather than being lost among a kernel build's output.
@@ -1010,14 +1012,14 @@ test-install: | check-run-deps check-usb-deps
 
 # The data disk for QEMU. Made once: it holds what Elm OS saved, so it isn't rebuilt
 # when the script changes. Delete it to start afresh.
-# 1 GiB, like the USB stick's: room for builds made with the Code app (build.rs).
+# As big as the USB stick's (make-data-image.sh's default).
 $(BUILD)/data-qemu.img: | check-usb-deps
-	scripts/make-data-image.sh $@ 1024
-
-# An empty one for the tests, which copy it: 1 GiB too (make-data-image.sh's default),
-# since a build alone is about 130 MB and test-update keeps two.
-$(BUILD)/data-empty.img: scripts/make-data-image.sh scripts/make-data-fs.sh | check-usb-deps
 	scripts/make-data-image.sh $@
+
+# An empty one for the tests, which copy it: room for the two builds test-update keeps, and
+# smaller than the stick's, as some write the whole partition back.
+$(BUILD)/data-empty.img: scripts/make-data-image.sh scripts/make-data-fs.sh | check-usb-deps
+	scripts/make-data-image.sh $@ 4096
 
 # A draft build (see check-migration) gets a fresh copy of the data disk each time.
 RUN_DATA = if grep -q elmos-draft-build $(BUILD)/wire/src/ElmOs.elm; then \

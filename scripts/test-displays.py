@@ -29,7 +29,7 @@ display's page flip): QEMU can't screendump a head drawn with OpenGL, and its SD
 front end aborts when the second head is unplugged. --gpu needs an X server for that
 front end (DISPLAY, e.g. xvfb-run); without --gpu nothing does.
 """
-import json, os, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
+import json, os, socket, struct, subprocess, sys, tempfile, time, zlib
 
 from testfacts import Facts
 
@@ -47,9 +47,9 @@ if gpu and not os.environ.get("DISPLAY"):
 # so Linux would pick the biggest mode it offers (5120 x 2160).
 VIDEO = f" video=Virtual-2:{W2}x{H2} ELMOS_TEST_HOTPLUG=Virtual-2"
 data_disk = os.path.join(tmp, "data.img")
-shutil.copy(f"{ROOT}/build/data-empty.img", data_disk)
+subprocess.run(["cp", "--sparse=always", f"{ROOT}/build/data-empty.img", data_disk], check=True)
 qemu = subprocess.Popen(
-    ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2",
+    ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "2",
      "-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs-qemu.cpio",
      "-drive", f"if=virtio,format=raw,file={data_disk}",
      # Elm draws the cursor, so the screenshots show it.

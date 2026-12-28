@@ -15,7 +15,7 @@ cpuElm is how much of one core the Elm program's threads used.
 Without KVM, QEMU emulates the CPU, so the numbers are many times what real hardware
 takes. Compare runs on the same machine.
 """
-import json, os, re, shutil, statistics, subprocess, sys, tempfile, time
+import json, os, re, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 seconds = float(os.environ.get("MEASURE_SECONDS", 60))
@@ -23,7 +23,7 @@ warmup = float(os.environ.get("MEASURE_WARMUP", 20))
 gpu = os.environ.get("MEASURE_GPU") == "1"
 tmp = tempfile.mkdtemp()
 disk = os.path.join(tmp, "data.img")
-shutil.copy(f"{ROOT}/build/data-empty.img", disk)
+subprocess.run(["cp", "--sparse=always", f"{ROOT}/build/data-empty.img", disk], check=True)
 serial_path = os.path.join(tmp, "serial.log")
 accel = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else ["-cpu", "max"]
 if gpu:
@@ -31,7 +31,7 @@ if gpu:
 else:
     devices = ["-device", "virtio-gpu-pci,xres=1920,yres=1080", "-display", "none"]
 qemu = subprocess.Popen(
-    ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2",
+    ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "2",
      "-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs-qemu.cpio",
      "-drive", f"if=virtio,format=raw,file={disk}", "-nic", "none",
      "-append", "console=ttyS0 loglevel=4 ELMOS_STATS=1" + ("" if gpu else " ELMOS_CURSOR=software"),
