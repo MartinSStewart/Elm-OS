@@ -23,6 +23,9 @@ A game ends when both sides pass. The network then says which stones are lost, a
 on a group changes that. It is scored by Chinese or Japanese rules, the player's choice
 (GoGame.Rules.Ruleset); the network is told which.
 
+The network also answers who is ahead, and which moves it likes (a hint), for whatever
+position the board shows, also an earlier one.
+
 -}
 
 import App
@@ -38,6 +41,7 @@ import GoGame.Types
 import Keyboard
 import Layout
 import Nonempty exposing (Nonempty(..))
+import SeqDict exposing (SeqDict)
 import Set exposing (Set)
 import Sprite
 import Time
@@ -57,6 +61,8 @@ type alias Model =
       handicap : Int
     , rules : GoGame.Rules.Ruleset
     , game : Maybe Game
+    , -- Whether the board and the panel say who is ahead, in the position shown.
+      showEstimate : Bool
     , -- How many jobs a worker has been asked to do, for their ids.
       jobCount : Int
     }
@@ -72,10 +78,14 @@ type alias Game =
     , -- The last one first.
       moves : List GoGame.Rules.Move
     , position : GoGame.Rules.Position
-    , -- The job of a worker that is being waited for.
+    , -- The computer's move, or the count, being worked out by a worker.
       thinking : Maybe Thinking
-    , hint : Maybe GoGame.Rules.Move
-    , estimate : Maybe GoGame.Bot.Analysis
+    , -- A position being looked at by a worker, for who is ahead or a hint. One at a time.
+      looking : Maybe Looking
+    , -- What the network said about positions of this game, by the moves made before them.
+      looks : SeqDict MoveCount GoGame.Bot.Analysis
+    , -- Whether the moves the network likes are shown, until the board shows another position.
+      hint : Bool
     , -- Why the last click couldn't be played.
       refused : Maybe GoGame.Rules.Refusal
     , phase : Phase
@@ -92,9 +102,17 @@ type alias Thinking =
 
 type Purpose
     = ForMove
-    | ForHint
-    | ForEstimate
     | ForCount
+
+
+type alias Looking =
+    { id : GoGame.Types.JobId, at : MoveCount }
+
+
+{-| Which position of a game: the one after this many moves.
+-}
+type MoveCount
+    = MoveCount Int
 
 
 type Phase
@@ -127,6 +145,7 @@ init =
     , handicap = 0
     , rules = GoGame.Rules.Chinese
     , game = Nothing
+    , showEstimate = False
     , jobCount = 0
     }
 
@@ -163,8 +182,9 @@ start now model =
             , moves = []
             , position = GoGame.Rules.start model.handicap
             , thinking = Nothing
-            , hint = Nothing
-            , estimate = Nothing
+            , looking = Nothing
+            , looks = SeqDict.empty
+            , hint = False
             , refused = Nothing
             , phase = Playing
             , confirmResign = False
@@ -184,13 +204,152 @@ ask purpose game model =
             GoGame.Types.JobId model.jobCount
     in
     ( { model | jobCount = model.jobCount + 1, game = Just { game | thinking = Just { id = id, purpose = purpose } } }
-    , Judge id
-        { rules = game.rules
-        , handicap = game.handicap
-        , moves = List.reverse game.moves
-        , komi = GoGame.Rules.komi game.rules game.handicap
-        }
+    , Judge id (jobFor game.moves game)
     )
+
+
+{-| What a worker is told about the position after these moves, the last one first.
+-}
+jobFor : List GoGame.Rules.Move -> Game -> GoGame.Bot.Job
+jobFor moves game =
+    { rules = game.rules
+    , handicap = game.handicap
+    , moves = List.reverse moves
+    , komi = GoGame.Rules.komi game.rules game.handicap
+    }
+
+
+shownCount : Game -> MoveCount
+shownCount game =
+    MoveCount (List.length game.moves - game.browsing)
+
+
+{-| Asks a worker about the position shown, if what the network says about it is wanted and not
+on its way. One look at a time, so that going back through a game doesn't pile up jobs.
+-}
+lookIfWanted : ( Model, OutMsg ) -> ( Model, OutMsg )
+lookIfWanted ( model, outMsg ) =
+    case outMsg of
+        Judge _ _ ->
+            ( model, outMsg )
+
+        NoOutMsg ->
+            case model.game of
+                Just game ->
+                    if wantsLook model.showEstimate game then
+                        let
+                            id =
+                                GoGame.Types.JobId model.jobCount
+                        in
+                        ( { model
+                            | jobCount = model.jobCount + 1
+                            , game = Just { game | looking = Just { id = id, at = shownCount game } }
+                          }
+                        , Judge id (jobFor (List.drop game.browsing game.moves) game)
+                        )
+
+                    else
+                        ( model, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+
+wantsLook : Bool -> Game -> Bool
+wantsLook showEstimate game =
+    (showEstimate || game.hint)
+        && (game.looking == Nothing)
+        && not (SeqDict.member (shownCount game) game.looks)
+        -- The position now is left to the computer's move or the count, which say the same.
+        && ((game.browsing > 0) || (game.thinking == Nothing && not (isCounted game.phase)))
+
+
+isCounted : Phase -> Bool
+isCounted phase =
+    case phase of
+        Counted _ ->
+            True
+
+        Playing ->
+            False
+
+        Counting ->
+            False
+
+        Resigned ->
+            False
+
+
+isOver : Phase -> Bool
+isOver phase =
+    case phase of
+        Counted _ ->
+            True
+
+        Resigned ->
+            True
+
+        Playing ->
+            False
+
+        Counting ->
+            False
+
+
+playersTurn : Game -> Bool
+playersTurn game =
+    game.phase == Playing && game.position.turn == game.side && game.thinking == Nothing
+
+
+{-| Whether a hint may be asked for: about the player's move now, or about an earlier position.
+-}
+hintable : Game -> Bool
+hintable game =
+    game.browsing > 0 || playersTurn game
+
+
+{-| The moves of a hint: those the network likes enough beside its favourite, five at most.
+-}
+candidates : List ( GoGame.Rules.Move, Float ) -> List ( GoGame.Rules.Move, Float )
+candidates moves =
+    case moves of
+        ( _, best ) :: _ ->
+            List.take 5 (List.filter (\( _, liked ) -> liked >= max 0.01 (best / 20)) moves)
+
+        [] ->
+            []
+
+
+{-| Keeps what the network said about a position.
+-}
+remember : MoveCount -> GoGame.Bot.Analysis -> Game -> Game
+remember at analysis game =
+    { game | looks = SeqDict.insert at { analysis | moves = candidates analysis.moves } game.looks }
+
+
+{-| What the network said about the position shown, and True. While that is being worked out,
+about a position up to two moves before it, and False.
+-}
+estimateShown : Game -> Maybe ( GoGame.Bot.Analysis, Bool )
+estimateShown game =
+    let
+        (MoveCount count) =
+            shownCount game
+
+        before moves =
+            SeqDict.get (MoveCount (count - moves)) game.looks
+    in
+    case before 0 of
+        Just analysis ->
+            Just ( analysis, True )
+
+        Nothing ->
+            case before 1 of
+                Just analysis ->
+                    Just ( analysis, False )
+
+                Nothing ->
+                    Maybe.map (\analysis -> ( analysis, False )) (before 2)
 
 
 computerToMove : Model -> ( Model, OutMsg )
@@ -232,8 +391,7 @@ moved now move game =
                 | moves = move :: game.moves
                 , position = position
                 , thinking = Nothing
-                , hint = Nothing
-                , estimate = Nothing
+                , hint = False
                 , refused = Nothing
                 , confirmResign = False
                 , browsing = 0
@@ -271,20 +429,52 @@ judged now id answer model =
         Just game ->
             case game.thinking of
                 Just thinking ->
-                    if thinking.id /= id then
-                        ( model, NoOutMsg )
+                    if thinking.id == id then
+                        thought now thinking.purpose answer game model
 
                     else
-                        case answer of
-                            Just analysis ->
-                                ( answered now thinking.purpose analysis { game | thinking = Nothing } model, NoOutMsg )
-
-                            Nothing ->
-                                -- The network's file couldn't be read, which is a bug.
-                                ( { model | game = Just { game | thinking = Nothing } }, NoOutMsg )
+                        looked id answer game model
 
                 Nothing ->
-                    ( model, NoOutMsg )
+                    looked id answer game model
+
+        Nothing ->
+            ( model, NoOutMsg )
+
+
+{-| The computer's move, or the count, has been worked out.
+-}
+thought : Int -> Purpose -> Maybe GoGame.Bot.Analysis -> Game -> Model -> ( Model, OutMsg )
+thought now purpose answer game model =
+    case answer of
+        Just analysis ->
+            let
+                remembered =
+                    remember (MoveCount (List.length game.moves)) analysis { game | thinking = Nothing }
+            in
+            lookIfWanted ( answered now purpose analysis remembered model, NoOutMsg )
+
+        Nothing ->
+            -- The network's file couldn't be read, which is a bug.
+            ( { model | game = Just { game | thinking = Nothing } }, NoOutMsg )
+
+
+{-| A position that was looked at.
+-}
+looked : GoGame.Types.JobId -> Maybe GoGame.Bot.Analysis -> Game -> Model -> ( Model, OutMsg )
+looked id answer game model =
+    case game.looking of
+        Just looking ->
+            if looking.id /= id then
+                ( model, NoOutMsg )
+
+            else
+                case answer of
+                    Just analysis ->
+                        lookIfWanted ( { model | game = Just (remember looking.at analysis { game | looking = Nothing }) }, NoOutMsg )
+
+                    Nothing ->
+                        ( { model | game = Just { game | looking = Nothing } }, NoOutMsg )
 
         Nothing ->
             ( model, NoOutMsg )
@@ -309,12 +499,6 @@ answered now purpose analysis game model =
                 Err _ ->
                     -- `choose` only takes legal moves.
                     { model | game = Just game }
-
-        ForHint ->
-            { model | game = Just { game | hint = Maybe.map Tuple.first (List.head analysis.moves) } }
-
-        ForEstimate ->
-            { model | game = Just { game | estimate = Just analysis } }
 
         ForCount ->
             { model | game = Just (counted now analysis game) }
@@ -380,12 +564,31 @@ takeBack game =
 
 rewound : List GoGame.Rules.Move -> Game -> Game
 rewound moves game =
+    let
+        count =
+            List.length moves
+
+        -- Positions after moves that are undone are gone.
+        stays (MoveCount at) =
+            at <= count
+    in
     { game
         | moves = moves
         , position = positionAfter game.handicap moves
         , thinking = Nothing
-        , hint = Nothing
-        , estimate = Nothing
+        , looking =
+            case game.looking of
+                Just looking ->
+                    if stays looking.at then
+                        Just looking
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+        , looks = SeqDict.filter (\at _ -> stays at) game.looks
+        , hint = False
         , refused = Nothing
         , phase = Playing
         , confirmResign = False
@@ -418,15 +621,29 @@ playOn model =
                         _ ->
                             moves
             in
-            computerToMove { model | game = Just (rewound (toPlayer game.moves) game) }
+            if isCounted game.phase then
+                computerToMove { model | game = Just (rewound (toPlayer game.moves) game) }
+
+            else
+                ( model, NoOutMsg )
 
         Nothing ->
             ( model, NoOutMsg )
 
 
+{-| Goes this many moves back (or forward, if negative) in what the board shows.
+-}
 browse : Int -> Game -> Game
 browse by game =
-    { game | browsing = clamp 0 (List.length game.moves) (game.browsing + by) }
+    let
+        to =
+            clamp 0 (List.length game.moves) (game.browsing + by)
+    in
+    if to == game.browsing then
+        game
+
+    else
+        { game | browsing = to, hint = False }
 
 
 changeGame : (Game -> Game) -> Model -> Model
@@ -455,6 +672,11 @@ onAppClose _ model =
 
 onClick : App.Event GoGame.Types.UiId -> GoGame.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id model =
+    lookIfWanted (clicked event id model)
+
+
+clicked : App.Event GoGame.Types.UiId -> GoGame.Types.UiId -> Model -> ( Model, OutMsg )
+clicked event id model =
     case id of
         GoGame.Types.ChooseLevel level ->
             ( { model | level = level }, NoOutMsg )
@@ -497,7 +719,7 @@ onClick event id model =
         GoGame.Types.PassTurn ->
             case model.game of
                 Just game ->
-                    playerMoves (millisOf event) GoGame.Rules.Pass { game | browsing = 0 } model
+                    playerMoves (millisOf event) GoGame.Rules.Pass (browse -game.browsing game) model
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -505,43 +727,39 @@ onClick event id model =
         GoGame.Types.TakeBack ->
             case model.game of
                 Just game ->
-                    computerToMove { model | game = Just (takeBack game) }
+                    if game.phase == Playing && takeBackCount game /= Nothing then
+                        computerToMove { model | game = Just (takeBack game) }
+
+                    else
+                        ( model, NoOutMsg )
 
                 Nothing ->
                     ( model, NoOutMsg )
 
         GoGame.Types.Hint ->
-            case model.game of
-                Just game ->
-                    if canAsk game then
-                        ask ForHint { game | browsing = 0, estimate = Nothing } model
+            ( changeGame
+                (\game ->
+                    if hintable game then
+                        { game | hint = not game.hint }
 
                     else
-                        ( model, NoOutMsg )
-
-                Nothing ->
-                    ( model, NoOutMsg )
+                        game
+                )
+                model
+            , NoOutMsg
+            )
 
         GoGame.Types.Estimate ->
-            case model.game of
-                Just game ->
-                    if game.estimate /= Nothing then
-                        ( changeGame (\shown -> { shown | estimate = Nothing }) model, NoOutMsg )
-
-                    else if canAsk game then
-                        ask ForEstimate { game | browsing = 0, hint = Nothing } model
-
-                    else
-                        ( model, NoOutMsg )
-
-                Nothing ->
-                    ( model, NoOutMsg )
+            ( { model | showEstimate = not model.showEstimate }, NoOutMsg )
 
         GoGame.Types.Resign ->
             ( changeGame
                 (\game ->
-                    if game.confirmResign then
-                        { game | phase = Resigned, confirmResign = False, thinking = Nothing, browsing = 0 }
+                    if game.phase /= Playing then
+                        game
+
+                    else if game.confirmResign then
+                        { game | phase = Resigned, confirmResign = False, thinking = Nothing, hint = False, browsing = 0 }
 
                     else
                         { game | confirmResign = True }
@@ -566,14 +784,7 @@ onClick event id model =
             ( changeGame (browse -1) model, NoOutMsg )
 
         GoGame.Types.Present ->
-            ( changeGame (\game -> { game | browsing = 0 }) model, NoOutMsg )
-
-
-{-| Whether the player can ask for a hint or an estimate now.
--}
-canAsk : Game -> Bool
-canAsk game =
-    game.phase == Playing && game.position.turn == game.side && game.thinking == Nothing
+            ( changeGame (\game -> browse -game.browsing game) model, NoOutMsg )
 
 
 clickedPoint : Int -> GoGame.Rules.Point -> Model -> ( Model, OutMsg )
@@ -624,42 +835,122 @@ clickedPoint now ((GoGame.Rules.Point index) as point) model =
             ( model, NoOutMsg )
 
 
+{-| The buttons say their keys. Besides those there are the arrows, Home and End for going
+through the moves, Escape, and Ctrl+Z or Backspace for taking back.
+-}
 onKey : App.Event GoGame.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
-onKey event { key, repeat } model =
+onKey event press model =
+    lookIfWanted (keyPressed event press model)
+
+
+keyPressed : App.Event GoGame.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
+keyPressed event { key, repeat } model =
     case key of
         Keyboard.ArrowLeft ->
-            onClick event GoGame.Types.Earlier model
+            clicked event GoGame.Types.Earlier model
 
         Keyboard.ArrowRight ->
-            onClick event GoGame.Types.Later model
+            clicked event GoGame.Types.Later model
+
+        Keyboard.Home ->
+            ( changeGame (\game -> browse (List.length game.moves) game) model, NoOutMsg )
+
+        Keyboard.End ->
+            clicked event GoGame.Types.Present model
 
         Keyboard.Escape ->
-            ( changeGame (\game -> { game | hint = Nothing, estimate = Nothing, confirmResign = False, browsing = 0 }) model, NoOutMsg )
-
-        Keyboard.Character character ->
-            if repeat then
-                ( model, NoOutMsg )
-
-            else if event.ctrl then
-                if String.toLower character == "z" then
-                    onClick event GoGame.Types.TakeBack model
-
-                else
-                    ( model, NoOutMsg )
-
-            else
-                case String.toLower character of
-                    "p" ->
-                        onClick event GoGame.Types.PassTurn model
-
-                    "h" ->
-                        onClick event GoGame.Types.Hint model
-
-                    _ ->
-                        ( model, NoOutMsg )
+            ( changeGame (\game -> browse -game.browsing { game | hint = False, confirmResign = False }) model, NoOutMsg )
 
         _ ->
-            ( model, NoOutMsg )
+            if repeat || event.alt then
+                ( model, NoOutMsg )
+
+            else
+                case buttonOfKey event.ctrl key model of
+                    Just id ->
+                        clicked event id model
+
+                    Nothing ->
+                        ( model, NoOutMsg )
+
+
+{-| The button a key presses.
+-}
+buttonOfKey : Bool -> Keyboard.Key -> Model -> Maybe GoGame.Types.UiId
+buttonOfKey ctrl key model =
+    case model.game of
+        Just game ->
+            case key of
+                Keyboard.Backspace ->
+                    Just GoGame.Types.TakeBack
+
+                Keyboard.Character character ->
+                    if ctrl then
+                        if String.toLower character == "z" then
+                            Just GoGame.Types.TakeBack
+
+                        else
+                            Nothing
+
+                    else
+                        buttonOfLetter (String.toLower character) game
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            if key == Keyboard.Enter then
+                Just GoGame.Types.StartGame
+
+            else
+                Nothing
+
+
+buttonOfLetter : String -> Game -> Maybe GoGame.Types.UiId
+buttonOfLetter letter game =
+    case letter of
+        "p" ->
+            Just GoGame.Types.PassTurn
+
+        "z" ->
+            Just GoGame.Types.TakeBack
+
+        "h" ->
+            Just GoGame.Types.Hint
+
+        "w" ->
+            Just GoGame.Types.Estimate
+
+        "r" ->
+            -- R only asks; Y says yes.
+            if game.confirmResign then
+                Nothing
+
+            else
+                Just GoGame.Types.Resign
+
+        "y" ->
+            if game.confirmResign then
+                Just GoGame.Types.Resign
+
+            else
+                Nothing
+
+        "n" ->
+            if game.confirmResign then
+                Just GoGame.Types.CancelResign
+
+            else if isOver game.phase then
+                Just GoGame.Types.NewGame
+
+            else
+                Nothing
+
+        "o" ->
+            Just GoGame.Types.PlayOn
+
+        _ ->
+            Nothing
 
 
 onSlide : App.Event GoGame.Types.UiId -> GoGame.Types.UiId -> Float -> Model -> ( Model, OutMsg )
@@ -761,7 +1052,8 @@ type alias ShownBoard =
       -- (White's) to 1 (Black's), by point.
       ground : List Float
     , dead : Set Int
-    , hint : Maybe GoGame.Rules.Point
+    , -- The points a hint shows, with how much the network likes each beside its favourite.
+      hints : List ( GoGame.Rules.Point, Float )
     , -- The side whose stone shows under the mouse over an empty point.
       toPlace : Maybe GoGame.Rules.Side
     }
@@ -775,7 +1067,7 @@ shownBoard model =
             , last = Nothing
             , ground = []
             , dead = Set.empty
-            , hint = Nothing
+            , hints = []
             , toPlace = Nothing
             }
 
@@ -803,6 +1095,14 @@ shownBoard model =
 
                         _ ->
                             { dead = Set.empty, open = Set.empty }
+
+                estimated : List Float
+                estimated =
+                    if model.showEstimate then
+                        estimateShown game |> Maybe.map (\( analysis, _ ) -> analysis.ownership) |> Maybe.withDefault []
+
+                    else
+                        []
             in
             { position = position
             , last =
@@ -813,38 +1113,60 @@ shownBoard model =
                     _ ->
                         Nothing
             , ground =
-                if game.browsing > 0 then
-                    []
-
-                else
-                    case ( game.phase, game.estimate ) of
-                        ( Counted _, _ ) ->
+                case game.phase of
+                    Counted _ ->
+                        if game.browsing == 0 then
                             groundOf (GoGame.Rules.score game.rules judgement position)
 
-                        ( Playing, Just analysis ) ->
-                            analysis.ownership
-
-                        _ ->
-                            []
-            , dead = judgement.dead
-            , hint =
-                case game.hint of
-                    Just (GoGame.Rules.Play point) ->
-                        if game.browsing == 0 then
-                            Just point
-
                         else
-                            Nothing
+                            estimated
 
-                    _ ->
-                        Nothing
+                    Playing ->
+                        estimated
+
+                    Counting ->
+                        estimated
+
+                    Resigned ->
+                        estimated
+            , dead = judgement.dead
+            , hints =
+                if game.hint && hintable game then
+                    SeqDict.get (shownCount game) game.looks
+                        |> Maybe.map (\analysis -> hintPoints analysis.moves)
+                        |> Maybe.withDefault []
+
+                else
+                    []
             , toPlace =
-                if game.browsing == 0 && canAsk game then
+                if game.browsing == 0 && playersTurn game then
                     Just game.side
 
                 else
                     Nothing
             }
+
+
+{-| The points among a hint's moves, each with how much it is liked beside the first move.
+Passing has no point.
+-}
+hintPoints : List ( GoGame.Rules.Move, Float ) -> List ( GoGame.Rules.Point, Float )
+hintPoints moves =
+    case moves of
+        ( _, best ) :: _ ->
+            List.filterMap
+                (\( move, liked ) ->
+                    case move of
+                        GoGame.Rules.Play point ->
+                            Just ( point, liked / best )
+
+                        GoGame.Rules.Pass ->
+                            Nothing
+                )
+                moves
+
+        [] ->
+            []
 
 
 groundOf : GoGame.Rules.Score -> List Float
@@ -1041,11 +1363,20 @@ pointView screen cell shown ground ((GoGame.Rules.Point index) as point) =
 
                     Nothing ->
                         []
-                , if shown.hint == Just point then
-                    [ marker Color.goHintColor (max 8 (cell // 2)) ]
+                , case List.filter (\( at, _ ) -> at == point) shown.hints of
+                    ( _, liked ) :: _ ->
+                        -- The area shows how much the move is liked.
+                        let
+                            across =
+                                max (cell // 4) (round (0.78 * toFloat cell * sqrt liked))
 
-                  else
-                    []
+                            offset =
+                                (cell - across) // 2
+                        in
+                        [ ( Coord.xy offset offset, Ui.lazy3 screen.lazyCache hintView screen.uiScale across Color.goHintColor ) ]
+
+                    [] ->
+                        []
                 , if shown.last == Just point then
                     [ marker Color.goMarkColor (max 6 (cell // 4)) ]
 
@@ -1092,6 +1423,14 @@ stoneView uiScale width tint side =
         ]
 
 
+{-| A circle of a hint.
+-}
+hintView : Units.UiScale -> Int -> Color -> Ui.Element UiId
+hintView uiScale width color =
+    Drawing.smoothLayers { width = width, tint = Color.white, uiScale = uiScale }
+        [ { color = color, paths = [ circleNodes 128 128 127 ] } ]
+
+
 {-| A circle as the four curves that come closest to it, in a drawing's 256 units.
 -}
 circleNodes : Float -> Float -> Float -> List VectorEditor.Shape.Node
@@ -1118,7 +1457,7 @@ panel : Model -> Ui.Element UiId
 panel model =
     case model.game of
         Just game ->
-            gamePanel game
+            gamePanel model.showEstimate game
 
         Nothing ->
             setupPanel model
@@ -1186,7 +1525,7 @@ setupPanel model =
             [ [ head 0 "None", head 2 "2", head 3 "3" ]
             , [ head 4 "4", head 6 "6", head 9 "9" ]
             ]
-        , button GoGame.Types.StartGame "Start"
+        , button GoGame.Types.StartGame "Start (Enter)"
         ]
 
 
@@ -1227,8 +1566,8 @@ pointsText amount =
            )
 
 
-gamePanel : Game -> Ui.Element UiId
-gamePanel game =
+gamePanel : Bool -> Game -> Ui.Element UiId
+gamePanel showEstimate game =
     let
         ( yours, theirs ) =
             case game.side of
@@ -1263,10 +1602,11 @@ gamePanel game =
                 Ui.empty
 
             Resigned ->
-                button GoGame.Types.NewGame "New game"
+                button GoGame.Types.NewGame "New game (N)"
 
             Playing ->
                 playingButtons game
+        , analysisView showEstimate game
         , if moveCount > 0 then
             Ui.column 4
                 [ Ui.colorText Color.dimTextColor
@@ -1277,14 +1617,14 @@ gamePanel game =
                         "Move " ++ String.fromInt moveCount
                     )
                 , Ui.row 6
-                    [ button GoGame.Types.Earlier "Back"
-                    , button GoGame.Types.Later "Forward"
-                    , if game.browsing > 0 then
-                        button GoGame.Types.Present "Now"
-
-                      else
-                        Ui.empty
+                    [ button GoGame.Types.Earlier "← Back"
+                    , button GoGame.Types.Later "Forward →"
                     ]
+                , if game.browsing > 0 then
+                    button GoGame.Types.Present "Now (End)"
+
+                  else
+                    Ui.empty
                 ]
 
           else
@@ -1296,33 +1636,57 @@ playingButtons : Game -> Ui.Element UiId
 playingButtons game =
     if game.confirmResign then
         Ui.row 6
-            [ button GoGame.Types.Resign "Yes, resign"
-            , button GoGame.Types.CancelResign "No"
+            [ button GoGame.Types.Resign "Yes, resign (Y)"
+            , button GoGame.Types.CancelResign "No (N)"
             ]
 
     else
         Ui.column 6
             [ Ui.row 6
-                [ button GoGame.Types.PassTurn "Pass"
+                [ button GoGame.Types.PassTurn "Pass (P)"
                 , case takeBackCount game of
                     Just _ ->
-                        button GoGame.Types.TakeBack "Take back"
+                        button GoGame.Types.TakeBack "Take back (Z)"
 
                     Nothing ->
                         Ui.empty
                 ]
-            , Ui.row 6
-                [ button GoGame.Types.Hint "Hint"
-                , button GoGame.Types.Estimate
-                    (if game.estimate == Nothing then
-                        "Who is ahead?"
-
-                     else
-                        "Hide estimate"
-                    )
-                ]
-            , button GoGame.Types.Resign "Resign"
+            , button GoGame.Types.Resign "Resign (R)"
             ]
+
+
+{-| The hint and who is ahead, both about the position the board shows.
+-}
+analysisView : Bool -> Game -> Ui.Element UiId
+analysisView showEstimate game =
+    Ui.column 6
+        [ if game.phase == Playing || game.browsing > 0 then
+            button GoGame.Types.Hint "Hint (H)"
+
+          else
+            Ui.empty
+        , Ui.checkbox
+            { id = UiId.GoGame GoGame.Types.Estimate, pad = Ui.padXY 8 3, isChecked = showEstimate }
+            (Ui.text "Who is ahead (W)")
+        , -- The score says it for a game that is over.
+          if showEstimate && not (isCounted game.phase && game.browsing == 0) then
+            case estimateShown game of
+                Just ( analysis, isOfPositionShown ) ->
+                    paragraph
+                        (if isOfPositionShown then
+                            Color.textColor
+
+                         else
+                            Color.dimTextColor
+                        )
+                        (estimateText game.side analysis)
+
+                Nothing ->
+                    paragraph Color.dimTextColor "Looking at the board..."
+
+          else
+            Ui.empty
+        ]
 
 
 scoreView : Game -> Judgement -> Ui.Element UiId
@@ -1371,8 +1735,8 @@ scoreView game judgement =
             )
         , paragraph Color.dimTextColor "Faded stones count as lost. Click a group to change that."
         , Ui.row 6
-            [ button GoGame.Types.PlayOn "Play on"
-            , button GoGame.Types.NewGame "New game"
+            [ button GoGame.Types.PlayOn "Play on (O)"
+            , button GoGame.Types.NewGame "New game (N)"
             ]
         ]
 
@@ -1388,17 +1752,34 @@ statusText game =
                 "Both passed. Counting..."
 
         Counted _ ->
-            "The game is over."
+            if game.browsing > 0 then
+                lookingBackText game
+
+            else
+                "The game is over."
 
         Resigned ->
-            "You resigned."
+            if game.browsing > 0 then
+                lookingBackText game
+
+            else
+                "You resigned."
 
         Playing ->
             if game.browsing > 0 then
-                "Looking at an earlier move."
+                lookingBackText game
 
             else
                 playingText game
+
+
+lookingBackText : Game -> String
+lookingBackText game =
+    if game.hint then
+        hintText game
+
+    else
+        "Looking at an earlier move."
 
 
 {-| What to say while the game goes on, at the position now.
@@ -1410,12 +1791,6 @@ playingText game =
             case thinking.purpose of
                 ForMove ->
                     "The computer is thinking..."
-
-                ForHint ->
-                    "Looking for a good move..."
-
-                ForEstimate ->
-                    "Looking at the board..."
 
                 ForCount ->
                     "Counting..."
@@ -1443,30 +1818,65 @@ refusedOrHint game =
             "There is a stone there already."
 
         Nothing ->
-            case ( game.hint, game.estimate ) of
-                ( Just GoGame.Rules.Pass, _ ) ->
-                    "Hint: pass."
+            if game.hint then
+                hintText game
 
-                ( Just (GoGame.Rules.Play at), _ ) ->
-                    "Hint: " ++ GoGame.Rules.pointName at
+            else
+                case game.moves of
+                    GoGame.Rules.Pass :: _ ->
+                        "The computer passed. Pass too to end the game."
 
-                ( Nothing, Just analysis ) ->
-                    estimateText game analysis
-
-                ( Nothing, Nothing ) ->
-                    case game.moves of
-                        GoGame.Rules.Pass :: _ ->
-                            "The computer passed. Pass too to end the game."
-
-                        _ ->
-                            "Your turn."
+                    _ ->
+                        "Your turn."
 
 
-estimateText : Game -> GoGame.Bot.Analysis -> String
-estimateText game analysis =
+{-| The moves of the hint for the position shown, the best first: the circles can't say
+which of two alike is better, or show passing.
+-}
+hintText : Game -> String
+hintText game =
+    case SeqDict.get (shownCount game) game.looks of
+        Just analysis ->
+            let
+                names =
+                    List.map
+                        (\( move, _ ) ->
+                            case move of
+                                GoGame.Rules.Play at ->
+                                    GoGame.Rules.pointName at
+
+                                GoGame.Rules.Pass ->
+                                    "pass"
+                        )
+                        analysis.moves
+
+                turn =
+                    if game.browsing == 0 then
+                        game.position.turn
+
+                    else
+                        (positionAfter game.handicap (List.drop game.browsing game.moves)).turn
+            in
+            if turn == game.side then
+                case names of
+                    [ only ] ->
+                        "Hint: " ++ only ++ "."
+
+                    _ ->
+                        "Hint, best first: " ++ String.join ", " names ++ "."
+
+            else
+                "Best for " ++ sideName turn ++ ": " ++ String.join ", " names ++ "."
+
+        Nothing ->
+            "Looking for good moves..."
+
+
+estimateText : GoGame.Rules.Side -> GoGame.Bot.Analysis -> String
+estimateText side analysis =
     let
         lead =
-            case game.side of
+            case side of
                 GoGame.Rules.Black ->
                     analysis.blackLead
 
@@ -1474,7 +1884,7 @@ estimateText game analysis =
                     -analysis.blackLead
 
         chance =
-            case game.side of
+            case side of
                 GoGame.Rules.Black ->
                     analysis.blackWins
 

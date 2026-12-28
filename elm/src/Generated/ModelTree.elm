@@ -9656,7 +9656,7 @@ choose_Git_Types_UiId put i =
 
 
 tree_GoGame_Game put value =
-    ModelTree.record [ "level", "side", "handicap", "rules", "seed", "moves", "position", "thinking", "hint", "estimate", "refused", "phase", "confirmResign", "browsing", "sounds" ] (field_GoGame_Game put value)
+    ModelTree.record [ "level", "side", "handicap", "rules", "seed", "moves", "position", "thinking", "looking", "looks", "hint", "refused", "phase", "confirmResign", "browsing", "sounds" ] (field_GoGame_Game put value)
 
 
 field_GoGame_Game put value i =
@@ -9686,29 +9686,45 @@ field_GoGame_Game put value i =
             ModelTree.maybe tree_GoGame_Thinking (ModelTree.Put (\x -> ModelTree.apply put { value | thinking = x })) value.thinking
 
         8 ->
-            ModelTree.maybe tree_GoGame_Rules_Move (ModelTree.Put (\x -> ModelTree.apply put { value | hint = x })) value.hint
+            ModelTree.maybe tree_GoGame_Looking (ModelTree.Put (\x -> ModelTree.apply put { value | looking = x })) value.looking
 
         9 ->
-            ModelTree.maybe tree_GoGame_Bot_Analysis (ModelTree.Put (\x -> ModelTree.apply put { value | estimate = x })) value.estimate
+            ModelTree.seqDict (ModelTree.opaqueTree "GoGame.MoveCount") tree_GoGame_Bot_Analysis (ModelTree.Put (\x -> ModelTree.apply put { value | looks = x })) value.looks
 
         10 ->
-            ModelTree.maybe tree_GoGame_Rules_Refusal (ModelTree.Put (\x -> ModelTree.apply put { value | refused = x })) value.refused
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | hint = x })) value.hint
 
         11 ->
-            ModelTree.opaqueTree "GoGame.Phase" (ModelTree.Put (\x -> ModelTree.apply put { value | phase = x })) value.phase
+            ModelTree.maybe tree_GoGame_Rules_Refusal (ModelTree.Put (\x -> ModelTree.apply put { value | refused = x })) value.refused
 
         12 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | confirmResign = x })) value.confirmResign
+            ModelTree.opaqueTree "GoGame.Phase" (ModelTree.Put (\x -> ModelTree.apply put { value | phase = x })) value.phase
 
         13 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | confirmResign = x })) value.confirmResign
+
+        14 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | browsing = x })) value.browsing
 
         _ ->
             tree_Chess_Sounds_Model (ModelTree.Put (\x -> ModelTree.apply put { value | sounds = x })) value.sounds
 
 
+tree_GoGame_Looking put value =
+    ModelTree.record [ "id", "at" ] (field_GoGame_Looking put value)
+
+
+field_GoGame_Looking put value i =
+    case i of
+        0 ->
+            tree_GoGame_Types_JobId (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        _ ->
+            ModelTree.opaqueTree "GoGame.MoveCount" (ModelTree.Put (\x -> ModelTree.apply put { value | at = x })) value.at
+
+
 tree_GoGame_Model put value =
-    ModelTree.record [ "level", "side", "handicap", "rules", "game", "jobCount" ] (field_GoGame_Model put value)
+    ModelTree.record [ "level", "side", "handicap", "rules", "game", "showEstimate", "jobCount" ] (field_GoGame_Model put value)
 
 
 field_GoGame_Model put value i =
@@ -9727,6 +9743,9 @@ field_GoGame_Model put value i =
 
         4 ->
             ModelTree.maybe tree_GoGame_Game (ModelTree.Put (\x -> ModelTree.apply put { value | game = x })) value.game
+
+        5 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showEstimate = x })) value.showEstimate
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | jobCount = x })) value.jobCount

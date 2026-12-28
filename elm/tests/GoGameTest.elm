@@ -10,6 +10,8 @@ import GoGame
 import GoGame.Bot
 import GoGame.Rules
 import GoGame.Types
+import Keyboard
+import SeqDict
 import Set
 import Test exposing (Test)
 import TestEvent
@@ -20,6 +22,8 @@ suite =
     Test.describe "Go"
         [ rules
         , game
+        , analysis
+        , keys
         ]
 
 
@@ -311,5 +315,227 @@ game =
                     , ownership = List.repeat GoGame.Rules.area 0
                     }
                     |> Expect.equal GoGame.Rules.Pass
+            )
+        ]
+
+
+
+-- WHO IS AHEAD, AND HINTS
+
+
+{-| What the network says, with these moves it likes.
+-}
+saying : List ( GoGame.Rules.Move, Float ) -> GoGame.Bot.Analysis
+saying moves =
+    { moves = moves
+    , blackWins = 0.5
+    , blackLead = 0
+    , ownership = List.repeat GoGame.Rules.area 0
+    }
+
+
+{-| The job asked for in `asked` is answered now, with this.
+-}
+answersTo : ( GoGame.Model, GoGame.OutMsg ) -> GoGame.Bot.Analysis -> ( GoGame.Model, GoGame.OutMsg ) -> ( GoGame.Model, GoGame.OutMsg )
+answersTo ( _, asked ) said ( model, _ ) =
+    case asked of
+        GoGame.Judge id _ ->
+            GoGame.judged 0 id (Just said) model
+
+        GoGame.NoOutMsg ->
+            ( model, GoGame.NoOutMsg )
+
+
+answer : ( GoGame.Model, GoGame.OutMsg ) -> ( GoGame.Model, GoGame.OutMsg )
+answer asked =
+    answersTo asked (saying [ ( at 6 6, 1 ) ]) asked
+
+
+{-| One move each, with who is ahead turned on after them.
+-}
+watched : ( GoGame.Model, GoGame.OutMsg )
+watched =
+    startedAs GoGame.Rules.Black
+        |> click (point 3 3)
+        |> computerPlays (at 9 9)
+        |> click GoGame.Types.Estimate
+
+
+hintMoves : ( GoGame.Model, GoGame.OutMsg ) -> List (List ( GoGame.Rules.Move, Float ))
+hintMoves ( model, _ ) =
+    case model.game of
+        Just current ->
+            List.map .moves (SeqDict.values current.looks)
+
+        Nothing ->
+            []
+
+
+hinting : ( GoGame.Model, GoGame.OutMsg ) -> Maybe Bool
+hinting ( model, _ ) =
+    Maybe.map .hint model.game
+
+
+analysis : Test
+analysis =
+    Test.describe "Who is ahead, and hints"
+        [ Test.test "turning on who is ahead asks about the position shown"
+            (\() ->
+                watched
+                    |> askedFor
+                    |> Expect.equal (Just [ at 3 3, at 9 9 ])
+            )
+        , Test.test "it follows the board back, without asking again about a position it knows"
+            (\() ->
+                let
+                    back =
+                        watched |> answer |> click GoGame.Types.Earlier
+
+                    further =
+                        click GoGame.Types.Earlier back
+                in
+                -- What the computer was asked about after the player's move is known.
+                ( askedFor back, askedFor further )
+                    |> Expect.equal ( Nothing, Just [] )
+            )
+        , Test.test "one look at a time, then the position now shown"
+            (\() ->
+                let
+                    first =
+                        startedAs GoGame.Rules.Black |> click GoGame.Types.Estimate
+
+                    moved =
+                        first |> click (point 3 3) |> computerPlays (at 9 9)
+                in
+                ( askedFor first, askedFor moved, askedFor (answersTo first (saying []) moved) )
+                    |> Expect.equal ( Just [], Nothing, Just [ at 3 3, at 9 9 ] )
+            )
+        , Test.test "turned off, nothing is asked"
+            (\() ->
+                watched
+                    |> click GoGame.Types.Estimate
+                    |> click GoGame.Types.Earlier
+                    |> click GoGame.Types.Earlier
+                    |> askedFor
+                    |> Expect.equal Nothing
+            )
+        , Test.test "a hint keeps the moves the network likes enough, and a move clears it"
+            (\() ->
+                let
+                    asked =
+                        startedAs GoGame.Rules.Black |> click GoGame.Types.Hint
+
+                    told =
+                        answersTo asked
+                            (saying [ ( at 3 3, 0.5 ), ( at 9 9, 0.3 ), ( GoGame.Rules.Pass, 0.1 ), ( at 6 6, 0.001 ) ])
+                            asked
+                in
+                ( ( askedFor asked, hintMoves told ), ( hinting told, hinting (click (point 3 3) told) ) )
+                    |> Expect.equal
+                        ( ( Just [], [ [ ( at 3 3, 0.5 ), ( at 9 9, 0.3 ), ( GoGame.Rules.Pass, 0.1 ) ] ] )
+                        , ( Just True, Just False )
+                        )
+            )
+        , Test.test "a hint about an earlier position, for whoever was to move there"
+            (\() ->
+                startedAs GoGame.Rules.Black
+                    |> click (point 3 3)
+                    |> computerPlays (at 9 9)
+                    |> click GoGame.Types.Earlier
+                    |> click GoGame.Types.Earlier
+                    |> click GoGame.Types.Hint
+                    |> askedFor
+                    |> Expect.equal (Just [])
+            )
+        , Test.test "taking moves back forgets what was said about them"
+            (\() ->
+                let
+                    known ( model, _ ) =
+                        Maybe.map (\current -> SeqDict.size current.looks) model.game
+
+                    told =
+                        answer watched
+                in
+                ( known told, known (click GoGame.Types.TakeBack told) )
+                    -- The positions after one and two moves, then the start, asked about anew.
+                    |> Expect.equal ( Just 2, Just 0 )
+            )
+        , Test.test "an answer about a move taken back is left alone"
+            (\() ->
+                let
+                    back =
+                        click GoGame.Types.TakeBack watched
+
+                    late =
+                        answersTo watched (saying []) back
+                in
+                ( askedFor back, hintMoves late )
+                    |> Expect.equal ( Just [], [] )
+            )
+        ]
+
+
+
+-- KEYS
+
+
+press : Keyboard.Key -> ( GoGame.Model, GoGame.OutMsg ) -> ( GoGame.Model, GoGame.OutMsg )
+press key ( model, _ ) =
+    GoGame.onKey TestEvent.event { key = key, repeat = False } model
+
+
+letter : String -> ( GoGame.Model, GoGame.OutMsg ) -> ( GoGame.Model, GoGame.OutMsg )
+letter character =
+    press (Keyboard.Character character)
+
+
+keys : Test
+keys =
+    Test.describe "Keys"
+        [ Test.test "Enter starts a game, P passes and Z takes it back"
+            (\() ->
+                let
+                    passed =
+                        ( GoGame.init, GoGame.NoOutMsg )
+                            |> click (GoGame.Types.ChooseSide (Just GoGame.Rules.Black))
+                            |> press Keyboard.Enter
+                            |> letter "p"
+                in
+                ( movesOf passed, movesOf (letter "z" passed) )
+                    |> Expect.equal ( [ GoGame.Rules.Pass ], [] )
+            )
+        , Test.test "R only asks about resigning, and Y says yes"
+            (\() ->
+                let
+                    asked =
+                        startedAs GoGame.Rules.Black |> letter "r" |> letter "r"
+                in
+                ( movesOf (click (point 3 3) asked), movesOf (asked |> letter "y" |> click (point 3 3)) )
+                    |> Expect.equal ( [ at 3 3 ], [] )
+            )
+        , Test.test "N leaves a game that is going on alone"
+            (\() ->
+                startedAs GoGame.Rules.Black
+                    |> click (point 3 3)
+                    |> letter "n"
+                    |> movesOf
+                    |> Expect.equal [ at 3 3 ]
+            )
+        , Test.test "W and H ask the network, and the arrows go through the moves"
+            (\() ->
+                let
+                    played =
+                        startedAs GoGame.Rules.Black |> click (point 3 3) |> computerPlays (at 9 9)
+
+                    browsingOf ( model, _ ) =
+                        Maybe.map .browsing model.game
+                in
+                ( ( askedFor (letter "w" played), askedFor (letter "h" played) )
+                , ( browsingOf (press Keyboard.Home played), browsingOf (played |> press Keyboard.ArrowLeft |> press Keyboard.End) )
+                )
+                    |> Expect.equal
+                        ( ( Just [ at 3 3, at 9 9 ], Just [ at 3 3, at 9 9 ] )
+                        , ( Just 2, Just 0 )
+                        )
             )
         ]
