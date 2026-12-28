@@ -38,6 +38,7 @@ module Sprite exposing
     , rectangle
     , roundedRectangle
     , sampled
+    , sampledForZoom
     , scaleAndMove
     , segmentLines
     , stretchAndMove
@@ -365,6 +366,47 @@ mapCorners f =
 sampled : Sampling -> List (Triangle units) -> List (Triangle units)
 sampled sampling =
     List.map (\(Triangle t) -> Triangle { t | sampling = sampling })
+
+
+{-| The triangles of a picture (a screenshot, a photo: made with a unit for each of its pixels), sampled
+for showing it with `zoom` pixels of the screen to each of those. At a zoom of 1 each is drawn as it
+was made. At other zooms, by the nearest pixel where that shows blocks of 2 screen pixels or more: all
+of it from a zoom of 2, and what the picture already had enlarged (a Game Boy's screen in a screenshot)
+sooner. The rest is blended.
+-}
+sampledForZoom : Float -> List (Triangle units) -> List (Triangle units)
+sampledForZoom zoom =
+    List.map
+        (\(Triangle t) ->
+            Triangle
+                { t
+                    | sampling =
+                        if zoom >= 2 then
+                            Nearest
+
+                        else
+                            case t.sampling of
+                                Linear ->
+                                    Linear
+
+                                Nearest ->
+                                    if abs (zoom - 1) < 0.001 || atlasPixelCovers (2 / zoom) (Triangle t) then
+                                        Nearest
+
+                                    else
+                                        Linear
+                }
+        )
+
+
+{-| Whether the triangle shows each atlas pixel `size` of its units wide or more (going by areas).
+-}
+atlasPixelCovers : Float -> Triangle units -> Bool
+atlasPixelCovers size (Triangle { a, b, c }) =
+    abs ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y))
+        >= size
+        * size
+        * abs ((b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v))
 
 
 {-| Shapes scaled around the origin, then moved: a point at x, y goes to x \* factor + dx,

@@ -37,8 +37,9 @@ bar to move through it; a screenshot is a recording of one frame.
 A screenshot is the UI as it was, so it is drawn again, as the screen it was taken on
 drew it (with that screen's UI scale, so with the same glyphs), and then scaled: the
 picture's pixels are that screen's pixels, and a zoom of 1 puts each on one pixel of the
-screen showing it. From 2 up they are sampled by the nearest pixel, so they show as the
-blocks they are; below that, they are blended (`Sprite.Linear`).
+screen showing it, where it looks as it did. From 2 up they are sampled by the nearest
+pixel, so they show as the blocks they are; below that, they are blended, except for what
+was already in blocks on the screen (`Sprite.sampledForZoom`).
 
 A saved picture (SavedPictures.elm) shows with what its file says about itself beside it, and if that
 includes where it was taken, a button that shows the place in the World map app.
@@ -1922,18 +1923,18 @@ pictureTriangles scale zoom offset box triangles =
     let
         ( boxW, boxH ) =
             toFloats box
+
+        -- A whole pixel of the screen, so that at 100% each of the picture's is on one (two
+        -- fingers on a touchpad can move it by less than that).
+        onPixel : Float -> Float
+        onPixel position =
+            toFloat (round (position / uiPerScreenPixel scale)) * uiPerScreenPixel scale
     in
     -- The picture is in its own pixels, the box in UI pixels of this screen.
     triangles
-        |> Sprite.scaleAndMove (zoom * uiPerScreenPixel scale) offset
+        |> Sprite.sampledForZoom zoom
+        |> Sprite.scaleAndMove (zoom * uiPerScreenPixel scale) (Tuple.mapBoth onPixel onPixel offset)
         -- Without this, a screenshot of the viewer holds all there is in every preview, and in
         -- the previews in those.
         |> Sprite.withoutSpecks (uiPerScreenPixel scale / 4)
         |> Sprite.clipTo { left = 0, top = 0, right = boxW, bottom = boxH }
-        |> Sprite.sampled
-            (if zoom >= 2 then
-                Sprite.Nearest
-
-             else
-                Sprite.Linear
-            )

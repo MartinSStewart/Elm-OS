@@ -2,6 +2,7 @@ module MediaViewerTest exposing (suite)
 
 import App
 import ClipMp4
+import Color
 import Coord
 import Expect
 import Keyboard
@@ -10,6 +11,7 @@ import MediaViewer
 import MediaViewer.Types
 import MediaViewer.Videos
 import Quantity
+import Sprite
 import Test exposing (Test)
 import TestEvent
 import Time
@@ -246,6 +248,35 @@ suite =
                         (MediaViewer.refit scale (Coord.xy 400 300) items model).zoom < model.zoom
                 in
                 Expect.equal ( True, False ) ( smaller fitted, smaller zoomed )
+            )
+        , Test.test "at 100% a screenshot is sampled as it was drawn, and what was enlarged on the screen stays in blocks"
+            (\_ ->
+                let
+                    letter : List (Sprite.Triangle Units.DevicePixels)
+                    letter =
+                        Sprite.atlasRectangle Color.white Coord.origin (Coord.xy 8 8) ( 0, 0 )
+
+                    gameBoyScreen : List (Sprite.Triangle Units.DevicePixels)
+                    gameBoyScreen =
+                        Sprite.scaleAndMove 6 ( 0, 0 ) letter
+
+                    smooth : List (Sprite.Triangle Units.DevicePixels)
+                    smooth =
+                        Sprite.sampled Sprite.Linear letter
+
+                    byNearestPixel : List (Sprite.Triangle Units.DevicePixels) -> List Float -> List Bool
+                    byNearestPixel triangles =
+                        List.map (\zoom -> Sprite.sampledForZoom zoom triangles == Sprite.sampled Sprite.Nearest triangles)
+                in
+                [ byNearestPixel letter [ 0.5, 1, 1.25, 2 ]
+                , byNearestPixel gameBoyScreen [ 0.25, 0.5, 1, 1.25 ]
+                , byNearestPixel smooth [ 1, 2 ]
+                ]
+                    |> Expect.equal
+                        [ [ False, True, False, True ]
+                        , [ False, True, True, True ]
+                        , [ False, True ]
+                        ]
             )
         ]
 
