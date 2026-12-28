@@ -4282,6 +4282,15 @@ asyncAnswered id result model =
                 Ok (Workers.ShieldedFile _) ->
                     wrongAnswer
 
+                Ok (Workers.GoAnalysed _) ->
+                    wrongAnswer
+
+                Ok (Workers.SyncthingListRead _) ->
+                    wrongAnswer
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    wrongAnswer
+
                 Err error ->
                     got (Err "it couldn't be unpacked.") [ asyncBug id error ]
 
@@ -4671,6 +4680,9 @@ asyncAnswered id result model =
                 Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
                 Err error ->
                     goGameAnswered job Nothing model
                         |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
@@ -4836,6 +4848,9 @@ asyncAnswered id result model =
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a list of files" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
                 Err error ->
                     read (Err error) |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
 
@@ -4891,6 +4906,9 @@ asyncAnswered id result model =
                     ( model, [ asyncBug id "the answer wasn't a file's" ] )
 
                 Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
                     ( model, [ asyncBug id "the answer wasn't a file's" ] )
 
                 Err error ->

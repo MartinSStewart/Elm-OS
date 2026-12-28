@@ -4039,8 +4039,9 @@ splitReach ctx ty seen =
                 seen
 
 
-{-| Doom's own types but for its settings: a game it plays (half a megabyte). Its snapshots aren't split, and Inspect only names them.
-Splitters and Inspect for those records, with everything about a level in them, took eco several GB of memory.
+{-| Doom's own types but for its settings: a game it plays (half a megabyte). Its snapshots aren't split, and
+Inspect only names them. Splitters and Inspect for those records, with everything about a level in them, took
+eco several GB of memory, and it doesn't get through a `case` over the names of all 967 of Doom's States.
 -}
 isInOnePiece : Key -> Bool
 isInOnePiece ( moduleName, _ ) =
@@ -8468,7 +8469,7 @@ inspectionsOf ctx modules =
 
         read : Set Key
         read =
-            inspectReach ctx (\_ -> False) (List.concatMap (.ty >> namedIn) (List.filter isRead found)) Set.empty
+            inspectReach ctx isInOnePiece (List.concatMap (.ty >> namedIn) (List.filter isRead found)) Set.empty
 
         changes : Set Key
         changes =
@@ -8976,7 +8977,12 @@ readFn ctx m depth ty =
                     call builtin (dataArgs ctx.used key args)
 
                 ( Nothing, Just _ ) ->
-                    call (qualify m (Tuple.first key) ("w3_read_" ++ Tuple.second key)) (dataArgs ctx.used key args)
+                    if isInOnePiece key then
+                        -- Inspect has only its name.
+                        "Inspect.readNothing"
+
+                    else
+                        call (qualify m (Tuple.first key) ("w3_read_" ++ Tuple.second key)) (dataArgs ctx.used key args)
 
                 ( Nothing, Nothing ) ->
                     "Inspect.readNothing"

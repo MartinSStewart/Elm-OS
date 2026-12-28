@@ -940,7 +940,7 @@ credits target =
           , decorations = [ Sprite.Underline ]
           , link = Just "https://github.com/sjalq/elm-doom"
           }
-        , plain Color.dimTextColor " by sjalq, a port of id Software's Doom to Elm, under the GPL 2.0 license."
+        , plain Color.dimTextColor " by sjalq, a port of id Software's Doom to Elm, under the GPL license."
         ]
         target
         |> Ui.links (UiId.Doom Doom.Types.Link)
