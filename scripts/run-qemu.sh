@@ -48,7 +48,7 @@ cd "$(dirname "$0")/.."
 # eco builds for x86-64-v3 (AVX2), so the emulated CPU must have it.
 ACCEL="-cpu max"
 [ -w /dev/kvm ] && ACCEL="-enable-kvm -cpu host"
-# QEMU's control socket, which `make paste` (scripts/qemu-paste.py) types through.
+# QEMU's control socket, which `make paste` (scripts/paste.py) types through.
 QMP="-qmp unix:build/qemu-qmp.sock,server=on,wait=off"
 AUDIO_DRIVER="${QEMU_AUDIO:-}"
 if [ -z "$AUDIO_DRIVER" ]; then

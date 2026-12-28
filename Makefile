@@ -966,10 +966,10 @@ run-usb: export DEBUG_OK := yes
 run-usb: usb | check-run-deps
 	scripts/run-qemu.sh --usb
 
-# Types the clipboard (or what's piped in: `echo hi | make paste`) into the QEMU that
-# `make run` started, where the keyboard focus is (scripts/qemu-paste.py).
+# Types the clipboard (or what's piped in: `echo hi | make paste`) into the Elm OS that
+# `make run` or `make dev` started, where the keyboard focus is (scripts/paste.py).
 paste:
-	python3 -I scripts/qemu-paste.py
+	python3 -I scripts/paste.py $(SAY)
 
 
 test-usb: usb | check-run-deps

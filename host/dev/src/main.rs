@@ -19,7 +19,7 @@
 //!     keep its shortcuts (PrintScreen, say) to itself while a window has the focus,
 //!     as QEMU does (shortcuts.rs). The cursor is your desktop's, showing Elm's
 //!     picture of it, as if it were on a cursor plane, so Elm draws its orange "frame
-//!     lag" copy.
+//!     lag" copy. `make paste` types the clipboard, through a socket (`listen_for_keys`).
 //!   - HTTP is real: host/init's http.rs, compiled in as it is.
 //!   - Reading files is real too (host/init's files.rs): the System info app shows your
 //!     computer's battery, for instance. Writing kernel settings (writeSys) is ignored.
@@ -91,8 +91,9 @@ mod shortcuts;
 mod sys;
 
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::num::NonZeroU32;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::rc::Rc;
@@ -967,6 +968,29 @@ fn system(commit: &str) -> ToElm {
     ToElm::System { kernel: format!("Linux {kernel} (dev runner)"), cpu, commit: commit.to_owned(), build: String::new(), restarts: Vec::new() }
 }
 
+/// Takes keys from other programs, for `make paste` (scripts/paste.py), on a socket at `path`:
+/// each line is a key's Linux code, then 1 as it goes down or 0 as it comes up.
+fn listen_for_keys(path: &Path) {
+    // One left behind by a runner that was killed.
+    let _ = std::fs::remove_file(path);
+    let listener = match UnixListener::bind(path) {
+        Ok(listener) => listener,
+        Err(e) => {
+            log!("dev", "make paste won't work: {}: {e}", path.display());
+            return;
+        }
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                if let Some((code, down)) = line.split_once(' ').and_then(|(code, down)| Some((code.parse().ok()?, down == "1"))) {
+                    elm::send(&ToElm::Key { code, down, repeat: false });
+                }
+            }
+        }
+    });
+}
+
 fn main() {
     let o = options();
     // A dead Elm program must not take us with it mid-write.
@@ -996,6 +1020,7 @@ fn main() {
     let _ = LARGE_DATA_DIR.set(data.join(protocol::LARGE_DATA_DIR));
     elm::clean_large_data(&data);
     midi::start();
+    listen_for_keys(&run_dir.join("dev-keys.sock"));
     let mut runner = Runner {
         o,
         screens: Vec::new(),
