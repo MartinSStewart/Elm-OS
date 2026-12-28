@@ -1057,7 +1057,7 @@ responseText result =
     case result of
         Ok response ->
             if response.status == 401 || response.status == 403 then
-                Err ("Reddit refused (" ++ String.fromInt response.status ++ "): the login may have run out, or you can't see this.")
+                Err (Reddit.Api.refusal response.status (Effect.bodyToString response.body |> Maybe.withDefault ""))
 
             else if response.status == 404 then
                 Err "Reddit has nothing there."
@@ -1352,7 +1352,7 @@ gotListed number next result visit =
                 addPosts listing.posts next visit
 
             Err error ->
-                failed error visit
+                failed ("Posts: " ++ error) visit
 
     else
         visit

@@ -17,6 +17,7 @@ module Reddit.Api exposing
     , meUrl
     , postsUrl
     , readListingPage
+    , refusal
     , screenFromTyped
     , screenUrl
     )
@@ -136,6 +137,24 @@ meUrl =
 pageSize : Int
 pageSize =
     25
+
+
+{-| What to tell the person about an answer of 401 or 403, given its body. Reddit's network
+filter turns requests away with a page of its own, both when it dislikes how the request was
+made and when the login has run out; Reddit itself gives a reason.
+-}
+refusal : Int -> String -> String
+refusal status body =
+    if String.contains "network policy" body || String.contains "network security" body then
+        "Reddit's network filter blocked this (" ++ String.fromInt status ++ "). The login may have run out."
+
+    else
+        case Json.Decode.decodeString (Json.Decode.field "error" Json.Decode.string) body of
+            Ok reason ->
+                "Reddit refused (" ++ String.fromInt status ++ ", " ++ reason ++ "): the login may have run out, or you can't see this."
+
+            Err _ ->
+                "Reddit refused (" ++ String.fromInt status ++ "): the login may have run out, or you can't see this."
 
 
 {-| The address of what a screen of posts is read from first: a listing's page, or a

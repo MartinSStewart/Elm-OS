@@ -163,6 +163,18 @@ tests =
                         , Just "https://old.reddit.com/api/info.json?raw_json=1&id=t3_one,t3_two"
                         ]
             )
+        , Test.test "a block by the network filter is told apart from a refusal"
+            (\() ->
+                Expect.equal
+                    [ "Reddit's network filter blocked this (403). The login may have run out."
+                    , "Reddit refused (403, Forbidden): the login may have run out, or you can't see this."
+                    , "Reddit refused (401): the login may have run out, or you can't see this."
+                    ]
+                    [ Reddit.Api.refusal 403 "<title>Blocked</title><p>Your request has been blocked due to a network policy.</p>"
+                    , Reddit.Api.refusal 403 "{\"error\":\"Forbidden\"}"
+                    , Reddit.Api.refusal 401 ""
+                    ]
+            )
         , Test.test "a request's id comes back from the text Main sends"
             (\_ ->
                 let
