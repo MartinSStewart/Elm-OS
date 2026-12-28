@@ -54,7 +54,9 @@ and a function that puts a changed `a` back where the value came from, giving th
 Model with that leaf edited.
 
 The tree is lazy: a branch's children are only made when something asks for them, so
-looking at the top of a big Model doesn't walk all of it.
+looking at the top of a big Model doesn't walk all of it. Keep it that way: a closed
+branch's row is drawn on every frame the viewer redraws, so saying what it is must not
+make its children, nor read a LargeData.
 
 An opaque type (one whose module doesn't expose its variants) is an opaque leaf, unless
 its module exposes a `modelTree<Type>` that says how to show it: a `Tree` of its type,
@@ -136,6 +138,8 @@ type Node root
       -- What kind of collection, how many entries, and the key (as text) and value at an index.
     | EntriesNode String Int (Int -> ( String, () -> Node root ))
     | TupleNode (List (() -> Node root))
+      -- A LargeData's value, read only once this is asked for.
+    | LargeDataNode (() -> Node root)
     | OpaqueNode String
 
 
@@ -156,11 +160,12 @@ type alias Leaf root =
 
 {-| A record, a variant, or a collection: what it is (`summary`), what it holds, each with
 a label (a field's name, an index, a key), and the values it can be changed to
-(`choices`, by name: a custom type's variants that hold nothing).
+(`choices`, by name: a custom type's variants that hold nothing). `children` is only
+called for an open branch: a collection can hold hundreds of thousands of items.
 -}
 type alias Branch root =
     { summary : String
-    , children : List ( String, () -> Node root )
+    , children : () -> List ( String, () -> Node root )
     , choices : List ( String, () -> root )
     }
 
@@ -212,14 +217,14 @@ show node =
         RecordNode names field ->
             BranchNode
                 { summary = recordSummary names
-                , children = List.indexedMap (\i name -> ( name, \() -> field i )) names
+                , children = \() -> List.indexedMap (\i name -> ( name, \() -> field i )) names
                 , choices = []
                 }
 
         FieldsNode namedFields ->
             BranchNode
                 { summary = recordSummary (List.map Tuple.first namedFields)
-                , children = namedFields
+                , children = \() -> namedFields
                 , choices = []
                 }
 
@@ -230,28 +235,35 @@ show node =
             in
             BranchNode
                 { summary = String.join " " (name :: List.map (\a -> argPreview (a ())) args)
-                , children = List.indexedMap (\i a -> ( String.fromInt (i + 1), a )) args
+                , children = \() -> List.indexedMap (\i a -> ( String.fromInt (i + 1), a )) args
                 , choices = List.indexedMap (\i choice -> ( choice, \() -> choose i )) choiceNames
                 }
 
         ItemsNode name count item ->
             BranchNode
                 { summary = name ++ " (" ++ String.fromInt count ++ ")"
-                , children = List.map (\i -> ( String.fromInt i, \() -> item i )) (List.range 0 (count - 1))
+                , children = \() -> List.map (\i -> ( String.fromInt i, \() -> item i )) (List.range 0 (count - 1))
                 , choices = []
                 }
 
         EntriesNode name count entry ->
             BranchNode
                 { summary = name ++ " (" ++ String.fromInt count ++ ")"
-                , children = List.map entry (List.range 0 (count - 1))
+                , children = \() -> List.map entry (List.range 0 (count - 1))
                 , choices = []
                 }
 
         TupleNode items ->
             BranchNode
                 { summary = "( " ++ String.join ", " (List.map (\item -> argPreview (item ())) items) ++ " )"
-                , children = List.indexedMap (\i item -> ( String.fromInt (i + 1), item )) items
+                , children = \() -> List.indexedMap (\i item -> ( String.fromInt (i + 1), item )) items
+                , choices = []
+                }
+
+        LargeDataNode value ->
+            BranchNode
+                { summary = "LargeData …"
+                , children = \() -> [ ( "1", value ) ]
                 , choices = []
                 }
 
@@ -275,7 +287,7 @@ at path node =
         i :: rest ->
             case show node of
                 BranchNode branch ->
-                    case List.drop i branch.children of
+                    case List.drop i (branch.children ()) of
                         ( _, child ) :: _ ->
                             at rest (child ())
 
@@ -309,27 +321,68 @@ preview node =
 -}
 argPreview : Node root -> String
 argPreview node =
-    let
-        text =
-            case show node of
-                LeafNode l ->
-                    l.text
-
-                BranchNode branch ->
-                    if List.isEmpty branch.children then
-                        branch.summary
-
-                    else
-                        "…"
-
-                Opaque name ->
-                    name
-    in
-    if String.contains " " text && not (String.startsWith "\"" text) then
-        "(" ++ shorten text ++ ")"
+    if holdsValues node then
+        "…"
 
     else
-        shorten text
+        let
+            text =
+                preview node
+        in
+        if String.contains " " text && not (String.startsWith "\"" text) then
+            "(" ++ shorten text ++ ")"
+
+        else
+            shorten text
+
+
+{-| Whether a node is a branch with something in it, found without working out its
+summary or making its children.
+-}
+holdsValues : Node root -> Bool
+holdsValues node =
+    case node of
+        IntNode _ _ ->
+            False
+
+        FloatNode _ _ ->
+            False
+
+        StringNode _ _ ->
+            False
+
+        CharNode _ _ ->
+            False
+
+        TextNode _ _ ->
+            False
+
+        ReadOnlyNode _ ->
+            False
+
+        RecordNode names _ ->
+            not (List.isEmpty names)
+
+        FieldsNode namedFields ->
+            not (List.isEmpty namedFields)
+
+        VariantNode _ count _ _ _ ->
+            count > 0
+
+        ItemsNode _ count _ ->
+            count > 0
+
+        EntriesNode _ count _ ->
+            count > 0
+
+        TupleNode _ ->
+            True
+
+        LargeDataNode _ ->
+            True
+
+        OpaqueNode _ ->
+            False
 
 
 
@@ -654,7 +707,7 @@ when it is opened.
 -}
 largeData : Tree a root -> Tree (LargeData a) root
 largeData tree put value =
-    VariantNode "LargeData" 1 (\_ -> tree (Put (\new -> apply put (LargeData.set new))) (LargeData.get value)) [] (unchanged put value)
+    LargeDataNode (\() -> tree (Put (\new -> apply put (LargeData.set new))) (LargeData.get value))
 
 
 tuple2 : Tree a root -> Tree b root -> Tree ( a, b ) root
@@ -697,7 +750,8 @@ replaceAt i new values =
 
 quote : String -> String
 quote text =
-    "\"" ++ shorten (String.replace "\n" "\\n" text) ++ "\""
+    -- Cut before replacing, as the text can be megabytes long.
+    "\"" ++ shorten (String.replace "\n" "\\n" (String.left 81 text)) ++ "\""
 
 
 {-| At most 80 characters of a long text, for showing on one line.

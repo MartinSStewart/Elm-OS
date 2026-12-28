@@ -2,6 +2,7 @@ module ModelTreeTest exposing (suite)
 
 import Expect
 import Generated.ModelTree
+import LargeData exposing (LargeData)
 import ModelTree exposing (Node, Shown(..))
 import Sub.Things as Things
 import Test exposing (Test, describe, test)
@@ -24,7 +25,7 @@ find labels node =
         label :: rest ->
             case ModelTree.show node of
                 BranchNode branch ->
-                    branch.children
+                    branch.children ()
                         |> List.filter (\( l, _ ) -> l == label)
                         |> List.head
                         |> Maybe.andThen (\( _, child ) -> find rest (child ()))
@@ -59,6 +60,13 @@ choose labels name model =
 
         _ ->
             Nothing
+
+
+{-| A LargeData list of Ints, as the viewer shows it.
+-}
+large : List Int -> Node (LargeData (List Int))
+large values =
+    ModelTree.largeData (ModelTree.list ModelTree.int) (ModelTree.Put identity) (LargeData.set values)
 
 
 suite : Test
@@ -115,6 +123,15 @@ suite =
             \_ ->
                 previewOf [ "opaque", "number" ] WireApp.sample
                     |> Expect.equal (Just "7")
+        , test "a LargeData's row says nothing of its value, so it isn't read until opened" <|
+            \_ ->
+                ModelTree.preview (large [])
+                    |> Expect.equal "LargeData …"
+        , test "an opened LargeData shows its value" <|
+            \_ ->
+                find [ "1", "0" ] (large [ 5 ])
+                    |> Maybe.map ModelTree.preview
+                    |> Expect.equal (Just "5")
         , test "a generic type, recursive" <|
             \_ ->
                 previewOf [ "tree", "2", "0", "1" ] WireApp.sample

@@ -342,7 +342,7 @@ pathName path root =
         i :: rest ->
             case ModelTree.show root of
                 ModelTree.BranchNode branch ->
-                    case List.drop i branch.children of
+                    case List.drop i (branch.children ()) of
                         ( label, child ) :: _ ->
                             case rest of
                                 [] ->
@@ -367,7 +367,7 @@ children : Int -> Model -> Int -> List Int -> ModelTree.Node root -> List (Ui.El
 children width model depth path node =
     case ModelTree.show node of
         ModelTree.BranchNode branch ->
-            List.indexedMap (\i ( label, child ) -> rows width model depth (path ++ [ i ]) label (child ())) branch.children
+            List.indexedMap (\i ( label, child ) -> rows width model depth (path ++ [ i ]) label (child ())) (branch.children ())
                 |> List.concat
 
         ModelTree.LeafNode _ ->
