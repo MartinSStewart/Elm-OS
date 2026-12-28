@@ -1,4 +1,4 @@
-module Elmboy exposing (APU, CPU, Cartridge, DutyCycle, GameBoy, GameBoyButton(..), GameBoyScreen, Joypad, MBC1BankingMode, MemoryAddress, MemoryBankController, Mode, NoiseChannel, PPU, PPUInterrupt, PulseChannel, RAM, Sprite, Timer, WaveChannel, WidthMode, cartridgeFromBytes, drainBuffers, emulateCycles, gameBoyInit, mmuReadWord8, serializePixelBatches, setButtonStatus)
+module Elmboy exposing (APU, CPU, Cartridge, DutyCycle, GameBoy, GameBoyButton(..), GameBoyScreen, Joypad, MBC1BankingMode, MemoryAddress, MemoryBankController, Mode, NoiseChannel, PPU, PPUInterrupt, PulseChannel, RAM, Sprite, Timer, WaveChannel, WidthMode, cartridgeFromBytes, crashReport, drainBuffers, emulateCycles, gameBoyInit, mmuReadWord8, serializePixelBatches, setButtonStatus)
 
 {-| A Game Boy emulator: elmboy (<https://github.com/Malax/elmboy>) by Manuel Fuchs (Malax).
 
@@ -22,6 +22,8 @@ pixels packed 16 to an Int, and running an opcode builds no functions.
 
 import Array exposing (Array)
 import Bitwise
+import Dict
+import Hex
 
 
 
@@ -7749,6 +7751,28 @@ nop =
     identity
 
 
+{-| An instruction the processor doesn't have: a real one stops for good on it, so this stays
+there, with interrupts off.
+-}
+lockUp : Effect
+lockUp gameBoy =
+    setCPU
+        (setInterruptData False gameBoy.cpu.interruptFlag False (writeRegisterPC (gameBoy.cpu.pc - 1) gameBoy.cpu))
+        gameBoy
+
+
+{-| A jump into memory that holds nothing reads 0xFF, which is this instruction, over and over,
+until the stack has run over everything. Better to stop where it began (crashReport).
+-}
+rst38 : Effect
+rst38 gameBoy =
+    if mmuReadWord8 gameBoy gameBoy.cpu.pc == 0xFF then
+        lockUp gameBoy
+
+    else
+        rst 0x38 gameBoy
+
+
 opcodeCpl : Effect
 opcodeCpl gameBoy =
     let
@@ -8275,7 +8299,7 @@ opcodes =
         , -- 0xD2
           jp NotCarry read16Immediate
         , -- 0xD3
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xD4
           call NotCarry
         , -- 0xD5
@@ -8291,11 +8315,11 @@ opcodes =
         , -- 0xDA
           jp IfCarry read16Immediate
         , -- 0xDB
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xDC
           call IfCarry
         , -- 0xDD
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xDE
           opcodeSbc read8Immediate
         , -- 0xDF
@@ -8307,9 +8331,9 @@ opcodes =
         , -- 0xE2
           ld write8IndirectC read8RegisterA
         , -- 0xE3
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xE4
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xE5
           push read16RegisterHL
         , -- 0xE6
@@ -8323,11 +8347,11 @@ opcodes =
         , -- 0xEA
           ld write8IndirectWord16Operand read8RegisterA
         , -- 0xEB
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xEC
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xED
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xEE
           opcodeXor read8Immediate
         , -- 0xEF
@@ -8341,7 +8365,7 @@ opcodes =
         , -- 0xF3
           di
         , -- 0xF4
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xF5
           push read8RegisterAF
         , -- 0xF6
@@ -8357,13 +8381,13 @@ opcodes =
         , -- 0xFB
           ei
         , -- 0xFC
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xFD
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xFE
           cp read8Immediate
         , -- 0xFF
-          rst 0x38
+          rst38
         ]
 
 
@@ -9021,11 +9045,123 @@ emulateCycles cycles gameBoy =
         remainingCycles =
             cycles - max 1 (skippedCycles + emulatedGameBoy.lastInstructionCycles)
     in
-    if remainingCycles <= 0 then
+    if isAstray gameBoy then
+        -- Stopped, so that what led there can still be seen (crashReport).
+        gameBoy
+
+    else if remainingCycles <= 0 then
         skipped
 
     else
         emulateCycles remainingCycles emulatedGameBoy
+
+
+{-| Whether the game is somewhere a working one never is: running video memory, sprite memory
+or the hardware's registers, or about to push onto the cartridge's program or its switched off
+RAM.
+-}
+isAstray : GameBoy -> Bool
+isAstray gameBoy =
+    let
+        pc =
+            gameBoy.cpu.pc
+
+        sp =
+            gameBoy.cpu.sp
+    in
+    if (pc >= 0x8000 && pc < 0xA000) || (pc >= 0xFE00 && pc < 0xFF80) then
+        True
+
+    else if (sp > 1 && sp <= 0x8000) || (sp > 0xA000 && sp <= 0xC000 && not gameBoy.cartridge.ramEnabled) then
+        -- PUSH, CALL and RST.
+        List.member (mmuReadWord8 gameBoy pc) [ 0xC4, 0xC5, 0xC7, 0xCC, 0xCD, 0xCF, 0xD4, 0xD5, 0xD7, 0xDC, 0xDF, 0xE5, 0xE7, 0xEF, 0xF5, 0xF7, 0xFF ]
+
+    else
+        False
+
+
+{-| Nothing while a game runs as games do. When it has crashed (isAstray, or stopped for good on
+an instruction there is none of), what is needed to find out why.
+-}
+crashReport : GameBoy -> Maybe (List String)
+crashReport gameBoy =
+    let
+        pc =
+            gameBoy.cpu.pc
+
+        opcode =
+            mmuReadWord8 gameBoy pc
+
+        lockedUp =
+            List.member opcode [ 0xD3, 0xDB, 0xDD, 0xE3, 0xE4, 0xEB, 0xEC, 0xED, 0xF4, 0xFC, 0xFD ]
+                || (opcode == 0xFF && mmuReadWord8 gameBoy (pc + 1) == 0xFF)
+    in
+    if isAstray gameBoy || lockedUp then
+        Just (crashLines gameBoy)
+
+    else
+        Nothing
+
+
+crashLines : GameBoy -> List String
+crashLines gameBoy =
+    let
+        { cpu, cartridge } =
+            gameBoy
+
+        read : Int -> Int
+        read address =
+            mmuReadWord8 gameBoy (Bitwise.and 0xFFFF address)
+
+        hex : Int -> Int -> String
+        hex digits value =
+            String.padLeft digits '0' (String.toUpper (Hex.toString value))
+
+        word : Int -> Int
+        word address =
+            read address + 256 * read (address + 1)
+
+        words : Int -> Int -> String
+        words from count =
+            List.range 0 (count - 1) |> List.map (\i -> hex 4 (word (from + 2 * i))) |> String.join " "
+
+        bytes : Int -> Int -> String
+        bytes from count =
+            List.range 0 (count - 1) |> List.map (\i -> hex 2 (read (from + i))) |> String.join " "
+
+        -- What a stack that ran away has filled work RAM with.
+        mostCommon : String
+        mostCommon =
+            List.range 0 0x0FFF
+                |> List.foldl
+                    (\i counts ->
+                        Dict.update (word (0xC000 + Bitwise.and 1 cpu.sp + 2 * i))
+                            (\count -> Just (Maybe.withDefault 0 count + 1))
+                            counts
+                    )
+                    Dict.empty
+                |> Dict.toList
+                |> List.sortBy (\( _, count ) -> -count)
+                |> List.take 6
+                |> List.map (\( value, count ) -> hex 4 value ++ " x" ++ String.fromInt count)
+                |> String.join ", "
+
+        mode : Int
+        mode =
+            case cartridge.mbc1BankingMode of
+                ROMBanking ->
+                    0
+
+                RAMBanking ->
+                    1
+    in
+    [ "PC " ++ hex 4 cpu.pc ++ "  SP " ++ hex 4 cpu.sp ++ "  AF " ++ hex 4 cpu.af ++ "  BC " ++ hex 4 cpu.bc ++ "  DE " ++ hex 4 cpu.de ++ "  HL " ++ hex 4 cpu.hl
+    , "ROM bank " ++ hex 2 cartridge.selectedRomBank ++ "  RAM bank " ++ hex 2 cartridge.selectedRamBank ++ "  mode " ++ String.fromInt mode ++ "  IE " ++ hex 2 cpu.interruptEnable ++ "  IF " ++ hex 2 cpu.interruptFlag ++ "  LY " ++ hex 2 gameBoy.ppu.line
+    , "from PC-8: " ++ bytes (cpu.pc - 8) 8 ++ " | " ++ bytes cpu.pc 8
+    , "stack: " ++ words cpu.sp 12
+    , "at DFE0: " ++ words 0xDFE0 16
+    , "common: " ++ mostCommon
+    ]
 
 
 {-| A halted CPU does nothing, 4 cycles at a time, until an interrupt is asked for. This is

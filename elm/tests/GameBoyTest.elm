@@ -441,6 +441,30 @@ suite =
                         )
                     |> Expect.equal (Just ( 0x33, 0x42 ))
             )
+        , Test.test "a game that runs into empty memory stops where it did, and says so"
+            (\() ->
+                -- ld a,0x42; then a jump to 0x2000, where nothing is.
+                romWith
+                    (List.indexedMap (\i byte -> ( 0x0150 + i, byte )) [ 0x3E, 0x42, 0xC3, 0x00, 0x20 ]
+                        ++ List.map (\address -> ( address, 0xFF )) (List.range 0x2000 0x2010)
+                    )
+                    |> toArray
+                    |> Elmboy.cartridgeFromBytes
+                    |> Maybe.map
+                        (\cartridge ->
+                            Elmboy.gameBoyInit cartridge False
+                                |> Elmboy.emulateCycles 70224
+                                |> Elmboy.crashReport
+                                |> Maybe.andThen List.head
+                        )
+                    |> Expect.equal (Just (Just "PC 2000  SP FFFE  AF 42B0  BC 0013  DE 00D8  HL 014D"))
+            )
+        , Test.test "a running game has not crashed"
+            (\() ->
+                afterWrites 2 []
+                    |> Maybe.map (\( machine, _ ) -> Elmboy.crashReport machine)
+                    |> Expect.equal (Just Nothing)
+            )
         , Test.test "the timer starts over from the value in TMA"
             (\() ->
                 afterWrites 2 [ ( 0x06, 0xF0 ), ( 0x07, 0x05 ) ]

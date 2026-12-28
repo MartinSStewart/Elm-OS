@@ -1520,12 +1520,26 @@ appButton id label =
 playingView : Model -> Playing -> Coord Units.UiPixels -> Ui.Element UiId
 playingView model playing size =
     let
+        crash : Maybe (List String)
+        crash =
+            Elmboy.crashReport (withRom (LargeData.get playing.game.rom) playing.machine)
+
+        -- What is above and below the screen.
+        around : Int
+        around =
+            case crash of
+                Just _ ->
+                    240
+
+                Nothing ->
+                    90
+
         -- Whole numbers of UI pixels, so every pixel is as big as the others.
         scale : Int
         scale =
             min
                 (Coord.xRaw size // screenWidth)
-                ((Coord.yRaw size - 90) // screenHeight)
+                ((Coord.yRaw size - around) // screenHeight)
                 |> max 1
 
         screenSize : Coord Units.UiPixels
@@ -1574,7 +1588,15 @@ playingView model playing size =
                         Ui.center { size = screenSize } (Ui.text "")
                 )
             )
-        , dimText "Arrow keys, X is A, Z is B, Enter is Start, Backspace is Select"
+        , case crash of
+            Just lines ->
+                Ui.fixed2
+                    (Ui.column 2
+                        (List.map Ui.text ("The game has crashed. A photo of this helps to fix it:" :: lines))
+                    )
+
+            Nothing ->
+                dimText "Arrow keys, X is A, Z is B, Enter is Start, Backspace is Select"
         ]
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
