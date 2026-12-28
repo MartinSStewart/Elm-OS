@@ -47,6 +47,25 @@ listed =
         |> Install.disksListed [ nvme, stick ]
 
 
+{-| A disk like Martin's laptop's: Mint, and an Elm OS after it.
+-}
+laptopListed : Install.Model
+laptopListed =
+    Install.disksListed
+        [ { nvme
+            | installed = True
+            , regions =
+                List.take 2 nvme.regions
+                    ++ [ { start = 52 * gib, bytes = gib // 4, partition = Just { number = 3, name = "Elm OS", contents = Install.Types.EfiSystem } }
+                       , { start = 52 * gib + gib // 4, bytes = 7 * gib // 4, partition = Just { number = 4, name = "Elm OS tools", contents = Install.Types.ElmOsTools } }
+                       , { start = 54 * gib, bytes = 8 * gib, partition = Just { number = 5, name = "Elm OS data", contents = Install.Types.ElmOsData } }
+                       ]
+          }
+        , stick
+        ]
+        listed
+
+
 click : Install.Types.UiId -> Install.Model -> Install.Model
 click id model =
     Tuple.first (Install.onClick TestEvent.event id model)
@@ -83,6 +102,20 @@ suite =
                     |> click (Install.Types.RegionButton "nvme0n1" (1048576 + gib // 2))
                     |> .chosen
                     |> Expect.equal (Just (Install.InstallOn "nvme0n1" (Install.Types.InPartition 2)))
+            )
+        , Test.test "the three partitions of an Elm OS are picked as one"
+            (\_ ->
+                laptopListed
+                    |> click (Install.Types.RegionButton "nvme0n1" (52 * gib))
+                    |> .chosen
+                    |> Expect.equal (Just (Install.InstallOn "nvme0n1" (Install.Types.InPartition 3)))
+            )
+        , Test.test "its data partition can't be picked on its own"
+            (\_ ->
+                laptopListed
+                    |> click (Install.Types.RegionButton "nvme0n1" (54 * gib))
+                    |> .chosen
+                    |> Expect.equal Nothing
             )
         , Test.test "a choice goes when its disk's partitions change"
             (\_ ->
