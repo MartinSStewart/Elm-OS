@@ -746,11 +746,21 @@ goBack model =
             ( model, [] )
 
 
-{-| Loads the screen shown again, and the pictures that failed.
+{-| Loads the screen shown again, and the pictures that failed, and who is logged in if that
+isn't known.
 -}
 refresh : Model -> ( Model, List Effect )
 refresh model =
-    load { model | pictures = SeqDict.filter (\_ picture -> picture.state /= PictureFailed) model.pictures }
+    let
+        ( loading, effects ) =
+            load { model | pictures = SeqDict.filter (\_ picture -> picture.state /= PictureFailed) model.pictures }
+    in
+    case ( model.cookie, model.name ) of
+        ( Just cookie, Nothing ) ->
+            ( loading, fetchFromReddit cookie (NameRequest loading.counter) Reddit.Api.meUrl :: effects )
+
+        _ ->
+            ( loading, effects )
 
 
 load : Model -> ( Model, List Effect )
