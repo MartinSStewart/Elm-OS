@@ -40,6 +40,11 @@ type UiId
       -- By the place in the list of a video or channel of YouTube's search results.
     | HideChannelButton Int
     | UnhideChannelButton ChannelId
+      -- Under a video or channel in the page's list whose channel is subscribed to, by its place in the list: whether
+      -- that channel's videos show its picture instead of their own.
+    | HideThumbnailsButton Int
+      -- The same, on the channel's page.
+    | ChannelThumbnailsButton
       -- The tab with the hidden channels.
     | OptionsButton
     | OptionsViewport

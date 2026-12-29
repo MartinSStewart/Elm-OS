@@ -457,6 +457,51 @@ suite =
                 )
                     |> Expect.equal ( [ True, True ], [ True, False ] )
             )
+        , Test.test "a subscribed channel's results can have their pictures hidden instead, with the buttons level"
+            (\_ ->
+                let
+                    visit : YouTube.Visit
+                    visit =
+                        YouTube.init.visit
+
+                    model : YouTube.Model
+                    model =
+                        YouTube.init
+                            |> (\init ->
+                                    { init
+                                        | subscriptions = [ { id = uc1, name = "Bunnies", about = "", avatar = "" } ]
+                                        , visit =
+                                            { visit
+                                                | page = YouTube.ResultsPage "bunny"
+                                                , items =
+                                                    Json.Decode.decodeString YouTube.Api.decodePage searchAnswer
+                                                        |> Result.map .items
+                                                        |> Result.withDefault []
+                                            }
+                                    }
+                               )
+
+                    bottom : YouTube.Types.UiId -> Maybe Int
+                    bottom id =
+                        case
+                            YouTube.view (Coord.xy 1920 1080) Nothing (Duration.seconds 0) SoundVolume.init model
+                                |> Ui.findInput Ui.init (UiId.YouTube id)
+                        of
+                            Just (Ui.ButtonType button) ->
+                                Just (Coord.yRaw button.position + Coord.yRaw button.size)
+
+                            _ ->
+                                Nothing
+                in
+                ( bottom (YouTube.Types.HideThumbnailsButton 0)
+                , bottom (YouTube.Types.HideChannelButton 1)
+                , bottom (YouTube.Types.HideChannelButton 0)
+                    /= Nothing
+                    && bottom (YouTube.Types.HideChannelButton 0)
+                    == bottom (YouTube.Types.HideThumbnailsButton 1)
+                )
+                    |> Expect.equal ( Nothing, Nothing, True )
+            )
         , Test.test "a Vimeo video plays: its page, its list of streams, then pieces at their own addresses"
             (\_ ->
                 let

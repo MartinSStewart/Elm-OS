@@ -27,6 +27,7 @@ module YouTube.Api exposing
     , searchRequest
     , startRequest
     , target
+    , videoFrom
     , videoRequest
     , viewsText
     )
@@ -578,6 +579,8 @@ avatarAddress address =
             whole
 
 
+{-| A video in a channel's own list, which is that channel's.
+-}
 videoFrom : Channel -> Item -> Item
 videoFrom channel item =
     case item of

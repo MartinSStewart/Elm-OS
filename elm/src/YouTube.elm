@@ -101,6 +101,8 @@ type alias Model =
       hiddenChannels : SeqDict YouTube.Types.ChannelId String
     , -- The hidden channels whose names were asked for, by the numbers of the requests.
       nameRequests : SeqDict Int YouTube.Types.ChannelId
+    , -- The channels whose videos show the channel's picture instead of their own, while subscribed to.
+      hiddenThumbnails : SeqSet YouTube.Types.ChannelId
     , -- The most lines a video's pictures should have (720 for 720p).
       quality : Int
     , -- The video takes the whole window.
@@ -219,6 +221,7 @@ init =
     , filter = YouTube.Types.AllVideos
     , hiddenChannels = SeqDict.empty
     , nameRequests = SeqDict.empty
+    , hiddenThumbnails = SeqSet.empty
     , quality = 720
     , fillsWindow = False
     , showsSubtitles = False
@@ -482,6 +485,22 @@ click event id model =
 
         YouTube.Types.UnhideChannelButton channelId ->
             fetchPictures { model | hiddenChannels = SeqDict.remove channelId model.hiddenChannels }
+
+        YouTube.Types.HideThumbnailsButton index ->
+            case itemAt index model |> Maybe.andThen channelOf of
+                Just channelId ->
+                    toggleThumbnails channelId model
+
+                Nothing ->
+                    ( model, [] )
+
+        YouTube.Types.ChannelThumbnailsButton ->
+            case channelShown model of
+                Just channel ->
+                    toggleThumbnails channel.id model
+
+                Nothing ->
+                    ( model, [] )
 
         YouTube.Types.OptionsButton ->
             open event.time OptionsPage model
@@ -771,6 +790,39 @@ hideChannel : YouTube.Types.ChannelId -> String -> Model -> ( Model, List Effect
 hideChannel channelId name model =
     fetchNames { model | hiddenChannels = SeqDict.insert channelId name model.hiddenChannels }
         |> withPictures
+
+
+{-| The channel's videos show its picture instead of their own, or their own again.
+-}
+toggleThumbnails : YouTube.Types.ChannelId -> Model -> ( Model, List Effect )
+toggleThumbnails channelId model =
+    let
+        hidden : SeqSet YouTube.Types.ChannelId
+        hidden =
+            if SeqSet.member channelId model.hiddenThumbnails then
+                SeqSet.remove channelId model.hiddenThumbnails
+
+            else
+                SeqSet.insert channelId model.hiddenThumbnails
+    in
+    -- A channel subscribed to long ago may not have its picture yet.
+    fetchAvatars { model | hiddenThumbnails = hidden } |> withPictures
+
+
+{-| The channel whose picture this video shows instead of its own, if it does.
+-}
+shownInstead : YouTube.Api.Video -> Model -> Maybe YouTube.Api.Channel
+shownInstead video model =
+    case video.channelId of
+        Just channelId ->
+            if SeqSet.member channelId model.hiddenThumbnails then
+                List.filter (\channel -> channel.id == channelId) model.subscriptions |> List.head
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
 
 
 {-| Asks for the names of the hidden channels that have none (a Short in the search results doesn't say its channel's name):
@@ -1743,6 +1795,17 @@ listAnswer isFirst visit result =
 
             else
                 youTube YouTube.Api.decodePage
+                    |> Result.map
+                        (Tuple.mapSecond
+                            (\page ->
+                                case visit.channel of
+                                    Just channel ->
+                                        { page | items = List.map (YouTube.Api.videoFrom channel) page.items }
+
+                                    Nothing ->
+                                        page
+                            )
+                        )
 
         ChannelPage (YouTube.Types.VimeoChannel name) ->
             okBody result
@@ -2340,6 +2403,7 @@ listView size time model =
                                     gap
                                     (avatarView model bigAvatar channel.avatar
                                         ++ [ App.heading channel.name, subscribeButton channel.id model ]
+                                        ++ channelThumbnails channel.id model
                                     )
                                 )
                             , describedText channel.about
@@ -2407,23 +2471,108 @@ gridView width time model items =
     in
     List.indexedMap (itemView time model) items
         |> OneOrGreater.chunksOf (OneOrGreater.atLeastOne across)
-        |> List.map (Ui.rowTop cardGap)
+        |> List.map cardRow
         |> Ui.column cardGap
 
 
-{-| A video or a channel in a list: as wide as a picture.
+{-| A video or a channel in a list, and the button at its bottom, if it has one.
 -}
-itemView : Maybe Time.Posix -> Model -> Int -> YouTube.Api.Item -> Ui.Element UiId
+type alias Card =
+    { content : Ui.Element UiId, button : Maybe (Ui.Element UiId) }
+
+
+{-| Cards side by side, each as tall as the tallest, so that their buttons are level at the bottom.
+-}
+cardRow : List Card -> Ui.Element UiId
+cardRow cards =
+    let
+        between : Int
+        between =
+            2
+
+        height : Int
+        height =
+            List.foldl
+                (\card tallest ->
+                    let
+                        below : Int
+                        below =
+                            case card.button of
+                                Just button ->
+                                    between + Coord.yRaw (Ui.size button)
+
+                                Nothing ->
+                                    0
+                    in
+                    max (Coord.yRaw (Ui.size card.content) + below) tallest
+                )
+                0
+                cards
+    in
+    List.map
+        (\card ->
+            case card.button of
+                Just button ->
+                    Ui.columnFromBottom between
+                        [ Ui.fixed2 card.content, Ui.fixed2 button ]
+                        { width = Nothing, height = Just height }
+
+                Nothing ->
+                    card.content
+        )
+        cards
+        |> Ui.rowTop cardGap
+
+
+{-| A video or a channel in a list: as wide as a picture. A channel subscribed to can have its videos' pictures hidden,
+and one found by a search that isn't can be hidden itself.
+-}
+itemView : Maybe Time.Posix -> Model -> Int -> YouTube.Api.Item -> Card
 itemView time model index item =
     let
-        hideButton : List (Ui.Element UiId)
-        hideButton =
-            case ( model.visit.page, channelOf item ) of
-                ( ResultsPage _, Just _ ) ->
-                    [ textButton (YouTube.Types.HideChannelButton index) "Hide channel" ]
+        thumbnails : YouTube.Types.ChannelId -> Ui.Element UiId
+        thumbnails channelId =
+            thumbnailsCheckbox (YouTube.Types.HideThumbnailsButton index) channelId model
 
-                _ ->
-                    []
+        button : Maybe (Ui.Element UiId)
+        button =
+            case channelOf item of
+                Just channelId ->
+                    case model.visit.page of
+                        ResultsPage _ ->
+                            if isSubscribed channelId model then
+                                Just (thumbnails channelId)
+
+                            else
+                                Just (textButton (YouTube.Types.HideChannelButton index) "Hide channel")
+
+                        SubscriptionsPage ->
+                            if isSubscribed channelId model then
+                                Just (thumbnails channelId)
+
+                            else
+                                Nothing
+
+                        HistoryPage ->
+                            Nothing
+
+                        BilibiliResultsPage _ ->
+                            Nothing
+
+                        BilibiliPage ->
+                            Nothing
+
+                        ChannelPage _ ->
+                            Nothing
+
+                        WatchPage _ ->
+                            Nothing
+
+                        OptionsPage ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
 
         width : Ui.TargetSize
         width =
@@ -2441,54 +2590,51 @@ itemView time model index item =
     in
     case item of
         YouTube.Api.VideoItem video ->
-            Ui.column
-                2
-                [ clickable (YouTube.Types.ItemButton index)
-                    (Ui.column
-                        4
-                        [ pictureView model video
-                        , Ui.customText2
-                            Sprite.Small
-                            [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 video.title) ]
-                            width
-                        ]
-                    )
-                , if String.isEmpty video.channel then
-                    Ui.empty
-
-                  else
-                    clickable (YouTube.Types.ItemChannelButton index)
-                        (Ui.colorText
-                            Color.dimTextColor
-                            (Sprite.ellipsis App.bodySize App.sans (Coord.x pictureSize) video.channel)
+            { content =
+                Ui.column
+                    2
+                    [ clickable (YouTube.Types.ItemButton index)
+                        (Ui.column
+                            4
+                            [ pictureView model video
+                            , Ui.customText2
+                                Sprite.Small
+                                [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 video.title) ]
+                                width
+                            ]
                         )
-                , dimText (joined [ video.views, ageText time video.age ]) width
-                    :: hideButton
-                    |> Ui.column 2
-                ]
+                    , if String.isEmpty video.channel then
+                        Ui.empty
+
+                      else
+                        clickable (YouTube.Types.ItemChannelButton index)
+                            (Ui.colorText
+                                Color.dimTextColor
+                                (Sprite.ellipsis App.bodySize App.sans (Coord.x pictureSize) video.channel)
+                            )
+                    , dimText (joined [ video.views, ageText time video.age ]) width
+                    ]
+            , button = button
+            }
 
         YouTube.Api.ChannelItem channel ->
-            (clickable (YouTube.Types.ItemButton index)
-                (Ui.column
-                    4
-                    [ Ui.inFrontClipped pictureSize
-                        [ ( Coord.origin, greyBox pictureSize )
-                        , ( Coord.origin
-                          , Ui.center
-                                { size = pictureSize }
-                                (pictureAtAddress model bigAvatar channel.avatar |> Maybe.withDefault (Ui.text "Channel"))
-                          )
+            { content =
+                clickable (YouTube.Types.ItemButton index)
+                    (Ui.column
+                        4
+                        [ Ui.inFrontClipped pictureSize
+                            [ ( Coord.origin, greyBox pictureSize )
+                            , ( Coord.origin, channelPictureView model channel.avatar "Channel" )
+                            ]
+                        , Ui.customText2
+                            Sprite.Small
+                            [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 channel.name) ]
+                            width
+                        , dimText channel.about width
                         ]
-                    , Ui.customText2
-                        Sprite.Small
-                        [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 channel.name) ]
-                        width
-                    , dimText channel.about width
-                    ]
-                )
-                :: hideButton
-            )
-                |> Ui.column 2
+                    )
+            , button = button
+            }
 
 
 {-| A video's picture, with its length in the corner.
@@ -2506,9 +2652,27 @@ pictureView model video =
     in
     Ui.inFrontClipped pictureSize
         [ ( Coord.origin, greyBox pictureSize )
-        , ( Coord.origin, pictureAtAddress model (Coord.xRaw pictureSize) video.thumbnail |> Maybe.withDefault Ui.empty )
+        , ( Coord.origin
+          , case shownInstead video model of
+                Just channel ->
+                    channelPictureView model
+                        channel.avatar
+                        (Sprite.ellipsis App.bodySize App.sans (Coord.x pictureSize) channel.name)
+
+                Nothing ->
+                    pictureAtAddress model (Coord.xRaw pictureSize) video.thumbnail |> Maybe.withDefault Ui.empty
+          )
         , ( Coord.origin, Ui.bottomRight { size = pictureSize } length )
         ]
+
+
+{-| A channel's picture in the middle of a space as big as a video's picture, or `otherwise` until it has come.
+-}
+channelPictureView : Model -> String -> String -> Ui.Element UiId
+channelPictureView model address otherwise =
+    Ui.center
+        { size = pictureSize }
+        (pictureAtAddress model bigAvatar address |> Maybe.withDefault (Ui.text otherwise))
 
 
 greyBox : Coord Units.UiPixels -> Ui.Element UiId
@@ -2621,6 +2785,35 @@ subscribeButton channelId model =
         , isChecked = isSubscribed channelId model
         }
         (Ui.text "Subscribed")
+
+
+{-| Whether a channel's videos show its picture instead of their own.
+-}
+thumbnailsCheckbox : YouTube.Types.UiId -> YouTube.Types.ChannelId -> Model -> Ui.Element UiId
+thumbnailsCheckbox id channelId model =
+    Ui.checkbox
+        { id = UiId.YouTube id
+        , pad = Ui.padXY 6 1
+        , isChecked = SeqSet.member channelId model.hiddenThumbnails
+        }
+        (Ui.text "Hide thumbnails")
+
+
+{-| `thumbnailsCheckbox` on a channel's page. Vimeo's videos don't say which channel here they are from, and its channels
+have no pictures.
+-}
+channelThumbnails : YouTube.Types.ChannelId -> Model -> List (Ui.Element UiId)
+channelThumbnails channelId model =
+    case channelId of
+        YouTube.Types.YouTubeChannel _ ->
+            if isSubscribed channelId model then
+                [ thumbnailsCheckbox YouTube.Types.ChannelThumbnailsButton channelId model ]
+
+            else
+                []
+
+        YouTube.Types.VimeoChannel _ ->
+            []
 
 
 segment : Color -> Sprite.Font -> String -> Sprite.Segment
