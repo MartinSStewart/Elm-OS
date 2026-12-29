@@ -8,6 +8,7 @@ module MediaViewer exposing
     , isPlayingAt
     , itemAdded
     , itemRemoved
+    , itemsRemoved
     , keepInSight
     , onAppClose
     , onAppOpen
@@ -36,8 +37,9 @@ bar to move through it; a screenshot is a recording of one frame.
 A screenshot is the UI as it was, so it is drawn again, as the screen it was taken on
 drew it (with that screen's UI scale, so with the same glyphs), and then scaled: the
 picture's pixels are that screen's pixels, and a zoom of 1 puts each on one pixel of the
-screen showing it. From 2 up they are sampled by the nearest pixel, so they show as the
-blocks they are; below that, they are blended (`Sprite.Linear`).
+screen showing it, where it looks as it did. From 2 up they are sampled by the nearest
+pixel, so they show as the blocks they are; below that, they are blended, except for what
+was already in blocks on the screen (`Sprite.sampledForZoom`).
 
 A saved picture (SavedPictures.elm) shows with what its file says about itself beside it, and if that
 includes where it was taken, a button that shows the place in the World map app.
@@ -304,6 +306,28 @@ itemRemoved { scale, window } items index model =
 
             else
                 model
+
+        Nothing ->
+            model
+
+
+{-| Many items were taken out by another app: those that aren't in `items` any more, of which `wasTaken` says which they
+were in `before`.
+-}
+itemsRemoved : { scale : Units.UiScale, window : Coord Units.UiPixels, before : List Item, items : List Item } -> (Item -> Bool) -> Model -> Model
+itemsRemoved { scale, window, before, items } wasTaken model =
+    case model.selected of
+        Just selected ->
+            let
+                index : Int
+                index =
+                    selected - List.length (List.filter wasTaken (List.take selected before))
+            in
+            if Maybe.map wasTaken (nth selected before) == Just True then
+                select scale window items index { model | deleting = False, dragging = False }
+
+            else
+                { model | selected = Just index }
 
         Nothing ->
             model
@@ -741,9 +765,6 @@ onSlide items event id level model =
         MediaViewer.Types.FilmButton _ ->
             ( model, NoOutMsg )
 
-        MediaViewer.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 onTextInput : App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id string model =
@@ -827,9 +848,6 @@ click scale window items id model =
 
                 Nothing ->
                     model
-
-        MediaViewer.Types.AppFrame ->
-            model
 
 
 {-| The item of Main's list shown, if one is.
@@ -1327,13 +1345,12 @@ view lazyCache utcOffsetMinutes scale now window items model =
                     )
                 )
     in
-    Ui.elWithId
-        (UiId.MediaViewer MediaViewer.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.column
             gap
             [ header
-            , Ui.row
+            , Ui.rowTop
                 gap
                 [ Ui.column gap
                     [ previewList lazyCache scale (Coord.yRaw area) items model
@@ -1604,7 +1621,7 @@ controls windowWidth area maybeLength position model =
                 Ui.row gap
                     [ playButton playing
                     , seekBar (seekBarWidth playing length windowWidth) position length
-                    , Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (text (timeText position length))
+                    , text (timeText position length)
                     ]
 
             else
@@ -1906,18 +1923,18 @@ pictureTriangles scale zoom offset box triangles =
     let
         ( boxW, boxH ) =
             toFloats box
+
+        -- A whole pixel of the screen, so that at 100% each of the picture's is on one (two
+        -- fingers on a touchpad can move it by less than that).
+        onPixel : Float -> Float
+        onPixel position =
+            toFloat (round (position / uiPerScreenPixel scale)) * uiPerScreenPixel scale
     in
     -- The picture is in its own pixels, the box in UI pixels of this screen.
     triangles
-        |> Sprite.scaleAndMove (zoom * uiPerScreenPixel scale) offset
+        |> Sprite.sampledForZoom zoom
+        |> Sprite.scaleAndMove (zoom * uiPerScreenPixel scale) (Tuple.mapBoth onPixel onPixel offset)
         -- Without this, a screenshot of the viewer holds all there is in every preview, and in
         -- the previews in those.
         |> Sprite.withoutSpecks (uiPerScreenPixel scale / 4)
         |> Sprite.clipTo { left = 0, top = 0, right = boxW, bottom = boxH }
-        |> Sprite.sampled
-            (if zoom >= 2 then
-                Sprite.Nearest
-
-             else
-                Sprite.Linear
-            )

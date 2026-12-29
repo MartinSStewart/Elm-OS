@@ -1,10 +1,10 @@
 """Boot Elm OS headless in QEMU, drive it through QMP, and check what it does.
 
 A smoke test of the plumbing under Elm, not of Elm OS's UI: it passes when Elm OS boots,
-mounts the data disk, draws, the cursor follows the mouse, a worker process answers, the
-audio process plays the test sound, and the power button powers off. It clicks no buttons,
-so moving or renaming them can't break it (Martin, 2026-12-15: the button-clicking part
-broke on every UI change and never found a bug).
+mounts the data disk, draws, the cursor follows the mouse, a worker process answers, Float
+math gives the answers it should, the audio process plays the test sound, and the power button
+powers off. It clicks no buttons, so moving or renaming them can't break it (Martin,
+2026-12-15: the button-clicking part broke on every UI change and never found a bug).
 
 Apart from one look at the screen (something is drawn, and the cursor moves with the
 mouse), the test reads the facts Elm writes to the serial log (scripts/testfacts.py,
@@ -22,7 +22,7 @@ only that Elm OS boots under UEFI, draws, and that the cursor follows the mouse.
 --gpu needs QEMU's OpenGL support and a host GPU (or Mesa's llvmpipe). It uses
 QEMU's egl-headless display, which needs a GPU render node (/dev/dri/renderD128).
 """
-import hashlib, http.server, json, math, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, zlib
+import hashlib, http.server, json, math, os, socket, struct, subprocess, sys, tempfile, threading, time, zlib
 
 from testfacts import Facts
 
@@ -85,7 +85,7 @@ if usb:
 else:
     # An empty data disk, so the test starts from Elm OS's first boot (and checks it saves).
     data_disk = os.path.join(tmp, "data.img")
-    shutil.copy(f"{ROOT}/build/data-empty.img", data_disk)
+    subprocess.run(["cp", "--sparse=always", f"{ROOT}/build/data-empty.img", data_disk], check=True)
     boot = ["-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs-qemu.cpio",
             "-nic", "user,model=virtio-net-pci", "-drive", f"if=virtio,format=raw,file={data_disk}",
             # make test has Elm draw the cursor, so the screenshots show it; make test-gpu
@@ -98,7 +98,7 @@ else:
             "-device", "intel-hda", "-device", "hda-output,audiodev=snd0"]
 serial_ports = ["-serial", f"file:{serial_path}"]
 qemu = subprocess.Popen(
-    ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2", *boot, "-no-reboot",
+    ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "2", *boot, "-no-reboot",
      *serial_ports, "-qmp", f"unix:{qmp_path},server=on,wait=off"])
 
 
@@ -135,7 +135,7 @@ if not usb:
     print("cursor:", "cursor plane" if hw_cursor else "drawn by Elm")
     if gpu and not hw_cursor:
         fail("expected the GPU renderer to put the cursor on the cursor plane")
-    # The debug overlay's build hash: the initramfs QEMU was handed, byte for byte.
+    # The System info app's build hash: the initramfs QEMU was handed, byte for byte.
     wait_for("[boot] first frame", timeout=60)
     wait_for("[files] sha256 /sys/firmware/initrd ", timeout=60)
     want = hashlib.sha256(open(f"{ROOT}/build/initramfs-qemu.cpio", "rb").read()).hexdigest()
@@ -329,6 +329,13 @@ print("a 100-count mouse flick moves the pointer 200 UI pixels")
 # same program started again by the host (host/init/src/workers.rs), answering through it.
 facts.wait("worker", lambda answer: answer == {"count": 1000, "sum": 500500}, "a worker process to add up 1..1000")
 print("a worker process added up 1..1000 for Elm")
+
+# The same Float math as when elm/src/FloatCheck.elm's checksums were written down. A new
+# eco can change it: the names and checksums it prints then go into that file.
+wrong = facts.wait("floatMath", lambda answer: True, "the Float math check")
+if wrong:
+    fail("Float math gives other answers than elm/src/FloatCheck.elm expects: " + ", ".join(wrong))
+print("Float math gives the answers it should")
 
 
 

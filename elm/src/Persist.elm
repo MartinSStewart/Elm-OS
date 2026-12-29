@@ -93,6 +93,7 @@ import Bytes.Encode
 import Eco.GC
 import Effect exposing (Effect)
 import HostMessage
+import MicrophoneCleaner exposing (MicrophoneCleaner)
 import Pieces
 import Process
 import SeqDict
@@ -130,7 +131,7 @@ type alias Config model msg =
     -- In a worker process (host/init/src/workers.rs): runs a job (Effect.Async's
     -- bytes) and gives the answer's. A worker gets jobs and nothing else, so it never
     -- reads the snapshot or runs the program.
-    , runJob : Bytes -> Bytes
+    , runJob : Bytes -> { answer : Bytes, large : Bytes }
 
     -- What should be playing (Audio.elm), worked out after each message once the Model
     -- is restored. When it changes it goes to the audio process (AudioMix.elm), which
@@ -154,7 +155,7 @@ type alias Config model msg =
     , isSlowToReplay : msg -> model -> Bool
 
     -- Told after a snapshot is written (not logged: it only tells the Model how big the
-    -- snapshot was, in bytes, for the debug app), so it isn't part of the snapshot itself.
+    -- snapshot was, in bytes, for the System info app), so it isn't part of the snapshot itself.
     , snapshotWritten : Int -> msg
     }
 
@@ -197,7 +198,7 @@ host starts it again for those, and sends it only their messages.
 program : Config model msg -> Codecs model -> Program () (Process model msg) (Msg msg)
 program config codecs =
     Platform.worker
-        { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, framesSinceGc = 0 }, Cmd.none )
+        { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, cleaner = MicrophoneCleaner.init, framesSinceGc = 0 }, Cmd.none )
         , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames |> decodeBetweenSamples msg |> collectBeforeSound process msg
         , subscriptions = \process -> subscriptions config process.persist
         }
@@ -306,12 +307,13 @@ framesPerGc =
 
 
 {-| The program's Model, and what it last sent the audio process (`sendAudio`); or, in
-the audio process, what is playing.
+the audio process, what is playing, and what it knows of the echo.
 -}
 type alias Process model msg =
     { persist : Model model msg
     , sent : Sent
     , mixer : AudioMix.Mixer
+    , cleaner : MicrophoneCleaner
 
     -- Frames sent since the last garbage collection between frames (`collectBetweenFrames`).
     , framesSinceGc : Int
@@ -348,6 +350,13 @@ processUpdate config codecs msg process =
                     }
               ]
             )
+
+        Mix (MixMicrophone heard) ->
+            let
+                ( samples, cleaner ) =
+                    MicrophoneCleaner.clean heard process.cleaner
+            in
+            ( { process | cleaner = cleaner }, [ Effect.MicrophoneCleaned samples ] )
 
         Mix (MixAhead fromMs) ->
             ( { process | mixer = AudioMix.decodeAhead fromMs process.mixer }, [] )
@@ -519,6 +528,8 @@ type Mix
       MixNeed { startMs : Float, frames : Int, sampleRate : Int }
     | -- Time to decode more of the files that are playing, from this wall-clock time (ms) on.
       MixAhead Float
+    | -- What the microphone heard, to take the echo out of.
+      MixMicrophone MicrophoneCleaner.Heard
 
 
 {-| Take a snapshot once the messages since the last one add up to this many bytes.
@@ -615,6 +626,9 @@ fromHost config bytes =
 
                 HostMessage.AudioNeed request ->
                     Mix (MixNeed request)
+
+                HostMessage.MicrophoneHeard heard ->
+                    Mix (MixMicrophone heard)
 
                 HostMessage.AudioRestarted ->
                     AudioRestarted
@@ -716,7 +730,11 @@ update config codecs msg model =
                     ( model, [] )
 
         RunJob id job ->
-            ( model, [ Effect.AsyncDone { id = id, answer = config.runJob job } ] )
+            let
+                { answer, large } =
+                    config.runJob job
+            in
+            ( model, [ Effect.AsyncDone { id = id, answer = answer, large = large } ] )
 
         Mix _ ->
             -- `processUpdate`'s.
@@ -1038,12 +1056,12 @@ writeSnapshot config codecs app pending since =
 
         -- The LargeData files it needs; and the values nothing saved or reached are
         -- dropped (LargeData.afterSnapshot), so every LargeData the program keeps must
-        -- be in its Model (tools/wire checks the rest of what it keeps has none), and is
-        -- encoded each time (Pieces.EncodeAgain). It is given `before`, which has the Model's
-        -- length, so that it is called once the Model is encoded.
-        large : List String
+        -- be in its Model (tools/wire checks the rest of what it keeps has none). `model.refs`
+        -- are those in it, also in the pieces that weren't encoded again. It is given `before`,
+        -- which has the Model's length, so that it is called once the Model is encoded.
+        large : Bytes
         large =
-            Wire.afterSnapshot before
+            Wire.afterSnapshot before model.refs
 
         ( noted, noteEffects ) =
             config.update (config.snapshotWritten (Bytes.width before + model.width + Bytes.width after)) app

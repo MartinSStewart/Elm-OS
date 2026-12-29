@@ -11,7 +11,7 @@
 #
 # For a new at-chat version: change AT_CHAT_COMMIT and APP_VERSION (src/Evergreen's newest
 # V<n> at that commit; AtChat.appVersion must match), update at-chat.patch if it no longer
-# applies, run this, then `make build/elm.js`.
+# applies, run this, then `make format`, tools/message-types/update.sh and `make same-messages`.
 #
 # Needs git, python3 and network access to github.com.
 set -euo pipefail
@@ -41,7 +41,7 @@ X25519.privateKeyFromString X25519.toPublicKey X25519.sharedSecret X25519.shared
 User.privateKeyForAccount"
 # at-chat modules Elm OS has its own module for, used in place of a copy (at-chat's module =
 # Elm OS's): redundant ones, and general ones moved out of elm/src/AtChat for every app to use.
-# Those hold only what some code uses (elm-review's NoUnused), so a new at-chat version
+# Those hold only what some code uses (the code rule UnusedExports), so a new at-chat version
 # that needs more of one fails to compile: add the function to the Elm OS module by hand.
 SHARED="List.Nonempty=Nonempty Coord=Coord
 NonemptyDict=NonemptyDict NonemptySet=NonemptySet OneOrGreater=OneOrGreater OneToOne=OneToOne

@@ -1,4 +1,4 @@
-//! What the Debug app shows about the machine, sent twice a second (ToElm::Stats):
+//! What the System info app shows about the machine, sent twice a second (ToElm::Stats):
 //!
 //! cpu: all cores; cpuElm/Host/Gpu: % of one core used by the Elm program's process,
 //! the host's (/init, all its threads), and elmos-gpu's. frames: every frame since the

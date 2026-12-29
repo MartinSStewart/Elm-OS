@@ -1,6 +1,6 @@
 """Check that Elm OS can build its own Elm program again from the Code app's edits and
 switch to the new build without restarting (host/init/src/build.rs, elm/src/Code.elm),
-in QEMU, on an empty 256 MiB data disk with build/tools-qemu.img as the tools disk:
+in QEMU, on an empty 4 GiB data disk with build/tools-qemu.img as the tools disk:
 
   1. In the Code app, add a variant to Sprite.Decoration, which the Model holds (and
      which nothing matches on without a wildcard, so the program still compiles),
@@ -31,8 +31,8 @@ from testfacts import Facts
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp()
 disk = os.path.join(tmp, "data.img")
-# Bigger than build/data-empty.img: room for the new build (about 25 MB).
-subprocess.run([f"{ROOT}/scripts/make-data-image.sh", disk, "256"], check=True)
+# Like build/data-empty.img: room for the new build beside the old one.
+subprocess.run([f"{ROOT}/scripts/make-data-image.sh", disk, "4096"], check=True)
 kvm = os.access("/dev/kvm", os.W_OK)
 accel = ["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
 # Compiling takes about 2 minutes on a real CPU, and many times that emulated.
@@ -361,7 +361,7 @@ qemu.wait()
 
 part = os.path.join(tmp, "part.img")
 size = (os.path.getsize(disk) >> 20) - 2
-subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={size}", "status=none"], check=True)
+subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={size}", "conv=sparse", "status=none"], check=True)
 subprocess.run(["e2fsck", "-fy", part], capture_output=True)
 current = subprocess.run(["debugfs", "-R", "cat /programs/current", part], capture_output=True).stdout
 if current.decode().strip() != name:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts eco/kernel (eco's own package, which Persist.elm uses for Eco.GC) into Elm's own
 # package cache (~/.elm, or $ELM_HOME) with its docs.json, as tools/build-patched-eco.sh
-# does for eco/system: elm-review and elm-test only look for packages there. eco itself
+# does for eco/system: elm-test-rs only looks for packages there. eco itself
 # has it built in.
 #
 #   usage: tools/elm-home-eco-kernel.sh ECO_DIR

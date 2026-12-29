@@ -53,7 +53,7 @@
 //!
 //! Every 5 seconds a thread looks at how much of the disk is free and tells Elm
 //! (ToElm::Storage) when that runs low, and when nothing is being written: Elm shows
-//! both at the top of the Debug app.
+//! both at the top of the System info app.
 
 use common::msglog::{self, MsgLog};
 use common::pieces::Pieces;
@@ -157,7 +157,7 @@ pub fn large_data_dir() -> PathBuf {
 /// any program runs.
 fn clean_large_data(log: &MsgLog) {
     let dir = large_data_dir();
-    match msglog::clean_large_data(Path::new(MOUNT_POINT), &dir, log, stored_body) {
+    match msglog::clean_large_data(Path::new(MOUNT_POINT), &dir, log, stored_files) {
         Ok(Some((removed, bytes, kept))) if removed > 0 => {
             log!("persist", "deleted {removed} LargeData files nothing needs ({bytes} bytes); {kept} kept")
         }
@@ -166,10 +166,9 @@ fn clean_large_data(log: &MsgLog) {
     }
 }
 
-/// The LargeData file a logged message names, if it does: a big HTTP body (http.rs) or
-/// worker answer (workers.rs).
-pub fn stored_body(message: &[u8]) -> Option<String> {
-    protocol::stored_file(&ToElm::from_bytes(message)?)
+/// The LargeData files a logged message names (protocol::stored_files).
+fn stored_files(message: &[u8]) -> Vec<String> {
+    ToElm::from_bytes(message).map_or(Vec::new(), |msg| protocol::stored_files(&msg))
 }
 
 /// Whether the data disk is mounted, once the persist thread knows: waits for it.
@@ -271,7 +270,7 @@ static NOT_SAVING: Mutex<Option<String>> = Mutex::new(None);
 
 /// Writes nothing more to the data disk until the next boot (elm.rs, when it falls back
 /// to the built-in build): no messages logged, no snapshot, no files. Writes asked for
-/// before this still happen. `why` is shown in the Debug app.
+/// before this still happen. `why` is shown in the System info app.
 pub fn stop_saving(why: String) {
     LOGGING.store(false, Ordering::SeqCst);
     *NOT_SAVING.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.clone());

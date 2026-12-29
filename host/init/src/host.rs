@@ -9,7 +9,7 @@
 //!     new one (after the GPU's page flip, or 60 times a second on the CPU), and hands
 //!     the triangles Elm sends back to the renderer in use,
 //!   - carries out the rest of Elm's effects (effects.rs),
-//!   - sends Elm what its debug overlay shows (stats.rs), and when the first frame was on
+//!   - sends Elm what its System info app shows (stats.rs), and when the first frame was on
 //!     screen, for the boot time.
 //!
 //! Set ELMOS_RENDERER=cpu on the kernel command line to skip the GPU, or
@@ -111,7 +111,7 @@ struct Host {
     gpu_has_error_atlas: bool,
     /// What was written into the atlas that the GPU renderer hasn't been sent yet.
     atlas_writes: Vec<atlas::Write>,
-    /// The last few sleeps (`PowerAction::Sleep`), for the Debug app.
+    /// The last few sleeps (`PowerAction::Sleep`), for the System info app.
     sleeps: std::collections::VecDeque<protocol::SleepReport>,
     /// When to tell Elm again that the lid is still closed, after a sleep that ended
     /// (or failed) at once, or that the alarm ended.
@@ -403,7 +403,7 @@ impl Host {
         } else {
             log!("boot", "sound wasn't ready {SOUND_READY_WITHIN} s after the first frame");
         }
-        // For the debug overlay, in milliseconds since the kernel started (the monotonic
+        // For the System info app, in milliseconds since the kernel started (the monotonic
         // clock's zero): when /init started, when Elm took its first message, and when
         // the first frame was on screen.
         let ms = |s: f64| (s * 1000.0).round();
@@ -503,6 +503,8 @@ impl Host {
                     self.program = program;
                     // It sends the videos it shows from their start (VideoStream.elm).
                     self.videos = Videos::default();
+                    // It hasn't captured the pointer.
+                    self.inputs.captured = false;
                     if self.elm_started_at.is_none() && program == 1 {
                         self.elm_started_at = Some(now());
                         crate::audio::warm_up(elm::build());
@@ -592,12 +594,15 @@ impl Host {
                 Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
                 Effect::TlsSend { id, data } => tls_socket::send(&id, data),
                 Effect::TlsClose { id } => tls_socket::close(&id),
+                Effect::PeerMessagesDone { id, count } => tls_socket::peer_messages_done(&id, count),
+                Effect::JoinParts { id, parts } => crate::parts::join(id, parts),
                 Effect::MakeCertificate { name } => tls_socket::make_certificate(&name),
                 Effect::TlsOpenPeer { id, host, port, certificate, key, protocol } => {
                     tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
                 }
                 Effect::UdpListen { port } => udp::listen(port),
-                Effect::Microphone { on } => microphone::turn(on),
+                Effect::Microphone { on } => microphone::turn(on, crate::audio::clean),
+                Effect::SoundDriver { older } => crate::audio::change_driver(older),
                 Effect::ShowVideos { videos } => {
                     self.videos.show(&videos);
                 }
@@ -612,6 +617,7 @@ impl Host {
                 }
                 Effect::UpdateInstall { disk, layout } => crate::install::update(disk, layout),
                 Effect::FollowDeployed => crate::update::follow_deployed(),
+                Effect::CapturePointer { on } => self.inputs.captured = on,
                 Effect::KeyboardLights { caps_lock } => self.inputs.set_caps_lock(caps_lock),
                 Effect::Async { id, job } => {
                     let build = elm::build();
@@ -628,6 +634,7 @@ impl Host {
                 Effect::Audio { graph, sources } => crate::audio::graph(&elm::build(), graph, sources),
                 // Only the audio process sends it (audio.rs reads its own).
                 Effect::AudioSamples { .. } => log!("host", "the Elm program sent AudioSamples, which only the audio process sends"),
+                Effect::MicrophoneCleaned { .. } => log!("host", "the Elm program sent MicrophoneCleaned, which only the audio process sends"),
             }
         }
         if cursor_dirty {
@@ -778,7 +785,7 @@ pub fn run() -> ! {
     host.cursor_move();
     host.send_renderer();
     send_system();
-    // The Debug app lists the PCI devices without a driver before any sleep, too.
+    // The System info app lists the PCI devices without a driver before any sleep, too.
     host.send_sleeps();
     host.stats = Stats::new();
     host.stats.send(host.gpu_pid());

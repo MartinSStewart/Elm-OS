@@ -38,14 +38,14 @@ KVM can take seconds to get round to a key press.
 
     python3 scripts/test-persist.py      (make test-persist)
 """
-import hashlib, json, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
+import hashlib, json, os, random, re, socket, struct, subprocess, sys, tempfile, time, zlib
 
 from testfacts import Facts
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp()
 disk = os.path.join(tmp, "data.img")
-shutil.copy(f"{ROOT}/build/data-empty.img", disk)
+subprocess.run(["cp", "--sparse=always", f"{ROOT}/build/data-empty.img", disk], check=True)
 accel = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else ["-cpu", "max"]
 qemu = None
 serial_path = None
@@ -83,7 +83,7 @@ def boot():
     serial_path = os.path.join(tmp, f"serial{boots}.log")
     qmp_path = os.path.join(tmp, f"qmp{boots}.sock")
     qemu = subprocess.Popen(
-        ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2",
+        ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "2",
          "-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs-qemu.cpio",
          "-drive", f"if=virtio,format=raw,file={disk}", "-nic", "none",
          "-append", "console=ttyS0 loglevel=4 ELMOS_CURSOR=software ELMOS_DEBUG=1 ELMOS_TEST=1",
@@ -244,12 +244,14 @@ def scribble():
 
 
 def click_editor():
-    """Clicks in the text editor (the only text box on screen here), and waits for it to
-    have the keyboard focus: the keyboard and the mouse are separate devices, so keys
-    sent after a click can reach Elm before it."""
+    """Clicks in the text editor's text (its toolbar has a text box too, for the file's
+    name, which is empty here), and waits for it to have the keyboard focus: the keyboard
+    and the mouse are separate devices, so keys sent after a click can reach Elm before it."""
     app_list(False)  # still open from before a Restart: the Model keeps it
-    click(*facts.button("...", text_box=True))
-    facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")
+    text = facts.get("editor")
+    click(*facts.button(text, text_box=True))
+    facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] and b["label"] == text for b in bs),
+               "the editor to have the focus")
     cmd("send-key", keys=[{"type": "qcode", "data": "end"}])
 
 
@@ -301,7 +303,7 @@ def partition_copy():
     the journal replayed (debugfs doesn't, and a power cut leaves the latest writes
     only in the journal). e2fsck also checks the filesystem is whole."""
     part = os.path.join(tmp, "part.img")
-    subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "status=none"], check=True)
+    subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "conv=sparse", "status=none"], check=True)
     r = subprocess.run(["e2fsck", "-fy", part], capture_output=True, text=True)
     if r.returncode > 1:
         fail(f"the data partition is damaged after the power cut:\n{r.stdout}{r.stderr}")
@@ -471,7 +473,7 @@ w, h = screen_size()
 
 # ---- 1. type, then a power cut
 
-# Close the apps open from the start, so the text editor is the only text box on screen.
+# Close the apps open from the start, so the text editor's text boxes are the only ones on screen.
 app_list(True)
 for name in sum(facts.wait("windows", lambda _: True, "the open windows"), []):
     press(name)

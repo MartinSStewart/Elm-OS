@@ -13,6 +13,7 @@ module Git exposing
     , gotCheckoutTree
     , gotDetail
     , gotResponse
+    , lacksRunning
     , onAppClose
     , onAppOpen
     , onClick
@@ -20,6 +21,7 @@ module Git exposing
     , onSlide
     , onTextInput
     , parseTime
+    , refresh
     , relativeTime
     , requestId
     , standing
@@ -186,9 +188,6 @@ stashAction id =
         Git.Types.OlderButton ->
             Nothing
 
-        Git.Types.AppFrame ->
-            Nothing
-
 
 {-| Up and Down go through the commits, showing what each changed, and Escape closes that.
 Holding a key down goes no further: each commit is a request to GitHub, which allows only 60
@@ -326,9 +325,6 @@ click id request model =
             else
                 select request sha model
 
-        Git.Types.AppFrame ->
-            ( model, [] )
-
 
 {-| Shows what a commit (or the uncommitted changes) changed, asking GitHub for it if it isn't
 known.
@@ -371,6 +367,17 @@ type alias Request =
     , base : Git.CommitHash.CommitHash
     , uncommitted : List String
     }
+
+
+{-| Whether commits are loaded, but not the one the running program was made from. A new
+version starting does this: the list is kept from the version before it.
+-}
+lacksRunning : Git.Types.Context -> Git.Types.Model -> Bool
+lacksRunning context model =
+    (context.running /= Git.CommitHash.none)
+        && (context.running /= uncommittedSha)
+        && not (SeqDict.isEmpty model.commits)
+        && not (SeqDict.member context.running model.commits)
 
 
 {-| Asks GitHub for the newest commits of each branch. What is shown stays until the
@@ -1226,11 +1233,11 @@ summary context model =
                         [ ( "Running " ++ short context.running
                           , Color.textColor
                           )
-                        , ( if SeqDict.isEmpty model.commits then
+                        , ( if not (lacksRunning context model) then
                                 ""
 
                             else
-                                "That commit isn't among the commits loaded. \"Load older commits\", under the list, finds more."
+                                "That commit isn't in the list. Refresh loads the newest commits, and \"Load older commits\", under the list, older ones."
                           , Color.dimTextColor
                           )
                         ]
@@ -1305,7 +1312,7 @@ windowSizes =
 view : Ui.LazyCache UiId -> Git.Types.Context -> Git.Types.Model -> Coord Units.UiPixels -> Ui.Element UiId
 view lazyCache context model size =
     App.smallWindow2
-        { id = UiId.Git Git.Types.AppFrame, title = "Git" }
+        "Git"
         (body lazyCache context model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

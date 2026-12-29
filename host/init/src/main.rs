@@ -54,12 +54,15 @@ mod persist;
 mod programs;
 mod removable;
 mod sleep;
+mod sound_driver;
 mod udp;
 mod update;
 mod video;
 mod stats;
 mod sys;
 mod tls_socket;
+mod bep;
+mod parts;
 mod websocket;
 mod workers;
 

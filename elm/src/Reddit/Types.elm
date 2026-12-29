@@ -6,10 +6,8 @@ imports them and can't import a module that imports it.
 
 
 type UiId
-    = AppFrame
-    | CookieInput
+    = CookieInput
     | LoginButton
-    | UsbButton
     | LogoutButton
     | SubredditInput
     | GoButton
@@ -21,6 +19,15 @@ type UiId
     | NewButton
     | TopButton
     | MoreButton
+      -- Saying to be over 18, where Reddit asks it.
+    | AllowAdultsButton
+      -- The messages: opening them, which kind, a conversation by its place in the list,
+      -- and a chat's older messages.
+    | MessagesButton
+    | ChatsButton
+    | OldMessagesButton
+    | ConversationButton Int
+    | OlderButton
       -- By the number of the screen shown, so that each keeps where it is scrolled to.
     | PostsViewport Int
       -- A post's title and comment count, by its place in the list (0 in a post's own

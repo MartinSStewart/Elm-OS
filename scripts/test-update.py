@@ -17,7 +17,7 @@ ELMOS_TEST=1 (scripts/testfacts.py, Main.testFacts), not from the screen.
 
     python3 scripts/test-update.py      (make test-update)
 """
-import gzip, hashlib, http.server, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import gzip, hashlib, http.server, json, os, re, socket, struct, subprocess, sys, tempfile, threading, time
 
 from testfacts import Facts
 
@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "MartinSStewart/Elm-OS"
 tmp = tempfile.mkdtemp()
 disk = os.path.join(tmp, "data.img")
-shutil.copy(f"{ROOT}/build/data-empty.img", disk)
+subprocess.run(["cp", "--sparse=always", f"{ROOT}/build/data-empty.img", disk], check=True)
 accel = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else ["-cpu", "max"]
 serial_path = os.path.join(tmp, "serial.log")
 qemu = None
@@ -130,13 +130,13 @@ def wait_for(text, timeout=300):
 # A build left from before, which must be gone once the host has switched (a build is
 # about 30 MB).
 part = os.path.join(tmp, "part.img")
-subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "status=none"], check=True)
+subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "conv=sparse", "status=none"], check=True)
 for c in ["mkdir programs", "mkdir programs/old", f"write {ROOT}/build/host-version programs/old/elm"]:
     subprocess.run(["debugfs", "-w", "-R", c, part], check=True, capture_output=True)
 subprocess.run(["dd", f"if={part}", f"of={disk}", "bs=1M", "seek=1", "conv=notrunc", "status=none"], check=True)
 
 qemu = subprocess.Popen(
-    ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2",
+    ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "2",
      "-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs.cpio",
      "-drive", f"if=virtio,format=raw,file={disk}", "-nic", "user,model=virtio-net-pci",
      "-append", "console=ttyS0 loglevel=4 mac80211_hwsim.radios=0 ELMOS_CURSOR=software ELMOS_TEST=1"
@@ -176,7 +176,7 @@ qemu.kill()
 qemu.wait()
 
 part = os.path.join(tmp, "part.img")
-subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "status=none"], check=True)
+subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "conv=sparse", "status=none"], check=True)
 subprocess.run(["e2fsck", "-fy", part], capture_output=True)
 current = subprocess.run(["debugfs", "-R", "cat /programs/current", part], capture_output=True).stdout
 if current != f"{GOOD[:12]}\n".encode():
@@ -211,7 +211,7 @@ os.remove(serial_path)
 
 qmp_path = os.path.join(tmp, "qmp.sock")
 qemu = subprocess.Popen(
-    ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2",
+    ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "2",
      "-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs.cpio",
      "-drive", f"if=virtio,format=raw,file={disk}", "-nic", "user,model=virtio-net-pci",
      "-append", "console=ttyS0 loglevel=4 mac80211_hwsim.radios=0 ELMOS_CURSOR=software ELMOS_TEST=1"
@@ -296,7 +296,7 @@ if "Back to deployed build" in json.dumps(facts.get("buttons") or []):
     fail("the Code app still offers to go back to the deployed build")
 qemu.kill()
 qemu.wait()
-subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "status=none"], check=True)
+subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "conv=sparse", "status=none"], check=True)
 subprocess.run(["e2fsck", "-fy", part], capture_output=True)
 current = subprocess.run(["debugfs", "-R", "cat /programs/current", part], capture_output=True).stdout
 if current != f"{GOOD[:12]}\n".encode():

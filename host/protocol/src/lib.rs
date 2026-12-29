@@ -321,10 +321,13 @@ pub enum Effect {
     },
     /// From a worker process only: the answer to the job it was given
     /// (`ToElm::AsyncJob`), in the program's own encoding (Workers.Answer, in Wire3).
+    /// `large` are the files in the LargeData directory (`LARGE_DATA_DIR`) that the answer
+    /// names, which the worker wrote: as in `WriteSnapshot`.
     AsyncDone {
         id: String,
         #[serde(with = "serde_bytes")]
         answer: Vec<u8>,
+        large: Vec<String>,
     },
     /// What should be playing, now that it changed: `graph` is the program's own
     /// encoding (Elm's AudioMix.encodeGraph), with the sources it plays that the audio
@@ -358,7 +361,9 @@ pub enum Effect {
     /// CA vouches for (Syncthing's devices): shows ours, takes any the peer has, and
     /// tells Elm which that was with `ToElm::TlsPeerOpened` (instead of `TlsOpened`).
     /// Whether it is the right one is Elm's to check, before it sends anything.
-    /// `protocol` is the ALPN protocol.
+    /// `protocol` is the ALPN protocol. What the peer sends is Syncthing's Block Exchange
+    /// Protocol, and comes one message at a time as `ToElm::PeerMessage`s, not as
+    /// `ToElm::TlsData`: the parts of files go straight to the disk (bep.rs).
     TlsOpenPeer {
         id: String,
         host: String,
@@ -384,6 +389,28 @@ pub enum Effect {
     VideoData { video: u32, restart: bool, pictures: Vec<VideoPicture> },
     /// Records from the microphone (`ToElm::MicrophoneSound`), or stops.
     Microphone { on: bool },
+    /// Has a laptop's sound go through the older of the kernel's two drivers, which plays but
+    /// has no built-in microphones, or through the newer again. Nothing on other computers.
+    SoundDriver { older: bool },
+    /// From the audio process only: `ToElm::MicrophoneHeard`'s sound without what the speakers
+    /// played, one channel, 16-bit little-endian, 48000 a second. The host sends it to the
+    /// program as `ToElm::MicrophoneSound`.
+    MicrophoneCleaned {
+        #[serde(with = "serde_bytes")]
+        samples: Vec<u8>,
+    },
+    /// How many of the `ToElm::PeerMessage`s of this connection the program is done with.
+    /// The host reads no more from the peer while too many aren't (tls_socket.rs), so what
+    /// comes faster than it is dealt with waits on the other computer rather than here.
+    PeerMessagesDone { id: String, count: u64 },
+    /// Puts parts of a file together, in this order, once each is checked against its SHA-256
+    /// (`PeerMessage::Block`'s), and deletes them. Answered with `ToElm::PartsJoined`.
+    JoinParts { id: String, parts: Vec<FilePart> },
+    /// While on, the pointer stays where it is and the mouse's motion comes as
+    /// `ToElm::MouseMotion` rather than `ToElm::Mouse`, for games. Buttons and the wheel come
+    /// as always. Elm hides the cursor itself (an empty picture). A new Elm program starts with
+    /// it off.
+    CapturePointer { on: bool },
 }
 
 /// A video on the screen.
@@ -596,11 +623,11 @@ pub enum ToElm {
     /// "" for the built-in one, the commit's first 12 digits for a deployed one, or
     /// "local-..." for one made on this computer. Each program is told its own.
     /// `restarts`: the times since boot that a program hung or crashed and was started
-    /// again, oldest first (the last few), for the Debug app.
+    /// again, oldest first (the last few), for the System info app.
     System { kernel: String, cpu: String, commit: String, build: String, restarts: Vec<Restart> },
     /// Once, when the first frame is on screen: milliseconds since the kernel started.
     Boot { init_ms: f64, elm_ms: f64, frame_ms: f64 },
-    /// For the Debug app, twice a second: the load, and the timings of each frame shown
+    /// For the System info app, twice a second: the load, and the timings of each frame shown
     /// (or skipped) since the last Stats, oldest first.
     Stats {
         cores: i64,
@@ -730,7 +757,8 @@ pub enum ToElm {
     },
     /// The answer to `Effect::Async`, from a worker, as it sent it: like an HTTP body,
     /// in a LargeData file when it is big (so the message log stays small).
-    AsyncAnswer { id: String, answer: Body },
+    /// `large` is `Effect::AsyncDone`'s.
+    AsyncAnswer { id: String, answer: Body, large: Vec<String> },
     /// `Effect::Async` got no answer: the worker crashed or was killed (it ran out of
     /// memory, say), or couldn't be started. `message` says which.
     AsyncFailed { id: String, message: String },
@@ -818,6 +846,68 @@ pub enum ToElm {
     /// There is no microphone, or it stopped working: nothing more comes until the next
     /// `Effect::Microphone`.
     MicrophoneFailed { reason: String },
+    /// The microphone that sound comes from, before the first of it and when it becomes
+    /// another.
+    MicrophoneUsed { name: String },
+    /// To the audio process only: 20 ms from the microphone, one channel, 16-bit little-endian,
+    /// the first sample heard at `start_ms` (as `AudioNeed`'s), and what the sound card was given
+    /// to play since the last of these. Answered with `Effect::MicrophoneCleaned`.
+    MicrophoneHeard {
+        sample_rate: u32,
+        start_ms: f64,
+        #[serde(with = "serde_bytes")]
+        samples: Vec<u8>,
+        played: Vec<PlayedSound>,
+    },
+    /// A message from the peer of a connection that `Effect::TlsOpenPeer` opened. Only so
+    /// many come before `Effect::PeerMessagesDone` says that they are dealt with.
+    PeerMessage { id: String, message: PeerMessage },
+    /// The file that `Effect::JoinParts` put together, or why it couldn't.
+    PartsJoined { id: String, result: Joined },
+    /// While the pointer is captured (`Effect::CapturePointer`): how far the mouse moved, right
+    /// and down, in its own counts (neither accelerated nor scaled).
+    MouseMotion { dx: i32, dy: i32 },
+}
+
+/// A piece the sound card was given (`ToElm::MicrophoneHeard`): left and right, 16-bit
+/// little-endian, the first heard at `start_ms`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayedSound {
+    pub sample_rate: u32,
+    pub start_ms: f64,
+    #[serde(with = "serde_bytes")]
+    pub samples: Vec<u8>,
+}
+
+/// What a Syncthing device sent (<https://docs.syncthing.net/specs/bep-v1.html>).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum PeerMessage {
+    /// The first thing it sends, as it came.
+    Hello(#[serde(with = "serde_bytes")] Vec<u8>),
+    /// Any message but a Response: which kind (the header's `type`), and its body, unpacked.
+    Message { kind: u32, body: Body },
+    /// A Response: to which request, its error code (0 if there is none), and the name
+    /// and size of the file that the data is in, for `Effect::JoinParts`.
+    Block { request: u32, error: u32, part: String, size: u32 },
+}
+
+/// A part of a file (`Effect::JoinParts`): the name `PeerMessage::Block` gave it, and what it
+/// has to hold.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FilePart {
+    pub name: String,
+    #[serde(with = "serde_bytes")]
+    pub sha256: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum Joined {
+    File(Body),
+    Failed { message: String },
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -853,9 +943,13 @@ pub enum BuildStatus {
 
 /// Whether the host writes this message in the log (on the data disk) before sending
 /// it, so that replaying the log gives back what the program did: every message but
-/// the ones about the log itself.
+/// the ones about the log itself, and what the microphone hears, which is nobody's to find
+/// on the disk. A replay leaves that out: it was sent on to the others in the call already.
 pub fn is_logged(msg: &ToElm) -> bool {
-    !matches!(msg, ToElm::DataDisk { .. } | ToElm::Snapshot { .. } | ToElm::ReplayDone { .. } | ToElm::AudioRestarted)
+    !matches!(
+        msg,
+        ToElm::DataDisk { .. } | ToElm::Snapshot { .. } | ToElm::ReplayDone { .. } | ToElm::AudioRestarted | ToElm::MicrophoneSound { .. }
+    )
 }
 
 /// What goes on the socket to the Elm program for one message: its number in the log
@@ -932,14 +1026,24 @@ pub enum Body {
     Stored { key: String },
 }
 
-/// The LargeData file a logged message names, if it does (its SHA-256): a big HTTP
-/// body or worker answer, which the host wrote. Kept at start while the log holds it.
-pub fn stored_file(msg: &ToElm) -> Option<String> {
+/// The LargeData files a logged message names (their SHA-256): a big HTTP body, worker
+/// answer or synced file, which the host wrote, and what a worker wrote. Kept at start while
+/// the log holds it.
+pub fn stored_files(msg: &ToElm) -> Vec<String> {
+    let in_body = |body: &Body| match body {
+        Body::Stored { key } => vec![key.split('-').next().unwrap_or_default().to_owned()],
+        Body::Inline(_) => Vec::new(),
+    };
     match msg {
-        ToElm::HttpResponse { body: Body::Stored { key }, .. } | ToElm::AsyncAnswer { answer: Body::Stored { key }, .. } => {
-            Some(key.split('-').next().unwrap_or_default().to_owned())
+        ToElm::HttpResponse { body, .. }
+        | ToElm::PeerMessage { message: PeerMessage::Message { body, .. }, .. }
+        | ToElm::PartsJoined { result: Joined::File(body), .. } => in_body(body),
+        ToElm::AsyncAnswer { answer, large, .. } => {
+            let mut files = in_body(answer);
+            files.extend(large.iter().cloned());
+            files
         }
-        _ => None,
+        _ => Vec::new(),
     }
 }
 
@@ -1064,6 +1168,11 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::ShowVideos { .. } => "ShowVideos",
         Effect::VideoData { .. } => "VideoData",
         Effect::Microphone { .. } => "Microphone",
+        Effect::SoundDriver { .. } => "SoundDriver",
+        Effect::MicrophoneCleaned { .. } => "MicrophoneCleaned",
+        Effect::PeerMessagesDone { .. } => "PeerMessagesDone",
+        Effect::JoinParts { .. } => "JoinParts",
+        Effect::CapturePointer { .. } => "CapturePointer",
     }
 }
 
@@ -1151,9 +1260,14 @@ mod tests {
             Effect::ShowVideos { .. } => "showVideos",
             Effect::VideoData { .. } => "videoData",
             Effect::Microphone { .. } => "microphone",
+            Effect::SoundDriver { .. } => "soundDriver",
+            Effect::MicrophoneCleaned { .. } => "microphoneCleaned",
+            Effect::PeerMessagesDone { .. } => "peerMessagesDone",
+            Effect::JoinParts { .. } => "joinParts",
+            Effect::CapturePointer { .. } => "capturePointer",
         }
     }
-    const EFFECT_TAGS: usize = 44;
+    const EFFECT_TAGS: usize = 49;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -1216,9 +1330,14 @@ mod tests {
             ToElm::UdpPacket { .. } => "udpPacket",
             ToElm::MicrophoneSound { .. } => "microphoneSound",
             ToElm::MicrophoneFailed { .. } => "microphoneFailed",
+            ToElm::MicrophoneUsed { .. } => "microphoneUsed",
+            ToElm::MicrophoneHeard { .. } => "microphoneHeard",
+            ToElm::PeerMessage { .. } => "peerMessage",
+            ToElm::PartsJoined { .. } => "partsJoined",
+            ToElm::MouseMotion { .. } => "mouseMotion",
         }
     }
-    const TO_ELM_TAGS: usize = 59;
+    const TO_ELM_TAGS: usize = 64;
 
     #[test]
     fn reads_the_render_example() {

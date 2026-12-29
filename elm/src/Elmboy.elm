@@ -1,4 +1,4 @@
-module Elmboy exposing (APU, CPU, Cartridge, DutyCycle, GameBoy, GameBoyButton(..), GameBoyScreen, Joypad, MBC1BankingMode, MemoryAddress, MemoryBankController, Mode, NoiseChannel, PPU, PPUInterrupt, PulseChannel, RAM, Sprite, Timer, WaveChannel, WidthMode, cartridgeFromBytes, drainBuffers, emulateCycles, gameBoyInit, mmuReadWord8, serializePixelBatches, setButtonStatus)
+module Elmboy exposing (APU, CPU, Cartridge, DutyCycle, GameBoy, GameBoyButton(..), GameBoyScreen, Joypad, MBC1BankingMode, MemoryAddress, MemoryBankController, Mode, NoiseChannel, PPU, PPUInterrupt, PulseChannel, RAM, Sprite, Timer, WaveChannel, WidthMode, cartridgeFromBytes, crashReport, drainBuffers, emulateCycles, gameBoyInit, mmuReadWord8, serializePixelBatches, setButtonStatus)
 
 {-| A Game Boy emulator: elmboy (<https://github.com/Malax/elmboy>) by Manuel Fuchs (Malax).
 
@@ -14,11 +14,16 @@ channels follow the hardware more closely (the timer's restart value, the divide
 channel's pitch and sample order, noise that gets louder, short noise, volume changes during a note).
 
 It is written for speed in places, such as the functions that set one field by listing them all.
+The PPU, the timer and the sound are moved on only when something happens in them, not after
+every instruction (catchUp), a halted CPU skips to the next such moment, lines are drawn from
+pixels packed 16 to an Int, and running an opcode builds no functions.
 
 -}
 
 import Array exposing (Array)
 import Bitwise
+import Dict
+import Hex
 
 
 
@@ -185,7 +190,7 @@ modifyFlags z n h c flags =
         cValue =
             resolveDelta c carryMask flags
     in
-    List.foldr Bitwise.or 0x00 [ zValue, nValue, hValue, cValue ]
+    Bitwise.or (Bitwise.or zValue nValue) (Bitwise.or hValue cValue)
 
 
 resolveDelta : FlagDelta -> Int -> Int -> Int
@@ -210,28 +215,35 @@ resolveDelta delta mask flags =
 
 setAllFlags : Bool -> Bool -> Bool -> Bool -> Int
 setAllFlags z n h c =
-    [ if z then
-        zeroMask
+    Bitwise.or
+        (Bitwise.or
+            (if z then
+                zeroMask
 
-      else
-        0x00
-    , if n then
-        subtractMask
+             else
+                0x00
+            )
+            (if n then
+                subtractMask
 
-      else
-        0x00
-    , if h then
-        halfCarryMask
+             else
+                0x00
+            )
+        )
+        (Bitwise.or
+            (if h then
+                halfCarryMask
 
-      else
-        0x00
-    , if c then
-        carryMask
+             else
+                0x00
+            )
+            (if c then
+                carryMask
 
-      else
-        0x00
-    ]
-        |> List.foldl Bitwise.or 0x00
+             else
+                0x00
+            )
+        )
 
 
 setFlag : Flag -> Bool -> FlagsRegisterDelta
@@ -428,40 +440,28 @@ aluSub operand1 operand2 =
     ( maskedResult, setAllFlags zeroFlag True halfCarryFlag carryFlag )
 
 
-aluInc : Int -> ALUResultWithFlagModification
-aluInc operand =
+aluInc : Int -> Flags -> ALUResultWithFlags
+aluInc operand flags =
     let
-        result =
-            operand + 1
-
         maskedResult =
-            Bitwise.and 0xFF result
-
-        zeroFlag =
-            maskedResult == 0x00
+            Bitwise.and 0xFF (operand + 1)
 
         halfCarryFlag =
             Bitwise.and 0x0F operand + 1 > 0x0F
     in
-    ( maskedResult, modifyFlags (StaticValue zeroFlag) (StaticValue False) (StaticValue halfCarryFlag) Unchanged )
+    ( maskedResult, Bitwise.or (Bitwise.and flags carryMask) (setAllFlags (maskedResult == 0x00) False halfCarryFlag False) )
 
 
-aluDec : Int -> ALUResultWithFlagModification
-aluDec operand =
+aluDec : Int -> Flags -> ALUResultWithFlags
+aluDec operand flags =
     let
-        result =
-            operand - 1
-
         maskedResult =
-            Bitwise.and 0xFF result
-
-        zeroFlag =
-            maskedResult == 0x00
+            Bitwise.and 0xFF (operand - 1)
 
         halfCarryFlag =
             Bitwise.and 0x0F operand == 0x00
     in
-    ( maskedResult, modifyFlags (StaticValue zeroFlag) (StaticValue True) (StaticValue halfCarryFlag) Unchanged )
+    ( maskedResult, Bitwise.or (Bitwise.and flags carryMask) (setAllFlags (maskedResult == 0x00) True halfCarryFlag False) )
 
 
 aluAnd : Int -> Int -> ALUResultWithFlags
@@ -568,8 +568,8 @@ aluDaa operand1 flags =
     ( maskedResult, modifyFlags (StaticValue zeroFlag) Unchanged (StaticValue False) carryFlagDelta )
 
 
-aluAdd16 : Int -> Int -> ALUResultWithFlagModification
-aluAdd16 operand1 operand2 =
+aluAdd16 : Int -> Int -> Flags -> ALUResultWithFlags
+aluAdd16 operand1 operand2 flags =
     let
         result =
             operand1 + operand2
@@ -583,7 +583,7 @@ aluAdd16 operand1 operand2 =
         halfCarryFlag =
             Bitwise.and 0x0FFF operand1 + Bitwise.and 0x0FFF operand2 > 0x0FFF
     in
-    ( maskedResult, modifyFlags Unchanged (StaticValue False) (StaticValue halfCarryFlag) (StaticValue carryFlag) )
+    ( maskedResult, Bitwise.or (Bitwise.and flags zeroMask) (setAllFlags False False halfCarryFlag carryFlag) )
 
 
 add16Signed8 : Int -> Int -> ALUResultWithFlags
@@ -617,13 +617,13 @@ aluDec16 operand =
     Bitwise.and (operand - 1) 0xFFFF
 
 
-aluBit : Int -> Int -> FlagsRegisterDelta
-aluBit index operand =
+aluBit : Int -> Int -> Flags -> Flags
+aluBit index operand flags =
     let
         bitValue =
             Bitwise.and operand (Bitwise.shiftLeftBy index 0x01) > 0
     in
-    modifyFlags (StaticValue (not bitValue)) (StaticValue False) (StaticValue True) Unchanged
+    Bitwise.or (Bitwise.and flags carryMask) (setAllFlags (not bitValue) False True False)
 
 
 aluSet : Int -> Int -> ALUResult
@@ -2521,8 +2521,11 @@ apuEmulate : Int -> APU -> APU
 apuEmulate cycles apu =
     if apu.enabled then
         let
-            ( updatedCycleAccumulator, generateSample ) =
-                ( remainderBy cyclesPerSample (apu.cycleAccumulator + cycles), apu.cycleAccumulator + cycles >= cyclesPerSample )
+            updatedCycleAccumulator =
+                remainderBy cyclesPerSample (apu.cycleAccumulator + cycles)
+
+            generateSample =
+                apu.cycleAccumulator + cycles >= cyclesPerSample
 
             frameSequencerTriggered =
                 apu.frameSequencerCounter - cycles <= 0
@@ -2542,24 +2545,40 @@ apuEmulate cycles apu =
                     apu.frameSequence
 
             updatedChannel1 =
-                apu.channel1
-                    |> updateChannelAfterFrameSequencer frameSequencerTriggered frameSequence pulseClockLengthCounter pulseClockVolumeEnvelope clockSweepUnit
-                    |> pulseClockTimer cycles
+                pulseClockTimer cycles
+                    (if frameSequencerTriggered then
+                        pulseFrameSequencerStep frameSequence apu.channel1
+
+                     else
+                        apu.channel1
+                    )
 
             updatedChannel2 =
-                apu.channel2
-                    |> updateChannelAfterFrameSequencer frameSequencerTriggered frameSequence pulseClockLengthCounter pulseClockVolumeEnvelope clockSweepUnit
-                    |> pulseClockTimer cycles
+                pulseClockTimer cycles
+                    (if frameSequencerTriggered then
+                        pulseFrameSequencerStep frameSequence apu.channel2
+
+                     else
+                        apu.channel2
+                    )
 
             updatedChannel3 =
-                apu.channel3
-                    |> updateChannelAfterFrameSequencer frameSequencerTriggered frameSequence waveClockLengthCounter identity identity
-                    |> waveClockTimer cycles
+                waveClockTimer cycles
+                    (if frameSequencerTriggered then
+                        waveFrameSequencerStep frameSequence apu.channel3
+
+                     else
+                        apu.channel3
+                    )
 
             updatedChannel4 =
-                apu.channel4
-                    |> updateChannelAfterFrameSequencer frameSequencerTriggered frameSequence noiseClockLengthCounter noiseClockVolumeEnvelope identity
-                    |> noiseClockTimer cycles
+                noiseClockTimer cycles
+                    (if frameSequencerTriggered then
+                        noiseFrameSequencerStep frameSequence apu.channel4
+
+                     else
+                        apu.channel4
+                    )
 
             updatedSampleBuffer =
                 if generateSample then
@@ -2587,6 +2606,17 @@ apuEmulate cycles apu =
 
     else
         apu
+
+
+{-| Cycles until the next sample, or the frame sequencer's next step.
+-}
+apuCyclesToNextEvent : APU -> Int
+apuCyclesToNextEvent apu =
+    if apu.enabled then
+        min (cyclesPerSample - apu.cycleAccumulator) apu.frameSequencerCounter
+
+    else
+        noEvent
 
 
 apuDrainAudioBuffer : APU -> ( APU, List ( Float, Float ) )
@@ -3067,30 +3097,67 @@ mixSamples channel1 channel2 channel3 channel4 { leftVolume, rightVolume, enable
     ( left, right )
 
 
-updateChannelAfterFrameSequencer : Bool -> Int -> (a -> a) -> (a -> a) -> (a -> a) -> a -> a
-updateChannelAfterFrameSequencer triggered sequence clockLength clockVolEnv clockSweep channel =
-    if triggered then
-        case sequence of
-            0 ->
-                clockLength channel
+pulseFrameSequencerStep : Int -> PulseChannel -> PulseChannel
+pulseFrameSequencerStep sequence channel =
+    case sequence of
+        0 ->
+            pulseClockLengthCounter channel
 
-            2 ->
-                channel |> clockLength |> clockSweep
+        2 ->
+            clockSweepUnit (pulseClockLengthCounter channel)
 
-            4 ->
-                clockLength channel
+        4 ->
+            pulseClockLengthCounter channel
 
-            6 ->
-                channel |> clockLength |> clockSweep
+        6 ->
+            clockSweepUnit (pulseClockLengthCounter channel)
 
-            7 ->
-                clockVolEnv channel
+        7 ->
+            pulseClockVolumeEnvelope channel
 
-            _ ->
-                channel
+        _ ->
+            channel
 
-    else
-        channel
+
+waveFrameSequencerStep : Int -> WaveChannel -> WaveChannel
+waveFrameSequencerStep sequence channel =
+    case sequence of
+        0 ->
+            waveClockLengthCounter channel
+
+        2 ->
+            waveClockLengthCounter channel
+
+        4 ->
+            waveClockLengthCounter channel
+
+        6 ->
+            waveClockLengthCounter channel
+
+        _ ->
+            channel
+
+
+noiseFrameSequencerStep : Int -> NoiseChannel -> NoiseChannel
+noiseFrameSequencerStep sequence channel =
+    case sequence of
+        0 ->
+            noiseClockLengthCounter channel
+
+        2 ->
+            noiseClockLengthCounter channel
+
+        4 ->
+            noiseClockLengthCounter channel
+
+        6 ->
+            noiseClockLengthCounter channel
+
+        7 ->
+            noiseClockVolumeEnvelope channel
+
+        _ ->
+            channel
 
 
 setChannel1 : PulseChannel -> APU -> APU
@@ -3387,6 +3454,21 @@ writeRegisterL value cpu =
     , bc = cpu.bc
     , de = cpu.de
     , hl = Bitwise.and 0xFF00 cpu.hl |> Bitwise.or value
+    , pc = cpu.pc
+    , sp = cpu.sp
+    , halted = cpu.halted
+    , interruptFlag = cpu.interruptFlag
+    , interruptEnable = cpu.interruptEnable
+    , interruptMasterEnable = cpu.interruptMasterEnable
+    }
+
+
+writeRegisterAAndF : Int -> Int -> CPU -> CPU
+writeRegisterAAndF a f cpu =
+    { af = Bitwise.or (Bitwise.and 0xFF00 (Bitwise.shiftLeftBy 8 a)) f
+    , bc = cpu.bc
+    , de = cpu.de
+    , hl = cpu.hl
     , pc = cpu.pc
     , sp = cpu.sp
     , halted = cpu.halted
@@ -3856,7 +3938,7 @@ cartridgeFromBytes romBytes =
                 , selectedRomBank = 0x01
                 , selectedRamBank = 0x00
                 , ramEnabled = False
-                , mbc1BankingMode = RAMBanking
+                , mbc1BankingMode = ROMBanking
                 , memoryBankController = memoryBankController2
                 }
             )
@@ -3894,18 +3976,18 @@ cartridgeReadWord8 cartridge address =
         let
             selectedRomBank =
                 if cartridge.memoryBankController == MBC1 then
-                    case cartridge.mbc1BankingMode of
-                        ROMBanking ->
-                            cartridge.selectedRomBank + Bitwise.shiftLeftBy 5 cartridge.selectedRamBank
-
-                        RAMBanking ->
-                            cartridge.selectedRomBank
+                    -- The two bits written at 0x4000 are the bank's high bits in both modes.
+                    cartridge.selectedRomBank + Bitwise.shiftLeftBy 5 (Bitwise.and 0x03 cartridge.selectedRamBank)
 
                 else
                     cartridge.selectedRomBank
 
+            -- A cartridge only looks at as many of the bits as it has banks for.
+            romBanks =
+                max 2 ((Array.length cartridge.bytes + romBankSize - 1) // romBankSize)
+
             offset =
-                (address - 0x4000) + (selectedRomBank * romBankSize)
+                (address - 0x4000) + (modBy romBanks selectedRomBank * romBankSize)
         in
         case Array.get offset cartridge.bytes of
             Just byte ->
@@ -3915,23 +3997,7 @@ cartridgeReadWord8 cartridge address =
                 0xFF
 
     else if address >= 0xA000 && address <= 0xBFFF then
-        let
-            selectedRamBank =
-                if cartridge.memoryBankController == MBC1 then
-                    case cartridge.mbc1BankingMode of
-                        ROMBanking ->
-                            0
-
-                        RAMBanking ->
-                            cartridge.selectedRamBank
-
-                else
-                    cartridge.selectedRamBank
-
-            offset =
-                (address - 0xA000) + (selectedRamBank * ramBankSize)
-        in
-        ramReadWord8 cartridge.ram offset
+        ramReadWord8 cartridge.ram (cartridgeRamOffset address cartridge)
 
     else
         0xFF
@@ -3994,11 +4060,7 @@ cartridgeWriteWord8 address value cartridge =
         setMbc1BankingMode mode cartridge
 
     else if address >= 0xA000 && address <= 0xBFFF then
-        let
-            offset =
-                (address - 0xA000) + (cartridge.selectedRamBank * ramBankSize)
-        in
-        setRam (ramWriteWord8 offset value cartridge.ram) cartridge
+        setRam (ramWriteWord8 (cartridgeRamOffset address cartridge) value cartridge.ram) cartridge
 
     else
         cartridge
@@ -4006,6 +4068,26 @@ cartridgeWriteWord8 address value cartridge =
 
 
 -- Internal
+
+
+{-| Where in the cartridge's RAM an address from 0xA000 to 0xBFFF is.
+-}
+cartridgeRamOffset : MemoryAddress -> Cartridge -> Int
+cartridgeRamOffset address cartridge =
+    let
+        selectedRamBank =
+            if cartridge.memoryBankController == MBC1 then
+                case cartridge.mbc1BankingMode of
+                    ROMBanking ->
+                        0
+
+                    RAMBanking ->
+                        modBy (max 1 (cartridgeRamSize cartridge.bytes // ramBankSize)) (Bitwise.and 0x03 cartridge.selectedRamBank)
+
+            else
+                cartridge.selectedRamBank
+    in
+    (address - 0xA000) + (selectedRamBank * ramBankSize)
 
 
 romBankSize : Int
@@ -4320,11 +4402,6 @@ conditionalBitmask condition bitmask =
 -- PPU CONSTANTS
 
 
-bitsPerPixel : Int
-bitsPerPixel =
-    2
-
-
 backgroundMapWidth : Int
 backgroundMapWidth =
     32
@@ -4389,44 +4466,96 @@ cyclesPerFrame =
 -- PPU PIXEL
 
 
-type PixelSource
-    = Background
-    | ObjectWithPalette0
-    | ObjectWithPalette1
-
-
-type alias RawPixel =
-    ( Int, PixelSource )
-
-
-type alias Pixel =
-    Int
-
-
-type alias Palette =
-    Int
-
-
-bake : Palette -> Palette -> Palette -> RawPixel -> Pixel
-bake backgroundPalette objectPalette0 objectPalette1 ( rawPixelData, rawPixelSource ) =
+{-| A tile's row of 8 pixels: two bits each, the leftmost in the highest of the 16 bits. The
+screen and the lines it is drawn from are made of such pixels too, 16 to an Int.
+-}
+tileRow : MemoryAddress -> Int -> RAM -> Int
+tileRow tileAddress lineNumber vram =
     let
-        paletteToUse =
-            case rawPixelSource of
-                Background ->
-                    backgroundPalette
-
-                ObjectWithPalette0 ->
-                    objectPalette0
-
-                ObjectWithPalette1 ->
-                    objectPalette1
-
-        mask =
-            Bitwise.shiftLeftBy (rawPixelData * bitsPerPixel) 0x03
+        tileLineAddress =
+            tileAddress + (lineNumber * 2)
     in
-    paletteToUse
-        |> Bitwise.and mask
-        |> Bitwise.shiftRightBy (rawPixelData * bitsPerPixel)
+    Bitwise.or
+        (spreadBits (ramReadWord8 vram tileLineAddress))
+        (Bitwise.shiftLeftBy 1 (spreadBits (ramReadWord8 vram (tileLineAddress + 1))))
+
+
+{-| A byte's bits with a 0 put before each: bit 7 goes to bit 14.
+-}
+spreadBits : Int -> Int
+spreadBits byte =
+    let
+        fours =
+            Bitwise.and 0x0F0F (Bitwise.or byte (Bitwise.shiftLeftBy 4 byte))
+
+        twos =
+            Bitwise.and 0x3333 (Bitwise.or fours (Bitwise.shiftLeftBy 2 fours))
+    in
+    Bitwise.and 0x5555 (Bitwise.or twos (Bitwise.shiftLeftBy 1 twos))
+
+
+{-| A tile's row the other way round, for a flipped sprite.
+-}
+reversePixels : Int -> Int
+reversePixels row =
+    let
+        halves =
+            Bitwise.or (Bitwise.shiftLeftBy 8 (Bitwise.and 0xFF row)) (Bitwise.shiftRightZfBy 8 row)
+
+        fours =
+            Bitwise.or
+                (Bitwise.shiftLeftBy 4 (Bitwise.and 0x0F0F halves))
+                (Bitwise.and 0x0F0F (Bitwise.shiftRightZfBy 4 halves))
+    in
+    Bitwise.or
+        (Bitwise.shiftLeftBy 2 (Bitwise.and 0x3333 fours))
+        (Bitwise.and 0x3333 (Bitwise.shiftRightZfBy 2 fours))
+
+
+{-| The shades a palette gives 16 pixels' colours.
+-}
+applyPalette : Int -> Int -> Int
+applyPalette palette pixels =
+    let
+        low =
+            Bitwise.and 0x55555555 pixels
+
+        high =
+            Bitwise.and 0x55555555 (Bitwise.shiftRightZfBy 1 pixels)
+
+        -- Each has a 1 where a pixel has that colour, so times a shade it is that shade there.
+        colour0 =
+            Bitwise.and 0x55555555 (Bitwise.complement (Bitwise.or low high))
+
+        colour1 =
+            Bitwise.and low (Bitwise.complement high)
+
+        colour2 =
+            Bitwise.and high (Bitwise.complement low)
+
+        colour3 =
+            Bitwise.and low high
+    in
+    Bitwise.or
+        (Bitwise.or
+            (colour0 * Bitwise.and 3 palette)
+            (colour1 * Bitwise.and 3 (Bitwise.shiftRightZfBy 2 palette))
+        )
+        (Bitwise.or
+            (colour2 * Bitwise.and 3 (Bitwise.shiftRightZfBy 4 palette))
+            (colour3 * Bitwise.and 3 (Bitwise.shiftRightZfBy 6 palette))
+        )
+
+
+{-| Both bits of each pixel that has its low bit set.
+-}
+wholePixels : Int -> Int
+wholePixels bits =
+    let
+        low =
+            Bitwise.and 0x55555555 bits
+    in
+    Bitwise.or low (Bitwise.shiftLeftBy 1 low)
 
 
 
@@ -4442,25 +4571,12 @@ screenEmpty =
     GameBoyScreen [] 0 0x00
 
 
-pushPixel : Pixel -> GameBoyScreen -> GameBoyScreen
-pushPixel pixel (GameBoyScreen batchedPixels pixelsInBuffer buffer) =
-    let
-        updatedBuffer =
-            Bitwise.or pixel (Bitwise.shiftLeftBy 2 buffer)
-
-        updatedPixelsInBuffer =
-            pixelsInBuffer + 1
-    in
-    if updatedPixelsInBuffer == 16 then
-        GameBoyScreen (updatedBuffer :: batchedPixels) 0 0x00
-
-    else
-        GameBoyScreen batchedPixels updatedPixelsInBuffer updatedBuffer
-
-
-pushPixels : List Pixel -> GameBoyScreen -> GameBoyScreen
-pushPixels pixels screen =
-    List.foldl pushPixel screen pixels
+{-| Adds a line, 16 pixels to a word. A line is 160 pixels, so the screen is always at a
+whole word.
+-}
+pushWords : List Int -> GameBoyScreen -> GameBoyScreen
+pushWords words (GameBoyScreen batchedPixels pixelsInBuffer buffer) =
+    GameBoyScreen (List.foldl (::) batchedPixels words) pixelsInBuffer buffer
 
 
 serializePixelBatches : GameBoyScreen -> List Int
@@ -4474,215 +4590,6 @@ serializePixelBatches (GameBoyScreen batchedPixels pixelsInBuffer buffer) =
                 batchedPixels
     in
     List.reverse resultAfterFlushing
-
-
-
--- PPU LINEBUFFER
-
-
-type ObjectPriority
-    = BehindBackground
-    | OverBackground
-
-
-mixPixelLine : Int -> ( Int, Int ) -> Bool -> PixelSource -> ObjectPriority -> Array RawPixel -> Array RawPixel
-mixPixelLine offset ( highByte, lowByte ) reversed source priority rawPixels =
-    let
-        pixel1 =
-            ( Bitwise.and 0x80 highByte // 0x40 + Bitwise.and 0x80 lowByte // 0x80, source )
-
-        pixel2 =
-            ( Bitwise.and 0x40 highByte // 0x20 + Bitwise.and 0x40 lowByte // 0x40, source )
-
-        pixel3 =
-            ( Bitwise.and 0x20 highByte // 0x10 + Bitwise.and 0x20 lowByte // 0x20, source )
-
-        pixel4 =
-            ( Bitwise.and 0x10 highByte // 0x08 + Bitwise.and 0x10 lowByte // 0x10, source )
-
-        pixel5 =
-            ( Bitwise.and 0x08 highByte // 0x04 + Bitwise.and 0x08 lowByte // 0x08, source )
-
-        pixel6 =
-            ( Bitwise.and 0x04 highByte // 0x02 + Bitwise.and 0x04 lowByte // 0x04, source )
-
-        pixel7 =
-            ( Bitwise.and 0x02 highByte + Bitwise.and 0x02 lowByte // 0x02, source )
-
-        pixel8 =
-            ( Bitwise.and 0x01 highByte * 2 + Bitwise.and 0x01 lowByte, source )
-    in
-    -- Performance Note: By manually unrolling this loop, we gain a nice performance boost at the cost of code duplication.
-    -- This is a very 'hot' function and benchmarking proofed this measure has significant impact on overall performance.
-    if reversed then
-        rawPixels
-            |> Array.set offset
-                (case Array.get offset rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel8
-
-                    Nothing ->
-                        pixel8
-                )
-            |> Array.set (offset + 1)
-                (case Array.get (offset + 1) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel7
-
-                    Nothing ->
-                        pixel7
-                )
-            |> Array.set (offset + 2)
-                (case Array.get (offset + 2) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel6
-
-                    Nothing ->
-                        pixel6
-                )
-            |> Array.set (offset + 3)
-                (case Array.get (offset + 3) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel5
-
-                    Nothing ->
-                        pixel5
-                )
-            |> Array.set (offset + 4)
-                (case Array.get (offset + 4) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel4
-
-                    Nothing ->
-                        pixel4
-                )
-            |> Array.set (offset + 5)
-                (case Array.get (offset + 5) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel3
-
-                    Nothing ->
-                        pixel3
-                )
-            |> Array.set (offset + 6)
-                (case Array.get (offset + 6) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel2
-
-                    Nothing ->
-                        pixel2
-                )
-            |> Array.set (offset + 7)
-                (case Array.get (offset + 7) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel1
-
-                    Nothing ->
-                        pixel1
-                )
-
-    else
-        rawPixels
-            |> Array.set offset
-                (case Array.get offset rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel1
-
-                    Nothing ->
-                        pixel1
-                )
-            |> Array.set (offset + 1)
-                (case Array.get (offset + 1) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel2
-
-                    Nothing ->
-                        pixel2
-                )
-            |> Array.set (offset + 2)
-                (case Array.get (offset + 2) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel3
-
-                    Nothing ->
-                        pixel3
-                )
-            |> Array.set (offset + 3)
-                (case Array.get (offset + 3) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel4
-
-                    Nothing ->
-                        pixel4
-                )
-            |> Array.set (offset + 4)
-                (case Array.get (offset + 4) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel5
-
-                    Nothing ->
-                        pixel5
-                )
-            |> Array.set (offset + 5)
-                (case Array.get (offset + 5) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel6
-
-                    Nothing ->
-                        pixel6
-                )
-            |> Array.set (offset + 6)
-                (case Array.get (offset + 6) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel7
-
-                    Nothing ->
-                        pixel7
-                )
-            |> Array.set (offset + 7)
-                (case Array.get (offset + 7) rawPixels of
-                    Just value ->
-                        mixPixel priority value pixel8
-
-                    Nothing ->
-                        pixel8
-                )
-
-
-
--- Internal
-
-
-mixPixel : ObjectPriority -> RawPixel -> RawPixel -> RawPixel
-mixPixel priority existingPixel newPixel =
-    -- New pixel is transparent
-    if Tuple.first newPixel == 0x00 then
-        existingPixel
-
-    else if isSpritePixel existingPixel then
-        existingPixel
-
-    else
-        case priority of
-            BehindBackground ->
-                -- Existing pixel is transparent
-                if Tuple.first existingPixel == 0x00 then
-                    newPixel
-
-                else
-                    existingPixel
-
-            OverBackground ->
-                newPixel
-
-
-isSpritePixel : RawPixel -> Bool
-isSpritePixel rawPixel =
-    let
-        source =
-            Tuple.second rawPixel
-    in
-    source == ObjectWithPalette0 || source == ObjectWithPalette1
 
 
 
@@ -5189,62 +5096,74 @@ drawLine screenY ({ backgroundPalette, objectPalette0, objectPalette1, screen, s
             else
                 8
 
-        linePixels =
-            viewportBackgroundLinePixels screenY scrollY scrollX windowX windowY lcdc vram
-                -- TODO: Get rid of Array/List conversions!
-                |> Array.fromList
-                |> addSpritesToLineBuffer screenY vram sprites spriteHeight
-                |> Array.toList
-                |> List.map (bake backgroundPalette objectPalette0 objectPalette1)
+        background =
+            viewportBackgroundLine screenY scrollY scrollX windowX windowY lcdc vram
+
+        minY =
+            (17 - spriteHeight) + screenY
+
+        maxY =
+            screenY + 16
+
+        visibleSprites =
+            Array.filter (\sprite -> sprite.y >= minY && sprite.y <= maxY) sprites
+
+        line =
+            if Array.isEmpty visibleSprites then
+                List.map (applyPalette backgroundPalette) background
+
+            else
+                let
+                    backgroundWords =
+                        Array.fromList background
+
+                    layer =
+                        Array.foldl
+                            (addSprite screenY vram spriteHeight objectPalette0 objectPalette1 backgroundWords)
+                            { shades = Array.repeat (Array.length backgroundWords) 0
+                            , covered = Array.repeat (Array.length backgroundWords) 0
+                            }
+                            visibleSprites
+                in
+                List.indexedMap
+                    (\index word ->
+                        Bitwise.or
+                            (Bitwise.and
+                                (applyPalette backgroundPalette word)
+                                (Bitwise.complement (Maybe.withDefault 0 (Array.get index layer.covered)))
+                            )
+                            (Maybe.withDefault 0 (Array.get index layer.shades))
+                    )
+                    background
     in
-    setScreen (pushPixels linePixels screen) ppu
+    setScreen (pushWords line screen) ppu
 
 
-{-| Reads an amount of pixels, starting from the given coordinate, from a background map. Windows are technically exactly the same as backgrounds,
-so this function can be used for both getting pixels from the background or the window map.
+{-| A line's sprite pixels, 16 to a word: their shades, and where there are any.
 -}
-backgroundPixels : Int -> Int -> Int -> Int -> MemoryAddress -> RAM -> List RawPixel
-backgroundPixels mapY mapX pixelAmount lcdc mapAddress videoRam =
-    let
-        -- The line index inside the tiles we need to grab pixels from.
-        tileLineIndex =
-            remainderBy tileHeight mapY
-
-        skippedPixels =
-            remainderBy tileWidth mapX
-
-        -- Enough for the pixels after the skipped ones, rounded up to whole tiles.
-        tileAmount =
-            (skippedPixels + pixelAmount + tileWidth - 1) // tileWidth
-
-        pixels =
-            fetchTileLines mapAddress lcdc (mapX // tileWidth) (mapY // tileHeight) tileLineIndex tileAmount videoRam
-    in
-    pixels
-        |> List.drop skippedPixels
-        |> List.take pixelAmount
+type alias SpriteLayer =
+    { shades : Array Int, covered : Array Int }
 
 
-fetchTileLines : MemoryAddress -> Int -> Int -> Int -> Int -> Int -> RAM -> List RawPixel
-fetchTileLines mapAddress lcdc tileMapX tileMapY tileLine amount vram =
-    fetchTileLinesHelp mapAddress lcdc ( tileMapX, tileMapY ) tileLine amount vram []
+{-| Words of background and window pixels as they are put together: the pixels not yet a
+whole word, how many they are, and the words so far, the last first.
+-}
+type alias LineWords =
+    { buffer : Int, count : Int, words : List Int }
 
 
-fetchTileLinesHelp : MemoryAddress -> Int -> ( Int, Int ) -> Int -> Int -> RAM -> List RawPixel -> List RawPixel
-fetchTileLinesHelp mapAddress lcdc ( tileMapX, tileMapY ) tileLine amount vram acc =
-    if amount <= 0 then
-        acc
+{-| Adds `remaining` pixels from a row of a tile map, starting `skip` pixels into the tile at
+`tileColumn`. `tiles` is how many tiles they come from.
+-}
+addTiles : Int -> MemoryAddress -> Int -> Int -> Int -> Int -> Int -> RAM -> Int -> Int -> List Int -> LineWords
+addTiles tiles rowAddress tileColumn tileLine skip remaining lcdc vram buffer count words =
+    if tiles <= 0 then
+        { buffer = buffer, count = count, words = words }
 
     else
         let
-            wrappedTileMapX =
-                remainderBy backgroundMapWidth (tileMapX + amount - 1)
-
-            tileIdAddress =
-                mapAddress + (tileMapY * backgroundMapWidth) + wrappedTileMapX
-
             tileId =
-                ramReadWord8 vram tileIdAddress
+                ramReadWord8 vram (rowAddress + remainderBy backgroundMapWidth tileColumn)
 
             tileDataAddress =
                 if Bitwise.and bit4Mask lcdc == bit4Mask then
@@ -5253,51 +5172,84 @@ fetchTileLinesHelp mapAddress lcdc ( tileMapX, tileMapY ) tileLine amount vram a
                 else
                     0x0800 + ((byteToSignedInt tileId + 128) * 16)
 
-            ( highByte, lowByte ) =
-                readTileLinePixels tileDataAddress tileLine vram
+            -- The pixels from `skip` on, in the highest of the 16 bits.
+            pixels =
+                Bitwise.and 0xFFFF (Bitwise.shiftLeftBy (skip * 2) (tileRow tileDataAddress tileLine vram))
 
-            pixel1 =
-                Bitwise.and 0x01 highByte * 2 + Bitwise.and 0x01 lowByte
+            amount =
+                min (tileWidth - skip) remaining
 
-            pixel2 =
-                Bitwise.and 0x02 highByte + Bitwise.and 0x02 lowByte // 0x02
-
-            pixel3 =
-                Bitwise.and 0x04 highByte // 0x02 + Bitwise.and 0x04 lowByte // 0x04
-
-            pixel4 =
-                Bitwise.and 0x08 highByte // 0x04 + Bitwise.and 0x08 lowByte // 0x08
-
-            pixel5 =
-                Bitwise.and 0x10 highByte // 0x08 + Bitwise.and 0x10 lowByte // 0x10
-
-            pixel6 =
-                Bitwise.and 0x20 highByte // 0x10 + Bitwise.and 0x20 lowByte // 0x20
-
-            pixel7 =
-                Bitwise.and 0x40 highByte // 0x20 + Bitwise.and 0x40 lowByte // 0x40
-
-            pixel8 =
-                Bitwise.and 0x80 highByte // 0x40 + Bitwise.and 0x80 lowByte // 0x80
-
-            updatedAcc =
-                ( pixel8, Background )
-                    :: ( pixel7, Background )
-                    :: ( pixel6, Background )
-                    :: ( pixel5, Background )
-                    :: ( pixel4, Background )
-                    :: ( pixel3, Background )
-                    :: ( pixel2, Background )
-                    :: ( pixel1, Background )
-                    :: acc
+            space =
+                16 - count
         in
-        fetchTileLinesHelp mapAddress lcdc ( tileMapX, tileMapY ) tileLine (amount - 1) vram updatedAcc
+        if amount < space then
+            addTiles (tiles - 1)
+                rowAddress
+                (tileColumn + 1)
+                tileLine
+                0
+                (remaining - amount)
+                lcdc
+                vram
+                (Bitwise.or (Bitwise.shiftLeftBy (2 * amount) buffer) (Bitwise.shiftRightZfBy (16 - 2 * amount) pixels))
+                (count + amount)
+                words
+
+        else
+            let
+                word =
+                    Bitwise.or (Bitwise.shiftLeftBy (2 * space) buffer) (Bitwise.shiftRightZfBy (16 - 2 * space) pixels)
+
+                left =
+                    amount - space
+            in
+            addTiles (tiles - 1)
+                rowAddress
+                (tileColumn + 1)
+                tileLine
+                0
+                (remaining - amount)
+                lcdc
+                vram
+                (Bitwise.and (Bitwise.shiftLeftBy (2 * left) 1 - 1) (Bitwise.shiftRightZfBy (16 - 2 * amount) pixels))
+                left
+                (word :: words)
 
 
-{-| Reads a whole line of raw pixels from the background map (and referenced tiles) for the given screen line and screen scroll offsets.
+{-| Adds an amount of pixels, starting from the given coordinate, from a background map. Windows are technically exactly the same as backgrounds,
+so this function can be used for both getting pixels from the background or the window map.
 -}
-viewportBackgroundLinePixels : Int -> Int -> Int -> Int -> Int -> Int -> RAM -> List RawPixel
-viewportBackgroundLinePixels screenY scrollY scrollX windowX windowY lcdc vram =
+backgroundPixels : Int -> Int -> Int -> Int -> MemoryAddress -> RAM -> LineWords -> LineWords
+backgroundPixels mapY mapX pixelAmount lcdc mapAddress videoRam line =
+    let
+        skippedPixels =
+            remainderBy tileWidth mapX
+
+        -- Enough for the pixels after the skipped ones, rounded up to whole tiles.
+        tileAmount =
+            if pixelAmount <= 0 then
+                0
+
+            else
+                (skippedPixels + pixelAmount + tileWidth - 1) // tileWidth
+    in
+    addTiles tileAmount
+        (mapAddress + (mapY // tileHeight) * backgroundMapWidth)
+        (mapX // tileWidth)
+        (remainderBy tileHeight mapY)
+        skippedPixels
+        pixelAmount
+        lcdc
+        videoRam
+        line.buffer
+        line.count
+        line.words
+
+
+{-| Reads a whole line of pixels from the background map (and referenced tiles) for the given screen line and screen scroll offsets.
+-}
+viewportBackgroundLine : Int -> Int -> Int -> Int -> Int -> Int -> RAM -> List Int
+viewportBackgroundLine screenY scrollY scrollX windowX windowY lcdc vram =
     let
         -- LCDC Data extraction
         backgroundMapMemoryOffset =
@@ -5344,50 +5296,25 @@ viewportBackgroundLinePixels screenY scrollY scrollX windowX windowY lcdc vram =
 
             else
                 0
+
+        background =
+            backgroundPixels backgroundMapY scrollX requiredBackgroundPixels lcdc backgroundMapMemoryOffset vram { buffer = 0, count = 0, words = [] }
+
+        wholeLine =
+            if requiredWindowPixels > 0 then
+                backgroundPixels (screenY - windowY) windowOffsetX requiredWindowPixels lcdc windowMapMemoryOffset vram background
+
+            else
+                background
     in
-    if requiredWindowPixels > 0 then
-        backgroundPixels backgroundMapY scrollX requiredBackgroundPixels lcdc backgroundMapMemoryOffset vram
-            ++ backgroundPixels (screenY - windowY) windowOffsetX requiredWindowPixels lcdc windowMapMemoryOffset vram
-
-    else
-        backgroundPixels backgroundMapY scrollX requiredBackgroundPixels lcdc backgroundMapMemoryOffset vram
+    List.reverse wholeLine.words
 
 
-readTileLinePixels : MemoryAddress -> Int -> RAM -> ( Int, Int )
-readTileLinePixels tileAddress lineNumber vram =
-    let
-        tileLineAddress =
-            tileAddress + (lineNumber * 2)
-
-        tileLineHighByte =
-            ramReadWord8 vram (tileLineAddress + 1)
-
-        tileLineLowByte =
-            ramReadWord8 vram tileLineAddress
-    in
-    ( tileLineHighByte, tileLineLowByte )
-
-
-addSpritesToLineBuffer : Int -> RAM -> Array Sprite -> Int -> Array RawPixel -> Array RawPixel
-addSpritesToLineBuffer line videoRam sprites spriteHeight buffer =
-    let
-        minY =
-            (17 - spriteHeight) + line
-
-        maxY =
-            line + 16
-
-        visibleSprites =
-            Array.filter (\sprite -> sprite.y >= minY && sprite.y <= maxY) sprites
-    in
-    Array.foldl (addSpriteToLineBuffer line videoRam spriteHeight) buffer visibleSprites
-
-
-{-| Adds pixel data of an spite into the given line buffer. This function will not validate if the sprite is actually visible in the given line and might
+{-| Adds pixel data of an spite into the line's sprite pixels. This function will not validate if the sprite is actually visible in the given line and might
 read garbage data from unrelated memory or other tiles and render it! This is useful for 8x16 sprites as, in that we case, we want to read into the next tile.
 -}
-addSpriteToLineBuffer : Int -> RAM -> Int -> Sprite -> Array RawPixel -> Array RawPixel
-addSpriteToLineBuffer screenY videoRam spriteHeight sprite buffer =
+addSprite : Int -> RAM -> Int -> Int -> Int -> Array Int -> Sprite -> SpriteLayer -> SpriteLayer
+addSprite screenY videoRam spriteHeight objectPalette0 objectPalette1 background sprite layer =
     let
         normalizedY =
             sprite.y - 16
@@ -5397,10 +5324,10 @@ addSpriteToLineBuffer screenY videoRam spriteHeight sprite buffer =
 
         palette =
             if Bitwise.and bit4Mask sprite.flags == bit4Mask then
-                ObjectWithPalette1
+                objectPalette1
 
             else
-                ObjectWithPalette0
+                objectPalette0
 
         flipX =
             Bitwise.and bit5Mask sprite.flags == bit5Mask
@@ -5408,12 +5335,8 @@ addSpriteToLineBuffer screenY videoRam spriteHeight sprite buffer =
         flipY =
             Bitwise.and bit6Mask sprite.flags == bit6Mask
 
-        priority =
-            if Bitwise.and bit7Mask sprite.flags == bit7Mask then
-                BehindBackground
-
-            else
-                OverBackground
+        behindBackground =
+            Bitwise.and bit7Mask sprite.flags == bit7Mask
 
         line =
             if flipY then
@@ -5422,13 +5345,76 @@ addSpriteToLineBuffer screenY videoRam spriteHeight sprite buffer =
             else
                 screenY - normalizedY
 
-        tileAddress =
-            sprite.tileId * 16
+        row =
+            tileRow (sprite.tileId * 16) line videoRam
 
-        rawPixels =
-            readTileLinePixels tileAddress line videoRam
+        -- The word its leftmost pixel is in (-1 when it sticks out to the left), and where.
+        word =
+            (normalizedX + 16) // 16 - 1
+
+        offset =
+            normalizedX - 16 * word
+
+        aligned =
+            Bitwise.shiftLeftBy 16
+                (if flipX then
+                    reversePixels row
+
+                 else
+                    row
+                )
+
+        first =
+            addSpritePixels behindBackground palette background word (Bitwise.shiftRightZfBy (2 * offset) aligned) layer
     in
-    mixPixelLine normalizedX rawPixels flipX palette priority buffer
+    if offset > 8 then
+        addSpritePixels behindBackground palette background (word + 1) (Bitwise.shiftLeftBy (2 * (16 - offset)) aligned) first
+
+    else
+        first
+
+
+{-| Puts a sprite's pixels of one word of the line where they show: not where its colour is
+0, nor over an earlier sprite, nor, if it is behind the background, over another colour than 0.
+-}
+addSpritePixels : Bool -> Int -> Array Int -> Int -> Int -> SpriteLayer -> SpriteLayer
+addSpritePixels behindBackground palette background index pixels layer =
+    case Array.get index background of
+        Just word ->
+            let
+                covered =
+                    Maybe.withDefault 0 (Array.get index layer.covered)
+
+                opaque =
+                    wholePixels (Bitwise.or pixels (Bitwise.shiftRightZfBy 1 pixels))
+
+                inFront =
+                    if behindBackground then
+                        wholePixels (Bitwise.complement (Bitwise.or word (Bitwise.shiftRightZfBy 1 word)))
+
+                    else
+                        0xFFFFFFFF
+
+                shown =
+                    Bitwise.and inFront (Bitwise.and opaque (Bitwise.complement covered))
+            in
+            if shown == 0 then
+                layer
+
+            else
+                { shades =
+                    Array.set index
+                        (Bitwise.or
+                            (Maybe.withDefault 0 (Array.get index layer.shades))
+                            (Bitwise.and shown (applyPalette palette pixels))
+                        )
+                        layer.shades
+                , covered = Array.set index (Bitwise.or covered shown) layer.covered
+                }
+
+        Nothing ->
+            -- Off the screen.
+            layer
 
 
 
@@ -5807,6 +5793,32 @@ ppuEmulate cycles ppu =
             |> modeChangeEffect
 
 
+{-| Cycles until the PPU's line or mode changes, which is when it draws and asks for
+interrupts.
+-}
+ppuCyclesToNextEvent : PPU -> Int
+ppuCyclesToNextEvent ppu =
+    let
+        inLine =
+            remainderBy cyclesPerLine ppu.cyclesSinceLastCompleteFrame
+    in
+    if ppu.line >= screenHeight + vBlankDurationInLines then
+        -- The frame is over: the next instruction starts the first line.
+        0
+
+    else if ppu.line >= screenHeight then
+        cyclesPerLine - inLine
+
+    else if inLine < cyclesPerOamSearch then
+        cyclesPerOamSearch - inLine
+
+    else if inLine < cyclesPerPixelTransfer then
+        cyclesPerPixelTransfer - inLine
+
+    else
+        cyclesPerLine - inLine
+
+
 
 -- TIMER
 
@@ -5953,6 +5965,26 @@ countOverflows a b bitPosition =
     overflows - previousOverflows
 
 
+{-| Cycles until TIMA overflows, which asks for an interrupt.
+-}
+timerCyclesToNextEvent : Timer -> Int
+timerCyclesToNextEvent timer =
+    if timerEnabled timer then
+        let
+            shift =
+                timaOverflowBitPosition timer + 1
+        in
+        Bitwise.shiftLeftBy shift (Bitwise.shiftRightZfBy shift timer.divider + 0x0100 - timer.tima) - timer.divider
+
+    else
+        noEvent
+
+
+noEvent : Int
+noEvent =
+    cyclesPerSecond
+
+
 timerEnabled : Timer -> Bool
 timerEnabled timer =
     Bitwise.and 0x04 timer.tac == 0x04
@@ -5991,6 +6023,11 @@ type alias GameBoy =
     , cartridge : Cartridge
     , joypad : Joypad
     , lastInstructionCycles : Int
+    , -- Cycles run that the PPU, the timer and the sound haven't been moved on by yet, as
+      -- nothing happens in them that the CPU or the speakers could notice (catchUp).
+      unappliedCycles : Int
+    , -- When unappliedCycles gets this high, something happens. 0 to see at once.
+      cyclesToNextEvent : Int
     }
 
 
@@ -6007,6 +6044,8 @@ gameBoyInit cartridge apuEnabled =
     , cartridge = cartridge
     , joypad = joypadInit
     , lastInstructionCycles = 0
+    , unappliedCycles = 0
+    , cyclesToNextEvent = 0
     }
 
 
@@ -6055,7 +6094,7 @@ drainBuffers gameBoy =
             getLastCompleteFrame gameBoy.ppu
 
         updatedGameBoy =
-            setComponents gameBoy.cpu updatedPPU gameBoy.timer updatedAPU gameBoy
+            setAPU updatedAPU (setPPU updatedPPU gameBoy)
     in
     ( updatedGameBoy, samples, screen )
 
@@ -6077,6 +6116,8 @@ setPPU ppu gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6093,6 +6134,8 @@ setAPU apu gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6109,6 +6152,8 @@ setJoypad joypad gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6125,6 +6170,8 @@ setWorkRamBank0 ram gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6141,6 +6188,8 @@ setWorkRamBank1 ram gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6157,11 +6206,51 @@ setHRAM ram gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
-setComponents : CPU -> PPU -> Timer -> APU -> GameBoy -> GameBoy
-setComponents cpu ppu timer apu gameBoy =
+setUnappliedCycles : Int -> GameBoy -> GameBoy
+setUnappliedCycles unappliedCycles gameBoy =
+    { cpu = gameBoy.cpu
+    , ppu = gameBoy.ppu
+    , timer = gameBoy.timer
+    , apu = gameBoy.apu
+    , workRamBank0 = gameBoy.workRamBank0
+    , workRamBank1 = gameBoy.workRamBank1
+    , hram = gameBoy.hram
+    , bootRomDisabled = gameBoy.bootRomDisabled
+    , cartridge = gameBoy.cartridge
+    , joypad = gameBoy.joypad
+    , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
+    }
+
+
+setHaltedCycles : Int -> GameBoy -> GameBoy
+setHaltedCycles unappliedCycles gameBoy =
+    { cpu = gameBoy.cpu
+    , ppu = gameBoy.ppu
+    , timer = gameBoy.timer
+    , apu = gameBoy.apu
+    , workRamBank0 = gameBoy.workRamBank0
+    , workRamBank1 = gameBoy.workRamBank1
+    , hram = gameBoy.hram
+    , bootRomDisabled = gameBoy.bootRomDisabled
+    , cartridge = gameBoy.cartridge
+    , joypad = gameBoy.joypad
+    , lastInstructionCycles = 4
+    , unappliedCycles = unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
+    }
+
+
+{-| The components moved on: nothing is left to apply.
+-}
+setComponents : CPU -> PPU -> Timer -> APU -> Int -> GameBoy -> GameBoy
+setComponents cpu ppu timer apu cyclesToNextEvent gameBoy =
     { cpu = cpu
     , ppu = ppu
     , timer = timer
@@ -6173,6 +6262,8 @@ setComponents cpu ppu timer apu gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = 0
+    , cyclesToNextEvent = cyclesToNextEvent
     }
 
 
@@ -6189,6 +6280,8 @@ setCPUAndCycles cpu cycles gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = cycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6205,6 +6298,8 @@ setTimer timer gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6221,6 +6316,8 @@ setCartridge cartridge gameBoy =
     , cartridge = cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6237,6 +6334,8 @@ setCPU cpu gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = gameBoy.lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6253,6 +6352,8 @@ setLastInstructionCycles lastInstructionCycles gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6269,6 +6370,8 @@ setCPULastInstructionCycles cpu lastInstructionCycles gameBoy =
     , cartridge = gameBoy.cartridge
     , joypad = gameBoy.joypad
     , lastInstructionCycles = lastInstructionCycles
+    , unappliedCycles = gameBoy.unappliedCycles
+    , cyclesToNextEvent = gameBoy.cyclesToNextEvent
     }
 
 
@@ -6327,10 +6430,10 @@ mmuReadWord8 gameBoy address =
         readRegister gameBoy.joypad
 
     else if address == 0xFF04 then
-        readDivider gameBoy.timer
+        readDivider (timerEmulate gameBoy.unappliedCycles gameBoy.timer)
 
     else if address == 0xFF05 then
-        readTima gameBoy.timer
+        readTima (timerEmulate gameBoy.unappliedCycles gameBoy.timer)
 
     else if address == 0xFF06 then
         readTma gameBoy.timer
@@ -6499,83 +6602,8 @@ mmuWriteWord8 address value gameBoy =
     else if address == 0xFF00 then
         setJoypad (writeRegister sanitizedValue gameBoy.joypad) gameBoy
 
-    else if address == 0xFF04 then
-        setTimer (resetDivider gameBoy.timer) gameBoy
-
-    else if address == 0xFF05 then
-        setTimer (writeTima sanitizedValue gameBoy.timer) gameBoy
-
-    else if address == 0xFF06 then
-        setTimer (writeTma sanitizedValue gameBoy.timer) gameBoy
-
-    else if address == 0xFF07 then
-        setTimer (writeTac sanitizedValue gameBoy.timer) gameBoy
-
-    else if address == 0xFF10 then
-        setAPU (writeNR10 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF11 then
-        setAPU (writeNR11 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF12 then
-        setAPU (writeNR12 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF13 then
-        setAPU (writeNR13 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF14 then
-        setAPU (writeNR14 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF16 then
-        setAPU (writeNR21 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF17 then
-        setAPU (writeNR22 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF18 then
-        setAPU (writeNR23 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF19 then
-        setAPU (writeNR24 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF1A then
-        setAPU (writeNR30 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF1B then
-        setAPU (writeNR31 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF1C then
-        setAPU (writeNR32 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF1D then
-        setAPU (writeNR33 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF1E then
-        setAPU (writeNR34 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF20 then
-        setAPU (writeNR41 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF21 then
-        setAPU (writeNR42 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF22 then
-        setAPU (writeNR43 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF23 then
-        setAPU (writeNR44 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF24 then
-        setAPU (writeNR50 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF25 then
-        setAPU (writeNR51 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address == 0xFF26 then
-        setAPU (writeNR52 sanitizedValue gameBoy.apu) gameBoy
-
-    else if address >= 0xFF30 && address <= 0xFF3F then
-        setAPU (apuWriteWaveRam (address - 0xFF30) sanitizedValue gameBoy.apu) gameBoy
+    else if (address >= 0xFF04 && address <= 0xFF07) || (address >= 0xFF10 && address <= 0xFF3F) then
+        writeTimerOrSound address sanitizedValue (applyCycles gameBoy)
 
     else if address == 0xFF40 then
         setPPU (writeLCDC sanitizedValue gameBoy.ppu) gameBoy
@@ -6621,6 +6649,92 @@ mmuWriteWord8 address value gameBoy =
 
     else if address == 0xFFFF then
         setCPU (setInterruptEnable sanitizedValue gameBoy.cpu) gameBoy
+
+    else
+        gameBoy
+
+
+{-| The registers of the timer and the sound, after applyCycles.
+-}
+writeTimerOrSound : MemoryAddress -> Int -> GameBoy -> GameBoy
+writeTimerOrSound address value gameBoy =
+    if address == 0xFF04 then
+        setTimer (resetDivider gameBoy.timer) gameBoy
+
+    else if address == 0xFF05 then
+        setTimer (writeTima value gameBoy.timer) gameBoy
+
+    else if address == 0xFF06 then
+        setTimer (writeTma value gameBoy.timer) gameBoy
+
+    else if address == 0xFF07 then
+        setTimer (writeTac value gameBoy.timer) gameBoy
+
+    else if address == 0xFF10 then
+        setAPU (writeNR10 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF11 then
+        setAPU (writeNR11 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF12 then
+        setAPU (writeNR12 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF13 then
+        setAPU (writeNR13 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF14 then
+        setAPU (writeNR14 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF16 then
+        setAPU (writeNR21 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF17 then
+        setAPU (writeNR22 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF18 then
+        setAPU (writeNR23 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF19 then
+        setAPU (writeNR24 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF1A then
+        setAPU (writeNR30 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF1B then
+        setAPU (writeNR31 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF1C then
+        setAPU (writeNR32 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF1D then
+        setAPU (writeNR33 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF1E then
+        setAPU (writeNR34 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF20 then
+        setAPU (writeNR41 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF21 then
+        setAPU (writeNR42 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF22 then
+        setAPU (writeNR43 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF23 then
+        setAPU (writeNR44 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF24 then
+        setAPU (writeNR50 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF25 then
+        setAPU (writeNR51 value gameBoy.apu) gameBoy
+
+    else if address == 0xFF26 then
+        setAPU (writeNR52 value gameBoy.apu) gameBoy
+
+    else if address >= 0xFF30 then
+        setAPU (apuWriteWaveRam (address - 0xFF30) value gameBoy.apu) gameBoy
 
     else
         gameBoy
@@ -6690,42 +6804,6 @@ type alias Reader a =
     GameBoy -> ( a, GameBoy )
 
 
-map : (a -> b) -> Reader a -> Reader b
-map f readerA gameBoy =
-    let
-        ( a, gameBoyA ) =
-            readerA gameBoy
-    in
-    ( f a, gameBoyA )
-
-
-map2 : (a -> b -> c) -> Reader a -> Reader b -> Reader c
-map2 f readerA readerB gameBoy =
-    let
-        ( a, gameBoyA ) =
-            readerA gameBoy
-
-        ( b, gameBoyB ) =
-            readerB gameBoyA
-    in
-    ( f a b, gameBoyB )
-
-
-map3 : (a -> b -> c -> d) -> Reader a -> Reader b -> Reader c -> Reader d
-map3 f readerA readerB readerC gameBoy =
-    let
-        ( a, gameBoyA ) =
-            readerA gameBoy
-
-        ( b, gameBoyB ) =
-            readerB gameBoyA
-
-        ( c, gameBoyC ) =
-            readerC gameBoyB
-    in
-    ( f a b c, gameBoyC )
-
-
 
 -- EFFECT WRITER
 
@@ -6740,33 +6818,6 @@ type alias Writer a =
 
 type alias Effect =
     GameBoy -> GameBoy
-
-
-join : Reader a -> Writer a -> Effect
-join reader f gameBoy =
-    let
-        ( value, modifiedGameBoy ) =
-            reader gameBoy
-    in
-    f value modifiedGameBoy
-
-
-join2 : Reader a -> Reader b -> (a -> b -> Effect) -> Effect
-join2 readerA readerB f gameBoy =
-    let
-        ( effect, modifiedGameBoy ) =
-            map2 f readerA readerB gameBoy
-    in
-    effect modifiedGameBoy
-
-
-join3 : Reader a -> Reader b -> Reader c -> (a -> b -> c -> Effect) -> Effect
-join3 readerA readerB readerC f gameBoy =
-    let
-        ( effect, modifiedGameBoy ) =
-            map3 f readerA readerB readerC gameBoy
-    in
-    effect modifiedGameBoy
 
 
 
@@ -6859,21 +6910,6 @@ read8IndirectDE gameBoy =
 
         updatedLastInstructionCycles =
             gameBoy.lastInstructionCycles + 4
-
-        updatedGameBoy =
-            setLastInstructionCycles updatedLastInstructionCycles gameBoy
-    in
-    ( value, updatedGameBoy )
-
-
-read16IndirectSP : Reader Int
-read16IndirectSP gameBoy =
-    let
-        value =
-            readWord16 gameBoy (readRegisterSP gameBoy.cpu)
-
-        updatedLastInstructionCycles =
-            gameBoy.lastInstructionCycles + 8
 
         updatedGameBoy =
             setLastInstructionCycles updatedLastInstructionCycles gameBoy
@@ -7212,11 +7248,6 @@ read8RegisterE gameBoy =
     ( readRegisterE gameBoy.cpu, gameBoy )
 
 
-read8RegisterF : Reader Int
-read8RegisterF gameBoy =
-    ( readRegisterF gameBoy.cpu, gameBoy )
-
-
 read8RegisterH : Reader Int
 read8RegisterH gameBoy =
     ( readRegisterH gameBoy.cpu, gameBoy )
@@ -7318,63 +7349,96 @@ write16RegisterSP value gameBoy =
 
 
 opcodeAdc : Reader Int -> Effect
-opcodeAdc reader =
-    map3 aluAdc read8RegisterA reader read8RegisterF
-        |> flagSettingOpcode write8RegisterA
+opcodeAdc reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeAccumulatorAndFlags (aluAdc (readRegisterA gameBoy.cpu) value (readRegisterF after.cpu)) after
 
 
 opcodeSbc : Reader Int -> Effect
-opcodeSbc reader =
-    map3 aluSbc read8RegisterA reader read8RegisterF
-        |> flagSettingOpcode write8RegisterA
+opcodeSbc reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeAccumulatorAndFlags (aluSbc (readRegisterA gameBoy.cpu) value (readRegisterF after.cpu)) after
 
 
 opcodeAdd : Reader Int -> Effect
-opcodeAdd reader =
-    map2 aluAdd read8RegisterA reader
-        |> flagSettingOpcode write8RegisterA
+opcodeAdd reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeAccumulatorAndFlags (aluAdd (readRegisterA gameBoy.cpu) value) after
 
 
 opcodeSub : Reader Int -> Effect
-opcodeSub reader =
-    map2 aluSub read8RegisterA reader
-        |> flagSettingOpcode write8RegisterA
+opcodeSub reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeAccumulatorAndFlags (aluSub (readRegisterA gameBoy.cpu) value) after
 
 
 opcodeAnd : Reader Int -> Effect
-opcodeAnd reader =
-    map2 aluAnd read8RegisterA reader
-        |> flagSettingOpcode write8RegisterA
+opcodeAnd reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeAccumulatorAndFlags (aluAnd (readRegisterA gameBoy.cpu) value) after
 
 
 cp : Reader Int -> Effect
-cp reader =
-    map2 aluSub read8RegisterA reader
-        |> flagSettingOnlyOpcode
+cp reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+
+        ( _, flags ) =
+            aluSub (readRegisterA gameBoy.cpu) value
+    in
+    write8RegisterF flags after
 
 
 opcodeDec : Reader Int -> Writer Int -> Effect
-opcodeDec reader writer =
-    map aluDec reader
-        |> flagModifyingOpcode writer
+opcodeDec reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluDec value (readRegisterF after.cpu)) after
 
 
 opcodeInc : Reader Int -> Writer Int -> Effect
-opcodeInc reader writer =
-    map aluInc reader
-        |> flagModifyingOpcode writer
+opcodeInc reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluInc value (readRegisterF after.cpu)) after
 
 
 opcodeOr : Reader Int -> Effect
-opcodeOr reader =
-    map2 aluOr read8RegisterA reader
-        |> flagSettingOpcode write8RegisterA
+opcodeOr reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeAccumulatorAndFlags (aluOr (readRegisterA gameBoy.cpu) value) after
 
 
 opcodeXor : Reader Int -> Effect
-opcodeXor reader =
-    map2 aluXor read8RegisterA reader
-        |> flagSettingOpcode write8RegisterA
+opcodeXor reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeAccumulatorAndFlags (aluXor (readRegisterA gameBoy.cpu) value) after
 
 
 
@@ -7382,19 +7446,30 @@ opcodeXor reader =
 
 
 opcodeAdd16 : Reader Int -> Effect
-opcodeAdd16 reader =
-    map2 aluAdd16 (extraCycles 4 >> read16RegisterHL) reader
-        |> flagModifyingOpcode write16RegisterHL
+opcodeAdd16 reader gameBoy =
+    let
+        ( value, after ) =
+            reader (extraCycles 4 gameBoy)
+    in
+    writeWithFlags write16RegisterHL (aluAdd16 (readRegisterHL gameBoy.cpu) value (readRegisterF after.cpu)) after
 
 
 opcodeDec16 : Reader Int -> Writer Int -> Effect
-opcodeDec16 reader writer =
-    extraCycles 4 >> join (map aluDec16 reader) writer
+opcodeDec16 reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader (extraCycles 4 gameBoy)
+    in
+    writer (aluDec16 value) after
 
 
 opcodeInc16 : Reader Int -> Writer Int -> Effect
-opcodeInc16 reader writer =
-    extraCycles 4 >> join (map aluInc16 reader) writer
+opcodeInc16 reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader (extraCycles 4 gameBoy)
+    in
+    writer (aluInc16 value) after
 
 
 
@@ -7402,25 +7477,39 @@ opcodeInc16 reader writer =
 
 
 opcodeBit : Int -> Reader Int -> Effect
-opcodeBit index reader =
-    map (aluBit index) reader
-        |> flagModifyingOnlyOpcode
+opcodeBit index reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    write8RegisterF (aluBit index value (readRegisterF after.cpu)) after
 
 
 opcodeSet : Int -> Reader Int -> Writer Int -> Effect
-opcodeSet index reader writer =
-    join (map (aluSet index) reader) writer
+opcodeSet index reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writer (aluSet index value) after
 
 
 opcodeRes : Int -> Reader Int -> Writer Int -> Effect
-opcodeRes index reader writer =
-    join (map (aluRes index) reader) writer
+opcodeRes index reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writer (aluRes index value) after
 
 
 opcodeSwap : Reader Int -> Writer Int -> Effect
-opcodeSwap reader writer =
-    map aluSwap reader
-        |> flagSettingOpcode writer
+opcodeSwap reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluSwap value) after
 
 
 
@@ -7428,69 +7517,86 @@ opcodeSwap reader writer =
 
 
 opcodeRlc : Reader Int -> Writer Int -> Effect
-opcodeRlc reader writer =
-    map aluRlc reader
-        |> flagSettingOpcode writer
+opcodeRlc reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluRlc value) after
 
 
 opcodeRrc : Reader Int -> Writer Int -> Effect
-opcodeRrc reader writer =
-    map aluRrc reader
-        |> flagSettingOpcode writer
+opcodeRrc reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluRrc value) after
 
 
 opcodeRl : Reader Int -> Writer Int -> Effect
-opcodeRl reader writer =
-    map2 aluRl reader read8RegisterF
-        |> flagSettingOpcode writer
+opcodeRl reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluRl value (readRegisterF after.cpu)) after
 
 
 opcodeRr : Reader Int -> Writer Int -> Effect
-opcodeRr reader writer =
-    map2 aluRr reader read8RegisterF
-        |> flagSettingOpcode writer
+opcodeRr reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluRr value (readRegisterF after.cpu)) after
 
 
 opcodeSla : Reader Int -> Writer Int -> Effect
-opcodeSla reader writer =
-    map aluSla reader
-        |> flagSettingOpcode writer
+opcodeSla reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluSla value) after
 
 
 opcodeSra : Reader Int -> Writer Int -> Effect
-opcodeSra reader writer =
-    map aluSra reader
-        |> flagSettingOpcode writer
+opcodeSra reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluSra value) after
 
 
 opcodeSrl : Reader Int -> Writer Int -> Effect
-opcodeSrl reader writer =
-    map aluSrl reader
-        |> flagSettingOpcode writer
+opcodeSrl reader writer gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writeWithFlags writer (aluSrl value) after
 
 
 opcodeRla : Effect
-opcodeRla =
-    map2 aluRla read8RegisterA read8RegisterF
-        |> flagSettingOpcode write8RegisterA
+opcodeRla gameBoy =
+    writeAccumulatorAndFlags (aluRla (readRegisterA gameBoy.cpu) (readRegisterF gameBoy.cpu)) gameBoy
 
 
 opcodeRra : Effect
-opcodeRra =
-    map2 aluRra read8RegisterA read8RegisterF
-        |> flagSettingOpcode write8RegisterA
+opcodeRra gameBoy =
+    writeAccumulatorAndFlags (aluRra (readRegisterA gameBoy.cpu) (readRegisterF gameBoy.cpu)) gameBoy
 
 
 opcodeRlca : Effect
-opcodeRlca =
-    map aluRlca read8RegisterA
-        |> flagSettingOpcode write8RegisterA
+opcodeRlca gameBoy =
+    writeAccumulatorAndFlags (aluRlca (readRegisterA gameBoy.cpu)) gameBoy
 
 
 opcodeRrca : Effect
-opcodeRrca =
-    map aluRrca read8RegisterA
-        |> flagSettingOpcode write8RegisterA
+opcodeRrca gameBoy =
+    writeAccumulatorAndFlags (aluRrca (readRegisterA gameBoy.cpu)) gameBoy
 
 
 
@@ -7498,13 +7604,17 @@ opcodeRrca =
 
 
 ld : Writer Int -> Reader Int -> Effect
-ld writer reader =
-    join reader writer
+ld writer reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+    in
+    writer value after
 
 
 ldSPHL : Effect
-ldSPHL =
-    extraCycles 4 >> join read16RegisterHL write16RegisterSP
+ldSPHL gameBoy =
+    write16RegisterSP (readRegisterHL gameBoy.cpu) (extraCycles 4 gameBoy)
 
 
 
@@ -7512,81 +7622,78 @@ ldSPHL =
 
 
 jpIndirectHL : Effect
-jpIndirectHL =
+jpIndirectHL gameBoy =
     -- JP (HL) is a special case as it only uses 4 cycles in total
-    join read16RegisterHL write16RegisterPC
+    write16RegisterPC (readRegisterHL gameBoy.cpu) gameBoy
 
 
 jp : Condition -> Reader Int -> Effect
-jp condition reader =
-    join2
-        reader
-        read8RegisterF
-        (\address flags ->
-            if check condition flags then
-                extraCycles 4 >> write16RegisterPC address
+jp condition reader gameBoy =
+    let
+        ( address, after ) =
+            reader gameBoy
+    in
+    if check condition (readRegisterF after.cpu) then
+        write16RegisterPC address (extraCycles 4 after)
 
-            else
-                identity
-        )
+    else
+        after
 
 
 jr : Condition -> Effect
-jr condition =
-    join3
-        (map byteToSignedInt read8Immediate)
-        read16RegisterPC
-        read8RegisterF
-        (\offset currentAddress flags ->
-            if check condition flags then
-                extraCycles 4 >> write16RegisterPC (currentAddress + offset)
+jr condition gameBoy =
+    let
+        ( offset, after ) =
+            read8Immediate gameBoy
+    in
+    if check condition (readRegisterF after.cpu) then
+        setCPULastInstructionCycles
+            (writeRegisterPC (readRegisterPC after.cpu + byteToSignedInt offset) after.cpu)
+            (after.lastInstructionCycles + 4)
+            after
 
-            else
-                identity
-        )
+    else
+        after
 
 
 call : Condition -> Effect
-call condition =
-    join2 read8RegisterF
-        read16Immediate
-        (\flags address ->
-            if check condition flags then
-                push read16RegisterPC >> write16RegisterPC address
+call condition gameBoy =
+    let
+        ( address, after ) =
+            read16Immediate gameBoy
+    in
+    if check condition (readRegisterF after.cpu) then
+        write16RegisterPC address (push read16RegisterPC after)
 
-            else
-                identity
-        )
+    else
+        after
 
 
 ret : Condition -> Effect
-ret condition =
-    join read8RegisterF
-        (\flags ->
-            if check condition flags then
-                let
-                    extraCyclesAmount =
-                        if condition == Always then
-                            4
+ret condition gameBoy =
+    if check condition (readRegisterF gameBoy.cpu) then
+        let
+            extraCyclesAmount =
+                if condition == Always then
+                    4
 
-                        else
-                            8
-                in
-                extraCycles extraCyclesAmount >> pop write16RegisterPC
+                else
+                    8
+        in
+        pop write16RegisterPC (extraCycles extraCyclesAmount gameBoy)
 
-            else
-                extraCycles 4
-        )
+    else
+        extraCycles 4 gameBoy
 
 
 reti : Effect
-reti =
-    extraCycles 4 >> pop write16RegisterPC >> ei
+reti gameBoy =
+    ei (pop write16RegisterPC (extraCycles 4 gameBoy))
 
 
 rst : Int -> Effect
-rst memoryAddress =
-    push read16RegisterPC >> write16RegisterPC memoryAddress
+rst memoryAddress gameBoy =
+    write16RegisterPC memoryAddress (push read16RegisterPC gameBoy)
 
 
 
@@ -7594,33 +7701,45 @@ rst memoryAddress =
 
 
 push : Reader Int -> Effect
-push reader =
-    join2 reader
-        read16RegisterSP
-        (\value sp ->
-            extraCycles 4 >> write16RegisterSP (sp - 2) >> writeMemory16 read16RegisterSP value
-        )
+push reader gameBoy =
+    let
+        ( value, after ) =
+            reader gameBoy
+
+        cpu =
+            writeRegisterSP (readRegisterSP after.cpu - 2) after.cpu
+    in
+    -- 4 cycles to move the stack pointer, and 8 to write.
+    writeWord16 (readRegisterSP cpu) value (setCPULastInstructionCycles cpu (after.lastInstructionCycles + 12) after)
 
 
 pop : Writer Int -> Effect
-pop writer =
-    join2 read16RegisterSP
-        read16IndirectSP
-        (\sp value ->
-            write16RegisterSP (sp + 2) >> writer value
-        )
+pop writer gameBoy =
+    let
+        sp =
+            readRegisterSP gameBoy.cpu
+    in
+    writer
+        (readWord16 gameBoy sp)
+        (setCPULastInstructionCycles (writeRegisterSP (sp + 2) gameBoy.cpu) (gameBoy.lastInstructionCycles + 8) gameBoy)
 
 
 addSPSignedImmediate : Effect
-addSPSignedImmediate =
-    map2 add16Signed8 (extraCycles 8 >> read16RegisterSP) read8Immediate
-        |> flagSettingOpcode write16RegisterSP
+addSPSignedImmediate gameBoy =
+    let
+        ( value, after ) =
+            read8Immediate (extraCycles 8 gameBoy)
+    in
+    writeWithFlags write16RegisterSP (add16Signed8 (readRegisterSP gameBoy.cpu) value) after
 
 
 ldHLSPPlusSignedImmediate : Effect
-ldHLSPPlusSignedImmediate =
-    map2 add16Signed8 (extraCycles 4 >> read16RegisterSP) read8Immediate
-        |> flagSettingOpcode write16RegisterHL
+ldHLSPPlusSignedImmediate gameBoy =
+    let
+        ( value, after ) =
+            read8Immediate (extraCycles 4 gameBoy)
+    in
+    writeWithFlags write16RegisterHL (add16Signed8 (readRegisterSP gameBoy.cpu) value) after
 
 
 
@@ -7632,20 +7751,49 @@ nop =
     identity
 
 
+{-| An instruction the processor doesn't have: a real one stops for good on it, so this stays
+there, with interrupts off.
+-}
+lockUp : Effect
+lockUp gameBoy =
+    setCPU
+        (setInterruptData False gameBoy.cpu.interruptFlag False (writeRegisterPC (gameBoy.cpu.pc - 1) gameBoy.cpu))
+        gameBoy
+
+
+{-| A jump into memory that holds nothing reads 0xFF, which is this instruction, over and over,
+until the stack has run over everything. Better to stop where it began (crashReport).
+-}
+rst38 : Effect
+rst38 gameBoy =
+    if mmuReadWord8 gameBoy gameBoy.cpu.pc == 0xFF then
+        lockUp gameBoy
+
+    else
+        rst 0x38 gameBoy
+
+
 opcodeCpl : Effect
-opcodeCpl =
-    map aluCpl read8RegisterA
-        |> flagModifyingOpcode write8RegisterA
+opcodeCpl gameBoy =
+    let
+        ( result, delta ) =
+            aluCpl (readRegisterA gameBoy.cpu)
+    in
+    writeAccumulatorAndFlags ( result, delta (readRegisterF gameBoy.cpu) ) gameBoy
 
 
 scf : Effect
-scf =
-    join (map (modifyFlags Unchanged (StaticValue False) (StaticValue False) (StaticValue True)) read8RegisterF) write8RegisterF
+scf gameBoy =
+    write8RegisterF
+        (modifyFlags Unchanged (StaticValue False) (StaticValue False) (StaticValue True) (readRegisterF gameBoy.cpu))
+        gameBoy
 
 
 ccf : Effect
-ccf =
-    join (map (modifyFlags Unchanged (StaticValue False) (StaticValue False) Complemented) read8RegisterF) write8RegisterF
+ccf gameBoy =
+    write8RegisterF
+        (modifyFlags Unchanged (StaticValue False) (StaticValue False) Complemented (readRegisterF gameBoy.cpu))
+        gameBoy
 
 
 ei : Effect
@@ -7659,9 +7807,12 @@ di gameBoy =
 
 
 opcodeDaa : Effect
-opcodeDaa =
-    map2 aluDaa read8RegisterA read8RegisterF
-        |> flagModifyingOpcode write8RegisterA
+opcodeDaa gameBoy =
+    let
+        ( result, delta ) =
+            aluDaa (readRegisterA gameBoy.cpu) (readRegisterF gameBoy.cpu)
+    in
+    writeAccumulatorAndFlags ( result, delta (readRegisterF gameBoy.cpu) ) gameBoy
 
 
 halt : Effect
@@ -7687,52 +7838,21 @@ extensionOpcode mapper gameBoy =
 -- Helpers
 
 
-flagModifyingOpcode : Writer a -> Reader ( a, FlagsRegisterDelta ) -> Effect
-flagModifyingOpcode writer reader =
-    join2 reader
-        read8RegisterF
-        (\( value, modifier ) flags ->
-            writer value >> write8RegisterF (modifier flags)
-        )
+writeAccumulatorAndFlags : ( Int, Flags ) -> Effect
+writeAccumulatorAndFlags ( result, flags ) gameBoy =
+    setCPU (writeRegisterAAndF result flags gameBoy.cpu) gameBoy
 
 
-flagSettingOpcode : Writer a -> Reader ( a, Int ) -> Effect
-flagSettingOpcode writer reader =
-    join reader
-        (\( value, flags ) ->
-            writer value >> write8RegisterF flags
-        )
-
-
-flagSettingOnlyOpcode : Reader ( a, Int ) -> Effect
-flagSettingOnlyOpcode reader =
-    join reader
-        (\( _, flags ) ->
-            write8RegisterF flags
-        )
-
-
-flagModifyingOnlyOpcode : Reader FlagsRegisterDelta -> Effect
-flagModifyingOnlyOpcode reader =
-    join2 reader
-        read8RegisterF
-        (\modifier flags ->
-            write8RegisterF (modifier flags)
-        )
+{-| Writes an operation's result, and then its flags.
+-}
+writeWithFlags : Writer Int -> ( Int, Flags ) -> Effect
+writeWithFlags writer ( value, flags ) gameBoy =
+    write8RegisterF flags (writer value gameBoy)
 
 
 extraCycles : Writer Int
 extraCycles value gameBoy =
     setLastInstructionCycles (gameBoy.lastInstructionCycles + value) gameBoy
-
-
-writeMemory16 : Reader Int -> Writer Int
-writeMemory16 reader value gameBoy =
-    let
-        ( memoryAddress, gameBoy2 ) =
-            reader gameBoy
-    in
-    writeWord16 memoryAddress value (setLastInstructionCycles (gameBoy2.lastInstructionCycles + 8) gameBoy2)
 
 
 
@@ -8179,7 +8299,7 @@ opcodes =
         , -- 0xD2
           jp NotCarry read16Immediate
         , -- 0xD3
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xD4
           call NotCarry
         , -- 0xD5
@@ -8195,11 +8315,11 @@ opcodes =
         , -- 0xDA
           jp IfCarry read16Immediate
         , -- 0xDB
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xDC
           call IfCarry
         , -- 0xDD
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xDE
           opcodeSbc read8Immediate
         , -- 0xDF
@@ -8211,9 +8331,9 @@ opcodes =
         , -- 0xE2
           ld write8IndirectC read8RegisterA
         , -- 0xE3
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xE4
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xE5
           push read16RegisterHL
         , -- 0xE6
@@ -8227,11 +8347,11 @@ opcodes =
         , -- 0xEA
           ld write8IndirectWord16Operand read8RegisterA
         , -- 0xEB
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xEC
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xED
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xEE
           opcodeXor read8Immediate
         , -- 0xEF
@@ -8245,7 +8365,7 @@ opcodes =
         , -- 0xF3
           di
         , -- 0xF4
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xF5
           push read8RegisterAF
         , -- 0xF6
@@ -8261,13 +8381,13 @@ opcodes =
         , -- 0xFB
           ei
         , -- 0xFC
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xFD
-          nop --Illegal Opcode
+          lockUp --Illegal Opcode
         , -- 0xFE
           cp read8Immediate
         , -- 0xFF
-          rst 0x38
+          rst38
         ]
 
 
@@ -8799,73 +8919,261 @@ emulateNextInstruction gameBoy =
         emulatedGameBoy =
             emulateInstruction gameBoy
 
+        unappliedCycles =
+            emulatedGameBoy.unappliedCycles + emulatedGameBoy.lastInstructionCycles
+    in
+    if unappliedCycles < emulatedGameBoy.cyclesToNextEvent && not emulatedGameBoy.joypad.triggeredInterrupt then
+        setUnappliedCycles unappliedCycles emulatedGameBoy
+
+    else
+        catchUp emulatedGameBoy
+
+
+{-| Moves the PPU, the timer and the sound on by the cycles they are behind and the last
+instruction's, and asks for their interrupts.
+
+This isn't done after every instruction, as most change nothing but how far along they are:
+only once one of them draws, changes mode, makes a sample or overflows (cyclesToNextEvent).
+Before anything is written to the timer or the sound, applyCycles moves them on.
+
+-}
+catchUp : GameBoy -> GameBoy
+catchUp gameBoy =
+    let
+        cycles =
+            gameBoy.unappliedCycles + gameBoy.lastInstructionCycles
+
         ppu =
-            ppuEmulate emulatedGameBoy.lastInstructionCycles emulatedGameBoy.ppu
+            ppuEmulate cycles gameBoy.ppu
 
         timer =
-            timerEmulate emulatedGameBoy.lastInstructionCycles emulatedGameBoy.timer
+            timerEmulate cycles gameBoy.timer
 
         apu =
-            apuEmulate emulatedGameBoy.lastInstructionCycles emulatedGameBoy.apu
+            -- The frame sequencer changes the channels before the instruction's cycles move
+            -- them on, so what was behind goes first.
+            if gameBoy.apu.frameSequencerCounter <= cycles && gameBoy.unappliedCycles > 0 then
+                apuEmulate gameBoy.lastInstructionCycles (apuEmulate gameBoy.unappliedCycles gameBoy.apu)
+
+            else
+                apuEmulate cycles gameBoy.apu
+
+        ppuInterruptMask =
+            case ppu.triggeredInterrupt of
+                VBlankInterrupt ->
+                    0x01
+
+                HBlankInterrupt ->
+                    0x02
+
+                LineCompareInterrupt ->
+                    0x02
+
+                OamInterrupt ->
+                    0x02
+
+                NoInterrupt ->
+                    0x00
+
+        timerInterruptMask =
+            if timer.triggeredInterrupt then
+                0x04
+
+            else
+                0x00
+
+        joypadInterruptMask =
+            if gameBoy.joypad.triggeredInterrupt then
+                0x10
+
+            else
+                0x00
 
         updatedInterruptFlag =
-            let
-                ppuInterruptMask =
-                    case ppu.triggeredInterrupt of
-                        VBlankInterrupt ->
-                            0x01
-
-                        HBlankInterrupt ->
-                            0x02
-
-                        LineCompareInterrupt ->
-                            0x02
-
-                        OamInterrupt ->
-                            0x02
-
-                        NoInterrupt ->
-                            0x00
-
-                timerInterruptMask =
-                    if timer.triggeredInterrupt then
-                        0x04
-
-                    else
-                        0x00
-
-                joypadInterruptMask =
-                    if emulatedGameBoy.joypad.triggeredInterrupt then
-                        0x10
-
-                    else
-                        0x00
-            in
-            emulatedGameBoy.cpu.interruptFlag
+            gameBoy.cpu.interruptFlag
                 |> Bitwise.or ppuInterruptMask
                 |> Bitwise.or timerInterruptMask
                 |> Bitwise.or joypadInterruptMask
 
         cpu =
-            setInterruptFlag updatedInterruptFlag emulatedGameBoy.cpu
+            if updatedInterruptFlag == gameBoy.cpu.interruptFlag then
+                gameBoy.cpu
+
+            else
+                setInterruptFlag updatedInterruptFlag gameBoy.cpu
     in
-    setComponents cpu ppu timer apu emulatedGameBoy
+    setComponents cpu ppu timer apu (min (ppuCyclesToNextEvent ppu) (min (timerCyclesToNextEvent timer) (apuCyclesToNextEvent apu))) gameBoy
+
+
+{-| Moves the PPU, the timer and the sound on to before the running instruction, in which
+nothing happens (or catchUp would have run), so that writing to them acts at the right time.
+-}
+applyCycles : GameBoy -> GameBoy
+applyCycles gameBoy =
+    if gameBoy.unappliedCycles == 0 then
+        setComponents gameBoy.cpu gameBoy.ppu gameBoy.timer gameBoy.apu 0 gameBoy
+
+    else
+        setComponents gameBoy.cpu
+            (ppuEmulate gameBoy.unappliedCycles gameBoy.ppu)
+            (timerEmulate gameBoy.unappliedCycles gameBoy.timer)
+            (apuEmulate gameBoy.unappliedCycles gameBoy.apu)
+            0
+            gameBoy
 
 
 emulateCycles : Int -> GameBoy -> GameBoy
 emulateCycles cycles gameBoy =
     let
+        skippedCycles =
+            if gameBoy.cpu.halted then
+                haltedCyclesToSkip cycles gameBoy
+
+            else
+                0
+
+        skipped =
+            if skippedCycles > 0 then
+                setHaltedCycles (gameBoy.unappliedCycles + skippedCycles) gameBoy
+
+            else
+                gameBoy
+
         emulatedGameBoy =
-            emulateNextInstruction gameBoy
+            emulateNextInstruction skipped
 
         remainingCycles =
-            cycles - max 1 emulatedGameBoy.lastInstructionCycles
+            cycles - max 1 (skippedCycles + emulatedGameBoy.lastInstructionCycles)
     in
-    if remainingCycles <= 0 then
+    if isAstray gameBoy then
+        -- Stopped, so that what led there can still be seen (crashReport).
         gameBoy
+
+    else if remainingCycles <= 0 then
+        skipped
 
     else
         emulateCycles remainingCycles emulatedGameBoy
+
+
+{-| Whether the game is somewhere a working one never is: running video memory, sprite memory
+or the hardware's registers, or about to push onto the cartridge's program or its switched off
+RAM.
+-}
+isAstray : GameBoy -> Bool
+isAstray gameBoy =
+    let
+        pc =
+            gameBoy.cpu.pc
+
+        sp =
+            gameBoy.cpu.sp
+    in
+    if (pc >= 0x8000 && pc < 0xA000) || (pc >= 0xFE00 && pc < 0xFF80) then
+        True
+
+    else if (sp > 1 && sp <= 0x8000) || (sp > 0xA000 && sp <= 0xC000 && not gameBoy.cartridge.ramEnabled) then
+        -- PUSH, CALL and RST.
+        List.member (mmuReadWord8 gameBoy pc) [ 0xC4, 0xC5, 0xC7, 0xCC, 0xCD, 0xCF, 0xD4, 0xD5, 0xD7, 0xDC, 0xDF, 0xE5, 0xE7, 0xEF, 0xF5, 0xF7, 0xFF ]
+
+    else
+        False
+
+
+{-| Nothing while a game runs as games do. When it has crashed (isAstray, or stopped for good on
+an instruction there is none of), what is needed to find out why.
+-}
+crashReport : GameBoy -> Maybe (List String)
+crashReport gameBoy =
+    let
+        pc =
+            gameBoy.cpu.pc
+
+        opcode =
+            mmuReadWord8 gameBoy pc
+
+        lockedUp =
+            List.member opcode [ 0xD3, 0xDB, 0xDD, 0xE3, 0xE4, 0xEB, 0xEC, 0xED, 0xF4, 0xFC, 0xFD ]
+                || (opcode == 0xFF && mmuReadWord8 gameBoy (pc + 1) == 0xFF)
+    in
+    if isAstray gameBoy || lockedUp then
+        Just (crashLines gameBoy)
+
+    else
+        Nothing
+
+
+crashLines : GameBoy -> List String
+crashLines gameBoy =
+    let
+        { cpu, cartridge } =
+            gameBoy
+
+        read : Int -> Int
+        read address =
+            mmuReadWord8 gameBoy (Bitwise.and 0xFFFF address)
+
+        hex : Int -> Int -> String
+        hex digits value =
+            String.padLeft digits '0' (String.toUpper (Hex.toString value))
+
+        word : Int -> Int
+        word address =
+            read address + 256 * read (address + 1)
+
+        words : Int -> Int -> String
+        words from count =
+            List.range 0 (count - 1) |> List.map (\i -> hex 4 (word (from + 2 * i))) |> String.join " "
+
+        bytes : Int -> Int -> String
+        bytes from count =
+            List.range 0 (count - 1) |> List.map (\i -> hex 2 (read (from + i))) |> String.join " "
+
+        -- What a stack that ran away has filled work RAM with.
+        mostCommon : String
+        mostCommon =
+            List.range 0 0x0FFF
+                |> List.foldl
+                    (\i counts ->
+                        Dict.update (word (0xC000 + Bitwise.and 1 cpu.sp + 2 * i))
+                            (\count -> Just (Maybe.withDefault 0 count + 1))
+                            counts
+                    )
+                    Dict.empty
+                |> Dict.toList
+                |> List.sortBy (\( _, count ) -> -count)
+                |> List.take 6
+                |> List.map (\( value, count ) -> hex 4 value ++ " x" ++ String.fromInt count)
+                |> String.join ", "
+
+        mode : Int
+        mode =
+            case cartridge.mbc1BankingMode of
+                ROMBanking ->
+                    0
+
+                RAMBanking ->
+                    1
+    in
+    [ "PC " ++ hex 4 cpu.pc ++ "  SP " ++ hex 4 cpu.sp ++ "  AF " ++ hex 4 cpu.af ++ "  BC " ++ hex 4 cpu.bc ++ "  DE " ++ hex 4 cpu.de ++ "  HL " ++ hex 4 cpu.hl
+    , "ROM bank " ++ hex 2 cartridge.selectedRomBank ++ "  RAM bank " ++ hex 2 cartridge.selectedRamBank ++ "  mode " ++ String.fromInt mode ++ "  IE " ++ hex 2 cpu.interruptEnable ++ "  IF " ++ hex 2 cpu.interruptFlag ++ "  LY " ++ hex 2 gameBoy.ppu.line
+    , "from PC-8: " ++ bytes (cpu.pc - 8) 8 ++ " | " ++ bytes cpu.pc 8
+    , "stack: " ++ words cpu.sp 12
+    , "at DFE0: " ++ words 0xDFE0 16
+    , "common: " ++ mostCommon
+    ]
+
+
+{-| A halted CPU does nothing, 4 cycles at a time, until an interrupt is asked for. This is
+how many of them can be passed over at once: up to the next event, and not past `cycles`.
+-}
+haltedCyclesToSkip : Int -> GameBoy -> Int
+haltedCyclesToSkip cycles gameBoy =
+    if Bitwise.and gameBoy.cpu.interruptFlag gameBoy.cpu.interruptEnable == 0x00 && not gameBoy.joypad.triggeredInterrupt then
+        max 0 (min (gameBoy.cyclesToNextEvent - gameBoy.unappliedCycles - 1) (cycles - 1) // 4 * 4)
+
+    else
+        0
 
 
 

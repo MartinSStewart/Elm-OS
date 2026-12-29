@@ -16,7 +16,7 @@ copy of build/data-empty.img:
      disk that crashes at once. After three starts without a frame the host runs the
      built-in build, which must save nothing (persist::stop_saving): the snapshot
      that build left (one the built-in build can't read) and the LargeData file it
-     names stay as they were, and the Debug app says nothing is being saved.
+     names stay as they were, and the System info app says nothing is being saved.
   6. A runaway: a program that draws, then allocates without end (as eco's native code
      does in a recursive loop that builds a list, over a gigabyte a second). The
      Elm cgroup's memory limit (memory.rs) must get it stopped within seconds, said as
@@ -37,7 +37,7 @@ import json, os, shutil, socket, subprocess, sys, tempfile, time, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp()
 disk = os.path.join(tmp, "data.img")
-shutil.copy(f"{ROOT}/build/data-empty.img", disk)
+subprocess.run(["cp", "--sparse=always", f"{ROOT}/build/data-empty.img", disk], check=True)
 accel = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else ["-cpu", "max"]
 qemu = None
 serial_path = None
@@ -86,7 +86,7 @@ def boot(*params):
     serial_path = os.path.join(tmp, f"serial{boots}.log")
     qmp_path = os.path.join(tmp, f"qmp{boots}.sock")
     qemu = subprocess.Popen(
-        ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2",
+        ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "2",
          "-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs-qemu.cpio",
          "-drive", f"if=virtio,format=raw,file={disk}", "-nic", "none",
          "-append", " ".join(["console=ttyS0 loglevel=4 ELMOS_CURSOR=software", *params]),
@@ -148,7 +148,7 @@ def check_error_screen(name):
 def partition_copy():
     """The data partition, with its journal replayed (see test-persist.py)."""
     part = os.path.join(tmp, "part.img")
-    subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "status=none"], check=True)
+    subprocess.run(["dd", f"if={disk}", f"of={part}", "bs=1M", "skip=1", f"count={os.path.getsize(disk) // 2**20 - 2}", "conv=sparse", "status=none"], check=True)
     r = subprocess.run(["e2fsck", "-fy", part], capture_output=True, text=True)
     if r.returncode > 1:
         fail(f"the data partition is damaged:\n{r.stdout}{r.stderr}")
@@ -319,7 +319,7 @@ debugfs_write(["mkdir programs", "mkdir programs/bad", "write {} programs/bad/el
                "rm snapshot", "write {} snapshot".format(os.path.join(tmp, "snapshot")),
                "mkdir large", "write {} large/keepme".format(os.path.join(tmp, "keepme"))])
 boot("ELMOS_TEST=1")
-wait_for("build bad didn't draw a frame three times running")
+wait_for("build bad didn't draw a frame, three times running")
 wait_for("not writing to the data disk again until the next boot")
 wait_for("[host] running the built-in build")
 wait_for("Nothing is being saved until the next restart", timeout=240)
@@ -331,7 +331,7 @@ if disk_file("large/keepme") != b"a picture":
     fail("the LargeData file the snapshot names is gone")
 if disk_file("snapshot-unreadable") is not None:
     fail("the built-in build wrote snapshot-unreadable")
-print("fallback: the built-in build ran, saved nothing, and said so in the Debug app")
+print("fallback: the built-in build ran, saved nothing, and said so in the System info app")
 
 # ---- 6. a runaway that fills the memory
 

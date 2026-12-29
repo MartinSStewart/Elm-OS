@@ -5,7 +5,7 @@ module is saved: its imports from the names the code uses, and its exposing list
 the names it no longer declares.
 
 Names from other modules are written with the module's full name (`Json.Encode.string`),
-but for a type named like its module (`Dict`), see elm/review/src/QualifiedImports.elm. So
+but for a type named like its module (`Dict`), see elm/src/Rules/QualifiedImports.elm. So
 the module imports each qualifier its code writes, `M exposing (M)` for each type `M` it uses
 unqualified that it doesn't declare, and `M exposing (M(..))` for such a constructor `M`. Imports with an alias or another exposing list
 (in code these rules don't hold for, such as src/Compiler) stay as they are, and so do the

@@ -419,7 +419,7 @@ picture emoji =
         |> Maybe.andThen WebP.decode
 
 
-{-| An emoji's whole picture `size` pixels across and down (at most `pictureSize`), as the
+{-| An emoji's whole picture `size` pixels across and down, as the
 image chunks for the atlas.
 -}
 chunks : Int -> Int -> List ( Part, Bytes )

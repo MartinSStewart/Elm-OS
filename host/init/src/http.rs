@@ -27,6 +27,8 @@ pub use protocol::HttpRequest as Request;
 /// takes longer ones (`HttpRequest::max_bytes`): those go to the disk as they come.
 const MAX_BODY: u64 = 16 << 20;
 
+/// ureq's own TLS, which doesn't say in the handshake that it speaks HTTP/1.1 (ALPN). With that
+/// added, Reddit's network filter answered every new connection with 403 (2026-12-28).
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -172,13 +174,58 @@ fn store(dir: &std::path::Path, body: &[u8]) -> std::io::Result<String> {
     Ok(format!("{sha}-h-0"))
 }
 
+/// The same as `store` for a file of `length` bytes that comes in parts.
+pub fn store_parts(
+    dir: &std::path::Path,
+    length: u64,
+    parts: impl Iterator<Item = Result<Vec<u8>, String>>,
+) -> Result<String, String> {
+    if 2 * length > u32::MAX as u64 {
+        return Err(format!("{length} bytes can't be kept"));
+    }
+    let tmp = temporary(dir);
+    let write = || {
+        let failed = |e: std::io::Error| e.to_string();
+        std::fs::create_dir_all(dir).map_err(failed)?;
+        let mut f = std::fs::File::create(&tmp).map_err(failed)?;
+        let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
+        let mut written = 0;
+        let head = wire_length(length as usize);
+        for data in std::iter::once(Ok(head.clone())).chain(parts) {
+            let data = data?;
+            sha.update(&data);
+            f.write_all(&data).map_err(failed)?;
+            written += data.len() as u64;
+        }
+        if written != head.len() as u64 + length {
+            return Err("it isn't as long as it should be".to_owned());
+        }
+        f.sync_all().map_err(failed)?;
+        drop(f);
+        let sha: String = sha.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
+        std::fs::rename(&tmp, dir.join(&sha)).map_err(failed)?;
+        std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(failed)?;
+        Ok(format!("{sha}-h-0"))
+    };
+    let result = write();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// A name for a file that is still being written.
+fn temporary(dir: &std::path::Path) -> std::path::PathBuf {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    dir.join(format!(".tmp-http-long-{}-{n}", std::process::id()))
+}
+
 /// The same as `store` for a body too long to have in memory: `start`, then the `rest`. Gives its
 /// length too.
 fn store_long(dir: &std::path::Path, start: &[u8], rest: &mut impl Read) -> std::io::Result<(String, u64)> {
-    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     std::fs::create_dir_all(dir)?;
-    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = dir.join(format!(".tmp-http-long-{}-{n}", std::process::id()));
+    let tmp = temporary(dir);
     let result = write_long(dir, &tmp, start, rest);
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -251,6 +298,10 @@ mod tests {
         let written = std::fs::read(dir.join(key.trim_end_matches("-h-0"))).unwrap();
         assert_eq!(super::store(&dir, &body).unwrap(), key);
         assert!(written[..5] == super::wire_length(body.len()) && written[5..] == body);
+        // As is one that comes in parts, if they are as long as they should be.
+        let parts = || [&body[..5], &body[5..8_000_000], &body[8_000_000..]].map(|p| Ok(p.to_vec())).into_iter();
+        assert_eq!(super::store_parts(&dir, body.len() as u64, parts()), Ok(key));
+        assert!(super::store_parts(&dir, body.len() as u64 - 1, parts()).is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }

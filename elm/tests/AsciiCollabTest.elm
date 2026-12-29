@@ -7,8 +7,6 @@ and its grid's rules.
 import App
 import Array
 import AsciiCollab
-import AsciiCollab.Cursor
-import AsciiCollab.EmailAddress
 import AsciiCollab.Grid
 import AsciiCollab.Hyperlink
 import AsciiCollab.LocalGrid
@@ -127,7 +125,7 @@ focused =
         event =
             TestEvent.event
     in
-    { event | focus = Just AsciiCollab.Types.GridArea }
+    { event | hasFocus = True, focus = Just AsciiCollab.Types.GridArea }
 
 
 press : App.Event AsciiCollab.Types.UiId -> Keyboard.Key -> AsciiCollab.Model -> AsciiCollab.Model
@@ -327,7 +325,7 @@ suite =
                     clickAt focused (Coord.plus (Coord.xy 20 18) middle) loaded
                         |> Tuple.first
                         |> .cursor
-                        |> Expect.equal (AsciiCollab.Cursor.setCursor (Coord.xy 125 45))
+                        |> Expect.equal (AsciiCollab.setTextCursor (Coord.xy 125 45))
                 )
             , Test.test "the select tool selects what is dragged over, both corners included, and Ctrl+C copies it"
                 (\_ ->
@@ -430,7 +428,7 @@ suite =
                         deleted =
                             press focused Keyboard.Delete selected
                     in
-                    ( AsciiCollab.Cursor.bounds selected.cursor, shown ( 123, 44 ) ( 126, 44 ) deleted, deleted.cursor )
+                    ( AsciiCollab.cursorBounds selected.cursor, shown ( 123, 44 ) ( 126, 44 ) deleted, deleted.cursor )
                         |> Expect.equal ( bounds ( 125, 44 ) ( 126, 44 ), "ab  ", selected.cursor )
                 )
             , Test.test "Ctrl+Z takes back what was pasted"
@@ -476,7 +474,7 @@ suite =
             ]
         , Test.test "an email address goes to the server in parts, and one that isn't valid doesn't go"
             (\_ ->
-                List.map AsciiCollab.EmailAddress.fromString [ "Bob+a+b@example.co.uk", "bob", "bob@example", "@example.com", "a@b@c.com" ]
+                List.map AsciiCollab.parseEmailAddress [ "Bob+a+b@example.co.uk", "bob", "bob@example", "@example.com", "a@b@c.com" ]
                     |> Expect.equal
                         [ Just (AsciiCollab.Types.EmailAddress { localPart = "bob", tags = [ "a", "b" ], domain = "example", tld = [ "co", "uk" ] })
                         , Nothing
@@ -495,5 +493,21 @@ suite =
                     |> AsciiCollab.tick True (Time.millisToPosix 100000)
                     |> connectHeaders
                     |> Expect.equal [ [ ( "Cookie", "__Host-sid=abc" ) ] ]
+            )
+        , Test.test "a message from a newer version isn't read, and stops the app until Elm OS starts again"
+            (\_ ->
+                let
+                    ( outdated, effects ) =
+                        AsciiCollab.webSocketMessage (Coord.xy 1000 800) (listToBytes [ 0, 172, 99 ]) loaded
+                in
+                ( ( outdated.connection, List.length effects )
+                , outdated |> AsciiCollab.tick True (Time.millisToPosix 100000) |> Tuple.mapFirst .connection
+                , outdated |> AsciiCollab.webSocketsOpen [] |> Tuple.first |> .connection
+                )
+                    |> Expect.equal
+                        ( ( AsciiCollab.Outdated 86, 1 )
+                        , ( AsciiCollab.Outdated 86, [] )
+                        , AsciiCollab.Disconnected { reason = "", retryAt = 0 }
+                        )
             )
         ]

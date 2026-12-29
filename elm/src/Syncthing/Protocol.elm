@@ -1,22 +1,26 @@
 module Syncthing.Protocol exposing
     ( Block
+    , Blocks
     , FileInfo
+    , FileList
     , Hello
-    , Incoming
     , Message(..)
     , OfferedFolder
+    , Received(..)
     , RequestId(..)
     , SharedFolder
     , Version
     , announcement
+    , blockAt
+    , blockCount
     , close
     , clusterConfig
     , discoveryPort
     , emptyIndex
-    , fed
     , hello
-    , incoming
+    , message
     , ping
+    , readList
     , refuse
     , request
     )
@@ -25,8 +29,9 @@ module Syncthing.Protocol exposing
 and its local discovery (<https://docs.syncthing.net/specs/localdisco-v4.html>): only what the
 messages are, and not what to do about them, which is Syncthing.elm's.
 
-A connection starts with a Hello each way. After that each message has a header before it, which
-says its type and whether it is compressed.
+A connection starts with a Hello each way, and messages follow. The host tells them apart and
+unpacks the compressed ones (host/init/src/bep.rs), and writes the parts of files in them to the
+disk without them coming here.
 
 Elm OS only receives files, so the messages it can send are few: there is none here that says
 that a file changed or was deleted, so it can't do either to another device's files.
@@ -36,9 +41,9 @@ that a file changed or was deleted, so it can't do either to another device's fi
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
+import LargeData exposing (LargeData)
 import Syncthing.DeviceId
 import Syncthing.FolderId
-import Syncthing.Lz4
 import Syncthing.Protobuf
 
 
@@ -59,8 +64,19 @@ type RequestId
     = RequestId Int
 
 
+{-| A part of a file, by its place in it, with the SHA-256 of what it holds.
+-}
 type alias Block =
-    { offset : Int, size : Int, hash : Bytes }
+    { offset : Int, size : Int, sha256 : Bytes }
+
+
+{-| What a file is made of: blocks of `blockSize` bytes, the last of them shorter. Their SHA-256s
+are one after another in `hashes`, from `start` on. A long list of files has far more of these than of
+anything else, and they are only needed when a file is fetched: so they stay on the disk, those
+of a whole list (`FileList`) together.
+-}
+type alias Blocks =
+    { blockSize : Int, hashes : LargeData Bytes, start : Int }
 
 
 type alias FileInfo =
@@ -74,8 +90,14 @@ type alias FileInfo =
       invalid : Bool
     , version : Version
     , sequence : Int
-    , blocks : List Block
+    , blocks : Blocks
     }
+
+
+{-| What a message with a list of files says, and how far in the device's whole list it gets.
+-}
+type alias FileList =
+    { folder : Syncthing.FolderId.FolderId, reached : Int, files : List FileInfo }
 
 
 {-| A folder in another device's ClusterConfig, with the devices that share it and what names
@@ -93,13 +115,13 @@ type alias SharedFolder =
 
 
 type Message
-    = ClusterConfig (List OfferedFolder)
-      -- All of a folder's files.
-    | Index Syncthing.FolderId.FolderId (List FileInfo)
-      -- Those that changed.
-    | IndexUpdate Syncthing.FolderId.FolderId (List FileInfo)
-      -- The request's id, and the bytes unless something is wrong.
-    | Response RequestId (Result String Bytes)
+    = Greeted Hello
+    | ClusterConfig (List OfferedFolder)
+      -- A list of files, for `readList`: with `isWhole` it is the start of all of a folder's
+      -- files, otherwise more of them, or those that changed.
+    | Files { isWhole : Bool, body : LargeData Bytes }
+      -- The request's id, and the name and size of the part that came, unless something is wrong.
+    | Response RequestId (Result String { part : String, size : Int })
     | Close String
       -- A request for a file, by its id.
     | Asked RequestId
@@ -107,118 +129,77 @@ type Message
     | Other
 
 
+{-| What the host makes of what a device sends (host/protocol/src/lib.rs, PeerMessage).
+-}
+type Received
+    = Greeting Bytes
+      -- A message's type and body.
+    | Body Int (LargeData Bytes)
+      -- A Response, with its error code, and the name and size of the part that came.
+    | Part { request : RequestId, error : Int, part : String, size : Int }
+
+
 
 -- READING
 
 
-{-| What has come and isn't read yet: the chunks (newest first), how long they are together,
-and how long they have to be before there is a whole message.
+{-| The Hello that a device starts with.
 -}
-type alias Incoming =
-    { chunks : List Bytes, size : Int, needed : Int, greeted : Bool }
+greeting : Bytes -> Maybe Hello
+greeting bytes =
+    Syncthing.Protobuf.decode bytes |> Maybe.map (\fields -> { deviceName = Syncthing.Protobuf.getString 1 fields })
 
 
-incoming : Incoming
-incoming =
-    { chunks = [], size = 0, needed = 6, greeted = False }
-
-
-{-| Longer messages than this break the connection. Syncthing sends lists of files in parts of
-up to about a MB, and blocks are at most 16 MiB.
+{-| What a message says, or why it can't be read.
 -}
-maxMessage : Int
-maxMessage =
-    32 * 1024 * 1024
+message : Received -> Result String Message
+message received =
+    case received of
+        Greeting bytes ->
+            greeting bytes |> Maybe.map Greeted |> Result.fromMaybe "its greeting is broken"
 
-
-{-| More bytes came: what is left over after them, and the messages they completed. The first is
-the Hello.
--}
-fed : Bytes -> Incoming -> Result String { left : Incoming, hello : Maybe Hello, messages : List Message }
-fed bytes before =
-    let
-        size : Int
-        size =
-            before.size + Bytes.width bytes
-
-        chunks : List Bytes
-        chunks =
-            bytes :: before.chunks
-    in
-    if size < before.needed then
-        Ok { left = { before | chunks = chunks, size = size }, hello = Nothing, messages = [] }
-
-    else
-        read (before.size + Bytes.width bytes + 1) before.greeted Nothing [] (Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes (List.reverse chunks))))
-
-
-read : Int -> Bool -> Maybe Hello -> List Message -> Bytes -> Result String { left : Incoming, hello : Maybe Hello, messages : List Message }
-read stepsLeft greeted greeting messages buffer =
-    let
-        waitFor : Int -> Result String { left : Incoming, hello : Maybe Hello, messages : List Message }
-        waitFor needed =
+        Part came ->
             Ok
-                { left = { chunks = [ buffer ], size = Bytes.width buffer, needed = needed, greeted = greeted }
-                , hello = greeting
-                , messages = List.reverse messages
-                }
+                (Response came.request
+                    (case came.error of
+                        0 ->
+                            Ok { part = came.part, size = came.size }
 
-        width : Int
-        width =
-            Bytes.width buffer
-    in
-    if stepsLeft <= 0 then
-        waitFor 6
+                        2 ->
+                            Err "The other device doesn't have it any more"
 
-    else if not greeted then
-        case at 0 (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt32 Bytes.BE) (Bytes.Decode.unsignedInt16 Bytes.BE)) buffer of
-            Just ( found, length ) ->
-                if found /= magic then
-                    Err "it doesn't speak Syncthing's protocol"
+                        3 ->
+                            Err "It is changing on the other device"
 
-                else if width < 6 + length then
-                    waitFor (6 + length)
+                        _ ->
+                            Err "The other device couldn't read it"
+                    )
+                )
 
-                else
-                    case part 6 length buffer |> Syncthing.Protobuf.decode of
-                        Just fields ->
-                            read (stepsLeft - 1) True (Just { deviceName = Syncthing.Protobuf.getString 1 fields }) messages (part (6 + length) (width - 6 - length) buffer)
+        Body kind body ->
+            case kind of
+                0 ->
+                    fromFields (\fields -> ClusterConfig (submessages offeredFolder 1 fields)) body
 
-                        Nothing ->
-                            Err "its greeting is broken"
+                1 ->
+                    Ok (Files { isWhole = True, body = body })
 
-            Nothing ->
-                waitFor 6
+                2 ->
+                    Ok (Files { isWhole = False, body = body })
 
-    else
-        case at 0 (Bytes.Decode.unsignedInt16 Bytes.BE) buffer of
-            Just headerLength ->
-                case at (2 + headerLength) (Bytes.Decode.unsignedInt32 Bytes.BE) buffer of
-                    Just length ->
-                        let
-                            start : Int
-                            start =
-                                2 + headerLength + 4
-                        in
-                        if length > maxMessage then
-                            Err "it sent too long a message"
+                3 ->
+                    fromFields (\fields -> Asked (RequestId (Syncthing.Protobuf.getInt 1 fields))) body
 
-                        else if width < start + length then
-                            waitFor (start + length)
+                7 ->
+                    fromFields (\fields -> Close (Syncthing.Protobuf.getString 1 fields)) body
 
-                        else
-                            case decodeMessage (part 2 headerLength buffer) (part start length buffer) of
-                                Just message ->
-                                    read (stepsLeft - 1) True greeting (message :: messages) (part (start + length) (width - start - length) buffer)
+                _ ->
+                    Ok Other
 
-                                Nothing ->
-                                    Err "it sent a broken message"
 
-                    Nothing ->
-                        waitFor (2 + headerLength + 4)
-
-            Nothing ->
-                waitFor 2
+fromFields : (List ( Int, Syncthing.Protobuf.Value ) -> Message) -> LargeData Bytes -> Result String Message
+fromFields convert body =
+    Syncthing.Protobuf.decode (LargeData.get body) |> Maybe.map convert |> Result.fromMaybe "it sent a broken message"
 
 
 at : Int -> Bytes.Decode.Decoder a -> Bytes -> Maybe a
@@ -239,69 +220,6 @@ nothing =
 magic : Int
 magic =
     0x2EA7D90B
-
-
-decodeMessage : Bytes -> Bytes -> Maybe Message
-decodeMessage headerBytes body =
-    case Syncthing.Protobuf.decode headerBytes of
-        Just header ->
-            (if Syncthing.Protobuf.getInt 2 header == 0 then
-                Just body
-
-             else
-                at 0 (Bytes.Decode.unsignedInt32 Bytes.BE) body
-                    |> Maybe.andThen
-                        (\size ->
-                            if size > maxMessage then
-                                Nothing
-
-                            else
-                                Syncthing.Lz4.decompress size (part 4 (Bytes.width body - 4) body)
-                        )
-            )
-                |> Maybe.andThen Syncthing.Protobuf.decode
-                |> Maybe.map (toMessage (Syncthing.Protobuf.getInt 1 header))
-
-        Nothing ->
-            Nothing
-
-
-toMessage : Int -> List ( Int, Syncthing.Protobuf.Value ) -> Message
-toMessage kind fields =
-    case kind of
-        0 ->
-            ClusterConfig (submessages offeredFolder 1 fields)
-
-        1 ->
-            Index (folderIn 1 fields) (submessages fileInfo 2 fields)
-
-        2 ->
-            IndexUpdate (folderIn 1 fields) (submessages fileInfo 2 fields)
-
-        3 ->
-            Asked (RequestId (Syncthing.Protobuf.getInt 1 fields))
-
-        4 ->
-            Response (RequestId (Syncthing.Protobuf.getInt 1 fields))
-                (case Syncthing.Protobuf.getInt 3 fields of
-                    0 ->
-                        Ok (Syncthing.Protobuf.getBytes 2 fields)
-
-                    2 ->
-                        Err "the other device doesn't have it any more"
-
-                    3 ->
-                        Err "it is changing on the other device"
-
-                    _ ->
-                        Err "the other device couldn't read it"
-                )
-
-        7 ->
-            Close (Syncthing.Protobuf.getString 1 fields)
-
-        _ ->
-            Other
 
 
 submessages : (List ( Int, Syncthing.Protobuf.Value ) -> a) -> Int -> List ( Int, Syncthing.Protobuf.Value ) -> List a
@@ -326,23 +244,105 @@ offeredFolder fields =
     }
 
 
-fileInfo : List ( Int, Syncthing.Protobuf.Value ) -> FileInfo
-fileInfo fields =
+{-| Reads the body of a message with a list of files (`Files`), but only the files whose paths are
+`wanted`. Such a list can have hundreds of thousands of blocks, so a worker does this (Workers.elm).
+-}
+readList : (String -> Bool) -> Bytes -> Maybe FileList
+readList wanted body =
+    Syncthing.Protobuf.decode body
+        |> Maybe.map
+            (\fields ->
+                let
+                    all : List (List ( Int, Syncthing.Protobuf.Value ))
+                    all =
+                        submessages identity 2 fields
+
+                    files : List ( List ( Int, Syncthing.Protobuf.Value ), List BlockInfo )
+                    files =
+                        List.filter (\file -> wanted (Syncthing.Protobuf.getString 1 file)) all
+                            |> List.map (\file -> ( file, submessages blockInfo 16 file ))
+
+                    hashes : LargeData Bytes
+                    hashes =
+                        List.concatMap (\( _, blocks ) -> List.map (\block -> Bytes.Encode.bytes block.sha256) blocks) files
+                            |> encode
+                            |> LargeData.set
+                in
+                { folder = folderIn 1 fields
+                , reached = List.map (Syncthing.Protobuf.getInt 10) all |> List.maximum |> Maybe.withDefault 0
+                , files =
+                    List.foldl
+                        (\( file, blocks ) ( start, sofar ) ->
+                            ( start + sha256Width * List.length blocks, fileInfo { hashes = hashes, start = start } file blocks :: sofar )
+                        )
+                        ( 0, [] )
+                        files
+                        |> Tuple.second
+                        |> List.reverse
+                }
+            )
+
+
+type alias BlockInfo =
+    { size : Int, sha256 : Bytes }
+
+
+blockInfo : List ( Int, Syncthing.Protobuf.Value ) -> BlockInfo
+blockInfo fields =
+    { size = Syncthing.Protobuf.getInt 2 fields, sha256 = Syncthing.Protobuf.getBytes 3 fields }
+
+
+sha256Width : Int
+sha256Width =
+    32
+
+
+fileInfo : { hashes : LargeData Bytes, start : Int } -> List ( Int, Syncthing.Protobuf.Value ) -> List BlockInfo -> FileInfo
+fileInfo { hashes, start } fields blockInfos =
+    let
+        size : Int
+        size =
+            Syncthing.Protobuf.getInt 3 fields
+
+        blocks : Blocks
+        blocks =
+            { blockSize = List.head blockInfos |> Maybe.map .size |> Maybe.withDefault 0, hashes = hashes, start = start }
+    in
     { path = Syncthing.Protobuf.getString 1 fields
     , isFile = Syncthing.Protobuf.getInt 2 fields == 0
-    , size = Syncthing.Protobuf.getInt 3 fields
+    , size = size
     , modified = Syncthing.Protobuf.getInt 5 fields
     , deleted = Syncthing.Protobuf.getFlag 6 fields
-    , invalid = Syncthing.Protobuf.getFlag 7 fields
+    , invalid =
+        Syncthing.Protobuf.getFlag 7 fields
+            || (blockCount size blocks /= List.length blockInfos && not (List.isEmpty blockInfos))
+            || List.any (\block -> Bytes.width block.sha256 /= sha256Width) blockInfos
     , version =
         submessages identity 9 fields
             |> List.concatMap (submessages (\counter -> ( Syncthing.Protobuf.getLong 1 counter, Syncthing.Protobuf.getInt 2 counter )) 1)
     , sequence = Syncthing.Protobuf.getInt 10 fields
-    , blocks =
-        submessages
-            (\block -> { offset = Syncthing.Protobuf.getInt 1 block, size = Syncthing.Protobuf.getInt 2 block, hash = Syncthing.Protobuf.getBytes 3 block })
-            16
-            fields
+    , blocks = blocks
+    }
+
+
+{-| How many blocks a file of this size has.
+-}
+blockCount : Int -> Blocks -> Int
+blockCount size blocks =
+    if blocks.blockSize <= 0 then
+        0
+
+    else
+        (size + blocks.blockSize - 1) // blocks.blockSize
+
+
+{-| A file's block at this place among its blocks, from 0, by the file's size.
+-}
+blockAt : Int -> Blocks -> Int -> Block
+blockAt size { blockSize, hashes, start } index =
+    { offset = index * blockSize
+    , size = min blockSize (size - index * blockSize)
+    , sha256 = LargeData.slice (start + index * sha256Width) (start + (index + 1) * sha256Width) hashes
     }
 
 
@@ -440,7 +440,7 @@ request { id, folder, path, block } =
         , Syncthing.Protobuf.string 3 path
         , Syncthing.Protobuf.int 4 block.offset
         , Syncthing.Protobuf.int 5 block.size
-        , Syncthing.Protobuf.bytesField 6 block.hash
+        , Syncthing.Protobuf.bytesField 6 block.sha256
         ]
 
 

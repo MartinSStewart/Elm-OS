@@ -1,6 +1,7 @@
-module Sha256 exposing (digest, hex)
+module Sha256 exposing (hex, hkdf, hmacSha256)
 
-{-| SHA-256 (FIPS 180-4), for the keys of assets: tools/assets/gen.js names each file of
+{-| SHA-256 (FIPS 180-4), with HMAC-SHA256 (RFC 2104) and HKDF-SHA256 (RFC 5869), which turn
+at-chat's X25519 shared secret into an AES key (AtChat/Encryption.elm). Used for the keys of assets: tools/assets/gen.js names each file of
 elm/assets by the SHA-256 of its bytes, and the Code app writes the same keys for
 pictures that aren't committed yet (Drawing.elm).
 
@@ -27,7 +28,7 @@ hex bytes =
         |> String.concat
 
 
-{-| The SHA-256 of the bytes: 32 bytes (for HMAC and HKDF, Hkdf.elm).
+{-| The SHA-256 of the bytes: 32 bytes (for HMAC and HKDF, below).
 -}
 digest : Bytes -> Bytes
 digest bytes =
@@ -296,3 +297,56 @@ k =
         , 0xBEF9A3F7
         , 0xC67178F2
         ]
+
+
+{-| HMAC-SHA256 of the message under the key: 32 bytes.
+-}
+hmacSha256 : Bytes -> Bytes -> Bytes
+hmacSha256 key message =
+    let
+        -- A key longer than a block is hashed first, then every key is padded to a block.
+        blockKey : List Int
+        blockKey =
+            (if Bytes.width key > 64 then
+                toList (digest key)
+
+             else
+                toList key
+            )
+                |> (\list -> list ++ List.repeat (64 - List.length list) 0)
+
+        padded : Int -> Bytes.Encode.Encoder
+        padded pad =
+            List.map (\byte -> Bytes.Encode.unsignedInt8 (Bitwise.xor byte pad)) blockKey |> Bytes.Encode.sequence
+
+        inner : Bytes
+        inner =
+            digest (Bytes.Encode.encode (Bytes.Encode.sequence [ padded 0x36, Bytes.Encode.bytes message ]))
+    in
+    digest (Bytes.Encode.encode (Bytes.Encode.sequence [ padded 0x5C, Bytes.Encode.bytes inner ]))
+
+
+{-| HKDF-SHA256: 32 bytes of key from the input key material, a salt and an info string.
+(One block of output, as much as an AES-256 key needs.)
+-}
+hkdf : { salt : Bytes, info : Bytes } -> Bytes -> Bytes
+hkdf { salt, info } keyMaterial =
+    hmacSha256
+        (hmacSha256 salt keyMaterial)
+        (Bytes.Encode.encode (Bytes.Encode.sequence [ Bytes.Encode.bytes info, Bytes.Encode.unsignedInt8 1 ]))
+
+
+toList : Bytes -> List Int
+toList bytes =
+    Bytes.Decode.decode
+        (Bytes.Decode.loop ( Bytes.width bytes, [] )
+            (\( left, list ) ->
+                if left <= 0 then
+                    Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse list))
+
+                else
+                    Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, byte :: list )) Bytes.Decode.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.withDefault []

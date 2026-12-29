@@ -7,7 +7,9 @@ module AsciiCollab exposing
     , Press
     , State(..)
     , SubmitStatus(..)
+    , TextCursor
     , audio
+    , cursorBounds
     , gotRandomBytes
     , init
     , middleMouseDown
@@ -22,8 +24,10 @@ module AsciiCollab exposing
     , onKey
     , onSlide
     , onTextInput
+    , parseEmailAddress
     , randomBytesPath
     , rightMouseDown
+    , setTextCursor
     , socketId
     , tick
     , view
@@ -59,7 +63,8 @@ it:
         sent again after a reconnect.
       - 1 and 2 are about a newer version of the app, and 3 answers a ping.
 
-`version` is the app's version on the server (a Wire3 Int), taken from what it sends.
+`version` is the app's version on the server (a Wire3 Int). The types are the ones of `appVersion`:
+when ascii-collab deploys a newer one, this says to update Elm OS and stops.
 
 The session cookie the server sets when the socket opens (`__Host-sid`) is kept, and sent
 back on the next connection, so this computer stays the same user.
@@ -68,8 +73,6 @@ back on the next connection, so this computer stays the same user.
 
 import App
 import Array exposing (Array)
-import AsciiCollab.Cursor
-import AsciiCollab.EmailAddress
 import AsciiCollab.Grid
 import AsciiCollab.Hyperlink
 import AsciiCollab.LocalGrid
@@ -103,11 +106,10 @@ type alias Model =
     , clientId : Maybe String
     , -- As the server set it, `name=value`.
       sessionCookie : Maybe String
-    , appVersion : Int
     , nextSeq : Int
     , unacked : List { seq : Int, data : Bytes, sentAt : Int }
     , state : State
-    , cursor : AsciiCollab.Cursor.Cursor
+    , cursor : TextCursor
 
     -- The point of the grid in the middle of the window, in pixels of the font, before the
     -- drag that is going on.
@@ -137,6 +139,8 @@ type Connection
     | WaitingForId
     | Connecting
     | Connected
+      -- The server runs a newer ascii-collab than these types: nothing more is sent.
+    | Outdated Int
 
 
 {-| A mouse button held down on the grid. Positions are from the grid's top left corner.
@@ -179,11 +183,10 @@ init =
     { connection = Disconnected { reason = "", retryAt = 0 }
     , clientId = Nothing
     , sessionCookie = Nothing
-    , appVersion = 85
     , nextSeq = 1
     , unacked = []
     , state = NotLoaded
-    , cursor = AsciiCollab.Cursor.setCursor startPoint
+    , cursor = setTextCursor startPoint
     , viewPoint = pointOf startPoint
     , zoom = 1
     , tool = AsciiCollab.Types.DragTool
@@ -302,6 +305,9 @@ close model =
 
                 Connected ->
                     [ Effect.WebSocketClose socketId ]
+
+                Outdated _ ->
+                    []
            )
     )
 
@@ -350,6 +356,14 @@ gotRandomBytes hex model =
             ( model, [] )
 
 
+{-| The version of ascii-collab that AsciiCollab.Types are the types of. `make same-messages` checks
+that they are.
+-}
+appVersion : Int
+appVersion =
+    85
+
+
 {-| Milliseconds before connecting again.
 -}
 retryDelay : Int
@@ -377,6 +391,10 @@ webSocketsOpen ids model =
                 ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
 
             Connected ->
+                ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
+
+            Outdated _ ->
+                -- This may be the Elm OS that knows the newer one.
                 ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
 
 
@@ -422,7 +440,21 @@ webSocketOpened screen headers model =
 
 webSocketClosed : String -> Model -> ( Model, List Effect )
 webSocketClosed reason model =
-    ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+    case model.connection of
+        Outdated _ ->
+            ( model, [] )
+
+        Disconnected _ ->
+            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+
+        WaitingForId ->
+            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+
+        Connecting ->
+            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
+
+        Connected ->
+            ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
 
 
 {-| The session cookie in a `set-cookie` header, as `name=value`: `__Host-sid`, or `sid` as
@@ -480,7 +512,7 @@ send toBackend model =
             Bytes.Encode.encode
                 (Bytes.Encode.sequence
                     [ Bytes.Encode.unsignedInt8 0
-                    , WireCodecs.encodeInt model.appVersion
+                    , WireCodecs.encodeInt appVersion
                     , WireCodecs.encodeToBackend toBackend
                     ]
                 )
@@ -504,9 +536,14 @@ send toBackend model =
         Connecting ->
             ( numbered, [] )
 
+        Outdated _ ->
+            ( model, [] )
+
 
 type FromServer
-    = ToFrontend Int AsciiCollab.Types.ToFrontend
+    = ToFrontend AsciiCollab.Types.ToFrontend
+      -- Not read further, as its types may be others.
+    | FromVersion Int
     | Ack Int
     | OtherMessage Int
 
@@ -518,7 +555,15 @@ decodeFromServer =
             (\tag ->
                 case tag of
                     0 ->
-                        Bytes.Decode.map2 ToFrontend WireCodecs.decodeInt WireCodecs.decodeToFrontend
+                        WireCodecs.decodeInt
+                            |> Bytes.Decode.andThen
+                                (\version ->
+                                    if version == appVersion then
+                                        Bytes.Decode.map ToFrontend WireCodecs.decodeToFrontend
+
+                                    else
+                                        Bytes.Decode.succeed (FromVersion version)
+                                )
 
                     4 ->
                         Bytes.Decode.map Ack (Bytes.Decode.unsignedInt32 Bytes.BE)
@@ -531,8 +576,15 @@ decodeFromServer =
 webSocketMessage : Coord Units.UiPixels -> Bytes -> Model -> ( Model, List Effect )
 webSocketMessage screen data model =
     case Bytes.Decode.decode decodeFromServer data of
-        Just (ToFrontend version toFrontend) ->
-            updateFromBackend screen toFrontend { model | appVersion = version }
+        Just (ToFrontend toFrontend) ->
+            updateFromBackend screen toFrontend model
+
+        Just (FromVersion version) ->
+            let
+                ( closed, effects ) =
+                    close { model | pendingChanges = [], unacked = [] }
+            in
+            ( { closed | connection = Outdated version }, effects )
 
         Just (Ack seq) ->
             ( { model | unacked = List.filter (\sent -> sent.seq > seq) model.unacked }, [] )
@@ -650,6 +702,9 @@ tick isOpen time model =
             ( model2, [] )
 
         Connecting ->
+            ( model2, [] )
+
+        Outdated _ ->
             ( model2, [] )
 
 
@@ -816,7 +871,7 @@ updateViewBounds window model =
 -}
 goTo : Coord Units.UiPixels -> Coord AsciiCollab.Types.AsciiUnit -> Model -> ( Model, List Effect )
 goTo window position model =
-    updateViewBounds window { model | viewPoint = pointOf position, cursor = AsciiCollab.Cursor.setCursor position }
+    updateViewBounds window { model | viewPoint = pointOf position, cursor = setTextCursor position }
 
 
 
@@ -1058,7 +1113,7 @@ mouseMoved event { over, by } model =
                 case model2.leftButton of
                     Just press ->
                         if model2.tool == AsciiCollab.Types.SelectTool then
-                            AsciiCollab.Cursor.selection press.startCharacter (characterAt event.size press.current model2)
+                            cursorSelection press.startCharacter (characterAt event.size press.current model2)
 
                         else
                             model2.cursor
@@ -1089,7 +1144,7 @@ mouseUp event model =
                                 model.viewPoint
                         , cursor =
                             if cursorEnabled model && isClick press then
-                                AsciiCollab.Cursor.setCursor character
+                                setTextCursor character
 
                             else
                                 model.cursor
@@ -1234,9 +1289,6 @@ onClick event uiId model =
         AsciiCollab.Types.CancelButton ->
             ( { model | notifyMe = NotShown }, FocusGrid [] )
 
-        AsciiCollab.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 
 -- EMAIL NOTIFICATIONS
@@ -1286,7 +1338,7 @@ submit model =
                 case
                     Maybe.map2
                         (\email frequency -> { email = email, frequency = frequency })
-                        (AsciiCollab.EmailAddress.fromString (String.trim form.email))
+                        (parseEmailAddress (String.trim form.email))
                         form.frequency
                 of
                     Just validated ->
@@ -1338,28 +1390,23 @@ cursorEnabled model =
     (model.tool /= AsciiCollab.Types.HighlightTool) && (model.notifyMe == NotShown)
 
 
-{-| Keys type on the grid while anything in the app has the focus, unless the form for email
+{-| Keys type on the grid while the app has the focus, unless the form for email
 notifications is in front of it.
 -}
 onKey : String -> App.Event AsciiCollab.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey clipboard event press model =
-    case event.focus of
-        Just _ ->
-            if model.notifyMe == NotShown then
-                if event.ctrl then
-                    ctrlKey clipboard press.key model
+    if event.hasFocus && model.notifyMe == NotShown then
+        if event.ctrl then
+            ctrlKey clipboard press.key model
 
-                else if cursorEnabled model then
-                    ( key event.shift press.key model, NoOutMsg )
+        else if cursorEnabled model then
+            ( key event.shift press.key model, NoOutMsg )
 
-                else
-                    ( model, NoOutMsg )
-
-            else
-                ( model, NoOutMsg )
-
-        _ ->
+        else
             ( model, NoOutMsg )
+
+    else
+        ( model, NoOutMsg )
 
 
 ctrlKey : String -> Keyboard.Key -> Model -> ( Model, OutMsg )
@@ -1398,7 +1445,7 @@ key shift pressed model =
     let
         moveCursor : Int -> Int -> Model
         moveCursor dx dy =
-            { model | cursor = AsciiCollab.Cursor.move shift (Coord.xy dx dy) model.cursor }
+            { model | cursor = moveTextCursor shift (Coord.xy dx dy) model.cursor }
     in
     case pressed of
         Keyboard.Character text ->
@@ -1408,13 +1455,13 @@ key shift pressed model =
             changeText " " model
 
         Keyboard.Enter ->
-            { model | cursor = AsciiCollab.Cursor.newLine model.cursor }
+            { model | cursor = cursorNewLine model.cursor }
 
         Keyboard.Backspace ->
             let
-                back : AsciiCollab.Cursor.Cursor
+                back : TextCursor
                 back =
-                    AsciiCollab.Cursor.move False (Coord.xy -1 0) model.cursor
+                    moveTextCursor False (Coord.xy -1 0) model.cursor
             in
             changeText " " { model | cursor = back } |> (\m -> { m | cursor = back })
 
@@ -1456,7 +1503,7 @@ selectedText model =
                 grid =
                     AsciiCollab.LocalGrid.localGrid local
             in
-            AsciiCollab.Grid.textIn (AsciiCollab.Cursor.bounds model.cursor) (hiddenUsers model grid) grid.grid
+            AsciiCollab.Grid.textIn (cursorBounds model.cursor) (hiddenUsers model grid) grid.grid
 
         NotLoaded ->
             ""
@@ -1483,14 +1530,14 @@ clearSelection model =
     if cursorEnabled model then
         let
             (AsciiCollab.Types.Bounds { min, max }) =
-                AsciiCollab.Cursor.bounds model.cursor
+                cursorBounds model.cursor
 
             ( width, height ) =
                 Coord.minus min max |> Coord.plus (Coord.xy 1 1) |> Coord.toTuple
         in
         changeText
             (String.repeat width " " |> List.repeat height |> String.join "\n")
-            { model | cursor = AsciiCollab.Cursor.setCursor min }
+            { model | cursor = setTextCursor min }
             |> (\m -> { m | cursor = model.cursor })
 
     else
@@ -1531,7 +1578,7 @@ changeText text model =
                 (\change m -> localChange (AsciiCollab.Types.LocalGridChange change) m)
                 { withUndoPoint
                     | cursor =
-                        AsciiCollab.Cursor.move
+                        moveTextCursor
                             False
                             (Coord.xy
                                 (List.reverse lines |> List.head |> Maybe.withDefault "" |> String.length)
@@ -1575,9 +1622,8 @@ view lazyCache window focused time model =
         ( width, height ) =
             Coord.toTuple canvas
     in
-    Ui.elWithId
-        (UiId.AsciiCollab AsciiCollab.Types.AppFrame)
-        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+    Ui.el
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.inFrontClipped canvas
             (case model.state of
                 Loaded local ->
@@ -1660,6 +1706,13 @@ loadingText model =
 
             else
                 "Can't reach ascii-collab.app (" ++ reason ++ "), trying again"
+
+        Outdated version ->
+            "ascii-collab has a new version ("
+                ++ String.fromInt version
+                ++ ", this app knows "
+                ++ String.fromInt appVersion
+                ++ "). Update Elm OS to keep using it."
 
 
 centered : Int -> Int -> Ui.Element UiId -> ( Coord Units.UiPixels, Ui.Element UiId )
@@ -1997,7 +2050,7 @@ notifyMeView canvas model =
               , Ui.textInput
                     { id = UiId.AsciiCollab AsciiCollab.Types.EmailInput
                     , style = { font = App.sans, fontSize = App.bodySize, width = width, masked = False }
-                    , isValid = form.status /= EditingWithError || AsciiCollab.EmailAddress.fromString (String.trim form.email) /= Nothing
+                    , isValid = form.status /= EditingWithError || parseEmailAddress (String.trim form.email) /= Nothing
                     }
               , paragraph Color.textColor "How often do you want to be shown changes people have made?"
               , Ui.radioColumn (Ui.padXY 8 3)
@@ -2055,7 +2108,7 @@ formError form =
     if String.trim form.email == "" then
         [ "Email missing" ]
 
-    else if AsciiCollab.EmailAddress.fromString (String.trim form.email) == Nothing then
+    else if parseEmailAddress (String.trim form.email) == Nothing then
         [ "Invalid email" ]
 
     else if form.frequency == Nothing then
@@ -2280,7 +2333,7 @@ cursorTriangles : Coord Units.UiPixels -> Bool -> AsciiCollab.Types.UserId -> Mo
 cursorTriangles window focused userId model =
     let
         (AsciiCollab.Types.Bounds bounds) =
-            AsciiCollab.Cursor.bounds model.cursor
+            cursorBounds model.cursor
 
         topLeft : Coord Units.UiPixels
         topLeft =
@@ -2433,3 +2486,112 @@ userColor { brightness, lighter } userId =
         (channel 3.2404542 -1.5371385 -0.4985314)
         (channel -0.969266 1.8760108 0.041556)
         (channel 0.0556434 -0.2040259 1.0572252)
+
+
+{-| Where typing goes and what is selected, as ascii-collab's Cursor.elm has it.
+
+`position` is the character the next one typed goes on, and `size` how far away the
+other corner of the selection is (0, 0: one character). Enter goes to `startingColumn`.
+-}
+type alias TextCursor =
+    { position : Coord AsciiCollab.Types.AsciiUnit
+    , startingColumn : Int
+    , size : Coord AsciiCollab.Types.AsciiUnit
+    }
+
+
+setTextCursor : Coord AsciiCollab.Types.AsciiUnit -> TextCursor
+setTextCursor position =
+    { position = position, startingColumn = Coord.xRaw position, size = Coord.origin }
+
+
+{-| The arrow keys: with shift, the other corner of the selection stays.
+-}
+moveTextCursor : Bool -> Coord AsciiCollab.Types.AsciiUnit -> TextCursor -> TextCursor
+moveTextCursor isShiftDown offset cursor =
+    { cursor
+        | position = Coord.plus offset cursor.position
+        , size =
+            if isShiftDown then
+                Coord.minus offset cursor.size
+
+            else
+                Coord.origin
+    }
+
+
+cursorNewLine : TextCursor -> TextCursor
+cursorNewLine cursor =
+    { cursor
+        | position = Coord.xy cursor.startingColumn (Coord.yRaw cursor.position + 1)
+        , size = Coord.origin
+    }
+
+
+{-| Everything between two corners, the cursor at the second.
+-}
+cursorSelection : Coord AsciiCollab.Types.AsciiUnit -> Coord AsciiCollab.Types.AsciiUnit -> TextCursor
+cursorSelection start end =
+    { position = end
+    , startingColumn = min (Coord.xRaw start) (Coord.xRaw end)
+    , size = Coord.minus end start
+    }
+
+
+cursorBounds : TextCursor -> AsciiCollab.Types.Bounds AsciiCollab.Types.AsciiUnit
+cursorBounds cursor =
+    let
+        other : Coord AsciiCollab.Types.AsciiUnit
+        other =
+            Coord.plus cursor.size cursor.position
+    in
+    AsciiCollab.Types.Bounds
+        { min = Coord.componentMin other cursor.position
+        , max = Coord.componentMax other cursor.position
+        }
+
+
+{-| Reads an email address the way MartinSStewart/elm-email's EmailAddress.fromString does
+(ascii-collab's server gets it in parts), in lower case.
+-}
+parseEmailAddress : String -> Maybe AsciiCollab.Types.EmailAddress
+parseEmailAddress text =
+    case String.split "@" (String.toLower text) of
+        [ beforeAt, afterAt ] ->
+            case ( String.split "+" beforeAt, String.split "." afterAt ) of
+                ( localPart :: tags, domain :: tld ) ->
+                    if
+                        (String.length beforeAt <= 64)
+                            && List.all isLocalPart (localPart :: tags)
+                            && not (String.isEmpty domain)
+                            && String.all (\char -> Char.isAlphaNum char || char == '-') domain
+                            && not (List.isEmpty tld)
+                            && List.all isTld tld
+                    then
+                        Just (AsciiCollab.Types.EmailAddress { localPart = localPart, tags = tags, domain = domain, tld = tld })
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Unlike elm-email, not an empty one.
+-}
+isLocalPart : String -> Bool
+isLocalPart part =
+    not (String.isEmpty part)
+        && (String.trim part == part)
+        && not (String.startsWith "." part)
+        && not (String.endsWith "." part)
+        && not (String.contains ".." part)
+        && String.all (\char -> char /= '\\' && char /= '"') part
+
+
+isTld : String -> Bool
+isTld part =
+    String.length part >= 2 && String.all (\char -> Char.isAlpha char || char == '-') part

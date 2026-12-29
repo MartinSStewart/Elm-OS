@@ -7,6 +7,7 @@ than in WebViewer.elm because Workers can't import a module that imports Effect 
 import Bytes exposing (Bytes)
 import Image exposing (Image)
 import Jpeg
+import LargeData exposing (LargeData)
 import PictureInfo
 import Png
 import WebP
@@ -74,8 +75,8 @@ fromPixels pixels =
 shown, a small one for lists, and what the file says about itself.
 -}
 type alias Studied =
-    { picture : Picture
-    , preview : Picture
+    { picture : LargeData Picture
+    , preview : LargeData Picture
     , info : PictureInfo.Info
     }
 
@@ -102,8 +103,8 @@ study body =
             decodePixels savedSize body
                 |> Result.map
                     (\pixels ->
-                        { picture = fromPixels pixels
-                        , preview = fromPixels (Image.shrink previewSize pixels)
+                        { picture = LargeData.set (fromPixels pixels)
+                        , preview = LargeData.set (fromPixels (Image.shrink previewSize pixels))
                         , info = info
                         }
                     )

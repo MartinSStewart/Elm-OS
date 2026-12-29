@@ -1,4 +1,4 @@
-module Workers exposing (Answer(..), Job(..), run)
+module Workers exposing (Answer(..), Job(..), SyncthingFile(..), run)
 
 {-| The functions that can run in a worker process, beside the program (Async.elm),
 so a slow one doesn't hold up frames.
@@ -14,11 +14,20 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 -}
 
 import AesGcm
+import Array exposing (Array)
+import Assets.GoGame
+import AudioFile exposing (AudioFile)
 import Bytes exposing (Bytes)
 import Chess.Bot
 import Chess.Rules
+import Doom.Wads
+import GameBoy.Rom
+import GoGame.Bot
 import LargeData exposing (LargeData)
+import Syncthing.Protocol
+import Syncthing.Types
 import TypeCheck.Run
+import VideoFile exposing (VideoFile)
 import WebViewer.Picture
 
 
@@ -37,6 +46,12 @@ type Job
     | DecodePicture Int (LargeData Bytes)
       -- A picture being saved (SavedPictures.elm), to decode and read what it says about itself.
     | StudyPicture (LargeData Bytes)
+      -- A list of files that a Syncthing device sent, to pick out those that an app opens. (Named to
+      -- come after SelfTest.)
+    | SyncthingList (LargeData Bytes)
+      -- A song, a video or a game from a Syncthing device, to read. Going through all of a long
+      -- one takes too long for the program. (Named to come after SelfTest.)
+    | SyncthingRead Syncthing.Types.Kind (LargeData Bytes)
       -- An encrypted picture (at-chat's end-to-end encrypted direct messages): AES-256-GCM
       -- with this key, then decoded as DecodePicture does. (Named to come after SelfTest,
       -- whose number host/protocol/examples.json holds.)
@@ -47,6 +62,11 @@ type Job
       -- The computer's next move in a chess game. (Named to come last in the alphabet, as
       -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
     | WorkOutChessMove Chess.Bot.Job
+      -- The Go app's look at a position, by its neural network. (Named to come after
+      -- WorkOutChessMove.)
+    | WorkOutGoMove GoGame.Bot.Job
+      -- A game's data out of what the Doom app downloaded. (Named to come after SelfTest.)
+    | UnpackWad Doom.Wads.Packed
 
 
 type Answer
@@ -56,8 +76,20 @@ type Answer
     | PictureDecoded (Result String WebViewer.Picture.Picture)
     | StudiedPicture (Result String WebViewer.Picture.Studied)
     | ChessMoved (Maybe Chess.Rules.Move)
+      -- Nothing if the network's file can't be read.
+    | GoAnalysed (Maybe GoGame.Bot.Analysis)
+      -- Nothing if it can't be read.
+    | SyncthingListRead (Maybe Syncthing.Protocol.FileList)
+    | SyncthingFileRead (Result String SyncthingFile)
       -- ShieldFile's file, encrypted, or Nothing for a key that isn't 32 bytes.
     | ShieldedFile (Maybe Bytes)
+    | WadUnpacked (Result String Bytes)
+
+
+type SyncthingFile
+    = Song AudioFile
+    | Video VideoFile
+    | Game (LargeData (Array Int))
 
 
 run : Job -> Answer
@@ -75,11 +107,36 @@ run job =
         TypeCheckRules rules ->
             TypeCheckedRules (TypeCheck.Run.checkRules rules)
 
+        UnpackWad packed ->
+            WadUnpacked (Doom.Wads.unpack packed)
+
         DecodePicture limit body ->
             PictureDecoded (WebViewer.Picture.decode limit (LargeData.get body))
 
         StudyPicture body ->
             StudiedPicture (WebViewer.Picture.study (LargeData.get body))
+
+        SyncthingList body ->
+            SyncthingListRead (Syncthing.Protocol.readList (\path -> Syncthing.Types.kindOf path /= Nothing) (LargeData.get body))
+
+        SyncthingRead kind body ->
+            SyncthingFileRead
+                (case kind of
+                    Syncthing.Types.Song ->
+                        AudioFile.fromBytes body |> Result.map Song
+
+                    Syncthing.Types.Video ->
+                        VideoFile.fromBytes body |> Result.map Video
+
+                    Syncthing.Types.Game ->
+                        GameBoy.Rom.fromBytes (LargeData.get body) |> Result.map (\rom -> Game (LargeData.set rom))
+
+                    Syncthing.Types.Picture ->
+                        Err "pictures are read by StudyPicture"
+
+                    Syncthing.Types.Text ->
+                        Err "text isn't read before it is opened"
+                )
 
         UnlockPicture limit key body ->
             case AesGcm.key key |> Maybe.andThen (\aes -> AesGcm.decrypt aes (LargeData.get body)) of
@@ -94,3 +151,6 @@ run job =
 
         WorkOutChessMove chess ->
             ChessMoved (Chess.Bot.choose chess)
+
+        WorkOutGoMove go ->
+            GoAnalysed (GoGame.Bot.judge Assets.GoGame.katago_b6c96_bin go)

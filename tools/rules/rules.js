@@ -1,9 +1,11 @@
 // tools/rules: Elm OS's own code rules (elm/src/Rules), run by node over Elm OS's code.
 //
-//   node rules.js ELMJS SRC [--fix] [--json] [--saved=FILE] [--only-save]
+//   node rules.js ELMJS SRC [--tests=DIR] [--fix] [--json] [--saved=FILE] [--only-save]
 //       check every module in SRC (elm/src) but the frozen ones in Evergreen, which nothing else
 //       imports; list the errors, exit 1 if there are any. --fix writes what the rules can fix
 //       first. --json lists the errors as JSON.
+//       --tests also checks the tests in DIR (elm/tests), with the rules that need no types, and
+//       counts what they use as used. Those aren't fixed or saved.
 //       --saved keeps what was found in each module in FILE, and starts from what is in it, so
 //       only the modules that changed, and those that import something that changed, are checked
 //       again. The build puts it in the program too (tools/rules/ship.js), and it is the same
@@ -19,6 +21,15 @@ const [elmJs, src, ...options] = process.argv.slice(2);
 const maxRounds = 10;
 const onlySave = options.includes('--only-save');
 const savedFile = (options.find(o => o.startsWith('--saved=')) || '').slice('--saved='.length);
+
+const testsDir = (options.find(o => o.startsWith('--tests=')) || '').slice('--tests='.length);
+const tests = new Map();
+if (testsDir) {
+  for (const name of fs.readdirSync(testsDir).sort().filter(n => n.endsWith('.elm'))) {
+    const file = path.join(testsDir, name);
+    tests.set(name.slice(0, -4), { file, text: fs.readFileSync(file, 'utf8') });
+  }
+}
 
 const modules = new Map();
 (function find(dir) {
@@ -122,12 +133,13 @@ async function save() {
 (async () => {
   await addAll(new Set(order), await start());
   if (onlySave) return save();
+  for (const { text } of tests.values()) await ask({ command: 'addTest', text });
   let reports = await ask({ command: 'reports' });
   if (options.includes('--fix')) {
     // The modules whose fixes don't make code that checks: not tried again.
     const refused = new Set();
     for (let round = 0; round < maxRounds; round++) {
-      const fixable = [...new Set(reports.filter(r => r.fixable).map(r => r.module))].filter(m => !refused.has(m));
+      const fixable = [...new Set(reports.filter(r => r.fixable && !tests.has(r.module)).map(r => r.module))].filter(m => !refused.has(m));
       if (!fixable.length) break;
       const changed = new Set();
       for (const fixed of await ask({ command: 'fix', modules: fixable })) {
@@ -153,9 +165,9 @@ async function save() {
     process.stdout.write(JSON.stringify(reports, null, 1) + '\n');
   } else {
     for (const r of reports) {
-      show(modules.get(r.module), r.rule + (r.fixable ? ' (fixable)' : ''), { ...r, message: [r.message, ...r.details].join('\n\n') });
+      show(modules.get(r.module) || tests.get(r.module), r.rule + (r.fixable && !tests.has(r.module) ? ' (fixable)' : ''), { ...r, message: [r.message, ...r.details].join('\n\n') });
     }
-    console.log(`${order.length} modules checked, ${reports.length} errors${broken.size ? `, ${broken.size - unchecked} modules don't type check, and ${unchecked} that import them weren't checked` : ''}`);
+    console.log(`${order.length} modules${tests.size ? ` and ${tests.size} tests` : ''} checked, ${reports.length} errors${broken.size ? `, ${broken.size - unchecked} modules don't type check, and ${unchecked} that import them weren't checked` : ''}`);
   }
   process.exitCode = reports.length || broken.size ? 1 : 0;
 })();

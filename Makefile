@@ -28,8 +28,6 @@
 #                   QEMU, and boot that disk without the stick (scripts/test-install.py)
 #   make atlas      build/atlas.png, the texture atlas as Elm makes it at the start (pixel font, sprites) to look at
 #   make format     format every Elm source (tools/format); make format-check fails if one isn't formatted
-#   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx)
-#   make review-tests  run the tests of the custom review rules
 #   make rules      check Elm OS's own code rules (elm/src/Rules, tools/rules/README.md); make rules-fix
 #                   also applies their fixes
 #   make elm-tests  run the Elm program's unit tests (elm/tests, e.g. the calculator)
@@ -51,8 +49,8 @@
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
 #   make host-tests  /init's unit tests (host/init: touchpad scrolling, error screen text)
 #   make check      the tests that don't boot anything: check-migration, format-check, test-format, test-typecheck,
-#                   rules, test-new-app, review, review-tests,
-#                   elm-tests, test-wire, protocol-tests, host-tests, dev-check (CI runs these, then test
+#                   rules, test-new-app,
+#                   elm-tests, test-wire, same-messages, protocol-tests, host-tests, dev-check (CI runs these, then test
 #                   and test-persist)
 #   make refresh    move the kernel, wpa_supplicant, packages and crates to their newest releases
 #   make eco        build the eco versions.mk pins (any make does; needs Docker) and print where it is
@@ -79,7 +77,7 @@ include versions.mk
 # /mnt/project-files/eco-cache, so only the first checkout of a given set of patches builds it
 # (ECO_PATCHED_CACHE, see that script). Your own eco, if you have one, isn't replaced or used:
 # other projects may need another version. Every rule here runs this copy, and it goes first on
-# PATH for the tools they start (elm-review, elm-test). `make ECO=/path/to/eco` uses another eco
+# PATH for the tools they start (elm-test-rs). `make ECO=/path/to/eco` uses another eco
 # instead and builds nothing; `make ECO_PATCHED=0` builds and uses that eco commit unpatched.
 ECO_PATCHED ?= 1
 ECO_DIR    ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/elm-os/eco-$(ECO_VER)$(if $(filter 1,$(ECO_PATCHED)),-patched)
@@ -91,6 +89,9 @@ ifeq ($(origin ECO),undefined)
 # big ones 8.3 GiB, in the same time (Elm OS on 4 cores, eco f6efcbb, 2026-12-11).
 # host/init/src/build.rs uses the same number.
 export ECO_SPLIT_CODEGEN := 16
+# How many of them at a time: Elm OS takes about 12 GB in this half of the build plus 1 to 2 for
+# each, so one with 16 GB of memory and ten with 32 (2026-12-28).
+export ECO_SPLIT_MAX_WORKERS := $(or $(ECO_SPLIT_MAX_WORKERS),$(shell awk '/^MemTotal/ { n = int(($$2 / 1048576 - 12) / 2); print (n < 1 ? 1 : n) }' /proc/meminfo))
 # eco's "dev" optimization tier with each piece optimized at O1: a
 # one-line rebuild took 145 s instead of 172 s at the default (cgu tier, O2), on 4 cores, and
 # `make bench` ran as fast (2026-11-28). host/init/src/build.rs uses the same.
@@ -113,11 +114,11 @@ $(shell tools/build-patched-eco.sh $(ECO_DIR) $(if $(filter 1,$(ECO_PATCHED)),,-
 ifneq ($(.SHELLSTATUS),0)
 $(error Couldn't build eco into $(ECO_DIR); see above)
 endif
-# eco/kernel (Eco.GC, in Persist.elm) where elm-review and elm-test look for packages.
+# eco/kernel (Eco.GC, in Persist.elm) where elm-test-rs looks for packages.
 # Nothing else needs it there, so a failure (a package download, say) doesn't stop the build.
 $(shell tools/elm-home-eco-kernel.sh $(ECO_DIR))
 ifneq ($(.SHELLSTATUS),0)
-$(warning Couldn't put eco/kernel into Elm's package cache; see above. Only elm-review and the Elm tests need it, and the next make tries again)
+$(warning Couldn't put eco/kernel into Elm's package cache; see above. Only the Elm tests need it, and the next make tries again)
 endif
 endif
 endif
@@ -125,6 +126,8 @@ endif
 # lib/eco-runtime next to the real eco binary (following symlinks). If this picks a
 # different bundle from the one that compiled elm.o, the link fails with undefined eco_* symbols.
 ECO_BIN    := $(realpath $(shell command -v $(ECO)))
+# Runs the Elm tests in the folder it is started in, with elm-test-rs.
+ELM_TEST   := $(abspath tools/elm-test.sh) $(ECO_BIN)
 RT         ?= $(or $(ECO_RUNTIME_DIR),$(abspath $(dir $(ECO_BIN))/../lib/eco-runtime))
 KERNEL_SRC ?= linux
 # Linux's stable releases (6.12.1 onwards) are only in the stable tree, not Linus's.
@@ -157,9 +160,9 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: rules rules-fix bench-audio new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
-        dev dev-native dev-check bench
+        dev dev-native dev-jvm dev-check bench
 
 all: $(BUILD)/bzImage $(BUILD)/initramfs.cpio $(BUILD)/initramfs-qemu.cpio | check-fresh
 	@echo "Built $(BUILD)/bzImage and $(BUILD)/initramfs.cpio" $(SAY)
@@ -191,7 +194,7 @@ docker:
 	  -v $(CURDIR):/elmos -w /elmos $(DOCKER_RUN_FLAGS) elmos-build \
 	  make BUILD=build-docker $(TARGET)
 	@[ ! -f build-docker/elmos-usb.img ] || { sha256sum build-docker/elmos-usb.img; \
-	  echo "$$(cat build-docker/elmos-usb.img.sha256)  up to the data partition (the debug overlay's hash)"; }
+	  echo "$$(cat build-docker/elmos-usb.img.sha256)  up to the data partition (the System info app's hash)"; }
 
 # Builds the pinned eco (done above, as make starts) and prints its bin directory.
 eco:
@@ -232,6 +235,9 @@ KMAKE     = SOURCE_DATE_EPOCH=$(KERNEL_EPOCH) $(MAKE) -C $(KERNEL_SRC) KBUILD_BU
 # panic=10: if /init dies anyway (its panic hook, host/init/src/error_screen.rs, normally
 # shows the message or restarts), the kernel restarts the computer after 10 s rather
 # than freezing.
+# The older sound driver may take every sound chip, so that sound works whatever becomes of
+# the newer one (host/init/src/sound_driver.rs). It can't be set later.
+SOUND_CMDLINE := snd_hda_intel.dmic_detect=0
 USB_CMDLINE ?= console=ttyS0 console=tty0 loglevel=4 panic=10 mac80211_hwsim.radios=0 ELMOS_UPDATES=1
 
 kernel-src: $(KERNEL_SRC)/Makefile
@@ -283,10 +289,10 @@ $(BUILD)/kheaders/include/linux/input.h: $(KOUT)/.config | $(BUILD)/bzImage
 # Rewritten only when it changes (like gpu-setting), so the USB kernel isn't reconfigured for nothing.
 $(BUILD)/usb.config: FORCE
 	@mkdir -p $(BUILD)
-	@{ echo 'CONFIG_INITRAMFS_SOURCE="$(abspath $(BUILD)/initramfs-usb.cpio)"'; \
+	@{ echo 'CONFIG_INITRAMFS_SOURCE="$(abspath $(BUILD)/initramfs-usb.cpio.zst)"'; \
 	  echo 'CONFIG_INITRAMFS_COMPRESSION_NONE=y'; \
 	  echo 'CONFIG_CMDLINE_BOOL=y'; \
-	  echo 'CONFIG_CMDLINE="$(USB_CMDLINE)"'; \
+	  echo 'CONFIG_CMDLINE="$(SOUND_CMDLINE) $(USB_CMDLINE)"'; \
 	  echo 'CONFIG_CMDLINE_OVERRIDE=y'; } > $@.new
 	@cmp -s $@.new $@ && rm $@.new || mv $@.new $@
 
@@ -298,7 +304,7 @@ $(KOUT_USB)/.config: kernel/elmos.config $(BUILD)/usb.config $(BUILD)/kernel-ver
 	+$(KMAKE) O=$(abspath $(KOUT_USB)) olddefconfig
 	tools/check-kernel-config.sh $@ kernel/elmos.config $(BUILD)/usb.config || { mv $@ $@.rejected; exit 1; }
 
-$(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio $(BUILD)/kernel-date
+$(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio.zst $(BUILD)/kernel-date
 	+$(KMAKE) O=$(abspath $(KOUT_USB)) bzImage
 	cp $(KOUT_USB)/arch/x86/boot/bzImage $@
 
@@ -310,7 +316,20 @@ $(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio $(BUILD)/k
 # original line numbers.
 $(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/checked/.done tools/rules/ship.js $(BUILD)/eco-setting $(BUILD)/eco-backend | check-deps
 	$(SHIP_CHECKED_CODE)
+	$(call CHECK_TYPES)
 	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm --output=$(abspath $@)
+
+# eco lets garbage grow to three times what is in use before it collects it, which takes gigabytes
+# here. host/init/src/build.rs has the same settings (ECO_HEAP). Only for these, as programs that eco
+# compiled read the variable too.
+$(BUILD)/elm.o $(BUILD)/elm.jar: export ECO_HEAP_CONFIG := $(abspath tools/eco-heap.json)
+
+# Has eco check most of the program first, in processes of their own: it keeps what it finds on disk, and
+# in memory until it exits. Checking everything in the process that compiles it took 14.6 GB, and this 9.2.
+# (Doom imports most of the apps' modules, Main nearly everything.) Neither module has a `main`, so eco
+# checks it and then says it can't build it. A mistake in the code comes up again in the compile, which shows it.
+CHECK_TYPES = @for module in Doom Main; do (cd $(BUILD)/wire && \
+  $(ECO) make src/$$module.elm $(1) --output=$(abspath $(BUILD)/check-types.mlir) > /dev/null 2>&1) || true; done
 
 # What the type check and the code rules found in every module (`make rules`), and putting it in
 # the program: one that isn't of quite the same code is fine, as the Code app checks the modules
@@ -339,8 +358,8 @@ $(BUILD)/wire/.done: $(BUILD)/wire-tool elm/elm.json $(shell find elm/src -name 
 	find elm/src/Assets -newer $@.started -exec touch -r $@.started {} +
 	cmp -s elm/elm.json $(BUILD)/wire/elm.json || cp elm/elm.json $(BUILD)/wire/elm.json
 	$(call WIRE,$(BUILD)/wire,--src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --draft yes --cache $(BUILD)/wire-cache)
-	@# The Model viewer's tree (elm/src/Generated/ModelTree.elm) is checked in, so elm-review
-	@# sees what it uses: copied back when the Model's types change it, with .started's time
+	@# The Model viewer's tree (elm/src/Generated/ModelTree.elm) is checked in, so the code
+	@# rules see what it uses: copied back when the Model's types change it, with .started's time
 	@# so it doesn't count as a change to elm/src.
 	cmp -s $(BUILD)/wire/src/Generated/ModelTree.elm elm/src/Generated/ModelTree.elm || \
 	  (cp $(BUILD)/wire/src/Generated/ModelTree.elm elm/src/Generated/ModelTree.elm && \
@@ -378,7 +397,7 @@ endef
 #
 # `make migration` copies the program (as Evergreen.V<n>.<Module>, see
 # elm/src/WireGen/Freeze.elm) and writes the migration, saying `Unimplemented` wherever
-# it needs someone to fill it in. The migration can call any of the copied code, such as
+# it needs someone to fill it in, or to check the guess that comes after it. The migration can call any of the copied code, such as
 # Evergreen.V<n>.HackerNews.init, and goes on compiling whatever happens to the code later.
 # Only what's needed is copied: the Model's types and what the migration uses, and, while
 # the migration still says `Unimplemented` anywhere or gives a field of the Model no value,
@@ -401,7 +420,9 @@ endef
 # the migration being written, if that hasn't got it: what holds the type changed into something
 # else, say, so nothing in the migration as first written used it. For a type that was renamed
 # or moved, give both names, the old one first: `make migration History.Types.UiId Git.Types.UiId`.
-# With only one, it lists the types it could have been, by their structure.
+# With only one, it finds the other itself: the type in the same place in the Model, or the only one
+# of the same name (marked with `Unimplemented` if they aren't the same). Otherwise it lists the
+# types it could have been.
 MIGRATION_TYPES := $(if $(filter migration,$(firstword $(MAKECMDGOALS))),$(wordlist 2,99,$(MAKECMDGOALS)))
 ifneq ($(MIGRATION_TYPES),)
 .PHONY: $(MIGRATION_TYPES)
@@ -436,6 +457,21 @@ endif
 # What isn't for `make run` can't use Debug either (`make release`, `make usb`, `make check`).
 check-migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire-check/src $(WIRE_FLAGS) --debug $(or $(DEBUG_OK),no)
+
+# That the messages Elm OS sends at-chat and ascii-collab, and reads from them, are made of the
+# types their servers have: Lamdera's bytes don't say what they are, so another type would be
+# misread without an error. tools/message-types/update.sh saves the servers'.
+same-messages: $(BUILD)/wire-tool
+	$(call same_messages,at-chat,AtChat.elm,AtChat.Protocol)
+	$(call same_messages,ascii-collab,AsciiCollab.elm,AsciiCollab.Types)
+	@echo "passed: same-messages" $(SAY)
+
+# (1) the app, (2) the module with its appVersion, (3) the module with its messages
+define same_messages
+	@grep -A 2 '^appVersion :' elm/src/$(2) | grep -qx "    $$(sed -n '1s/^version \([0-9]*\),.*/\1/p' tools/message-types/$(1).txt)" \
+	  || { echo "elm/src/$(2): appVersion isn't the version in tools/message-types/$(1).txt" >&2; exit 1; }
+	$(BUILD)/wire-tool same-messages elm/src tools/message-types/$(1).txt $(3).ToBackend $(3).ToFrontend
+endef
 
 # tools/wire is an Elm program too: its command line (tools/wire/cli, eco/system) around
 # the code generators in elm/src/WireGen, which read modules with eco's parser in
@@ -478,7 +514,7 @@ test-largedata: eco
 	  echo "test-largedata: get of a migrated value didn't stop the program"; cat $(LDT)/abort.txt; exit 1; fi
 	grep -q "passed on by .migrate." $(LDT)/abort.txt || { cat $(LDT)/abort.txt; exit 1; }
 	for f in native js; do \
-	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 21 ]; then \
+	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 22 ]; then \
 	    echo "test-largedata ($$f):"; cat $(LDT)/$$f.txt; exit 1; fi; done
 	# Assets (tools/largedata-test/src/LargeDataAsset.elm): read from the build's own files,
 	# copied to the program's by a snapshot, and a missing one stops the program.
@@ -509,7 +545,7 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	cd $(BUILD)/wire-test && $(ECO) make src/ElmOs.elm --output=/dev/null && \
-	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) $(ELM_TEST)
 	# Freezing a parent module and its child modules (tools/wire/test/freeze) must give
 	# frozen modules that import only what they use, or they can import each other.
 	rm -rf $(BUILD)/wire-freeze-test && cp -r tools/wire/test/freeze $(BUILD)/wire-freeze-test
@@ -584,7 +620,8 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	test -e $(BUILD)/wire-local/in/Evergreen/LocalNew/WireApp.elm
 	grep -q "^init : Model" $(BUILD)/wire-local/in/Evergreen/LocalNew/WireApp.elm
 	grep -q "Unimplemented" $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
-	sed -i 's/Unimplemented {- was Int, is Float -}/toFloat old.int/' $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
+	grep -q "int = Unimplemented {- was Int, is Float, so this is a guess: -} (toFloat old.int)" $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
+	sed -i 's/Unimplemented {-.*-} //' $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
 	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	grep -q "local = Just" $(BUILD)/wire-local/src/ElmOs.elm
@@ -677,12 +714,13 @@ $(BUILD)/libelmos_link.a: $(HOST_SRC) | check-deps
 # executable, with the Elm program's end of its link to the host added (host/link;
 # -u keeps its constructor, which nothing else refers to). eco's runtime still refers
 # to libcurl for elm/http, which we don't use: host/link/src/no_curl.rs stands in for
-# it, so neither libcurl nor OpenSSL is linked.
+# it, so neither libcurl nor OpenSSL is linked. --wrap=pthread_create starts threads
+# through host/link/src/threads.rs, which makes garbage collections quick.
 #
 # ELM_LINK_ARGS(output, elm.o, libelmos_link.a): ld.lld's arguments, which the tools
 # partition carries too (link-args, for host/init/src/build.rs).
 ELM_LINK_ARGS = --eh-frame-hdr --no-dependent-libraries -static --strip-debug -o $(1) \
-	  -u elmos_link_init \
+	  -u elmos_link_init --wrap=pthread_create \
 	  $(RT)/crt/crt1.o $(RT)/crt/crti.o $(RT)/crt/clang_rt.crtbegin-x86_64.o \
 	  $(RT)/mimalloc.o $(RT)/memfuncs.o \
 	  $(2) \
@@ -828,6 +866,7 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/elm $(BUILD)/rootfs/usr/lib/elmos/elm
 	! [ -d $(BUILD)/assets/assets ] || cp -r $(BUILD)/assets/assets $(BUILD)/rootfs/usr/lib/elmos/assets
 	cp $(BUILD)/commit $(BUILD)/rootfs/etc/elmos/commit
+	cp $(BUILD)/source-date $(BUILD)/rootfs/etc/elmos/build-date
 	cp $(BUILD)/host-version $(BUILD)/rootfs/etc/elmos/host-version
 	cp $(BUILD)/model-version $(BUILD)/rootfs/etc/elmos/model-version
 	cp $(BUILD)/wire/src/model-shape $(BUILD)/rootfs/etc/elmos/model-shape
@@ -835,6 +874,8 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/wire/src/version-structures $(BUILD)/rootfs/etc/elmos/version-structures
 	mkdir -p $(BUILD)/rootfs/usr/bin
 	cp $(BUILD)/elmos-video $(BUILD)/rootfs/usr/bin/
+	# All of the file system that elmos-video sees (host/video/src/main.rs).
+	mkdir -p $(BUILD)/rootfs/var/empty
 ifeq ($(GPU),1)
 	cp $(BUILD)/elmos-gpu $(BUILD)/rootfs/usr/bin/
 	STUB_DIR=$(BUILD)/llvm-stub tools/copy-libs.sh $(ALPINE)/root $(BUILD)/rootfs $(BUILD)/elmos-gpu
@@ -882,15 +923,28 @@ $(BUILD)/firmware-nvidia/.done: tools/fetch-mesa.py
 	python3 -I tools/fetch-mesa.py $(BUILD)/firmware-nvidia/root linux-firmware-nvidia
 	touch $@
 
-$(BUILD)/firmware.cpio: $(BUILD)/firmware/.done-i915-wifi $(BUILD)/firmware-nvidia/.done $(BUILD)/bzImage tools/pick-wifi-firmware.sh tools/mkcpio.sh $(BUILD)/source-date
+# Sound: Intel's signed SOF firmware for Tiger Lake, which its built-in microphones need
+# (kernel/elmos.config), and what tells it how the sound goes, by the number of
+# microphones: 1.5 MB of the package's 35. The kernel wants them uncompressed or .zst.
+$(BUILD)/firmware-sound/.done: tools/fetch-mesa.py
+	rm -rf $(BUILD)/firmware-sound
+	python3 -I tools/fetch-mesa.py $(BUILD)/firmware-sound/root sof-firmware
+	touch $@
+
+$(BUILD)/firmware.cpio: $(BUILD)/firmware/.done-i915-wifi $(BUILD)/firmware-nvidia/.done $(BUILD)/firmware-sound/.done $(BUILD)/bzImage tools/pick-wifi-firmware.sh tools/mkcpio.sh $(BUILD)/source-date
 	strings $(KOUT)/vmlinux | grep -E '^i915/[A-Za-z0-9_.-]+\.bin$$' | LC_ALL=C sort -u > $(BUILD)/firmware/wanted
 	test -s $(BUILD)/firmware/wanted
 	tools/pick-wifi-firmware.sh $(BUILD)/firmware/root/lib/firmware $(WIFI_FIRMWARE) > $(BUILD)/firmware/wifi
 	rm -rf $(BUILD)/firmware/root/lib/firmware/nvidia
 	cp -a $(BUILD)/firmware-nvidia/root/lib/firmware/nvidia $(BUILD)/firmware/root/lib/firmware/
+	rm -rf $(BUILD)/firmware/root/lib/firmware/intel/sof $(BUILD)/firmware/root/lib/firmware/intel/sof-tplg
+	mkdir -p $(BUILD)/firmware/root/lib/firmware/intel/sof $(BUILD)/firmware/root/lib/firmware/intel/sof-tplg
+	cp -L $(addprefix $(BUILD)/firmware-sound/root/lib/firmware/intel/sof/,sof-tgl.ri sof-tgl-h.ri) $(BUILD)/firmware/root/lib/firmware/intel/sof/
+	cp -L $(BUILD)/firmware-sound/root/lib/firmware/intel/sof-tplg/sof-hda-generic*.tplg $(BUILD)/firmware/root/lib/firmware/intel/sof-tplg/
 	cd $(BUILD)/firmware/root && { echo lib; echo lib/firmware; echo lib/firmware/i915; \
 	  sed 's|^|lib/firmware/|; s|$$|.zst|' ../wanted | while read -r f; do [ ! -e "$$f" ] || echo "$$f"; done; \
 	  sed 's|^|lib/firmware/|' ../wifi; \
+	  echo lib/firmware/intel; find lib/firmware/intel/sof lib/firmware/intel/sof-tplg | LC_ALL=C sort; \
 	  find lib/firmware/nvidia -name 'tegra*' -prune -o -name gk20a -prune -o -name gm20b -prune -o -name gp10b -prune \
 	    -o -name gsp -prune -o -print | LC_ALL=C sort; } \
 	  | $(abspath tools/mkcpio.sh) . $(abspath $@) -
@@ -903,9 +957,11 @@ $(BUILD)/console.cpio: $(BUILD)/source-date | $(KERNEL_SRC)/Makefile
 	cc -O2 -o $(BUILD)/gen_init_cpio $(KERNEL_SRC)/usr/gen_init_cpio.c
 	$(BUILD)/gen_init_cpio -t $(SOURCE_DATE_EPOCH) $(KERNEL_SRC)/usr/default_cpio_list > $@
 
-# The kernel unpacks concatenated cpio archives one after the other.
-$(BUILD)/initramfs-usb.cpio: $(BUILD)/console.cpio $(BUILD)/initramfs.cpio $(BUILD)/firmware.cpio
-	cat $^ > $@
+# The kernel unpacks concatenated cpio archives one after the other. Compressed, since the
+# kernel with everything in it has to fit in 1 GiB of addresses (KERNEL_IMAGE_SIZE), which the
+# Elm program alone would fill in time; it also takes less memory while starting.
+$(BUILD)/initramfs-usb.cpio.zst: $(BUILD)/console.cpio $(BUILD)/initramfs.cpio $(BUILD)/firmware.cpio | check-usb-deps
+	cat $^ | zstd -q -T0 -12 -f -o $@
 
 # check-migration first, alone, so that when it fails it stops the build at once and is
 # the one thing said, rather than being lost among a kernel build's output.
@@ -929,10 +985,10 @@ run-usb: export DEBUG_OK := yes
 run-usb: usb | check-run-deps
 	scripts/run-qemu.sh --usb
 
-# Types the clipboard (or what's piped in: `echo hi | make paste`) into the QEMU that
-# `make run` started, where the keyboard focus is (scripts/qemu-paste.py).
+# Types the clipboard (or what's piped in: `echo hi | make paste`) into the Elm OS that
+# `make run` or `make dev` started, where the keyboard focus is (scripts/paste.py).
 paste:
-	python3 -I scripts/qemu-paste.py
+	python3 -I scripts/paste.py $(SAY)
 
 
 test-usb: usb | check-run-deps
@@ -956,14 +1012,14 @@ test-install: | check-run-deps check-usb-deps
 
 # The data disk for QEMU. Made once: it holds what Elm OS saved, so it isn't rebuilt
 # when the script changes. Delete it to start afresh.
-# 1 GiB, like the USB stick's: room for builds made with the Code app (build.rs).
+# As big as the USB stick's (make-data-image.sh's default).
 $(BUILD)/data-qemu.img: | check-usb-deps
-	scripts/make-data-image.sh $@ 1024
-
-# An empty one for the tests, which copy it: 1 GiB too (make-data-image.sh's default),
-# since a build alone is about 130 MB and test-update keeps two.
-$(BUILD)/data-empty.img: scripts/make-data-image.sh scripts/make-data-fs.sh | check-usb-deps
 	scripts/make-data-image.sh $@
+
+# An empty one for the tests, which copy it: room for the two builds test-update keeps, and
+# smaller than the stick's, as some write the whole partition back.
+$(BUILD)/data-empty.img: scripts/make-data-image.sh scripts/make-data-fs.sh | check-usb-deps
+	scripts/make-data-image.sh $@ 4096
 
 # A draft build (see check-migration) gets a fresh copy of the data disk each time.
 RUN_DATA = if grep -q elmos-draft-build $(BUILD)/wire/src/ElmOs.elm; then \
@@ -1025,7 +1081,9 @@ measure-frames: all $(BUILD)/data-empty.img | check-run-deps
 #                    floats there (and `//` and Bitwise are 32-bit), and eco's native
 #                    bugs and speed don't show. So check with dev-native, or `make run`.
 #   make dev-native  the native build/elm that goes into Elm OS: the same bytes, but
-#                    eco takes a minute or more to compile it.
+#                    eco takes a quarter of an hour or more to compile it.
+#   make dev-jvm     eco's JVM build, run by Java: exact Ints and nearly native speed, for less
+#                    time and memory than dev-native (no LLVM). Its first run downloads a JDK.
 #
 # DEV_SIZE sets the window's size (it can be resized too); 3840x2160 gives the 2x UI. A list such as 1920x1080,1920x1080
 # opens a window per display, side by side as Elm sees them. To start afresh, remove the
@@ -1043,6 +1101,30 @@ $(BUILD)/elm.js: $(BUILD)/wire/.done tools/rules/ship.js $(BUILD)/eco-setting | 
 	  || { grep -q 'DEBUG REMNANTS' $(abspath $(BUILD)/elm.js.log) && $(ECO) make src/ElmOs.elm --output=$(abspath $@); } \
 	  || { cat $(abspath $(BUILD)/elm.js.log); exit 1; }; }
 
+# eco's JVM build: the same front end as the native build's, then eco-jvmc (tools/eco-jvm.Dockerfile)
+# in place of LLVM. host/jvm/ElmosHost.java, its link to the host, goes into the jar with eco's runtime.
+JVM_PROFILE := --config=$(ECO_DIR)/jvm/eco-jvm-profile.json
+JDK := $(patsubst %/,%,$(dir $(ECO_DIR)))/jdk-$(JDK_VER)
+$(JDK)/bin/javac:
+	@mkdir -p $(JDK)
+	curl -fsSL --retry 3 -o $(JDK).tar.gz "https://github.com/adoptium/temurin$(firstword $(subst ., ,$(JDK_VER)))-binaries/releases/download/jdk-$(subst +,%2B,$(JDK_VER))/OpenJDK$(firstword $(subst ., ,$(JDK_VER)))U-jdk_x64_linux_hotspot_$(subst +,_,$(JDK_VER)).tar.gz"
+	echo "$(JDK_SHA256)  $(JDK).tar.gz" | sha256sum -c --quiet
+	tar -xzmf $(JDK).tar.gz -C $(JDK) --strip-components=1 && rm $(JDK).tar.gz
+
+$(BUILD)/jvm-runtime.jar: host/jvm/ElmosHost.java $(BUILD)/eco-setting | $(JDK)/bin/javac
+	@rm -rf $(BUILD)/jvm && mkdir -p $(BUILD)/jvm
+	$(JDK)/bin/javac -cp $(ECO_DIR)/jvm/eco-runtime.jar -d $(BUILD)/jvm $<
+	cp $(ECO_DIR)/jvm/eco-runtime.jar $@.tmp
+	$(JDK)/bin/jar uf0 $@.tmp -C $(BUILD)/jvm ElmosHost.class
+	mv $@.tmp $@
+
+$(BUILD)/elm.jar: $(BUILD)/wire/.done $(BUILD)/jvm-runtime.jar tools/rules/ship.js $(BUILD)/eco-setting | check-deps
+	$(SHIP_CHECKED_CODE)
+	$(call CHECK_TYPES,$(JVM_PROFILE))
+	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm $(JVM_PROFILE) --output=$(abspath $(BUILD)/elm-jvm.mlir)
+	$(ECO_DIR)/jvm/eco-jvmc --bundle-runtime=$(BUILD)/jvm-runtime.jar $(BUILD)/elm-jvm.mlir -o $@
+	rm $(BUILD)/elm-jvm.mlir
+
 # For this computer, not Elm OS: no musl target, and the window library is dynamic.
 $(BUILD)/elmos-dev: $(DEV_SRC)
 	cd host && $(CARGO) build --release --locked -p elmos-dev -p elmos-video --target-dir $(abspath $(BUILD)/cargo-dev)
@@ -1059,6 +1141,9 @@ dev: $(BUILD)/elm.js $(BUILD)/elmos-dev
 
 dev-native: $(BUILD)/elm $(BUILD)/elmos-dev
 	$(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm' $(BUILD)/elm
+
+dev-jvm: $(BUILD)/elm.jar $(BUILD)/elmos-dev
+	ELMOS_JAVA=$(JDK)/bin/java $(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm.jar' $(BUILD)/elm.jar
 
 # Times the Hacker News app's slow steps (parsing a big comment page, logging and
 # snapshotting it, laying it out) natively on a saved page: elm/bench. BENCH_ITEM picks
@@ -1098,11 +1183,20 @@ bench-audio: $(BUILD)/wire/.done
 	$(call LINK_ECO_EXE,$(BUILD)/bench-audio/bench,$(BUILD)/bench-audio/bench.o)
 	$(BUILD)/bench-audio/bench
 
+# Taking echo out of a call (elm/src/EchoCanceller.elm), natively: how long 20 ms of sound takes.
+bench-echo: $(BUILD)/wire/.done
+	@mkdir -p $(BUILD)/bench-echo
+	python3 -I -c 'import json,sys; d=json.load(open("elm/elm.json")); d["source-directories"]=[sys.argv[1],sys.argv[2]]; json.dump(d,open(sys.argv[3],"w"),indent=4)' \
+	  $(abspath $(BUILD)/wire/src) $(abspath elm/bench/src) $(BUILD)/bench-echo/elm.json
+	cd $(BUILD)/bench-echo && $(ECO) make $(abspath elm/bench/src/EchoBench.elm) --optimize --debug --output=bench.o
+	$(call LINK_ECO_EXE,$(BUILD)/bench-echo/bench,$(BUILD)/bench-echo/bench.o)
+	$(BUILD)/bench-echo/bench
+
 # ---- formatting: every Elm source is formatted by tools/format, Elm OS's own Elm formatter,
 # written in Elm (it writes what elm-format 0.8.8 writes, without parentheses that change
 # nothing; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/rules/cli tools/new-app/cli tools/atlas/src
+ELM_DIRS := elm/src elm/tests elm/bench tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/rules/cli tools/new-app/cli tools/atlas/src
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -1148,11 +1242,11 @@ test-typecheck: $(BUILD)/typecheck.js
 	$(TYPECHECK) --check
 	@echo "passed: test-typecheck" $(SAY)
 
-# ---- code rules: Elm OS's own, which are to replace elm-review's (elm/src/Rules, see
+# ---- code rules: Elm OS's own (elm/src/Rules, see
 # tools/rules/README.md), run in node over elm/src. They use the type checker, so this
 # takes a few minutes, but only the first time: after that only what changed is checked again.
 
-RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src --saved=$(CHECKED_CODE)
+RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src --tests=elm/tests --saved=$(CHECKED_CODE)
 
 # From build/wire, where the encoders of what the rules collect are.
 $(BUILD)/rules.js: tools/rules/elm.json $(wildcard tools/rules/cli/*.elm) $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
@@ -1201,26 +1295,15 @@ test-new-app: $(BUILD)/new-app.js $(BUILD)/format.js $(BUILD)/wire-tool
 	cd $(BUILD)/new-app-test && $(ECO) make src/ElmOs.elm --output=/dev/null
 	@echo "passed: test-new-app" $(SAY)
 
-# ---- elm-review (rules in elm/review; review/suppressed lists the findings left for later)
+# ---- tests that don't boot
 
-review: $(BUILD)/wire/.done
-	cd elm && npx --yes elm-review --compiler $(ECO_BIN)
-	@echo "passed: review" $(SAY)
-
-review-fix:
-	cd elm && npx --yes elm-review --compiler $(ECO_BIN) --fix-all
-
-review-tests:
-	cd elm/review && npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
-	@echo "passed: review-tests" $(SAY)
-
-# Unit tests of the Elm program's pure logic (elm/tests), run in node with elm-test.
+# Unit tests of the Elm program's pure logic (elm/tests), run in node with elm-test-rs.
 # They run on the build/wire copy, so they can use the generated encoders and decoders.
 elm-tests: $(BUILD)/wire/.done
 	rm -rf $(BUILD)/wire/tests && cp -r elm/tests $(BUILD)/wire/tests
 	$(CARGO) run -q --locked --manifest-path host/Cargo.toml -p protocol --bin protocol-examples --target-dir $(abspath $(BUILD)/cargo-tools) > $(BUILD)/protocol-examples.json
 	python3 -I tools/protocol-examples.py host/protocol/examples.json $(BUILD)/protocol-examples.json $(BUILD)/wire/tests/ProtocolExamples.elm
-	cd $(BUILD)/wire && ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire/test-large) ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	cd $(BUILD)/wire && ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire/test-large) ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) $(ELM_TEST)
 	@echo "passed: elm-tests" $(SAY)
 
 # The host's side of the messages between Elm and the host, against the examples in
@@ -1236,15 +1319,15 @@ host-tests:
 	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p elmos-host -p common -p elmos-video --target-dir $(abspath $(BUILD)/cargo-tools)
 	@echo "passed: host-tests" $(SAY)
 
-# One after the other: they share npx's and eco's caches.
 # That the dev runner (host/dev) still compiles: it stands in for /init, so a new
 # message in host/protocol must be handled there too.
 dev-check:
 	$(CARGO) check -q --locked --manifest-path host/Cargo.toml -p elmos-dev --target-dir $(abspath $(BUILD)/cargo-tools)
 	@echo "passed: dev-check" $(SAY)
 
+# One after the other: they share eco's caches.
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. Elm makes it as each program starts (elm/src/Atlas.elm)

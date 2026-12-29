@@ -41,9 +41,10 @@ use std::time::Duration;
 use crate::{build, elm, persist, programs};
 
 /// The largest program the host takes (unzipped): only so that a wrong download can't fill the
-/// memory, so raise it when the program comes near. Hosts from before 2026-12-23 stop at 256 MiB, and
-/// a bigger build reaches their computers only once the USB stick is flashed again.
-const MAX_PROGRAM: u64 = 512 << 20;
+/// disk. eco can't link a bigger one anyway (x86-64's small code model). The data partition has
+/// room for two (scripts/make-data-image.sh). Hosts from before 2026-12-29 stop at 512 MiB, and a
+/// bigger build reaches their computers only once the USB stick is flashed again.
+const MAX_PROGRAM: u64 = 2 << 30;
 
 /// Starts the thread, once, if updates are on.
 pub fn start() {
@@ -292,38 +293,26 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), Stop> {
 
     // 4. Download it, and switch.
     if !programs::exists(name) {
-        // Room for it: only the running build stays (a build is about 9 MB, and the
-        // stick's data partition is 32 MiB).
+        // Room for it: only the running build stays.
         not_overtaken(&running)?;
         if !build::unless_going(|| programs::remove_all_but(&running)) {
             return Err(Stop::Overtaken);
         }
         log!("update", "downloading build {name}");
-        let program = if zipped {
-            // About a sixth of the size (tools/release.sh).
-            let gz = get(&format!("{base}/elm.gz"), MAX_PROGRAM)?;
-            let mut program = Vec::new();
-            flate2::read::GzDecoder::new(&gz[..])
-                .take(MAX_PROGRAM + 1)
-                .read_to_end(&mut program)
-                .map_err(|e| format!("unzipping build {name}'s elm.gz: {e}"))?;
-            if program.len() as u64 > MAX_PROGRAM {
-                return Err(format!("build {name}'s program is over {} MiB", MAX_PROGRAM >> 20).into());
-            }
-            program
-        } else {
-            get(&format!("{base}/elm"), MAX_PROGRAM)?
-        };
-        if hex(ring::digest::digest(&ring::digest::SHA256, &program).as_ref()) != sha {
-            return Err(format!("build {name}'s elm doesn't match its manifest's SHA-256").into());
-        }
+        // About a sixth of the size zipped (tools/release.sh).
+        let download = get(&format!("{base}/{}", if zipped { "elm.gz" } else { "elm" }), MAX_PROGRAM)?;
         let asset_count = manifest.get("assets").and_then(|v| v.as_u64()).unwrap_or(0);
         if asset_count > 0 {
             let assets = assets(&get(&format!("{base}/assets.gz"), MAX_ASSETS)?, asset_count)
                 .map_err(|e| format!("build {name}'s assets.gz: {e}"))?;
             programs::install_assets(name, &assets).map_err(|e| format!("saving build {name}'s assets: {e}"))?;
         }
-        programs::install(name, &program, &manifest_text).map_err(|e| format!("saving build {name}: {e}"))?;
+        // Unzipped straight to the disk: the program is several times the size of the rest
+        // of what the host keeps in memory.
+        let program: Box<dyn Read> =
+            if zipped { Box::new(flate2::read::GzDecoder::new(&download[..])) } else { Box::new(&download[..]) };
+        programs::install_download(name, program, MAX_PROGRAM, sha, &manifest_text)
+            .map_err(|e| format!("saving build {name}: {e}"))?;
     }
     not_overtaken(&running)?;
     if !elm::switch_from(&running, name.to_owned()) && elm::running_build().as_deref() != Some(name) {
@@ -438,7 +427,8 @@ fn agent() -> &'static ureq::Agent {
         ureq::Agent::config_builder()
             .http_status_as_error(false)
             .user_agent("ElmOS")
-            .timeout_global(Some(Duration::from_secs(300)))
+            // A program is over 100 MB zipped, which a slow connection takes a while over.
+            .timeout_global(Some(Duration::from_secs(1800)))
             .build()
             .new_agent()
     })

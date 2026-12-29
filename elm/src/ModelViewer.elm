@@ -18,7 +18,8 @@ module ModelViewer exposing
 Each row is a value: a record's field, a list's item, a variant's argument. Click a
 record, list or custom type to open it; an open custom type also shows the variants
 that hold nothing as buttons, which change it to that variant. Click a number, string
-or character to change it: type the new value and press Enter.
+or character to change it: type the new value and press Enter. A list (or other
+collection) of more than 100 opens as groups of 100, so that only a few rows are drawn.
 
 The tree comes from elm/src/Generated/ModelTree.elm, which tools/wire writes from the
 Model's types (see ModelTree.elm). An opaque type shows as its name, unless its module
@@ -224,9 +225,6 @@ onClick root event id model =
         ModelViewer.Types.ListViewport ->
             ( model, NoOutMsg )
 
-        ModelViewer.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| A key typed in the edit box: Enter saves, Escape cancels.
 -}
@@ -277,7 +275,7 @@ editId =
 view : ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 view root model size =
     App.smallWindow2
-        { id = UiId.ModelViewer ModelViewer.Types.AppFrame, title = "Model" }
+        "Model"
         (\target ->
             Ui.columnFromBottom 8
                 [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children (Coord.xRaw size - 40) model 0 [] root)))
@@ -345,14 +343,25 @@ pathName path root =
         i :: rest ->
             case ModelTree.show root of
                 ModelTree.BranchNode branch ->
-                    case List.drop i branch.children of
+                    case List.drop i (branch.children ()) of
                         ( label, child ) :: _ ->
                             case rest of
                                 [] ->
                                     label
 
                                 _ ->
-                                    label ++ "." ++ pathName rest (child ())
+                                    let
+                                        node : ModelTree.Node root
+                                        node =
+                                            child ()
+                                    in
+                                    -- A group of a long list isn't part of the
+                                    -- name: its items are labelled with their index.
+                                    if ModelTree.isGroup node then
+                                        pathName rest node
+
+                                    else
+                                        label ++ "." ++ pathName rest node
 
                         [] ->
                             "?"
@@ -370,7 +379,7 @@ children : Int -> Model -> Int -> List Int -> ModelTree.Node root -> List (Ui.El
 children width model depth path node =
     case ModelTree.show node of
         ModelTree.BranchNode branch ->
-            List.indexedMap (\i ( label, child ) -> rows width model depth (path ++ [ i ]) label (child ())) branch.children
+            List.indexedMap (\i ( label, child ) -> rows width model depth (path ++ [ i ]) label (child ())) (branch.children ())
                 |> List.concat
 
         ModelTree.LeafNode _ ->

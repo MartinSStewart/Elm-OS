@@ -10,6 +10,7 @@ module Ui exposing
     , NodeId
     , Padding
     , RadioOption
+    , RichTextInput
     , RowColumn
     , ScreenRecording
     , Screenshot
@@ -49,7 +50,6 @@ module Ui exposing
     , el
     , el2
     , elWithId
-    , elWithId2
     , elWithSize
     , elementToScreenshot
     , ellipsisText2
@@ -88,15 +88,21 @@ module Ui exposing
     , onMouseUp
     , onWheel
     , padXY
+    , placedTexts
     , radioColumn
     , radioRow
     , radioRows
     , recordingLength
+    , richTextInput
+    , richTextInputState
     , right
     , row
     , row2
+    , rowBottom
     , rowFromLeft
+    , rowFromLeftTop
     , rowFromRight
+    , rowTop
     , screenshotSize
     , screenshotView
     , scrollToShow
@@ -115,10 +121,12 @@ module Ui exposing
     , startRecording
     , stopMomentum
     , stopRecording
+    , stretchedImage
     , text
     , text2
+    , textCursorAt
     , textInput
-    , textInputMultiline
+    , textUnder
     , topRight
     , triangles
     , typeKey
@@ -129,6 +137,7 @@ module Ui exposing
     , viewportScroll
     , windowBorderAndFill
     , withOutlineColor
+    , withTextCursor
     )
 
 {-| town-collab's UI framework (src/Ui.elm in github.com/MartinSStewart/town-collab),
@@ -150,8 +159,8 @@ for now: underlined text and sprites from town-collab's texture.
 
 -}
 
+import Array exposing (Array)
 import Bounds exposing (Bounds)
-import Button
 import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
@@ -166,6 +175,7 @@ import Scroll
 import Scrollbar
 import SeqDict exposing (SeqDict)
 import Sprite
+import TextCursor
 import TextInput
 import TextInputMultiline
 import Time
@@ -227,7 +237,7 @@ type ElementCompact
     | CompactCodeEditor { state : CodeEditor.Model, style : CodeEditor.Style, underlines : CodeEditor.Underlines }
     | CompactText { fontSize : Sprite.FontSize, segments : List Sprite.Segment, cachedSize : Coord Units.UiPixels }
     | CompactButton
-        { state : Button.Model
+        { state : ButtonPress
         , pad : Padding
         , style : Style
         , borderAndFillFocus : Style
@@ -241,7 +251,7 @@ type ElementCompact
     | CompactSingle { pad : Padding, style : Style, cachedSize : Coord Units.UiPixels, hasId : Bool } NodeId
     | CompactInFront { cachedSize : Coord Units.UiPixels } (List ( Coord Units.UiPixels, NodeId ))
     | CompactQuads { size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
-    | CompactPicture { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
+    | CompactPicture { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
     | CompactEmpty
     | CompactViewport { state : ViewportModel, viewportHeight : Quantity Int Units.UiPixels } NodeId
 
@@ -351,6 +361,9 @@ type Element id
     | Text
         { fontSize : Sprite.FontSize
         , segments : List Sprite.Segment
+
+        -- The text before it was wrapped, to copy (TextCursor.elm).
+        , unwrapped : List Sprite.Segment
         , cachedSize : Coord Units.UiPixels
         , linkId : Maybe id
         }
@@ -371,7 +384,7 @@ type Element id
       -- Quads the mouse can drag along (`slider`).
     | Slider { id : id, size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
       -- An image (`image`): its triangles are made in `view`, only for the chunks in sight.
-    | Picture { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
+    | Picture { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
     | Empty
     | Viewport (ViewportData id) (Element id)
       -- What `lazyKeyed` made: its key (which call it was, with the arguments), and
@@ -396,7 +409,7 @@ type ElementState
     | TextInputMultilineState TextInputMultiline.Model
     | CodeEditorState CodeEditor.Model
     | ViewportState ViewportModel
-    | ButtonState Button.Model
+    | ButtonState ButtonPress
 
 
 type alias Model id =
@@ -633,7 +646,7 @@ expand stepsLeft nodes nodeId acc =
                     |> Tuple.mapSecond (\id -> CodeEditor { id = id, style = data.style, underlines = data.underlines })
 
             Just (CompactText data) ->
-                ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
+                ( acc, Text { fontSize = data.fontSize, segments = data.segments, unwrapped = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
 
             Just (CompactButton data child) ->
                 let
@@ -947,7 +960,7 @@ getCodeEditor id model =
             CodeEditor.init
 
 
-getButton : id -> Model id -> Button.Model
+getButton : id -> Model id -> ButtonPress
 getButton id model =
     case getState id model of
         Just (ButtonState data) ->
@@ -1201,7 +1214,7 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
             { model
                 | uiState =
                     insertState id
-                        (Button.mouseDown
+                        (buttonMouseDown
                             time
                             (Coord.toLocal relativePositionToUi cursor)
                             (getButton id model)
@@ -1678,6 +1691,7 @@ customText fontSize segments =
     Text
         { fontSize = fontSize
         , segments = segments
+        , unwrapped = segments
         , cachedSize = Sprite.customTextSize fontSize segments
         , linkId = Nothing
         }
@@ -1692,7 +1706,7 @@ customTextWrapped fontSize maxWidth segments =
         ( wrapped, cachedSize ) =
             Sprite.wrapWithSize fontSize maxWidth segments
     in
-    Text { fontSize = fontSize, segments = wrapped, cachedSize = cachedSize, linkId = Nothing }
+    Text { fontSize = fontSize, segments = wrapped, unwrapped = segments, cachedSize = cachedSize, linkId = Nothing }
 
 
 {-| Makes the segments of a text that have a `link` hoverable: over one, `hover` finds the
@@ -1707,7 +1721,7 @@ linksHelper : id -> Element id -> Element id
 linksHelper id element =
     case element of
         Text data ->
-            Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Just id }
+            Text { data | linkId = Just id }
 
         -- What the UI Source Map's code generator wraps an element in.
         Sourced source child ->
@@ -1751,11 +1765,33 @@ textInput data =
     TextInput data
 
 
-{-| A text box with many lines, showing `style.lines` of them from line `scroll`.
+{-| A text box with many lines that shows its text styled as it is typed. `segments` is the box's
+text (from `getTextInputMultiline`) cut up into looks: every character is in one, markup such as
+the stars around \*bold\* too. The box is as tall as its text, from `minLines` to `maxLines`, and shows
+`placeholder` while it is empty. Its state is a `TextInputMultilineState`.
 -}
-textInputMultiline : { id : id, style : TextInputMultiline.Style } -> Element id
-textInputMultiline data =
-    TextInputMultiline data
+richTextInput : RichTextInput id -> Element id
+richTextInput data =
+    TextInputMultiline { id = data.id, style = TextInputMultiline.rich data }
+
+
+type alias RichTextInput id =
+    { id : id
+    , width : Quantity Int Units.UiPixels
+    , fontSize : Sprite.FontSize
+    , minLines : Int
+    , maxLines : Int
+    , placeholder : String
+    , segments : List TextInputMultiline.Segment
+    }
+
+
+{-| The state of a `richTextInput` that the app puts text in, scrolled to its cursor. `segments` are
+that text's.
+-}
+richTextInputState : RichTextInput id -> TextInput.State -> ElementState
+richTextInputState data state =
+    TextInputMultilineState (TextInputMultiline.withState (TextInputMultiline.rich data) state)
 
 
 {-| The Code app's text box (CodeEditor.elm).
@@ -2092,8 +2128,36 @@ paddedSize pad child =
     Coord.plus (Coord.xy (pad.left + pad.right) (pad.top + pad.bottom)) (sizeHelper child)
 
 
+{-| Children beside each other, each centered vertically in the height of the tallest, so
+that buttons, text and text inputs of different heights line up. For panels, or text of
+several lines beside something small, see `rowTop`.
+-}
 row : Int -> List (Element id) -> Element id
-row data children =
+row gap children =
+    let
+        height : Quantity Int Units.UiPixels
+        height =
+            List.foldl (\child tallest -> Quantity.max (Coord.y (sizeHelper child)) tallest) Quantity.zero children
+    in
+    rowTop gap (List.map (centerY height) children)
+
+
+{-| A `row` whose children all end at the bottom.
+-}
+rowBottom : Int -> List (Element id) -> Element id
+rowBottom gap children =
+    let
+        height : Quantity Int Units.UiPixels
+        height =
+            List.foldl (\child tallest -> Quantity.max (Coord.y (sizeHelper child)) tallest) Quantity.zero children
+    in
+    rowTop gap (List.map (alignY 2 height) children)
+
+
+{-| A `row` whose children all start at the top.
+-}
+rowTop : Int -> List (Element id) -> Element id
+rowTop data children =
     let
         children2 =
             List.filterMap
@@ -2298,7 +2362,7 @@ lazy6 _ func a b c d e f =
 {-| `f a b c`, built only when `a`, `b` or `c` has changed since the last frame; like
 `Html.Lazy.lazy3`, for parts of the UI that are slow to build and seldom change, such
 as a long list of wrapped text. (`lazy` and `lazy7` and so on can join it once something
-uses them: elm-review allows no unused exports.)
+uses them: the code rules allow no unused exports.)
 
 This is what you write; as it stands it just calls `f`. At build time tools/wire
 (elm/src/WireGen/Lazy.elm) turns each call into a `lazyKeyed` whose key is a variant
@@ -2478,6 +2542,13 @@ the chunks in sight are drawn, however big the image is.
 -}
 image : { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling } -> Element id
 image data =
+    stretchedImage { size = data.size, scale = { across = data.scale, down = data.scale }, image = data.image, sampling = data.sampling }
+
+
+{-| `image`, for pixels that aren't square: `across` UI pixels wide and `down` high.
+-}
+stretchedImage : { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling } -> Element id
+stretchedImage data =
     Picture data
 
 
@@ -2522,6 +2593,25 @@ left width child =
 centerX : Quantity Int Units.UiPixels -> Element id -> Element id
 centerX width child =
     align 1 0 ( Quantity.max width (Coord.x (sizeHelper child)), Coord.y (sizeHelper child) ) child
+
+
+{-| A child centered in a space this tall. One that is that tall already, or `empty`, stays
+as it is.
+-}
+centerY : Quantity Int Units.UiPixels -> Element id -> Element id
+centerY height child =
+    alignY 1 height child
+
+
+{-| `centerY`, or at the top (0) or bottom (2) instead of the center (1).
+-}
+alignY : Int -> Quantity Int Units.UiPixels -> Element id -> Element id
+alignY side height child =
+    if child == Empty || Coord.y (sizeHelper child) == height then
+        child
+
+    else
+        align 0 side ( Coord.x (sizeHelper child), height ) child
 
 
 {-| Two children in a row at least `width` wide: one at the left, the other at the right.
@@ -2707,6 +2797,60 @@ columnSize gap children =
         )
 
 
+{-| Like childPositions, but only allocate positions for children that can
+intersect the clip along the layout axis. Keep scanning after the far edge:
+a negative gap can bring later children back into view.
+-}
+visibleChildPositions :
+    (child -> Coord Units.UiPixels)
+    -> Bool
+    -> Int
+    -> Coord Units.UiPixels
+    -> Bounds Units.UiPixels
+    -> List child
+    -> List ( Coord Units.UiPixels, child )
+visibleChildPositions sizeOf isRow gap position clip children =
+    let
+        along =
+            if isRow then
+                Coord.xRaw
+
+            else
+                Coord.yRaw
+
+        start =
+            along clip.topLeft
+
+        end =
+            along clip.bottomRight
+
+        walk at remaining acc =
+            case remaining of
+                [] ->
+                    List.reverse acc
+
+                child :: rest ->
+                    let
+                        after =
+                            at + along (sizeOf child)
+                    in
+                    if at < end && after > start then
+                        let
+                            point =
+                                if isRow then
+                                    Coord.xy at (Coord.yRaw position)
+
+                                else
+                                    Coord.xy (Coord.xRaw position) at
+                        in
+                        walk (after + gap) rest (( point, child ) :: acc)
+
+                    else
+                        walk (after + gap) rest acc
+    in
+    walk (along position) children []
+
+
 {-| Where each child of a row or column goes, from the size of each.
 -}
 childPositions :
@@ -2881,7 +3025,8 @@ ellipsisText2 { color, font } text3 target =
 
 {-| The element with its outermost border (an `el`'s or a button's, inside nothing but other
 wrappers of the same size) in this colour: an app's window with the focus in it. A button keeps
-its own colours while it has the focus or the mouse is over it.
+its own colours while it has the focus or the mouse is over it. Of elements in front of each other,
+each one's border.
 -}
 withOutlineColor : Color -> Element id -> Element id
 withOutlineColor color element =
@@ -2913,8 +3058,9 @@ withOutlineColor color element =
         Column _ _ ->
             element
 
-        InFront _ _ ->
-            element
+        InFront data children ->
+            -- Such as the file picker in front of the app that asked for a file.
+            InFront data (List.map (\( position, child ) -> ( position, withOutlineColor color child )) children)
 
         Quads _ ->
             element
@@ -2962,13 +3108,6 @@ styleWithBorderColor color style =
 el2 : { pad : Padding, style : Style } -> (TargetSize -> Element id) -> TargetSize -> Element id
 el2 data child target =
     el data (child (insidePadding data.pad target)) |> fitTo target
-
-
-{-| `elWithId` whose child is given the target less the padding.
--}
-elWithId2 : id -> { pad : Padding, style : Style } -> (TargetSize -> Element id) -> TargetSize -> Element id
-elWithId2 id data child target =
-    elWithId id data (child (insidePadding data.pad target)) |> fitTo target
 
 
 {-| `button` whose child is given the target less the padding.
@@ -3036,6 +3175,16 @@ rowFromLeft : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
 rowFromLeft gap children target =
     fromStart Coord.xRaw (\along -> { width = along, height = target.height }) target.width gap children
         |> row gap
+        |> fitTo target
+
+
+{-| A `rowFromLeft` whose children all start at the top, for text of several lines beside
+something small, such as a picture or a button.
+-}
+rowFromLeftTop : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
+rowFromLeftTop gap children target =
+    fromStart Coord.xRaw (\along -> { width = along, height = target.height }) target.width gap children
+        |> rowTop gap
         |> fitTo target
 
 
@@ -3781,6 +3930,7 @@ hoverHelper model hovers point position element =
 type InputType id
     = ButtonType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | TextInputType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
+    | TextInputMultilineType { position : Coord Units.UiPixels, style : TextInputMultiline.Style }
     | SliderType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | ViewportType { position : Coord Units.UiPixels, viewportHeight : Quantity Int Units.UiPixels, contentSize : Coord Units.UiPixels }
 
@@ -3802,7 +3952,7 @@ findInputHelper model id position element =
 
         TextInputMultiline data ->
             if data.id == id then
-                Just (TextInputType { position = position, size = TextInputMultiline.size data.style })
+                Just (TextInputMultilineType { position = position, style = data.style })
 
             else
                 Nothing
@@ -4161,6 +4311,387 @@ findFirst f list =
 
 
 
+-- TEXT CURSOR
+
+
+{-| The texts `cursor` can go through, those in its scope, in the order they come in the tree.
+Texts that only show while the mouse is over something (`showOnHover`) aren't among them.
+-}
+placedTexts : Model id -> TextCursor.Cursor id -> Element id -> Array (TextCursor.Placed id)
+placedTexts model cursor element =
+    findTexts model (InScope cursor.scope) element
+
+
+{-| The element with what `cursor` has selected marked, and the cursor drawn: only for drawing.
+-}
+withTextCursor : Model id -> TextCursor.Cursor id -> Element id -> Element id
+withTextCursor model cursor element =
+    let
+        texts : Array (TextCursor.Placed id)
+        texts =
+            placedTexts model cursor element
+    in
+    if Array.isEmpty texts then
+        element
+
+    else
+        walkTexts
+            model
+            startWalkingIn
+            Coord.origin
+            element
+            { scope = InScope cursor.scope, next = 0, marks = Marking (TextCursor.marks texts cursor), found = [] }
+            |> Tuple.first
+
+
+{-| The text under a point that a cursor can be put in: one with nothing in front of it, such as a
+paragraph, a link or what a button says.
+-}
+textUnder : Model id -> Coord Units.UiPixels -> Element id -> Maybe (TextCursor.Placed id)
+textUnder model point element =
+    lastUnder model point element (findTexts model Everywhere element) |> Maybe.map Tuple.second
+
+
+{-| A cursor put in the text under a point, if there is one. Its scope is the innermost viewport the
+text is in, or else the outermost element with an id: an app's window.
+-}
+textCursorAt : Model id -> Coord Units.UiPixels -> Element id -> Maybe (TextCursor.Cursor id)
+textCursorAt model point element =
+    case textUnder model point element of
+        Just under ->
+            let
+                scope : Maybe id
+                scope =
+                    case under.viewport of
+                        Just viewport3 ->
+                            Just viewport3.id
+
+                        Nothing ->
+                            under.outermost
+            in
+            lastUnder model point element (findTexts model (InScope scope) element)
+                |> Maybe.map (\( index, placed ) -> TextCursor.placeAt point scope index placed)
+
+        Nothing ->
+            Nothing
+
+
+{-| The last of the texts (the one drawn over the others) that shows at the point, if it is what the
+mouse is on there, itself or as part of a button.
+-}
+lastUnder : Model id -> Coord Units.UiPixels -> Element id -> Array (TextCursor.Placed id) -> Maybe ( Int, TextCursor.Placed id )
+lastUnder model point element texts =
+    let
+        inBounds : Bounds Units.UiPixels -> Maybe ( Int, TextCursor.Placed id )
+        inBounds bounds =
+            Array.toIndexedList texts
+                |> List.filter
+                    (\( _, placed ) ->
+                        contains point placed.position placed.size
+                            && Bounds.contains point placed.clip
+                            && Bounds.contains placed.position bounds
+                    )
+                |> List.reverse
+                |> List.head
+    in
+    case hover model point element of
+        ( _, { relativePositionToUi, ui } ) :: _ ->
+            case ui of
+                Text data ->
+                    inBounds (Bounds.fromTopLeftAndSize relativePositionToUi data.cachedSize)
+
+                Button data _ ->
+                    inBounds (Bounds.fromTopLeftAndSize relativePositionToUi data.cachedSize)
+
+                _ ->
+                    Nothing
+
+        [] ->
+            Nothing
+
+
+{-| Which texts to find: all, or those in the element with this id, or with Nothing those in no
+element with an id.
+-}
+type TextScope id
+    = Everywhere
+    | InScope (Maybe id)
+
+
+{-| Whether `walkTexts` finds the texts, or puts these marks on them (in the order of the texts).
+-}
+type Marks
+    = Finding
+    | Marking (List TextCursor.Mark)
+
+
+{-| How far `walkTexts` is: the index of the next text in the scope, and those found (last first).
+-}
+type alias TextWalk id =
+    { scope : TextScope id, next : Int, marks : Marks, found : List (TextCursor.Placed id) }
+
+
+{-| What an element being walked through is in.
+-}
+type alias WalkingIn id =
+    { clip : Bounds Units.UiPixels
+    , viewport : Maybe (TextCursor.Viewport id)
+    , outermost : Maybe id
+    , inScope : Bool
+    }
+
+
+startWalkingIn : WalkingIn id
+startWalkingIn =
+    { clip = { topLeft = Coord.xy -100000 -100000, bottomRight = Coord.xy 100000 100000 }
+    , viewport = Nothing
+    , outermost = Nothing
+    , inScope = False
+    }
+
+
+findTexts : Model id -> TextScope id -> Element id -> Array (TextCursor.Placed id)
+findTexts model scope element =
+    walkTexts model startWalkingIn Coord.origin element { scope = scope, next = 0, marks = Finding, found = [] }
+        |> Tuple.second
+        |> .found
+        |> List.reverse
+        |> Array.fromList
+
+
+{-| Goes through the texts of an element at `position`, to find or to mark them: one function, so
+that both count them alike.
+-}
+walkTexts : Model id -> WalkingIn id -> Coord Units.UiPixels -> Element id -> TextWalk id -> ( Element id, TextWalk id )
+walkTexts model within position element walk =
+    if walk.marks == Marking [] then
+        ( element, walk )
+
+    else
+        case element of
+            Text data ->
+                let
+                    isIn : Bool
+                    isIn =
+                        case walk.scope of
+                            Everywhere ->
+                                True
+
+                            InScope (Just _) ->
+                                within.inScope
+
+                            InScope Nothing ->
+                                within.outermost == Nothing
+                in
+                if isIn && List.any (\segment -> segment.text /= "") data.unwrapped then
+                    case walk.marks of
+                        Finding ->
+                            ( element
+                            , { walk
+                                | next = walk.next + 1
+                                , found =
+                                    { position = position
+                                    , size = data.cachedSize
+                                    , clip = within.clip
+                                    , fontSize = data.fontSize
+                                    , shown = data.segments
+                                    , written = data.unwrapped
+                                    , viewport = within.viewport
+                                    , outermost = within.outermost
+                                    }
+                                        :: walk.found
+                              }
+                            )
+
+                        Marking (mark :: rest) ->
+                            if mark.index == walk.next then
+                                ( markText mark data.cachedSize element
+                                , { walk | next = walk.next + 1, marks = Marking rest }
+                                )
+
+                            else
+                                ( element, { walk | next = walk.next + 1 } )
+
+                        Marking [] ->
+                            ( element, walk )
+
+                else
+                    ( element, walk )
+
+            Button data child ->
+                let
+                    inButton : WalkingIn id
+                    inButton =
+                        walkInto data.id walk within
+
+                    ( child2, walk2 ) =
+                        walkTexts model inButton (Coord.plus (paddingTopLeft data.pad) position) child walk
+
+                    ( inFront2, walk3 ) =
+                        List.foldl
+                            (\inFrontOf ( done, walked ) -> walkTexts model inButton position inFrontOf walked |> addWalked done)
+                            ( [], walk2 )
+                            data.inFront
+                            |> Tuple.mapFirst List.reverse
+                in
+                ( Button { data | inFront = inFront2 } child2, walk3 )
+
+            Row data children ->
+                childPositions sizeHelper True data.gap position children
+                    |> List.foldl
+                        (\( at, child ) ( done, walked ) -> walkTexts model within at child walked |> addWalked done)
+                        ( [], walk )
+                    |> Tuple.mapFirst (\done -> Row data (List.reverse done))
+
+            Column data children ->
+                childPositions sizeHelper False data.gap position children
+                    |> List.foldl
+                        (\( at, child ) ( done, walked ) -> walkTexts model within at child walked |> addWalked done)
+                        ( [], walk )
+                    |> Tuple.mapFirst (\done -> Column data (List.reverse done))
+
+            Single data child ->
+                walkTexts
+                    model
+                    (case data.id of
+                        Just id ->
+                            walkInto id walk within
+
+                        Nothing ->
+                            within
+                    )
+                    (Coord.plus (paddingTopLeft data.pad) position)
+                    child
+                    walk
+                    |> Tuple.mapFirst (Single data)
+
+            InFront data children ->
+                List.foldl
+                    (\( coord, child ) ( done, walked ) ->
+                        walkTexts model within (Coord.plus coord position) child walked
+                            |> Tuple.mapFirst (Tuple.pair coord)
+                            |> addWalked done
+                    )
+                    ( [], walk )
+                    children
+                    |> Tuple.mapFirst (\done -> InFront data (List.reverse done))
+
+            Viewport data child ->
+                let
+                    inViewport : WalkingIn id
+                    inViewport =
+                        walkInto data.id walk within
+
+                    contentAt : Coord Units.UiPixels
+                    contentAt =
+                        Coord.plus (contentPosition (shownViewport data child model)) position
+                in
+                walkTexts
+                    model
+                    { inViewport
+                        | clip =
+                            Bounds.intersection within.clip (viewportInside position data child)
+                                |> Maybe.withDefault { topLeft = Coord.origin, bottomRight = Coord.origin }
+                        , viewport =
+                            Just
+                                { id = data.id
+                                , contentTop = Coord.yRaw contentAt
+                                , height = Quantity.unwrap (insideHeight data.viewportHeight)
+                                }
+                    }
+                    contentAt
+                    child
+                    walk
+                    |> Tuple.mapFirst (Viewport data)
+
+            Lazy id lazies child ->
+                walkTexts model within position child walk |> Tuple.mapFirst (Lazy id lazies)
+
+            Sourced source child ->
+                walkTexts model within position child walk |> Tuple.mapFirst (Sourced source)
+
+            OnHover data child ->
+                walkTexts model within position child walk |> Tuple.mapFirst (OnHover data)
+
+            TextInput _ ->
+                ( element, walk )
+
+            TextInputMultiline _ ->
+                ( element, walk )
+
+            CodeEditor _ ->
+                ( element, walk )
+
+            Quads _ ->
+                ( element, walk )
+
+            Slider _ ->
+                ( element, walk )
+
+            Picture _ ->
+                ( element, walk )
+
+            Empty ->
+                ( element, walk )
+
+
+{-| Adds what `walkTexts` made of a child to the children before it (last first).
+-}
+addWalked : List child -> ( child, TextWalk id ) -> ( List child, TextWalk id )
+addWalked done ( child, walk ) =
+    ( child :: done, walk )
+
+
+{-| What is in an element with this id.
+-}
+walkInto : id -> TextWalk id -> WalkingIn id -> WalkingIn id
+walkInto id walk within =
+    { clip = within.clip
+    , viewport = within.viewport
+    , outermost =
+        case within.outermost of
+            Just _ ->
+                within.outermost
+
+            Nothing ->
+                Just id
+    , inScope = within.inScope || walk.scope == InScope (Just id)
+    }
+
+
+{-| A text with the selected part of it marked behind it, and the cursor in front.
+-}
+markText : TextCursor.Mark -> Coord Units.UiPixels -> Element id -> Element id
+markText mark textSize element =
+    let
+        filled : Color -> List (Bounds Units.UiPixels) -> ( Coord Units.UiPixels, Element id )
+        filled color areas =
+            ( Coord.origin
+            , Quads
+                { size = textSize
+                , triangles =
+                    List.concatMap
+                        (\area -> Sprite.rectangle color area area.topLeft (Coord.minus area.topLeft area.bottomRight))
+                        areas
+                }
+            )
+    in
+    InFront
+        { cachedSize = textSize }
+        [ filled Color.selectionColor mark.selected
+        , ( Coord.origin, element )
+        , filled Color.textColor
+            (case mark.caret of
+                Just caret ->
+                    [ caret ]
+
+                Nothing ->
+                    []
+            )
+        ]
+
+
+
 -- DRAWING
 
 
@@ -4256,7 +4787,7 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
 
                 Button data child ->
                     let
-                        state : Button.Model
+                        state : ButtonPress
                         state =
                             getButton data.id model
                     in
@@ -4314,12 +4845,12 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                             data.inFront
 
                 Row data children ->
-                    childPositions sizeHelper True data.gap position children
+                    visibleChildPositions sizeHelper True data.gap position viewport3 children
                         |> List.concatMap
                             (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
 
                 Column data children ->
-                    childPositions sizeHelper False data.gap position children
+                    visibleChildPositions sizeHelper False data.gap position viewport3 children
                         |> List.concatMap
                             (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
 
@@ -4400,21 +4931,21 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                             , bottom = min (toFloat (y + Coord.yRaw data.size)) area.bottom
                             }
 
-                        inImage at origin =
-                            (at - toFloat origin) / max 1.0e-9 data.scale
+                        inImage at origin pixelSize =
+                            (at - toFloat origin) / max 1.0e-9 pixelSize
                     in
                     if shown.right <= shown.left || shown.bottom <= shown.top then
                         []
 
                     else
                         Sprite.imagePart
-                            { left = inImage shown.left x
-                            , top = inImage shown.top y
-                            , right = inImage shown.right x
-                            , bottom = inImage shown.bottom y
+                            { left = inImage shown.left x data.scale.across
+                            , top = inImage shown.top y data.scale.down
+                            , right = inImage shown.right x data.scale.across
+                            , bottom = inImage shown.bottom y data.scale.down
                             }
                             data.image
-                            |> Sprite.scaleAndMove data.scale ( toFloat x, toFloat y )
+                            |> Sprite.stretchAndMove data.scale ( toFloat x, toFloat y )
                             |> Sprite.clipTo shown
                             |> Sprite.sampled data.sampling
                             |> Sprite.toDevice scale
@@ -4571,3 +5102,14 @@ boundsToArea bounds =
     , right = toFloat (Coord.xRaw bounds.bottomRight)
     , bottom = toFloat (Coord.yRaw bounds.bottomRight)
     }
+
+
+{-| Where and when a button was last pressed.
+-}
+type alias ButtonPress =
+    { buttonDown : Maybe ( Time.Posix, Coord Units.LocalUiPixels ) }
+
+
+buttonMouseDown : Time.Posix -> Coord Units.LocalUiPixels -> ButtonPress -> ButtonPress
+buttonMouseDown time point model =
+    { model | buttonDown = Just ( time, point ) }

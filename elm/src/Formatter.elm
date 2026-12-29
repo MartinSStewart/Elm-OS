@@ -484,7 +484,7 @@ typeBreaks longRows (Compiler.Core.Annotation.At _ tipe) breaks =
 
 
 {-| The same text, in one piece (String.map makes a new String of its own). Not
-`String.map identity`, which elm-review's Simplify would turn back into `text`. Anything
+`String.map identity`, which the code rule Simplify would turn back into `text`. Anything
 that parses a text built from pieces (the text box's) needs it first (see `format`).
 -}
 flat : String -> String

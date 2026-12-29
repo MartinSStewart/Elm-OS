@@ -20,19 +20,19 @@ suite : Test
 suite =
     Test.describe "AudioFile"
         [ Test.test "an MP3 file's length leaves out the silence its encoder put around it"
-            (\_ -> tone |> Result.map (\file -> Duration.inMilliseconds (AudioFile.duration file)) |> Expect.equal (Ok 1000))
+            (\_ -> tone () |> Result.map (\file -> Duration.inMilliseconds (AudioFile.duration file)) |> Expect.equal (Ok 1000))
         , Test.test "it plays with the samples ffmpeg decodes it to"
             (\_ ->
-                Result.map (\file -> play 0 8000 file |> pick [ 0, 1, 10, 1000, 4001, 7990 ]) tone
+                Result.map (\file -> play 0 8000 file |> pick [ 0, 1, 10, 1000, 4001, 7990 ]) (tone ())
                     |> expectNear [ 1502, 5829, -4914, 3, 5271, 4671 ]
             )
         , Test.test "started from the middle, it has the same samples as when it got there from the start"
             (\_ ->
-                Result.map (play 500 100) tone
-                    |> Expect.equal (Result.map (\file -> play 0 8000 file |> List.drop 4000 |> List.take 100) tone)
+                Result.map (play 500 100) (tone ())
+                    |> Expect.equal (Result.map (\file -> play 0 8000 file |> List.drop 4000 |> List.take 100) (tone ()))
             )
         , Test.test "after its end it is silent"
-            (\_ -> Result.map (play 1000 100) tone |> Expect.equal (Ok (List.repeat 100 0)))
+            (\_ -> Result.map (play 1000 100) (tone ()) |> Expect.equal (Ok (List.repeat 100 0)))
         , Test.test "a file cut short plays up to there"
             (\_ ->
                 AudioFile.fromBytes (LargeData.set (firstBytes 800 ToneMp3.bytes))
@@ -158,6 +158,8 @@ firstBytes count bytes =
     Bytes.Decode.decode (Bytes.Decode.bytes count) bytes |> Maybe.withDefault bytes
 
 
-tone : Result String AudioFile
-tone =
+{-| A function, as a snapshot in another test drops a LargeData that is kept outside a Model.
+-}
+tone : () -> Result String AudioFile
+tone () =
     AudioFile.fromBytes (LargeData.set ToneMp3.bytes)

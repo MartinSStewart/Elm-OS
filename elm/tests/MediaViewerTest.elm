@@ -2,6 +2,7 @@ module MediaViewerTest exposing (suite)
 
 import App
 import ClipMp4
+import Color
 import Coord
 import Expect
 import Keyboard
@@ -10,11 +11,13 @@ import MediaViewer
 import MediaViewer.Types
 import MediaViewer.Videos
 import Quantity
+import Sprite
 import Test exposing (Test)
 import TestEvent
 import Time
 import Ui
 import Units
+import VideoFile
 
 
 {-| Screenshots of a word each, newest first. A function, so that each test makes its own: a test that
@@ -246,6 +249,35 @@ suite =
                 in
                 Expect.equal ( True, False ) ( smaller fitted, smaller zoomed )
             )
+        , Test.test "at 100% a screenshot is sampled as it was drawn, and what was enlarged on the screen stays in blocks"
+            (\_ ->
+                let
+                    letter : List (Sprite.Triangle Units.DevicePixels)
+                    letter =
+                        Sprite.atlasRectangle Color.white Coord.origin (Coord.xy 8 8) ( 0, 0 )
+
+                    gameBoyScreen : List (Sprite.Triangle Units.DevicePixels)
+                    gameBoyScreen =
+                        Sprite.scaleAndMove 6 ( 0, 0 ) letter
+
+                    smooth : List (Sprite.Triangle Units.DevicePixels)
+                    smooth =
+                        Sprite.sampled Sprite.Linear letter
+
+                    byNearestPixel : List (Sprite.Triangle Units.DevicePixels) -> List Float -> List Bool
+                    byNearestPixel triangles =
+                        List.map (\zoom -> Sprite.sampledForZoom zoom triangles == Sprite.sampled Sprite.Nearest triangles)
+                in
+                [ byNearestPixel letter [ 0.5, 1, 1.25, 2 ]
+                , byNearestPixel gameBoyScreen [ 0.25, 0.5, 1, 1.25 ]
+                , byNearestPixel smooth [ 1, 2 ]
+                ]
+                    |> Expect.equal
+                        [ [ False, True, False, True ]
+                        , [ False, True, True, True ]
+                        , [ False, True ]
+                        ]
+            )
         ]
 
 
@@ -258,9 +290,9 @@ clipUrl =
 -}
 withVideo : (MediaViewer.Item -> Expect.Expectation) -> Expect.Expectation
 withVideo check =
-    case MediaViewer.Videos.fromFile { url = clipUrl, name = "clip.mp4" } (LargeData.set ClipMp4.bytes) of
-        Ok video ->
-            check (MediaViewer.Video video)
+    case VideoFile.fromBytes (LargeData.set ClipMp4.bytes) of
+        Ok file ->
+            check (MediaViewer.Video (MediaViewer.Videos.fromFile { url = clipUrl, name = "clip.mp4" } file))
 
         Err error ->
             Expect.fail error

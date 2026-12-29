@@ -119,10 +119,34 @@ suite =
                     |> List.map (\samples -> loudest samples > 0.35 && loudest samples < 0.55)
                     |> Expect.equal [ True, True ]
             )
+        , Test.test "a very quiet microphone becomes loud enough"
+            (\_ ->
+                -- Someone who speaks a second and is quiet a second, a hundredth as loud as could be
+                List.foldl
+                    (\index ( _, microphone ) ->
+                        Microphone.louder
+                            { sampleRate = 48000
+                            , samples =
+                                piece 48000
+                                    (if modBy 100 index < 50 then
+                                        0.0005
+
+                                     else
+                                        0.01
+                                    )
+                            }
+                            microphone
+                    )
+                    ( [], Microphone.init )
+                    (List.range 0 299)
+                    |> Tuple.first
+                    |> loudest
+                    |> Expect.greaterThan 0.2
+            )
         , Test.test "silence stays quiet"
             (\_ ->
                 heardAfter 100 { sampleRate = 48000, samples = piece 48000 0.005 }
                     |> loudest
-                    |> Expect.lessThan 0.02
+                    |> Expect.lessThan 0.03
             )
         ]

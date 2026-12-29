@@ -17,6 +17,7 @@ module ModelTree exposing
     , float
     , int
     , interner
+    , isGroup
     , json
     , kv
     , largeData
@@ -54,7 +55,12 @@ and a function that puts a changed `a` back where the value came from, giving th
 Model with that leaf edited.
 
 The tree is lazy: a branch's children are only made when something asks for them, so
-looking at the top of a big Model doesn't walk all of it.
+looking at the top of a big Model doesn't walk all of it. Keep it that way: a closed
+branch's row is drawn on every frame the viewer redraws, so saying what it is must not
+make its children, nor read a LargeData.
+
+A collection of more than 100 items opens as groups of them (`inGroups`), as a row for
+each of a game's ROM bytes would be too slow to draw.
 
 An opaque type (one whose module doesn't expose its variants) is an opaque leaf, unless
 its module exposes a `modelTree<Type>` that says how to show it: a `Tree` of its type,
@@ -71,7 +77,8 @@ it is called with, along with every function it calls with them: one per place i
 generated module, so thousands. So those only wrap what they are given in a `Node`, and
 the work of turning a `Node` into text and children is in `show`, of which there is one
 copy. `List.map` and the like called from those would be copied for every field of the
-Model (it once added 16 MB to the program).
+Model (it once added 16 MB to the program). `List.take` is copied for every item type
+too, so getting a run of a collection's items only drops the ones before it.
 
 -}
 
@@ -131,12 +138,28 @@ type Node root
       -- A variant's name, how many values it holds and the one at an index, and the
       -- variants that hold nothing, by name, and the root with the one at an index.
     | VariantNode String Int (Int -> Node root) (List String) (Int -> root)
-      -- What kind of collection, how many items, and the item at an index.
-    | ItemsNode String Int (Int -> Node root)
-      -- What kind of collection, how many entries, and the key (as text) and value at an index.
-    | EntriesNode String Int (Int -> ( String, () -> Node root ))
+      -- What kind of collection, how many items or entries, and what they are.
+    | ItemsNode String Int (Items root)
+      -- A group of a long collection's: where it starts and how many it has.
+    | GroupNode Int Int (Items root)
     | TupleNode (List (() -> Node root))
+      -- A LargeData's value, read only once this is asked for.
+    | LargeDataNode (() -> Node root)
     | OpaqueNode String
+
+
+{-| A collection's items or entries: given where a run of them starts, the `Run`.
+-}
+type alias Items root =
+    Int -> Run root
+
+
+{-| The items of a run, each by its place in the run: its label (its index, or its key as
+text) and its value. A function in a box, so that getting a run walks to it once, and
+not again for each of its items.
+-}
+type Run root
+    = Run (Int -> ( String, () -> Node root ))
 
 
 {-| A node as the viewer shows it.
@@ -156,11 +179,12 @@ type alias Leaf root =
 
 {-| A record, a variant, or a collection: what it is (`summary`), what it holds, each with
 a label (a field's name, an index, a key), and the values it can be changed to
-(`choices`, by name: a custom type's variants that hold nothing).
+(`choices`, by name: a custom type's variants that hold nothing). `children` is only
+called for an open branch: a collection can hold hundreds of thousands of items.
 -}
 type alias Branch root =
     { summary : String
-    , children : List ( String, () -> Node root )
+    , children : () -> List ( String, () -> Node root )
     , choices : List ( String, () -> root )
     }
 
@@ -212,14 +236,14 @@ show node =
         RecordNode names field ->
             BranchNode
                 { summary = recordSummary names
-                , children = List.indexedMap (\i name -> ( name, \() -> field i )) names
+                , children = \() -> List.indexedMap (\i name -> ( name, \() -> field i )) names
                 , choices = []
                 }
 
         FieldsNode namedFields ->
             BranchNode
                 { summary = recordSummary (List.map Tuple.first namedFields)
-                , children = namedFields
+                , children = \() -> namedFields
                 , choices = []
                 }
 
@@ -230,28 +254,35 @@ show node =
             in
             BranchNode
                 { summary = String.join " " (name :: List.map (\a -> argPreview (a ())) args)
-                , children = List.indexedMap (\i a -> ( String.fromInt (i + 1), a )) args
+                , children = \() -> List.indexedMap (\i a -> ( String.fromInt (i + 1), a )) args
                 , choices = List.indexedMap (\i choice -> ( choice, \() -> choose i )) choiceNames
                 }
 
-        ItemsNode name count item ->
+        ItemsNode name count items ->
             BranchNode
                 { summary = name ++ " (" ++ String.fromInt count ++ ")"
-                , children = List.map (\i -> ( String.fromInt i, \() -> item i )) (List.range 0 (count - 1))
+                , children = \() -> inGroups items 0 count
                 , choices = []
                 }
 
-        EntriesNode name count entry ->
+        GroupNode start count items ->
             BranchNode
-                { summary = name ++ " (" ++ String.fromInt count ++ ")"
-                , children = List.map entry (List.range 0 (count - 1))
+                { summary = String.fromInt count ++ " items"
+                , children = \() -> inGroups items start count
                 , choices = []
                 }
 
         TupleNode items ->
             BranchNode
                 { summary = "( " ++ String.join ", " (List.map (\item -> argPreview (item ())) items) ++ " )"
-                , children = List.indexedMap (\i item -> ( String.fromInt (i + 1), item )) items
+                , children = \() -> List.indexedMap (\i item -> ( String.fromInt (i + 1), item )) items
+                , choices = []
+                }
+
+        LargeDataNode value ->
+            BranchNode
+                { summary = "LargeData …"
+                , children = \() -> [ ( "1", value ) ]
                 , choices = []
                 }
 
@@ -262,6 +293,105 @@ show node =
 recordSummary : List String -> String
 recordSummary names =
     shorten ("{ " ++ String.join ", " names ++ " }")
+
+
+{-| The children of `count` of a collection's items from `start`: the items themselves,
+or when there are more than 100, groups of them (of 100, or when that would make more
+than 100 groups, of 10,000, and so on).
+-}
+inGroups : Items root -> Int -> Int -> List ( String, () -> Node root )
+inGroups items start count =
+    if count <= 100 then
+        let
+            (Run item) =
+                items start
+        in
+        List.map item (List.range 0 (count - 1))
+
+    else
+        let
+            size : Int
+            size =
+                groupSize count
+        in
+        List.map
+            (\i ->
+                let
+                    first : Int
+                    first =
+                        start + i * size
+
+                    length : Int
+                    length =
+                        min size (start + count - first)
+                in
+                ( String.fromInt first ++ "–" ++ String.fromInt (first + length - 1)
+                , \() -> GroupNode first length items
+                )
+            )
+            (List.range 0 ((count - 1) // size))
+
+
+{-| How many items each group of `count` has.
+
+SkipHaltCheck: each call is for a hundredth as many.
+
+-}
+groupSize : Int -> Int
+groupSize count =
+    if count <= 100 * 100 then
+        100
+
+    else
+        100 * groupSize ((count + 99) // 100)
+
+
+{-| Whether a node is a group of a long collection's items, not a value of the Model's.
+-}
+isGroup : Node root -> Bool
+isGroup node =
+    case node of
+        IntNode _ _ ->
+            False
+
+        FloatNode _ _ ->
+            False
+
+        StringNode _ _ ->
+            False
+
+        CharNode _ _ ->
+            False
+
+        TextNode _ _ ->
+            False
+
+        ReadOnlyNode _ ->
+            False
+
+        RecordNode _ _ ->
+            False
+
+        FieldsNode _ ->
+            False
+
+        VariantNode _ _ _ _ _ ->
+            False
+
+        ItemsNode _ _ _ ->
+            False
+
+        GroupNode _ _ _ ->
+            True
+
+        TupleNode _ ->
+            False
+
+        LargeDataNode _ ->
+            False
+
+        OpaqueNode _ ->
+            False
 
 
 {-| The node `path` leads to: each number picks a child, by its place in `children`.
@@ -275,7 +405,7 @@ at path node =
         i :: rest ->
             case show node of
                 BranchNode branch ->
-                    case List.drop i branch.children of
+                    case List.drop i (branch.children ()) of
                         ( _, child ) :: _ ->
                             at rest (child ())
 
@@ -309,27 +439,68 @@ preview node =
 -}
 argPreview : Node root -> String
 argPreview node =
-    let
-        text =
-            case show node of
-                LeafNode l ->
-                    l.text
-
-                BranchNode branch ->
-                    if List.isEmpty branch.children then
-                        branch.summary
-
-                    else
-                        "…"
-
-                Opaque name ->
-                    name
-    in
-    if String.contains " " text && not (String.startsWith "\"" text) then
-        "(" ++ shorten text ++ ")"
+    if holdsValues node then
+        "…"
 
     else
-        shorten text
+        let
+            text =
+                preview node
+        in
+        if String.contains " " text && not (String.startsWith "\"" text) then
+            "(" ++ shorten text ++ ")"
+
+        else
+            shorten text
+
+
+{-| Whether a node is a branch with something in it, found without working out its
+summary or making its children.
+-}
+holdsValues : Node root -> Bool
+holdsValues node =
+    case node of
+        IntNode _ _ ->
+            False
+
+        FloatNode _ _ ->
+            False
+
+        StringNode _ _ ->
+            False
+
+        CharNode _ _ ->
+            False
+
+        TextNode _ _ ->
+            False
+
+        ReadOnlyNode _ ->
+            False
+
+        RecordNode names _ ->
+            not (List.isEmpty names)
+
+        FieldsNode namedFields ->
+            not (List.isEmpty namedFields)
+
+        VariantNode _ count _ _ _ ->
+            count > 0
+
+        ItemsNode _ count _ ->
+            count > 0
+
+        GroupNode _ _ _ ->
+            True
+
+        TupleNode _ ->
+            True
+
+        LargeDataNode _ ->
+            True
+
+        OpaqueNode _ ->
+            False
 
 
 
@@ -506,13 +677,23 @@ list : Tree a root -> Tree (List a) root
 list tree put values =
     ItemsNode "List"
         (List.length values)
-        (\i ->
-            case List.drop i values of
-                value :: _ ->
-                    tree (Put (\new -> apply put (replaceAt i new values))) value
+        (\start ->
+            let
+                run =
+                    List.drop start values
+            in
+            Run
+                (\i ->
+                    ( String.fromInt (start + i)
+                    , \() ->
+                        case List.drop i run of
+                            value :: _ ->
+                                tree (Put (\new -> apply put (replaceAt (start + i) new values))) value
 
-                [] ->
-                    OpaqueNode "?"
+                            [] ->
+                                OpaqueNode "?"
+                    )
+                )
         )
 
 
@@ -520,13 +701,19 @@ array : Tree a root -> Tree (Array a) root
 array tree put values =
     ItemsNode "Array"
         (Array.length values)
-        (\i ->
-            case Array.get i values of
-                Just value ->
-                    tree (Put (\new -> apply put (Array.set i new values))) value
+        (\start ->
+            Run
+                (\i ->
+                    ( String.fromInt (start + i)
+                    , \() ->
+                        case Array.get (start + i) values of
+                            Just value ->
+                                tree (Put (\new -> apply put (Array.set (start + i) new values))) value
 
-                Nothing ->
-                    OpaqueNode "?"
+                            Nothing ->
+                                OpaqueNode "?"
+                    )
+                )
         )
 
 
@@ -536,13 +723,23 @@ set : Tree comparable root -> Tree (Set comparable) root
 set tree put values =
     ItemsNode "Set"
         (Set.size values)
-        (\i ->
-            case List.drop i (Set.toList values) of
-                value :: _ ->
-                    tree (Put (\_ -> apply put values)) value
+        (\start ->
+            let
+                run =
+                    List.drop start (Set.toList values)
+            in
+            Run
+                (\i ->
+                    ( String.fromInt (start + i)
+                    , \() ->
+                        case List.drop i run of
+                            value :: _ ->
+                                tree (Put (\_ -> apply put values)) value
 
-                [] ->
-                    OpaqueNode "?"
+                            [] ->
+                                OpaqueNode "?"
+                    )
+                )
         )
 
 
@@ -550,13 +747,23 @@ seqSet : Tree a root -> Tree (SeqSet a) root
 seqSet tree put values =
     ItemsNode "SeqSet"
         (SeqSet.size values)
-        (\i ->
-            case List.drop i (SeqSet.toList values) of
-                value :: _ ->
-                    tree (Put (\_ -> apply put values)) value
+        (\start ->
+            let
+                run =
+                    List.drop start (SeqSet.toList values)
+            in
+            Run
+                (\i ->
+                    ( String.fromInt (start + i)
+                    , \() ->
+                        case List.drop i run of
+                            value :: _ ->
+                                tree (Put (\_ -> apply put values)) value
 
-                [] ->
-                    OpaqueNode "?"
+                            [] ->
+                                OpaqueNode "?"
+                    )
+                )
         )
 
 
@@ -567,13 +774,19 @@ interner : Tree a root -> Tree (Interned.Interner a) root
 interner tree put values =
     ItemsNode "Interner"
         (Interned.size values)
-        (\i ->
-            case Interned.byId i values of
-                Just value ->
-                    tree (Put (\_ -> apply put values)) (Interned.value value)
+        (\start ->
+            Run
+                (\i ->
+                    ( String.fromInt (start + i)
+                    , \() ->
+                        case Interned.byId (start + i) values of
+                            Just value ->
+                                tree (Put (\_ -> apply put values)) (Interned.value value)
 
-                Nothing ->
-                    OpaqueNode "?"
+                            Nothing ->
+                                OpaqueNode "?"
+                    )
+                )
         )
 
 
@@ -581,33 +794,47 @@ interner tree put values =
 -}
 dict : Tree comparable root -> Tree v root -> Tree (Dict comparable v) root
 dict keyTree valueTree put values =
-    EntriesNode "Dict"
+    ItemsNode "Dict"
         (Dict.size values)
-        (\i ->
-            case List.drop i (Dict.toList values) of
-                ( key, value ) :: _ ->
-                    ( preview (keyTree (Put (\_ -> apply put values)) key)
-                    , \() -> valueTree (Put (\new -> apply put (Dict.insert key new values))) value
-                    )
+        (\start ->
+            let
+                run =
+                    List.drop start (Dict.toList values)
+            in
+            Run
+                (\i ->
+                    case List.drop i run of
+                        ( key, value ) :: _ ->
+                            ( preview (keyTree (Put (\_ -> apply put values)) key)
+                            , \() -> valueTree (Put (\new -> apply put (Dict.insert key new values))) value
+                            )
 
-                [] ->
-                    ( "?", \() -> OpaqueNode "?" )
+                        [] ->
+                            ( "?", \() -> OpaqueNode "?" )
+                )
         )
 
 
 seqDict : Tree k root -> Tree v root -> Tree (SeqDict k v) root
 seqDict keyTree valueTree put values =
-    EntriesNode "SeqDict"
+    ItemsNode "SeqDict"
         (SeqDict.size values)
-        (\i ->
-            case List.drop i (SeqDict.toList values) of
-                ( key, value ) :: _ ->
-                    ( preview (keyTree (Put (\_ -> apply put values)) key)
-                    , \() -> valueTree (Put (\new -> apply put (SeqDict.updateIfExists key (\_ -> new) values))) value
-                    )
+        (\start ->
+            let
+                run =
+                    List.drop start (SeqDict.toList values)
+            in
+            Run
+                (\i ->
+                    case List.drop i run of
+                        ( key, value ) :: _ ->
+                            ( preview (keyTree (Put (\_ -> apply put values)) key)
+                            , \() -> valueTree (Put (\new -> apply put (SeqDict.updateIfExists key (\_ -> new) values))) value
+                            )
 
-                [] ->
-                    ( "?", \() -> OpaqueNode "?" )
+                        [] ->
+                            ( "?", \() -> OpaqueNode "?" )
+                )
         )
 
 
@@ -615,17 +842,24 @@ seqDict keyTree valueTree put values =
 -}
 kv : Tree k root -> Tree v root -> Tree (Kv k v) root
 kv keyTree valueTree put values =
-    EntriesNode "Kv"
+    ItemsNode "Kv"
         (Kv.size values)
-        (\i ->
-            case List.drop i (Wire.kvEntries values) of
-                ( key, value ) :: _ ->
-                    ( preview (keyTree (Put (\_ -> apply put values)) key)
-                    , \() -> valueTree (Put (\new -> apply put (Kv.insert key new values))) value
-                    )
+        (\start ->
+            let
+                run =
+                    List.drop start (Wire.kvEntries values)
+            in
+            Run
+                (\i ->
+                    case List.drop i run of
+                        ( key, value ) :: _ ->
+                            ( preview (keyTree (Put (\_ -> apply put values)) key)
+                            , \() -> valueTree (Put (\new -> apply put (Kv.insert key new values))) value
+                            )
 
-                [] ->
-                    ( "?", \() -> OpaqueNode "?" )
+                        [] ->
+                            ( "?", \() -> OpaqueNode "?" )
+                )
         )
 
 
@@ -654,7 +888,7 @@ when it is opened.
 -}
 largeData : Tree a root -> Tree (LargeData a) root
 largeData tree put value =
-    VariantNode "LargeData" 1 (\_ -> tree (Put (\new -> apply put (LargeData.set new))) (LargeData.get value)) [] (unchanged put value)
+    LargeDataNode (\() -> tree (Put (\new -> apply put (LargeData.set new))) (LargeData.get value))
 
 
 tuple2 : Tree a root -> Tree b root -> Tree ( a, b ) root
@@ -697,7 +931,8 @@ replaceAt i new values =
 
 quote : String -> String
 quote text =
-    "\"" ++ shorten (String.replace "\n" "\\n" text) ++ "\""
+    -- Cut before replacing, as the text can be megabytes long.
+    "\"" ++ shorten (String.replace "\n" "\\n" (String.left 81 text)) ++ "\""
 
 
 {-| At most 80 characters of a long text, for showing on one line.

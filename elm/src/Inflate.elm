@@ -1,6 +1,6 @@
-module Inflate exposing (Rows, zlib)
+module Inflate exposing (Rows, raw, zlib)
 
-{-| DEFLATE decompression (RFC 1951), as in zlib streams (RFC 1950) such as a PNG's
+{-| DEFLATE decompression (RFC 1951), as in zip files (Zip.elm) and in zlib streams (RFC 1950) such as a PNG's
 pixels. After Mark Adler's puff.c, with a table for the short Huffman codes.
 
 The compressed bytes are read as 32-bit words (ByteWords.elm). What comes out is handed
@@ -41,31 +41,42 @@ zlib longestRow rows acc bytes =
 
         flg =
             ByteWords.byteAt 1 words
-
-        slots =
-            (32768 + longestRow) // pageSize + 3
-
-        context =
-            { words = words, bits = Bytes.width bytes * 8, rows = rows, slots = slots }
     in
     if Bytes.width bytes >= 2 && Bitwise.and cmf 0x0F == 8 && modBy 31 (cmf * 256 + flg) == 0 && Bitwise.and flg 0x20 == 0 then
-        let
-            out =
-                { ring = Array.repeat slots FlatArray.empty
-                , size = 0
-                , rowStart = 0
-                , rowLength = rows.next acc
-                , acc = acc
-                }
-        in
-        if out.rowLength <= 0 then
-            Just acc
-
-        else
-            blocks context { pos = 16, cur = [], curLen = 0, out = out }
+        inflate longestRow rows acc { words = words, from = 2, width = Bytes.width bytes }
 
     else
         Nothing
+
+
+{-| `zlib`, for the DEFLATE data on its own.
+-}
+raw : Int -> Rows acc -> acc -> Bytes -> Maybe acc
+raw longestRow rows acc bytes =
+    inflate longestRow rows acc { words = ByteWords.fromBytes bytes, from = 0, width = Bytes.width bytes }
+
+
+{-| The DEFLATE data from byte `from` on.
+-}
+inflate : Int -> Rows acc -> acc -> { words : FlatArray Int, from : Int, width : Int } -> Maybe acc
+inflate longestRow rows acc { words, from, width } =
+    let
+        slots =
+            (32768 + longestRow) // pageSize + 3
+
+        out =
+            { ring = Array.repeat slots FlatArray.empty
+            , size = 0
+            , rowStart = 0
+            , rowLength = rows.next acc
+            , acc = acc
+            }
+    in
+    if out.rowLength <= 0 then
+        Just acc
+
+    else
+        blocks { words = words, bits = width * 8, rows = rows, slots = slots } { pos = 8 * from, cur = [], curLen = 0, out = out }
 
 
 type alias Context acc =

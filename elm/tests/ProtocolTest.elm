@@ -32,6 +32,13 @@ import Unsafe
 import Workers
 
 
+{-| As LargeData.afterSnapshot gives the names of files.
+-}
+largeFiles : List String -> Bytes
+largeFiles names =
+    Bytes.Encode.encode (Bytes.Encode.sequence (List.concatMap (\name -> [ Bytes.Encode.unsignedInt8 64, Bytes.Encode.string name ]) names))
+
+
 byteList : List Int -> Bytes
 byteList list =
     Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
@@ -70,8 +77,8 @@ effects =
     , Effect.Log "couldn't read a message from the host"
     , Effect.SwitchReady
     , Effect.ReadSnapshot
-    , Effect.WriteSnapshot { pieces = [ Pieces.New 0 (byteList [ 0, 1, 255 ]), Pieces.New 200 (byteList []) ], seq = 300, large = [] }
-    , Effect.WriteSnapshot { pieces = [ Pieces.Again 200, Pieces.New 201 (byteList [ 7 ]) ], seq = 1, large = [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", "ab" ] }
+    , Effect.WriteSnapshot { pieces = [ Pieces.New 0 (byteList [ 0, 1, 255 ]), Pieces.New 200 (byteList []) ], seq = 300, large = largeFiles [] }
+    , Effect.WriteSnapshot { pieces = [ Pieces.Again 200, Pieces.New 201 (byteList [ 7 ]) ], seq = 1, large = largeFiles [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", "abababababababababababababababababababababababababababababababab" ] }
     , Effect.ReplayLog { after = 12 }
     , Effect.WebSocketOpen { id = Effect.SocketId "ascii-collab", url = "wss://ascii-collab.app/_w", headers = [ ( "Cookie", "sid=abc" ) ] }
     , Effect.WebSocketSend { id = Effect.SocketId "ascii-collab", data = byteList [ 2, 1, 0, 255 ] }
@@ -89,7 +96,7 @@ effects =
     , Effect.FollowDeployed
     , Effect.KeyboardLights { capsLock = True }
     , Effect.Async { id = "async 3", job = Workers.SelfTest [ 5 ] }
-    , Effect.AsyncDone { id = "async 3", answer = byteList [ 1, 2, 255 ] }
+    , Effect.AsyncDone { id = "async 3", answer = byteList [ 1, 2, 255 ], large = largeFiles [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945" ] }
     , Effect.Audio { graph = byteList [ 0 ], sources = [ { id = Audio.SourceId.fromInt 300, sampleRate = 48000, channels = 1, samples = byteList [ 1, 0, 255, 255 ] } ] }
     , Effect.AudioSamples { startMs = 1796342400010.5, samples = byteList [ 0, 0, 1, 0 ], more = True }
     , Effect.MountRemovable
@@ -103,6 +110,11 @@ effects =
         ]
     , Effect.ShowVideos []
     , Effect.Microphone True
+    , Effect.SoundDriver { older = True }
+    , Effect.CapturePointer True
+    , Effect.MicrophoneCleaned (byteList [ 1, 0, 255, 255 ])
+    , Effect.PeerMessagesDone { id = Effect.TlsId "syncthing-1", count = 300 }
+    , Effect.JoinParts { id = "syncthing-joined-7", parts = [ { name = "syncthing-1-0", sha256 = byteList [ 1, 2, 255 ] }, { name = "syncthing-1-300", sha256 = byteList [] } ] }
     , Effect.VideoData
         { video = 7
         , restart = True

@@ -4,8 +4,10 @@
 //! It is a process of its own because it reads files from anywhere: a broken one that makes
 //! the decoder panic, or hang, or fill its memory ends or slows this process and nothing
 //! else. For a file made to take the decoder over, it gives up what it could do harm with
-//! (`lock_down`): it is nobody, can't open files or make connections, and has only its
-//! stdin, its stdout and the memory for pictures (descriptor 3).
+//! (`lock_down`): it is nobody, sees no files but an empty folder, and has only its stdin,
+//! its stdout and the memory for pictures (descriptor 3). It may have no more descriptors, but
+//! one that was taken over can close one of these and make a connection in its place: what
+//! keeps saved data safe is that it can't read it.
 //!
 //! common/src/video.rs has what goes over stdin and stdout. What the video is, how far to read
 //! ahead in it and which picture to show is up to Elm and /init; this only decodes the pictures it
@@ -250,7 +252,11 @@ impl State {
     }
 }
 
-/// Gives up everything that decoding doesn't need.
+/// The folder that is this process's whole file system from then on (the Makefile makes it).
+const NO_FILES: &std::ffi::CStr = c"/var/empty";
+
+/// Gives up everything that decoding doesn't need, or as root, ends the process when it can't.
+/// The dev runner's isn't root: it stays the user it is, and sees their files.
 fn lock_down() {
     let limit = |resource, most: u64| {
         let limit = libc::rlimit { rlim_cur: most, rlim_max: most };
@@ -261,12 +267,19 @@ fn lock_down() {
     limit(libc::RLIMIT_CORE, 0);
     // No more descriptors: poll allows as many as it may have open, so not 0.
     limit(libc::RLIMIT_NOFILE, 4);
-    // SAFETY: plain system calls on this process. They fail harmlessly when it isn't root (the
-    // dev runner).
+    // SAFETY: plain system calls on this process, and plain C strings.
     unsafe {
-        libc::setgroups(0, std::ptr::null());
-        libc::setgid(65534);
-        libc::setuid(65534);
+        if libc::geteuid() == 0 {
+            let done = libc::chroot(NO_FILES.as_ptr()) == 0
+                && libc::chdir(c"/".as_ptr()) == 0
+                && libc::setgroups(0, std::ptr::null()) == 0
+                && libc::setgid(65534) == 0
+                && libc::setuid(65534) == 0;
+            if !done {
+                eprintln!("[video] couldn't give up root: {}", std::io::Error::last_os_error());
+                std::process::exit(1);
+            }
+        }
         libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
         // Falling behind shows as pictures left out; the mouse and the sound come first.
         libc::setpriority(libc::PRIO_PROCESS, 0, 5);

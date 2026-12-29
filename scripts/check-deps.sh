@@ -89,6 +89,8 @@ case "$mode" in
     need mcopy mtools
     need mmd mtools
     need mkfs.ext4 e2fsprogs
+    # The initramfs in the USB kernel (the Makefile's initramfs-usb.cpio.zst).
+    need zstd zstd
     # The map of what usb-write has to write (usb-image-map.py).
     need dumpe2fs e2fsprogs
     # The tools partition: eco and Node.js, pointed at the libraries they carry (make-tools-fs.sh).

@@ -274,6 +274,36 @@ suite =
                     |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "example.com/my-game.gb" )
             )
         , refuses "a web page isn't a game" (Bytes.Encode.encode (Bytes.Encode.string "<html></html>")) "it isn't a Game Boy game."
+        , Test.test "Browse Archive opens the built-in collection without typing"
+            (\() ->
+                GameBoy.init
+                    |> click GameBoy.Types.DownloadAddressButton
+                    |> .download
+                    |> Maybe.map .address
+                    |> Expect.equal (Just "https://archive.org/download/game-boy-and-game-boy-color-complete-collection")
+            )
+        , Test.test "an Archive item lists public .gb files and downloads the selected game"
+            (\() ->
+                let
+                    metadata =
+                        """{"files":[{"name":"A.gbc"},{"name":"Hidden.gb","private":"true"},{"name":"Demo #1.gb"},{"name":"../Bad.gb"}]}"""
+
+                    archiveList =
+                        GameBoy.init
+                            |> GameBoy.onTextInput TestEvent.event GameBoy.Types.AddressInput "https://archive.org/download/demo/"
+                            |> Tuple.first
+                            |> click GameBoy.Types.DownloadAddressButton
+                            |> GameBoy.gotHttpRequest (GameBoy.RomRequest 0) (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string metadata)) })
+                            |> Tuple.first
+                in
+                archiveList
+                    |> click (GameBoy.Types.DownloadButton 0)
+                    |> GameBoy.gotHttpRequest (GameBoy.RomRequest 1) (Ok { status = 200, body = LargeData.set rom })
+                    |> Tuple.first
+                    |> .games
+                    |> List.map .address
+                    |> Expect.equal [ "https://archive.org/download/demo/Demo%20%231.gb" ]
+            )
         , refuses "a zip file" (Bytes.Encode.encode (Bytes.Encode.string "PK zipped")) "it is a zip file. The address has to be of the game itself (a .gb file)."
         , refuses "a game for the Color only" (romWith [ ( 0x0143, 0xC0 ) ]) "it only works on a Game Boy Color."
         , refuses "a cartridge elmboy doesn't know" (romWith [ ( 0x0147, 0xFC ) ]) "The emulator can't play this kind of cartridge."
@@ -373,6 +403,68 @@ suite =
         , drawsWindow "the window layer starts with its own first column" 107 (List.range 100 107)
         , drawsWindow "a window left of the screen's edge is cut off there" 3 (List.range 0 3)
         , drawsWindow "a window right of the screen is out of sight" 200 []
+        , Test.test "a cartridge ignores the bank bits it has no banks or RAM for"
+            (\() ->
+                let
+                    -- ld a,value; ld (address),a
+                    write : Int -> Int -> List Int
+                    write value address =
+                        [ 0x3E, value, 0xEA, Bitwise.and 0xFF address, Bitwise.shiftRightZfBy 8 address ]
+
+                    -- Bank 3 of 4, then 1 as the high bits, which these 64 KiB don't have.
+                    -- What is read from the bank and from the 8 KiB of RAM goes to 0xC000.
+                    program : List Int
+                    program =
+                        write 0x03 0x2000
+                            ++ write 0x01 0x4000
+                            ++ write 0x42 0xA000
+                            ++ [ 0xFA, 0x00, 0x40, 0xEA, 0x00, 0xC0, 0xFA, 0x00, 0xA0, 0xEA, 0x01, 0xC0, 0x18, 0xFE ]
+
+                    banks : Array Int
+                    banks =
+                        Array.append
+                            (List.indexedMap (\i byte -> ( 0x0150 + i, byte )) program
+                                |> (::) ( 0x0147, 0x03 )
+                                |> romWith
+                                |> toArray
+                            )
+                            (Array.repeat 0x8000 0 |> Array.set 0x4000 0x33)
+                in
+                Elmboy.cartridgeFromBytes banks
+                    |> Maybe.map
+                        (\cartridge ->
+                            let
+                                machine =
+                                    Elmboy.gameBoyInit cartridge False |> Elmboy.emulateCycles 70224
+                            in
+                            ( Elmboy.mmuReadWord8 machine 0xC000, Elmboy.mmuReadWord8 machine 0xC001 )
+                        )
+                    |> Expect.equal (Just ( 0x33, 0x42 ))
+            )
+        , Test.test "a game that runs into empty memory stops where it did, and says so"
+            (\() ->
+                -- ld a,0x42; then a jump to 0x2000, where nothing is.
+                romWith
+                    (List.indexedMap (\i byte -> ( 0x0150 + i, byte )) [ 0x3E, 0x42, 0xC3, 0x00, 0x20 ]
+                        ++ List.map (\address -> ( address, 0xFF )) (List.range 0x2000 0x2010)
+                    )
+                    |> toArray
+                    |> Elmboy.cartridgeFromBytes
+                    |> Maybe.map
+                        (\cartridge ->
+                            Elmboy.gameBoyInit cartridge False
+                                |> Elmboy.emulateCycles 70224
+                                |> Elmboy.crashReport
+                                |> Maybe.andThen List.head
+                        )
+                    |> Expect.equal (Just (Just "PC 2000  SP FFFE  AF 42B0  BC 0013  DE 00D8  HL 014D"))
+            )
+        , Test.test "a running game has not crashed"
+            (\() ->
+                afterWrites 2 []
+                    |> Maybe.map (\( machine, _ ) -> Elmboy.crashReport machine)
+                    |> Expect.equal (Just Nothing)
+            )
         , Test.test "the timer starts over from the value in TMA"
             (\() ->
                 afterWrites 2 [ ( 0x06, 0xF0 ), ( 0x07, 0x05 ) ]
@@ -415,6 +507,55 @@ suite =
                 soundAfterWrites 2 [ ( 0x12, 0x88 ), ( 0x14, 0x84 ), ( 0x12, 0x88 ) ]
                     |> loudness
                     |> Expect.equal 9
+            )
+        , Test.test "a saved state is gone back to"
+            (\() ->
+                let
+                    saved =
+                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 5 |> click GameBoy.Types.SaveStateButton
+
+                    machine model =
+                        Maybe.map .machine model.playing
+
+                    later =
+                        saved |> frames 5
+
+                    loadedAgain =
+                        later |> click GameBoy.Types.GamesButton |> click (GameBoy.Types.PlayButton 0) |> key (Keyboard.Character "l")
+                in
+                Expect.all
+                    [ \() -> machine later |> Expect.notEqual (machine saved)
+                    , \() -> machine loadedAgain |> Expect.equal (machine saved)
+                    , \() -> Maybe.map .stateNotice loadedAgain.playing |> Expect.equal (Just (GameBoy.StateLoaded GameBoy.Types.Slot1))
+                    ]
+                    ()
+            )
+        , Test.test "each slot is on its own, and an empty one changes nothing"
+            (\() ->
+                let
+                    playing =
+                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 5 |> key (Keyboard.Character "s")
+
+                    other =
+                        playing |> frames 5 |> key (Keyboard.Character "2")
+
+                    pressed =
+                        other |> key (Keyboard.Character "l")
+                in
+                ( Maybe.map .machine pressed.playing == Maybe.map .machine other.playing
+                , Maybe.map .stateNotice pressed.playing
+                )
+                    |> Expect.equal ( True, Just (GameBoy.SlotEmpty GameBoy.Types.Slot2) )
+            )
+        , Test.test "a game with a save state isn't taken out when its file is deleted"
+            (\() ->
+                downloaded rom
+                    |> click (GameBoy.Types.PlayButton 0)
+                    |> click GameBoy.Types.SaveStateButton
+                    |> GameBoy.removeFile "https://example.com/my-game.gb"
+                    |> .games
+                    |> List.length
+                    |> Expect.equal 1
             )
         , Test.test "closing the window pauses"
             (\() ->

@@ -136,7 +136,10 @@ suite =
                 )
             , Test.test "nor Noto Sans's rows"
                 (\_ ->
-                    Sprite.wrapWords Sprite.Small Sprite.Regular 50 (technician ++ technician ++ technician)
+                    Sprite.wrapWords
+                        Sprite.Small
+                        50
+                        [ { text = technician ++ technician ++ technician, shown = Nothing, font = Sprite.Sans Sprite.Regular } ]
                         |> Expect.equal [ ( 0, 14 ), ( 14, 21 ) ]
                 )
             , Test.test "an ellipsis leaves out whole emoji"

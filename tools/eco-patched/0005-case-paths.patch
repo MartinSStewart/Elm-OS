@@ -1,0 +1,95 @@
+From a32288aad5242ac971c4489e00e63461ca1bec07 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 18:19:23 +0000
+Subject: [PATCH 5/5] Weigh each path of a case once
+
+`case` lists the same path once for each of its branches, so weighing them all was cubic in the number of
+branches: 32 s for one of 967 branches.
+---
+ .../Compiler/LocalOpt/Erased/DecisionTree.elm | 22 ++++++++++++++++++-
+ .../Compiler/LocalOpt/Typed/DecisionTree.elm  | 22 ++++++++++++++++++-
+ 2 files changed, 42 insertions(+), 2 deletions(-)
+
+diff --git a/compiler/src/Compiler/LocalOpt/Erased/DecisionTree.elm b/compiler/src/Compiler/LocalOpt/Erased/DecisionTree.elm
+index 93062966..0ac0cc0f 100644
+--- a/compiler/src/Compiler/LocalOpt/Erased/DecisionTree.elm
++++ b/compiler/src/Compiler/LocalOpt/Erased/DecisionTree.elm
+@@ -586,7 +586,7 @@ that remains is broken by position in the branches' pattern lists.
+ -}
+ pickPath : List Branch -> NE.Nonempty Path -> Path
+ pickPath branches allPaths =
+-    case bests (addWeights (smallDefaults branches) allPaths) of
++    case bests (addWeights (smallDefaults branches) (distinct allPaths)) of
+         NE.Nonempty path [] ->
+             path
+ 
+@@ -598,6 +598,26 @@ pickPath branches allPaths =
+             path
+ 
+ 
++{-| Drops the paths that are in the list already, keeping the first of each. A `case` lists the same
++path once for each of its branches, and weighing them all takes time cubic in the number of branches.
++-}
++distinct : NE.Nonempty Path -> NE.Nonempty Path
++distinct (NE.Nonempty first rest) =
++    NE.Nonempty first
++        (List.foldl
++            (\path seen ->
++                if path == first || List.member path seen then
++                    seen
++
++                else
++                    path :: seen
++            )
++            []
++            rest
++            |> List.reverse
++        )
++
++
+ {-| Returns the path of a pattern that needs a test.
+ -}
+ isChoicePath : ( Path, FlatPattern ) -> Maybe Path
+diff --git a/compiler/src/Compiler/LocalOpt/Typed/DecisionTree.elm b/compiler/src/Compiler/LocalOpt/Typed/DecisionTree.elm
+index 17629e8b..45b410ab 100644
+--- a/compiler/src/Compiler/LocalOpt/Typed/DecisionTree.elm
++++ b/compiler/src/Compiler/LocalOpt/Typed/DecisionTree.elm
+@@ -612,7 +612,7 @@ after both, the one whose first occurrence in the rows comes first wins.
+ -}
+ pickPath : List Branch -> NE.Nonempty Path -> Path
+ pickPath branches allPaths =
+-    case bests (addWeights (smallDefaults branches) allPaths) of
++    case bests (addWeights (smallDefaults branches) (distinct allPaths)) of
+         NE.Nonempty path [] ->
+             path
+ 
+@@ -624,6 +624,26 @@ pickPath branches allPaths =
+             path
+ 
+ 
++{-| Drops the paths that are in the list already, keeping the first of each. A `case` lists the same
++path once for each of its branches, and weighing them all takes time cubic in the number of branches.
++-}
++distinct : NE.Nonempty Path -> NE.Nonempty Path
++distinct (NE.Nonempty first rest) =
++    NE.Nonempty first
++        (List.foldl
++            (\path seen ->
++                if path == first || List.member path seen then
++                    seen
++
++                else
++                    path :: seen
++            )
++            []
++            rest
++            |> List.reverse
++        )
++
++
+ {-| Returns the position when its pattern needs a test.
+ -}
+ isChoicePath : ( Path, FlatPattern ) -> Maybe Path
+-- 
+2.43.0
+

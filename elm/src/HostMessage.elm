@@ -15,16 +15,18 @@ import AudioMix
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Code.Types
-import DebugInfo.Types
 import Display exposing (Display)
 import Effect
 import Install.Types
 import LargeData exposing (LargeData)
+import MicrophoneCleaner
 import MidiViewer.Types
 import Network
 import Network.Ipv4
 import Network.Types
 import Postcard
+import Syncthing.Protocol
+import SystemInfo.Types
 import Time
 import Wire
 
@@ -36,6 +38,8 @@ type ToElm
       -- since the last frame), and the wall clock (it can jump when NTP sets the clock).
     | Frame Float Time.Posix
     | Mouse Int Int
+      -- While the cursor is captured (Effect.CapturePointer): how far the mouse moved right and down, as it counts itself.
+    | MouseMotion Int Int
     | Button Int Bool
       -- Wheel clicks, positive is up.
     | Wheel Int
@@ -47,7 +51,7 @@ type ToElm
     | System { kernel : String, cpu : String, commit : String, build : String, restarts : List { at : Int, why : String } }
       -- Once, when the first frame is on screen: milliseconds since the kernel started.
     | Boot { initMs : Float, elmMs : Float, frameMs : Float }
-      -- For the Debug app, twice a second: the load, and each frame shown (or skipped)
+      -- For the System info app, twice a second: the load, and each frame shown (or skipped)
       -- since the last Stats, oldest first (protocol::FrameTiming: milliseconds, -1 for
       -- a step that didn't happen or isn't known).
     | Stats
@@ -140,8 +144,8 @@ type ToElm
       -- the lid still closed, unless the computer woke straight away.
     | Lid Bool
       -- The last few times the computer slept since boot, and the PCI devices without a
-      -- driver (the Debug app).
-    | Sleeps DebugInfo.Types.Sleeps
+      -- driver (the System info app).
+    | Sleeps SystemInfo.Types.Sleeps
       -- To a worker process only (Persist.elm): id, the job to run (Effect.Async's).
     | AsyncJob String Bytes
       -- id, a worker's answer to Effect.Async (Async.elm reads it): kept in a file by
@@ -154,6 +158,9 @@ type ToElm
     | AudioGraph Bytes (List Audio.SourceData)
       -- To the audio process only: work out these samples.
     | AudioNeed { startMs : Float, frames : Int, sampleRate : Int }
+      -- To the audio process only: the next 20 ms from the microphone, to take the echo out of
+      -- (MicrophoneCleaner.elm).
+    | MicrophoneHeard MicrophoneCleaner.Heard
       -- The audio process started again (it crashed, say), without what it was sent:
       -- Persist.elm sends it all again. Not logged.
     | AudioRestarted
@@ -180,6 +187,13 @@ type ToElm
     | MicrophoneSound { sampleRate : Int, samples : Bytes }
       -- Why there is no more sound from it, until it is turned on again.
     | MicrophoneFailed String
+      -- What the microphone is called: before its first sound, and when it becomes another.
+    | MicrophoneUsed String
+      -- id, what the peer of a connection opened with Effect.TlsOpenPeer sent. Only so many come before
+      -- Effect.PeerMessagesDone says that they are dealt with.
+    | PeerMessage Effect.TlsId Syncthing.Protocol.Received
+      -- id, the file Effect.JoinParts put together, or why it couldn't.
+    | PartsJoined String (Result String (LargeData Bytes))
 
 
 {-| How the data disk is (host persist.rs): whether it is low on space (under a tenth
@@ -190,7 +204,7 @@ type alias StorageState =
     { low : Bool, freeMiB : Int, notSaving : Maybe String }
 
 
-sleepReport : Bytes.Decode.Decoder DebugInfo.Types.SleepReport
+sleepReport : Bytes.Decode.Decoder SystemInfo.Types.SleepReport
 sleepReport =
     Bytes.Decode.map5
         (\( at, asleepS ) ( kind, lowPowerS ) ( wokeBy, alarmS ) alarmError error ->
@@ -409,7 +423,11 @@ decoder =
                         Bytes.Decode.map2 AsyncJob Postcard.decodeString Postcard.decodeBytes
 
                     43 ->
-                        Bytes.Decode.map2 asyncAnswer Postcard.decodeString largeBody
+                        -- The files of the LargeData in it are for the host.
+                        Bytes.Decode.map3 (\id answer _ -> asyncAnswer id answer)
+                            Postcard.decodeString
+                            largeBody
+                            (Postcard.decodeList Postcard.decodeString)
 
                     44 ->
                         Bytes.Decode.map2 AsyncFailed Postcard.decodeString Postcard.decodeString
@@ -469,6 +487,80 @@ decoder =
 
                     58 ->
                         Bytes.Decode.map MicrophoneFailed Postcard.decodeString
+
+                    59 ->
+                        Bytes.Decode.map MicrophoneUsed Postcard.decodeString
+
+                    60 ->
+                        Bytes.Decode.map4
+                            (\sampleRate startMs samples played ->
+                                MicrophoneHeard { sampleRate = sampleRate, startMs = startMs, samples = samples, played = played }
+                            )
+                            Postcard.decodeUnsigned
+                            Postcard.decodeFloat64
+                            Postcard.decodeBytes
+                            (Postcard.decodeList
+                                (Bytes.Decode.map3 (\sampleRate startMs samples -> { sampleRate = sampleRate, startMs = startMs, samples = samples })
+                                    Postcard.decodeUnsigned
+                                    Postcard.decodeFloat64
+                                    Postcard.decodeBytes
+                                )
+                            )
+
+                    61 ->
+                        Bytes.Decode.map2 PeerMessage (Bytes.Decode.map Effect.TlsId Postcard.decodeString) peerMessage
+
+                    62 ->
+                        Bytes.Decode.map2 PartsJoined Postcard.decodeString joined
+
+                    63 ->
+                        Bytes.Decode.map2 MouseMotion Postcard.decodeInt Postcard.decodeInt
+
+                    _ ->
+                        Bytes.Decode.fail
+            )
+
+
+peerMessage : Bytes.Decode.Decoder Syncthing.Protocol.Received
+peerMessage =
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
+            (\index ->
+                case index of
+                    0 ->
+                        Bytes.Decode.map Syncthing.Protocol.Greeting Postcard.decodeBytes
+
+                    1 ->
+                        Bytes.Decode.map2 (\kind body -> Syncthing.Protocol.Body kind (Maybe.withDefault (LargeData.set Effect.noBody) body))
+                            Postcard.decodeUnsigned
+                            largeBody
+
+                    2 ->
+                        Bytes.Decode.map4
+                            (\request error part size ->
+                                Syncthing.Protocol.Part { request = Syncthing.Protocol.RequestId request, error = error, part = part, size = size }
+                            )
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
+                            Postcard.decodeString
+                            Postcard.decodeUnsigned
+
+                    _ ->
+                        Bytes.Decode.fail
+            )
+
+
+joined : Bytes.Decode.Decoder (Result String (LargeData Bytes))
+joined =
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
+            (\index ->
+                case index of
+                    0 ->
+                        Bytes.Decode.map (Result.fromMaybe "it is gone from the disk") largeBody
+
+                    1 ->
+                        Bytes.Decode.map Err Postcard.decodeString
 
                     _ ->
                         Bytes.Decode.fail

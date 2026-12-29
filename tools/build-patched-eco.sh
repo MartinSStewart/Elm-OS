@@ -1,15 +1,19 @@
 #!/bin/bash
 # Build eco, the Elm compiler, for Elm OS: eco's source at versions.mk's ECO_COMMIT, with the
-# patches in tools/eco-patched applied, if there are any. There are two: 0001-large-data adds
+# patches in tools/eco-patched applied, if there are any: 0001-large-data adds
 # eco/system's LargeData (values kept on disk, Elm OS only: eco's master doesn't want it, since in
 # a normal OS the files can vanish), and 0002-nan-equals-nan makes `==` find NaN equal to NaN,
-# natively and in the JS output, so `x == x` holds for every value (Elm and eco say NaN /= NaN). Every earlier patch (string search, parallel object output,
+# natively and in the JS output, so `x == x` holds for every value (Elm and eco say NaN /= NaN).
+# 0003-jvm does the same two on the JVM, for `make dev-jvm`. 0004-share-alias-types keeps the compile
+# within a normal computer's memory (13 GB to 5), and 0005-case-paths makes a `case` of hundreds of
+# branches, which Doom has, take a second instead of half a minute. Every earlier patch (string search, parallel object output,
 # FlatArray, the split moving functions into their pieces, fused encoder lambdas, skipping unused
 # fused `bytes`) is in eco's master. A new patch goes there as NNNN-name.patch.
 #
 #   usage: tools/build-patched-eco.sh DIR [--unpatched]
 #
-# DIR gets eco's release layout (DIR/bin/eco, DIR/lib/eco-runtime, DIR/share/eco, ...) plus
+# DIR gets eco's release layout (DIR/bin/eco, DIR/lib/eco-runtime, DIR/share/eco, ...), DIR/jvm (what
+# makes a jar of a program, see tools/eco-jvm.Dockerfile) and
 # DIR/elmos-bin/eco, which runs it with a package cache of its own (DIR/home/.eco). --unpatched
 # builds ECO_COMMIT as it is (`make ECO_PATCHED=0`).
 #
@@ -40,7 +44,7 @@ log() { echo "$@" >&2; }
 
 patches=()
 [ "$patched" = 1 ] && { shopt -s nullglob; patches=("$repo"/tools/eco-patched/*.patch); shopt -u nullglob; }
-key=$( { grep '^ECO_' "$repo/versions.mk"; cat "$0"; echo "patched=$patched"; \
+key=$( { grep '^ECO_' "$repo/versions.mk"; cat "$0" "$repo/tools/eco-jvm.Dockerfile"; echo "patched=$patched"; \
     for f in "${patches[@]}"; do basename "$f"; cat "$f"; done; } | sha256sum | cut -c1-16)
 mkdir -p "$dir"
 built() { [ "$(cat "$dir/.eco-built" 2>/dev/null)" = "$key" ] && [ -x "$dir/elmos-bin/eco" ]; }
@@ -97,11 +101,16 @@ if ! built; then
     git clone -q --filter=blob:none https://github.com/eco-lang/eco-compiler.git "$tmp/src" >&2
     git -C "$tmp/src" -c advice.detachedHead=false checkout -q "$ECO_COMMIT"
     [ "${#patches[@]}" = 0 ] || git -C "$tmp/src" apply "${patches[@]}"
-    dockerfile=${ECO_DOCKERFILE:-$tmp/src/docker/static-build.Dockerfile}
-    # shellcheck disable=SC2086
-    DOCKER_BUILDKIT=1 "$docker" build ${ECO_DOCKER_FLAGS:-} \
-        --build-arg LLVM_IMAGE="$ECO_LLVM_IMAGE" --build-arg ECO_VERSION="$ECO_VER" \
-        -f "$dockerfile" --target eco-bundle -o "$tmp/dist" "$tmp/src" >&2
+    dockerfile=$tmp/Dockerfile
+    cat "${ECO_DOCKERFILE:-$tmp/src/docker/static-build.Dockerfile}" "$repo/tools/eco-jvm.Dockerfile" > "$dockerfile"
+    build_stage() {
+        # shellcheck disable=SC2086
+        DOCKER_BUILDKIT=1 "$docker" build ${ECO_DOCKER_FLAGS:-} \
+            --build-arg LLVM_IMAGE="$ECO_LLVM_IMAGE" --build-arg ECO_VERSION="$ECO_VER" \
+            -f "$dockerfile" --target "$1" -o "$2" "$tmp/src" >&2
+    }
+    build_stage eco-bundle "$tmp/dist"
+    build_stage eco-jvm "$tmp/jvm"
     mkdir "$tmp/bundle"
     tar -xzf "$tmp"/dist/eco-*-x86_64-linux-musl.tar.gz -C "$tmp/bundle"
     # The tarball holds one directory, eco-VERSION-x86_64-linux-musl, or the layout itself.
@@ -109,6 +118,7 @@ if ! built; then
         inner=$(find "$tmp/bundle" -mindepth 1 -maxdepth 1 -type d)
         mv "$inner" "$tmp/b" && rmdir "$tmp/bundle" && mv "$tmp/b" "$tmp/bundle"
     fi
+    mv "$tmp/jvm" "$tmp/bundle/jvm"
     "$tmp/bundle/bin/eco" --version >/dev/null
     install_bundle "$tmp/bundle"
     log "eco ready: $dir/elmos-bin/eco"

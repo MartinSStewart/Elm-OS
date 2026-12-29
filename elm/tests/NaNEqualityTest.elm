@@ -14,7 +14,7 @@ import Test exposing (Test)
 
 
 {-| NaN. The comparisons below go through `same` and `differ`, and NaN through `divide`, so that
-elm-review's Simplify can't work them out (it already knows `x == x`).
+no code rule or compiler works them out beforehand.
 -}
 nan : Float
 nan =

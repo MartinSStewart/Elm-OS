@@ -30,7 +30,7 @@ packages from a dated snapshot, Rust from `host/rust-toolchain.toml`, eco checke
 SHA-256), leaving the image in `build-docker/elmos-usb.img` and printing its SHA-256. Two
 machines building the same commit with `make docker` should print the same hash.
 
-The debug overlay shows the start of that hash for the build that booted: on a USB stick, the
+The System info app shows the start of that hash for the build that booted: on a USB stick, the
 SHA-256 of the image up to the end of its boot partition, leaving out the data partition, which
 changes as Elm OS saves things. `make usb` writes it to `build/elmos-usb.img.sha256` (and
 `make docker` prints it). In QEMU (`make run`) it is the initramfs's, matching
@@ -38,13 +38,14 @@ changes as Elm OS saves things. `make usb` writes it to `build/elmos-usb.img.sha
 
 ## Booting a real PC
 
-`make usb` builds `build/elmos-usb.img`, a UEFI image of about 1 GB: the boot partition, then
-a 1 GiB ext4 partition named "Elm OS data" where Elm OS saves its state, then a read-only
+`make usb` builds `build/elmos-usb.img`, a UEFI image of about 10 GB, for a stick of 16 GB or
+more: the boot partition, then an 8 GiB ext4 partition named "Elm OS data" where Elm OS saves its state, then a read-only
 partition named "Elm OS tools" (about 600 MB) holding eco and its libraries, so the Code app
 can build Elm OS again on the computer itself (host/init/src/build.rs). The kernel is its own
 EFI program with the initramfs built in, so there is no bootloader, and Elm OS runs entirely
 from RAM without touching the computer's disk. It needs `sfdisk`, `mkfs.vfat`, `mtools`,
-`mkfs.ext4` and `patchelf`. Writing the image again erases what was saved on the stick.
+`mkfs.ext4`, `patchelf` and `zstd`. The image is mostly free space, which takes no room on the
+computer and isn't written to the stick. Writing the image again erases what was saved on the stick.
 `make test-usb` boots the image in QEMU under UEFI (needs `ovmf`) as a check.
 
 1. **Write the stick (this erases it).** Run `make usb-write` to list USB disks, then

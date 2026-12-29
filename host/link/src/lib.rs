@@ -22,6 +22,7 @@
 #[allow(dead_code)]
 mod link;
 mod no_curl;
+mod threads;
 
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::io::Write;

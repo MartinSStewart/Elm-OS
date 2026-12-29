@@ -6,7 +6,7 @@
 // Writes, for each directory of <elm/assets> with files in it, the module Assets.<Path> into <elm/src>
 // (elm/assets/Sprites/cursor-arrow.1x.webp is Assets.Sprites.cursor_arrow_1x_webp; a file directly in
 // elm/assets is in the module Assets). They are checked in, like Generated/ModelTree.elm, so the Code app
-// and elm-review see them, and a build on the computer (which can't run this) uses them as they are.
+// and the code rules see them, and a build on the computer (which can't run this) uses them as they are.
 // Deletes the Assets modules no directory has any more.
 //
 // <out> gets the files themselves, each named by its SHA-256 and saved as Wire.encodeBytes writes Bytes

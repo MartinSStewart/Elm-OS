@@ -899,12 +899,12 @@ writeMigration =
                             | saved =
                                 modulesOf
                                     [ ( "Evergreen.Migrate.Local", text )
-                                    , ( "Evergreen.Local.Main", "module Evergreen.Local.Main exposing (..)\n\nimport Evergreen.Local.History.Types\nimport Evergreen.Local.Things\n\n\ntype alias Model =\n    { states : List Evergreen.Local.Things.State, kind : Evergreen.Local.History.Types.Kind }\n" )
-                                    , ( "Evergreen.LocalNew.Main", "module Evergreen.LocalNew.Main exposing (..)\n\nimport Evergreen.LocalNew.Git.Types\nimport Evergreen.LocalNew.Things\n\n\ntype alias Model =\n    { states : States, kind : Evergreen.LocalNew.Git.Types.Kind }\n\n\ntype States\n    = States (List Evergreen.LocalNew.Things.State)\n" )
-                                    , ( "Evergreen.Local.Things", "module Evergreen.Local.Things exposing (..)\n\n\ntype State\n    = On Int\n    | Off\n" )
+                                    , ( "Evergreen.Local.Main", "module Evergreen.Local.Main exposing (..)\n\nimport Evergreen.Local.History.Types\nimport Evergreen.Local.Things\n\n\ntype alias Model =\n    { states : List Evergreen.Local.Things.State, kind : Evergreen.Local.History.Types.Kind, row : Evergreen.Local.History.Types.Row, modes : ( Evergreen.Local.History.Types.Mode, Evergreen.Local.Things.Mode ) }\n" )
+                                    , ( "Evergreen.LocalNew.Main", "module Evergreen.LocalNew.Main exposing (..)\n\nimport Evergreen.LocalNew.Git.Types\nimport Evergreen.LocalNew.Things\n\n\ntype alias Model =\n    { states : States, kind : Evergreen.LocalNew.Git.Types.Kind, row : Evergreen.LocalNew.Git.Types.Line, mode : Evergreen.LocalNew.Git.Types.Mode }\n\n\ntype States\n    = States (List Evergreen.LocalNew.Things.State)\n" )
+                                    , ( "Evergreen.Local.Things", "module Evergreen.Local.Things exposing (..)\n\n\ntype State\n    = On Int\n    | Off\n\n\ntype Mode\n    = Fast\n    | Slow\n" )
                                     , ( "Evergreen.LocalNew.Things", "module Evergreen.LocalNew.Things exposing (..)\n\n\ntype State\n    = On Int\n    | Off\n    | Broken\n" )
-                                    , ( "Evergreen.Local.History.Types", "module Evergreen.Local.History.Types exposing (..)\n\n\ntype Kind\n    = Old\n    | New\n" )
-                                    , ( "Evergreen.LocalNew.Git.Types", "module Evergreen.LocalNew.Git.Types exposing (..)\n\n\ntype Kind\n    = Old\n    | New\n" )
+                                    , ( "Evergreen.Local.History.Types", "module Evergreen.Local.History.Types exposing (..)\n\n\ntype Kind\n    = Old\n    | New\n\n\ntype Row\n    = Row Int\n\n\ntype Mode\n    = Fast\n    | Slow\n" )
+                                    , ( "Evergreen.LocalNew.Git.Types", "module Evergreen.LocalNew.Git.Types exposing (..)\n\n\ntype Kind\n    = Old\n    | New\n\n\ntype Line\n    = Row Int\n\n\ntype Mode\n    = Fast\n    | Slow\n" )
                                     ]
                             , module_ = Just "Evergreen.Migrate.Local"
                         }
@@ -947,26 +947,41 @@ writeMigration =
                 String.contains "\nimport Evergreen.Local.Main\nimport Evergreen.Local.Things\nimport Evergreen.LocalNew.Main\nimport Evergreen.LocalNew.Things\n\n\nmodel :" (boxText (Tuple.second (enter askedUi)))
                     |> Expect.equal True
             )
-        , Test.test "a type only the new build has: the old ones of the same structure are offered"
+        , Test.test "a type that only went to another module is found there, by its new name"
             (\_ ->
-                (Tuple.first (enter (typed "Git.Kind"))).actions
+                boxText (Tuple.second (enter (typed "Git.Kind")))
+                    |> String.contains "\nmigrate_Git_Types_Kind : Evergreen.Local.History.Types.Kind -> Evergreen.LocalNew.Git.Types.Kind\n"
+                    |> Expect.equal True
+            )
+        , Test.test "or by its old one, and the menu says which it was"
+            (\_ ->
+                (Tuple.first (enter (typed "History.Types.Kind"))).actions
                     |> Maybe.map .step
-                    |> Expect.equal
-                        (Just
-                            (Code.Types.WritingMigration
-                                "Git.Types.Kind isn't in the old version. If it had another name there, give that first, then Git.Types.Kind. With the same structure there:"
-                                [ ( "History.Types.Kind", "Git.Types.Kind" ) ]
-                            )
-                        )
+                    |> Expect.equal (Just (Code.Types.ActionMessage True "Added migrate_Git_Types_Kind at the end. Git.Types.Kind was History.Types.Kind."))
+            )
+        , Test.test "one that also has another name is found by where it is"
+            (\_ ->
+                boxText (Tuple.second (enter (typed "Git.Line")))
+                    |> String.contains "\nmigrate_Git_Types_Line : Evergreen.Local.History.Types.Row -> Evergreen.LocalNew.Git.Types.Line\n"
+                    |> Expect.equal True
+            )
+        , Test.test "one that could be either of two of its name isn't: both are offered"
+            (\_ ->
+                case Maybe.map .step (Tuple.first (enter (typed "Git.Mode"))).actions of
+                    Just (Code.Types.WritingMigration _ renames) ->
+                        Expect.equal [ ( "History.Types.Mode", "Git.Types.Mode" ), ( "Things.Mode", "Git.Types.Mode" ) ] renames
+
+                    _ ->
+                        Expect.fail "nothing was offered"
             )
         , Test.test "and picking one writes it"
             (\_ ->
                 let
                     ( offered, offeredUi ) =
-                        enter (typed "Git.Kind")
+                        enter (typed "Git.Mode")
                 in
-                boxText (Tuple.second (Code.doAction style TypeCheck.emptyCache 0 offeredUi offered))
-                    |> String.contains "\nmigrate_Git_Types_Kind : Evergreen.Local.History.Types.Kind -> Evergreen.LocalNew.Git.Types.Kind\n"
+                boxText (Tuple.second (Code.doAction style TypeCheck.emptyCache 1 offeredUi offered))
+                    |> String.contains "\nmigrate_Git_Types_Mode : Evergreen.Local.Things.Mode -> Evergreen.LocalNew.Git.Types.Mode\n"
                     |> Expect.equal True
             )
         ]

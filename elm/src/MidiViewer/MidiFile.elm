@@ -1,4 +1,4 @@
-module MidiViewer.MidiFile exposing (Song, SongNote, fromBytes)
+module MidiViewer.MidiFile exposing (Event(..), Song, SongNote, fromBytes, timedEvents)
 
 {-| Standard MIDI files (.mid), read into the notes they play, each with its start and
 end in milliseconds: what the MIDI app plays and draws.
@@ -59,11 +59,18 @@ type alias Header =
     }
 
 
-{-| What playing needs of a track's events, at their tick from the track's start.
+{-| What a track says. The MIDI app needs the notes and the tempo, and Doom's music (ElmDoom.Audio.Music) all of them.
 -}
 type Event
     = On MidiViewer.Midi.Channel MidiViewer.Midi.Note MidiViewer.Midi.Velocity
     | Off MidiViewer.Midi.Channel MidiViewer.Midi.Note
+      -- A controller's number and its value.
+    | Control MidiViewer.Midi.Channel Int Int
+      -- The instrument, from 0.
+    | Program MidiViewer.Midi.Channel Int
+      -- From 0 to 16383, with 8192 for none.
+    | PitchBend MidiViewer.Midi.Channel Int
+      -- Microseconds a beat.
     | Tempo Int
     | Other
 
@@ -213,14 +220,20 @@ channelEvent status data1 =
                 )
                 Bytes.Decode.unsignedInt8
 
+        0xB0 ->
+            Bytes.Decode.map (Control channel data1) Bytes.Decode.unsignedInt8
+
         0xC0 ->
-            Bytes.Decode.succeed Other
+            Bytes.Decode.succeed (Program channel data1)
+
+        0xE0 ->
+            Bytes.Decode.map (\high -> PitchBend channel (128 * high + data1)) Bytes.Decode.unsignedInt8
 
         0xD0 ->
             Bytes.Decode.succeed Other
 
         _ ->
-            -- Aftertouch, control change, pitch bend: a second data byte.
+            -- Aftertouch: a second data byte.
             Bytes.Decode.map (\_ -> Other) Bytes.Decode.unsignedInt8
 
 
@@ -285,13 +298,34 @@ decodeRepeat count decoder =
 -- TIMING
 
 
+{-| What all the tracks say, each at its time in milliseconds, in order. Nothing if it isn't a MIDI file.
+-}
+timedEvents : Bytes -> Maybe (List ( Float, Event ))
+timedEvents data =
+    Bytes.Decode.decode decodeFile data
+        |> Maybe.map
+            (\( header, tracks ) ->
+                let
+                    all : List ( Int, Event )
+                    all =
+                        List.concat tracks |> List.sortBy Tuple.first
+                in
+                List.map (Tuple.mapFirst (tickToMs header.division (List.filterMap tempoChange all))) all
+            )
+
+
 {-| The tracks' notes, in milliseconds. Every track plays at once, with the tempo
 changes of all of them (in a format 1 file, the first track has them).
 -}
 toSong : Header -> List (List ( Int, Event )) -> Song
 toSong header tracks =
     let
-        msAt =
+        msAt : Int -> Int
+        msAt tick =
+            round (msAtTick tick)
+
+        msAtTick : Int -> Float
+        msAtTick =
             tickToMs header.division (List.concatMap (List.filterMap tempoChange) tracks |> List.sortBy Tuple.first)
 
         notes =
@@ -315,6 +349,15 @@ tempoChange ( tick, event ) =
         Off _ _ ->
             Nothing
 
+        Control _ _ _ ->
+            Nothing
+
+        Program _ _ ->
+            Nothing
+
+        PitchBend _ _ ->
+            Nothing
+
         Other ->
             Nothing
 
@@ -323,7 +366,7 @@ tempoChange ( tick, event ) =
 order. The division is ticks a beat, or with its top bit set, SMPTE frames a second
 and ticks a frame, which no tempo changes.
 -}
-tickToMs : Int -> List ( Int, Int ) -> Int -> Int
+tickToMs : Int -> List ( Int, Int ) -> Int -> Float
 tickToMs division tempos =
     if division >= 0x8000 then
         let
@@ -333,7 +376,7 @@ tickToMs division tempos =
             ticksPerFrame =
                 max 1 (Bitwise.and 0xFF division)
         in
-        \tick -> round (toFloat tick * 1000 / toFloat (framesPerSecond * ticksPerFrame))
+        \tick -> toFloat tick * 1000 / toFloat (framesPerSecond * ticksPerFrame)
 
     else
         let
@@ -362,7 +405,7 @@ tickToMs division tempos =
         \tick ->
             case List.filter (\segment -> segment.tick <= tick) segments of
                 segment :: _ ->
-                    round (segment.ms + toFloat (tick - segment.tick) * segment.msPerTick)
+                    segment.ms + toFloat (tick - segment.tick) * segment.msPerTick
 
                 [] ->
                     0
@@ -407,6 +450,15 @@ trackNotes msAt events =
 
                         Off channel note ->
                             end channel note tick state
+
+                        Control _ _ _ ->
+                            state
+
+                        Program _ _ ->
+                            state
+
+                        PitchBend _ _ ->
+                            state
 
                         Tempo _ ->
                             state

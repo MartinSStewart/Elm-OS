@@ -9,7 +9,7 @@
 #
 # Also writes OUT.img.map, the parts of the image a stick needs (scripts/usb-image-map.py),
 # and OUT.img.sha256: the SHA-256 of the image up to the end of the EFI
-# system partition, which is what the debug overlay shows (the data partition after
+# system partition, which is what the System info app shows (the data partition after
 # it changes as soon as Elm OS runs).
 set -eu
 efi=$1 tools=$2 img=$3
@@ -29,10 +29,12 @@ guid() { echo "$1" | sed 's/^\(.\{8\}\)\(.\{4\}\)\(.\{4\}\)\(.\{4\}\)\(.\{12\}\)
 # FAT stores local times, so pin the time zone too.
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}" TZ=UTC
 
-# Room for the Model, its log and a few builds of the Elm program (about 130 MB each
-# in December 2026): an update downloads the new build beside the one running, and a
-# Code app build sits beside the deployed one.
-data_mib=1024
+# Room for the Model, its log, saved files and two builds of the Elm program, of up to 2 GiB
+# each (update.rs's MAX_PROGRAM; about 500 MiB in December 2026): an update downloads the new
+# build beside the one running, and a Code app build sits beside the deployed one. An
+# install starts as a copy of this, so it is also the least space one takes. The whole image
+# has to fit a 16 GB stick. It is sparse, and scripts/write-usb.py skips the free space.
+data_mib=8192
 tools_mib=$(( ($(stat -c %s "$tools") + 1048575) / 1048576 ))
 
 rm -f "$tmp" "$img" "$img.map"
@@ -50,11 +52,11 @@ start=2048, uuid=$(guid "$(echo "$hash" | cut -c33-64)"), size=$(( esp_mib * 204
 start=$(( 2048 + esp_mib * 2048 )), uuid=6C6D6F73-6461-4000-8000-000000000002, size=$(( data_mib * 2048 )), type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="Elm OS data"
 start=$(( 2048 + (esp_mib + data_mib) * 2048 )), uuid=6C6D6F73-6461-4000-8000-000000000003, size=$(( tools_mib * 2048 )), type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="Elm OS tools"
 SFDISK
-dd if="$tmp" of="$img" bs=1M seek=1 conv=notrunc status=none
+dd if="$tmp" of="$img" bs=1M seek=1 conv=notrunc,sparse status=none
 rm -f "$tmp"
 "$(dirname "$0")/make-data-fs.sh" "$tmp" "$data_mib"
-dd if="$tmp" of="$img" bs=1M seek=$(( 1 + esp_mib )) conv=notrunc status=none
-dd if="$tools" of="$img" bs=1M seek=$(( 1 + esp_mib + data_mib )) conv=notrunc status=none
+dd if="$tmp" of="$img" bs=1M seek=$(( 1 + esp_mib )) conv=notrunc,sparse status=none
+dd if="$tools" of="$img" bs=1M seek=$(( 1 + esp_mib + data_mib )) conv=notrunc,sparse status=none
 # Which parts scripts/write-usb.py has to write: not the ext4 partitions' free blocks.
 python3 -I "$(dirname "$0")/usb-image-map.py" "$img" "$img.map" \
     $(( (1 + esp_mib) * 1048576 )):"$tmp" $(( (1 + esp_mib + data_mib) * 1048576 )):"$tools"

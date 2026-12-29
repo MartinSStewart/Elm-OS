@@ -85,6 +85,11 @@ suite =
                 problems "module Paint exposing (one)\n\nimport Inspect\nimport Secret\n\n\none : Secret.Secret -> Inspect.Value\none =\n    Inspect.byWire\n"
                     |> Expect.equal [ "Paint.elm, line 9: Inspect.byWire can only be used in Main: it would see into an opaque type" ]
             )
+        , Test.test "a function that makes any value"
+            (\_ ->
+                problems "module Paint exposing (one)\n\nimport Inspect\nimport Secret\n\n\none : Inspect.Value -> Maybe Secret.Secret\none =\n    Inspect.readByWire\n"
+                    |> Expect.equal [ "Paint.elm, line 9: Inspect.readByWire can only be used in Main: it would see into an opaque type" ]
+            )
         , Test.test "a module that tools/wire writes"
             (\_ ->
                 problems "module Paint exposing (one)\n\nimport ElmOs\n\n\none =\n    ElmOs.codecs\n"

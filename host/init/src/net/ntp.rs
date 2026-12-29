@@ -14,6 +14,10 @@
 //! what goes to Elm in each `Tick` (host.rs). Frames and animation use the monotonic
 //! clock, which a step here doesn't move.
 //!
+//! Anyone on the network can answer in the server's place, as nothing is signed. A time from
+//! before this Elm OS was built isn't believed: with the clock set back, certificates that
+//! have expired would count again.
+//!
 //! ELMOS_NTP_SERVER (kernel command line) picks another server, as host:port.
 
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
@@ -91,6 +95,9 @@ fn sync(server: &str) -> Result<(), String> {
     let mut last = String::from("no IPv4 address");
     for addr in addrs {
         match query(addr) {
+            Ok(offset) if is_before_build(wall_clock() + offset, build_date()) => {
+                last = format!("{addr}: its time is from before this Elm OS was built");
+            }
             Ok(offset) => {
                 set_clock(offset)?;
                 log!("ntp", "{}: clock was off by {:.3} s, set", addr, offset);
@@ -103,6 +110,16 @@ fn sync(server: &str) -> Result<(), String> {
         }
     }
     Err(last)
+}
+
+/// When this Elm OS's commit was made, in seconds since 1970 (the Makefile writes it); 0 if unknown.
+fn build_date() -> f64 {
+    std::fs::read_to_string("/etc/elmos/build-date").ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0.0)
+}
+
+/// With a day to spare, as the clock of the computer that made the commit can be ahead.
+fn is_before_build(time: f64, built: f64) -> bool {
+    time < built - 86_400.0
 }
 
 /// Seconds since 1970 on the system clock.
@@ -291,6 +308,16 @@ mod tests {
         kod[1] = 0;
         kod[12..16].copy_from_slice(b"RATE");
         assert_eq!(answer(&kod, &req[40..48], 100.0, 100.2), Err(Bad::Refused("refused (RATE)".into())));
+    }
+
+    #[test]
+    fn a_time_from_before_the_build_is_not_believed() {
+        let built = 1_798_000_000.0;
+        assert!(is_before_build(built - 90_000.0, built));
+        assert!(is_before_build(0.0, built));
+        assert!(!is_before_build(built - 3600.0, built));
+        assert!(!is_before_build(built + 1e9, built));
+        assert!(!is_before_build(5.0, 0.0));
     }
 
     #[test]

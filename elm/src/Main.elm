@@ -2,7 +2,7 @@ module Main exposing (Model, Msg, PowerAction, ScreenCapture, persistConfig)
 
 {-| Elm OS: a mouse cursor, an app list with a clock, and apps that open from the app list,
 drawn by the UI framework (Ui.elm, from town-collab). Each open app gets a window, laid
-out automatically by the sizes it can be (Layout.elm, `windows`). Among them: the debug app,
+out automatically by the sizes it can be (Layout.elm, `windows`). Among them: the System info app,
 the network app (wired Ethernet: plug in a cable; wifi: pick a network, type its
 password, join it; networks joined before are joined again by themselves), the weather
 once either is connected, and a calculator (Calculator.elm).
@@ -17,6 +17,7 @@ import About
 import About.Types
 import App exposing (App)
 import AppList
+import Array exposing (Array)
 import AsciiCollab
 import AsciiCollab.Types
 import Async
@@ -24,6 +25,7 @@ import AtChat
 import AtChat.Types
 import Atlas
 import Audio exposing (Audio)
+import AuditLog exposing (AuditLog)
 import Blogs
 import Blogs.Types
 import Bluesky
@@ -51,9 +53,11 @@ import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Cursor exposing (Cursor)
-import DebugInfo
-import DebugInfo.Types
+import Dict
 import Display exposing (Display)
+import Doom
+import Doom.Types
+import Doom.Wads
 import Drawing
 import Duration exposing (Duration)
 import Editor
@@ -63,12 +67,16 @@ import Email
 import Email.Types
 import FilePicker
 import FilePicker.Types
+import FloatCheck
 import GameBoy
 import GameBoy.Types
 import Generated.ModelTree
 import Git
 import Git.CommitHash
 import Git.Types
+import GoGame
+import GoGame.Bot
+import GoGame.Types
 import HackerNews
 import HackerNews.Types
 import HostMessage
@@ -85,7 +93,6 @@ import MediaViewer
 import MediaViewer.Types
 import MediaViewer.Videos
 import MidiViewer
-import MidiViewer.Songs
 import MidiViewer.Types
 import ModelTree
 import ModelViewer
@@ -99,7 +106,6 @@ import Network.Types
 import News
 import News.Types
 import NonemptyArray
-import NotificationSound
 import Notifications
 import Paint
 import Paint.Types
@@ -113,6 +119,7 @@ import Replay.Types
 import SavedPictures
 import Scroll
 import SeqDict exposing (SeqDict)
+import SeqSet exposing (SeqSet)
 import SoundVolume
 import Spreadsheet
 import Spreadsheet.Types
@@ -120,7 +127,11 @@ import Sprite
 import SpritePictures
 import StartupSound
 import Syncthing
+import Syncthing.Protocol
 import Syncthing.Types
+import SystemInfo
+import SystemInfo.Types
+import TextCursor
 import TextInput
 import TextInputMultiline
 import TicTacToe
@@ -166,13 +177,15 @@ type Input
     | Frame Float Time.Posix
     | HttpResponse String (Result Effect.HttpError Effect.HttpResponse)
     | Mouse Int Int
+      -- How far the mouse moved while its cursor is captured (Effect.CapturePointer).
+    | MouseMotion Int Int
     | Button Int Bool
     | Wheel Int -- clicks, positive is up
     | Scroll Float Float Float -- touchpad scrolling: UI pixels across and down (positive is right and down), and the pinch ratio
     | ScrollMomentum Float -- the fingers lifted: keep going at this many UI pixels a second, 0 stops
     | Key Int Bool Bool -- code, down, autorepeat
-    | Renderer DebugInfo.Types.RendererInfo
-    | Stats DebugInfo.Types.SystemStats (List DebugInfo.Types.FrameTiming)
+    | Renderer SystemInfo.Types.RendererInfo
+    | Stats SystemInfo.Types.SystemStats (List SystemInfo.Types.FrameTiming)
     | WifiDevice Network.WifiDevice
     | WifiScan (List Network.WifiNetwork)
     | WifiStatus Network.WifiStatus
@@ -198,13 +211,16 @@ type Input
     | TlsData Effect.TlsId Bytes
     | TlsClosed Effect.TlsId String
       -- Syncthing's: the certificate it asked for, a connection open to the device with this
-      -- certificate, and a packet from the local network.
+      -- certificate, what that sent, a file put together, and a packet from the local network.
     | CertificateMade { certificate : Bytes, key : Bytes }
     | TlsPeerOpened Effect.TlsId Bytes
+    | PeerMessage Effect.TlsId Syncthing.Protocol.Received
+    | PartsJoined String (Result String (LargeData Bytes))
     | UdpPacket { portNumber : Int, from : String, data : Bytes }
       -- at-chat's, in a call: the next 20 ms from the microphone, and why there is no more.
     | MicrophoneSound { sampleRate : Int, samples : Bytes }
     | MicrophoneFailed String
+    | MicrophoneUsed String
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus
       -- A build of Elm OS made here needs a migration from the running Model's types.
@@ -221,17 +237,12 @@ type Input
     | CommandLine (Maybe String)
       -- A laptop's lid closed (True) or opened.
     | Lid Bool
-    | Sleeps DebugInfo.Types.Sleeps
+    | Sleeps SystemInfo.Types.Sleeps
       -- The MIDI inputs (USB piano keyboards) now, and bytes one sent: its id, when.
     | MidiDevices (List MidiViewer.Types.Device)
     | MidiInput Int Time.Posix Bytes
-      -- A folder on a USB stick (under /media) listed, and a file read, for the MIDI app.
-    | MidiDir String (Maybe (List String))
-    | MidiFile String (Maybe Bytes)
-      -- What is in /media, after Effect.MountRemovable.
-    | MediaDir (Maybe (List String))
-      -- The files the Reddit app looked for its cookie in.
-    | RedditCookieFiles (List (Maybe String))
+      -- A file the host read: no app asks for one now.
+    | UnaskedFile
       -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`). Err is a
       -- bug (the worker crashed, or its answer couldn't be read): it is logged, and an
       -- app never sees it.
@@ -261,6 +272,9 @@ toInput message =
 
         HostMessage.Mouse x y ->
             Ok (Mouse x y)
+
+        HostMessage.MouseMotion dx dy ->
+            Ok (MouseMotion dx dy)
 
         HostMessage.Button b down ->
             Ok (Button b down)
@@ -366,20 +380,11 @@ toInput message =
             if path == Brightness.backlightDir then
                 Ok (Brightness (Brightness.Dir entries))
 
-            else if path == "/media" then
-                Ok (MediaDir entries)
-
-            else if MidiViewer.isMediaPath path then
-                Ok (MidiDir path entries)
-
             else
                 Ok (BootInfo (BootInfo.Dir path entries))
 
         HostMessage.Files id files ->
-            if id == Reddit.cookieFilesId then
-                Ok (RedditCookieFiles (List.map Tuple.second files))
-
-            else if id == commandLineId then
+            if id == commandLineId then
                 Ok (CommandLine (List.head files |> Maybe.andThen Tuple.second))
 
             else if id == Brightness.filesId then
@@ -437,6 +442,12 @@ toInput message =
         HostMessage.TlsPeerOpened id certificate ->
             Ok (TlsPeerOpened id certificate)
 
+        HostMessage.PeerMessage id received ->
+            Ok (PeerMessage id received)
+
+        HostMessage.PartsJoined id result ->
+            Ok (PartsJoined id result)
+
         HostMessage.UdpPacket portNumber from data ->
             Ok (UdpPacket { portNumber = portNumber, from = from, data = data })
 
@@ -445,6 +456,9 @@ toInput message =
 
         HostMessage.MicrophoneFailed reason ->
             Ok (MicrophoneFailed reason)
+
+        HostMessage.MicrophoneUsed name ->
+            Ok (MicrophoneUsed name)
 
         HostMessage.Build status ->
             Ok (BuildUpdate status)
@@ -491,6 +505,9 @@ toInput message =
         HostMessage.AudioNeed _ ->
             Err "sample requests are for the audio process (Persist.elm)"
 
+        HostMessage.MicrophoneHeard _ ->
+            Err "sound with echo is for the audio process (Persist.elm)"
+
         HostMessage.AudioRestarted ->
             Err "Persist.elm handles AudioRestarted"
 
@@ -500,8 +517,8 @@ toInput message =
         HostMessage.Midi device time data ->
             Ok (MidiInput device time data)
 
-        HostMessage.File path data ->
-            Ok (MidiFile path data)
+        HostMessage.File _ _ ->
+            Ok UnaskedFile
 
 
 {-| The host sends -1 for a time it doesn't know.
@@ -531,13 +548,13 @@ type alias Model =
     , mouse : Coord Units.DevicePixels
     , colorIndex : Int
     , pressed : Bool
-    , renderer : Maybe DebugInfo.Types.RendererInfo
-    , stats : Maybe DebugInfo.Types.SystemStats
+    , renderer : Maybe SystemInfo.Types.RendererInfo
+    , stats : Maybe SystemInfo.Types.SystemStats
     , lastFrame : Maybe Float
     , frameIntervals : List Float -- milliseconds, newest first
     , frames : Int
     , -- The host's timings of the last few frames (`frameTimingWindow`), newest first.
-      frameTimings : List DebugInfo.Types.FrameTiming
+      frameTimings : List SystemInfo.Types.FrameTiming
     , -- Last frame's `Ui.lazy` elements: never saved (tools/wire saves it as empty).
       lazyCache : Ui.LazyCache UiId
     , -- Where the image chunks on screen are in the texture atlas: never saved (tools/wire
@@ -555,6 +572,9 @@ type alias Model =
     , capsLock : Bool
     , lastPressedKeys : List Int
     , clipboard : String
+
+    -- Where Ctrl+click put a cursor in text that isn't a text box, to select and copy it.
+    , textCursor : Maybe { display : Int, cursor : TextCursor.Cursor UiId }
     , selectingText : Bool -- the mouse went down in the focused element (a text box, scroll bar or slider) and is still down
     , network : Network
     , weather : Weather.WeatherState
@@ -566,8 +586,8 @@ type alias Model =
     , weatherUrl : String
     , system : Maybe About.Types.SystemInfo
 
-    -- How the computer slept since boot (the Debug app).
-    , sleeps : DebugInfo.Types.Sleeps
+    -- How the computer slept since boot (the System info app).
+    , sleeps : SystemInfo.Types.Sleeps
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
     , volume : SoundVolume.Model
@@ -583,6 +603,7 @@ type alias Model =
     , ticTacToe : TicTacToe.Model
     , paint : Paint.Model
     , vectorEditor : VectorEditor.Model
+    , editor : Editor.Model
     , confirmPower : Maybe PowerAction
     , code : Code.Model
     , upgradingTo : Maybe String -- the build the host is switching to, from "switching"
@@ -618,8 +639,10 @@ type alias Model =
     -- last written to the log (see `testFacts`); Nothing otherwise.
     , testFacts : Maybe (List ( String, String ))
 
-    -- When the test sound (the Debug app's button, and the QEMU tests) started playing.
+    -- When the test sound (the System info app's button, and the QEMU tests) started playing.
     , testSoundAt : Maybe Time.Posix
+    , -- A laptop's sound goes through the kernel's older driver, without its microphones (Effect.SoundDriver).
+      olderSoundDriver : Bool
     , startupSound : StartupSound.Model
 
     -- A laptop's lid is closed. A calendar reminder then plays a sound, as nobody sees it.
@@ -661,8 +684,14 @@ type alias Model =
     , replay : Replay.Model
     , -- The last msgs, for the Code app's Msgs tab: never saved (tools/wire saves it as empty).
       msgHistory : MsgHistory
+    , -- What was done for months, in words, for the same tab.
+      auditLog : AuditLog
     , calendar : Calendar.Model
     , youTube : YouTube.Model
+    , goGame : GoGame.Model
+    , doom : Doom.Model
+    , -- What the last Effect.CapturePointer said.
+      pointerCaptured : Bool
     }
 
 
@@ -685,7 +714,7 @@ type PowerAction
 -}
 allApps : List UiId.App
 allApps =
-    [ UiId.DebugApp
+    [ UiId.SystemInfoApp
     , UiId.NetworkApp
     , UiId.WeatherApp
     , UiId.AboutApp
@@ -718,6 +747,8 @@ allApps =
     , UiId.AtChatApp
     , UiId.CalendarApp
     , UiId.YouTubeApp
+    , UiId.GoGameApp
+    , UiId.DoomApp
     ]
 
 
@@ -756,6 +787,7 @@ init =
     , capsLock = False
     , lastPressedKeys = []
     , clipboard = ""
+    , textCursor = Nothing
     , selectingText = False
     , network = Network.init
     , weather = Weather.NoWeather
@@ -766,7 +798,7 @@ init =
     , geoUrl = Weather.defaultGeoUrl
     , weatherUrl = Weather.defaultWeatherUrl
     , system = Nothing
-    , sleeps = DebugInfo.Types.noSleeps
+    , sleeps = SystemInfo.Types.noSleeps
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
     , volume = SoundVolume.init
@@ -780,6 +812,7 @@ init =
     , ticTacToe = TicTacToe.init
     , paint = Paint.init
     , vectorEditor = VectorEditor.init
+    , editor = Editor.init
     , confirmPower = Nothing
     , code = Code.init
     , upgradingTo = Nothing
@@ -807,6 +840,7 @@ init =
     , filePicker = FilePicker.init
     , testFacts = Nothing
     , testSoundAt = Nothing
+    , olderSoundDriver = False
     , startupSound = StartupSound.init
     , lidClosed = False
     , notificationSoundAt = Nothing
@@ -829,8 +863,12 @@ init =
     , atChat = AtChat.init
     , replay = Replay.init
     , msgHistory = MsgHistory.empty
+    , auditLog = AuditLog.empty
     , calendar = Calendar.init
     , youTube = YouTube.init
+    , goGame = GoGame.init
+    , doom = Doom.init
+    , pointerCaptured = False
     }
 
 
@@ -841,7 +879,7 @@ frameWindow =
     60
 
 
-{-| How many frames' timings the Debug app keeps: two seconds at 60 frames a second.
+{-| How many frames' timings the System info app keeps: two seconds at 60 frames a second.
 -}
 frameTimingWindow : Int
 frameTimingWindow =
@@ -854,12 +892,12 @@ update msg model =
         ( updated, effects ) =
             updateModel msg model
     in
-    ( { updated | msgHistory = remember msg model updated }, effects )
+    ( { updated | msgHistory = remember msg model updated, auditLog = audit msg model updated effects }, effects )
 
 
 {-| The msgs so far, for the Code app's Msgs tab (Replay.elm), with `msg`, which made `after` of `before`. What the Models
-keep only for drawing is left out, as are the msgs before them: each would keep all those before it
-in memory. A frame that is slow to replay changes too much to keep one of each.
+keep only for drawing is left out, as are the game Doom plays and the msgs before them: each would keep all those
+before it in memory. A frame that is slow to replay changes too much to keep one of each.
 -}
 remember : Msg -> Model -> Model -> MsgHistory
 remember msg before after =
@@ -867,7 +905,7 @@ remember msg before after =
         let
             kept : Model -> Model
             kept model =
-                { model | msgHistory = MsgHistory.empty, lazyCache = Ui.noLazyCache, replay = Replay.init }
+                { model | msgHistory = MsgHistory.empty, lazyCache = Ui.noLazyCache, replay = Replay.init, doom = Doom.withoutMachine model.doom }
 
             keptBefore : Model
             keptBefore =
@@ -897,11 +935,510 @@ remember msg before after =
             , updateMsg = Inspect.Lazy (\() -> inspectMsg msg)
             , before = Inspect.Lazy (\() -> inspectModel keptBefore)
             , after = Inspect.Lazy (\() -> inspectModel keptAfter)
+            , callsBefore = callsFor keptBefore
+            , callsAfter = callsFor keptAfter
             }
             after.msgHistory
 
     else
         after.msgHistory
+
+
+{-| The log of what was done, with `msg`, which made `after` of `before`, and the effects it gave.
+-}
+audit : Msg -> Model -> Model -> List Effect -> AuditLog
+audit msg before after effects =
+    let
+        told : List AuditLog.Line
+        told =
+            case auditMsg msg before of
+                Just line ->
+                    [ line ]
+
+                Nothing ->
+                    []
+    in
+    AuditLog.record { time = after.time, isNow = tellsTime msg }
+        (told ++ List.filterMap AuditLog.asked effects)
+        (if startsProgram msg then
+            AuditLog.starts after.auditLog
+
+         else
+            after.auditLog
+        )
+
+
+tellsTime : Msg -> Bool
+tellsTime msg =
+    case msg of
+        GotInput (Ok (Frame _ _)) ->
+            True
+
+        GotInput _ ->
+            False
+
+        Tick _ ->
+            True
+
+        SnapshotWritten _ ->
+            False
+
+
+{-| The host's first msg to a program.
+-}
+startsProgram : Msg -> Bool
+startsProgram msg =
+    case msg of
+        GotInput (Ok (Displays _)) ->
+            True
+
+        GotInput _ ->
+            False
+
+        Tick _ ->
+            False
+
+        SnapshotWritten _ ->
+            False
+
+
+{-| What the audit log says of a msg. Nothing for those that come all the time while nothing happens; AuditLog.elm
+says what else is left out.
+-}
+auditMsg : Msg -> Model -> Maybe AuditLog.Line
+auditMsg msg model =
+    case msg of
+        Tick _ ->
+            Nothing
+
+        SnapshotWritten _ ->
+            Nothing
+
+        GotInput (Err error) ->
+            Just (AuditLog.line AuditLog.Host ("A message that couldn't be read: " ++ error))
+
+        GotInput (Ok input) ->
+            auditInput input model
+
+
+auditInput : Input -> Model -> Maybe AuditLog.Line
+auditInput input model =
+    let
+        user : String -> Maybe AuditLog.Line
+        user text =
+            Just (AuditLog.line AuditLog.User text)
+
+        host : String -> Maybe AuditLog.Line
+        host text =
+            Just (AuditLog.line AuditLog.Host text)
+
+        received : String -> Int -> Maybe AuditLog.Line
+        received text bytes =
+            Just { source = AuditLog.Host, text = text, bytes = bytes }
+
+        -- What the input says, for one that has nothing big or secret in it.
+        itself : Maybe AuditLog.Line
+        itself =
+            host (Inspect.preview (withoutWrapper (inspectMsg (GotInput (Ok input)))))
+
+        socket : Effect.SocketId -> String
+        socket (Effect.SocketId id) =
+            id
+
+        tls : Effect.TlsId -> String
+        tls (Effect.TlsId id) =
+            id
+    in
+    case input of
+        Displays _ ->
+            host "Elm OS started"
+
+        DisplaysChanged displays ->
+            host ("The displays now: " ++ String.join ", " (List.map .name displays))
+
+        Frame _ _ ->
+            Nothing
+
+        HttpResponse id (Ok response) ->
+            received ("Answer " ++ String.fromInt response.status ++ " to " ++ id) (LargeData.width response.body)
+
+        HttpResponse id (Err error) ->
+            host ("No answer to " ++ id ++ ": " ++ Effect.httpErrorToString error)
+
+        Mouse _ _ ->
+            Nothing
+
+        MouseMotion _ _ ->
+            Nothing
+
+        Button button True ->
+            user
+                ((case button of
+                    0 ->
+                        "Click"
+
+                    1 ->
+                        "Right click"
+
+                    2 ->
+                        "Middle click"
+
+                    _ ->
+                        "Click of button " ++ String.fromInt button
+                 )
+                    ++ (case hover model of
+                            ( id, _ ) :: _ ->
+                                " on " ++ Inspect.preview (inspectUiId id)
+
+                            [] ->
+                                " on nothing"
+                       )
+                )
+
+        Button _ False ->
+            Nothing
+
+        Wheel _ ->
+            Nothing
+
+        Scroll _ _ _ ->
+            Nothing
+
+        ScrollMomentum _ ->
+            Nothing
+
+        Key code True False ->
+            auditKey code model |> Maybe.andThen user
+
+        Key _ True True ->
+            Nothing
+
+        Key _ False _ ->
+            Nothing
+
+        Renderer _ ->
+            itself
+
+        Stats _ _ ->
+            Nothing
+
+        WifiDevice _ ->
+            itself
+
+        WifiScan networks ->
+            -- How strong each is changes all the time.
+            host ("Found " ++ String.fromInt (List.length networks) ++ " wifi networks")
+
+        WifiStatus _ ->
+            itself
+
+        WiredLinks _ ->
+            itself
+
+        NetConfig _ ->
+            itself
+
+        System _ ->
+            itself
+
+        BootInfo _ ->
+            Nothing
+
+        Brightness _ ->
+            Nothing
+
+        Switching build ->
+            host ("Switching to the build " ++ build)
+
+        ReflashNeeded _ ->
+            itself
+
+        WebSocketsOpen ids ->
+            if List.isEmpty ids then
+                Nothing
+
+            else
+                host ("The WebSockets that are open: " ++ String.join ", " (List.map socket ids))
+
+        WebSocketOpened id _ ->
+            host ("The WebSocket " ++ socket id ++ " opened")
+
+        WebSocketMessage id data ->
+            received ("Message on the WebSocket " ++ socket id) (Bytes.width data)
+
+        WebSocketClosed id why ->
+            host ("The WebSocket " ++ socket id ++ " closed: " ++ why)
+
+        TlsOpened id ->
+            host ("The connection " ++ tls id ++ " opened")
+
+        TlsData id data ->
+            received ("Data on the connection " ++ tls id) (Bytes.width data)
+
+        TlsClosed id why ->
+            host ("The connection " ++ tls id ++ " closed: " ++ why)
+
+        CertificateMade _ ->
+            host "A certificate was made"
+
+        TlsPeerOpened id _ ->
+            host ("The connection " ++ tls id ++ " to a device opened")
+
+        PeerMessage id _ ->
+            host ("Message from the device on the connection " ++ tls id)
+
+        PartsJoined id (Ok file) ->
+            received ("The file " ++ id ++ " was put together") (LargeData.width file)
+
+        PartsJoined id (Err why) ->
+            host ("The file " ++ id ++ " couldn't be put together: " ++ why)
+
+        UdpPacket { portNumber, from, data } ->
+            received ("UDP packet from " ++ from ++ " to port " ++ String.fromInt portNumber) (Bytes.width data)
+
+        MicrophoneSound { samples } ->
+            received "Sound from the microphone" (Bytes.width samples)
+
+        MicrophoneFailed _ ->
+            itself
+
+        MicrophoneUsed _ ->
+            itself
+
+        BuildUpdate _ ->
+            itself
+
+        BuildMigrationNeeded _ ->
+            host "The build needs a migration"
+
+        BuildLocalTypes _ ->
+            Nothing
+
+        DisksListed disks ->
+            host ("Found " ++ String.fromInt (List.length disks) ++ " disks")
+
+        InstallUpdate (Install.Types.Running running) ->
+            host ("Installing: " ++ running.step)
+
+        InstallUpdate (Install.Types.Failed _) ->
+            itself
+
+        InstallUpdate (Install.Types.Installed _) ->
+            itself
+
+        RandomBytes _ ->
+            host "Got random bytes"
+
+        CommandLine _ ->
+            itself
+
+        Lid _ ->
+            itself
+
+        Sleeps _ ->
+            itself
+
+        MidiDevices _ ->
+            itself
+
+        MidiInput device _ data ->
+            received ("Notes from the MIDI input " ++ String.fromInt device) (Bytes.width data)
+
+        UnaskedFile ->
+            itself
+
+        AsyncResponse id (Ok _) ->
+            host ("The worker " ++ id ++ " answered")
+
+        AsyncResponse id (Err why) ->
+            host ("The worker " ++ id ++ " failed: " ++ why)
+
+        AsyncOutOfMemory _ ->
+            itself
+
+        MemoryLow _ ->
+            itself
+
+        StorageChanged _ ->
+            itself
+
+
+{-| A key that went down. Of a character that is typed, only where: it can be part of a password.
+Nothing for Shift, Ctrl and the like alone.
+-}
+auditKey : Int -> Model -> Maybe String
+auditKey code model =
+    let
+        place : String
+        place =
+            case model.uiState.focus of
+                Just id ->
+                    " in " ++ Inspect.preview (inspectUiId id)
+
+                Nothing ->
+                    ""
+
+        pressed : String -> Maybe String
+        pressed name =
+            Just
+                ("Pressed "
+                    ++ (if model.ctrl then
+                            "Ctrl+"
+
+                        else
+                            ""
+                       )
+                    ++ (if model.alt then
+                            "Alt+"
+
+                        else
+                            ""
+                       )
+                    ++ (if model.shift then
+                            "Shift+"
+
+                        else
+                            ""
+                       )
+                    ++ name
+                    ++ place
+                )
+    in
+    if Keyboard.isShift code || Keyboard.isCtrl code || Keyboard.isAlt code || Keyboard.isCapsLock code then
+        Nothing
+
+    else
+        case Keyboard.fromCode { shift = False, capsLock = False } code of
+            Keyboard.Character character ->
+                if model.ctrl || model.alt then
+                    pressed (String.toUpper character)
+
+                else
+                    Just ("Typed" ++ place)
+
+            Keyboard.Spacebar ->
+                if model.ctrl || model.alt then
+                    pressed "Space"
+
+                else
+                    Just ("Typed" ++ place)
+
+            Keyboard.Other ->
+                pressed ("key " ++ String.fromInt code)
+
+            key ->
+                pressed (Inspect.preview (inspectKey key))
+
+
+{-| Written by tools/wire.
+-}
+inspectUiId : UiId -> Inspect.Value
+inspectUiId =
+    Inspect.byWire
+
+
+{-| What the Msgs tab of the Code app calls instead of going through its code step by step, unless it is stepped into:
+laying out the windows is nearly all the work of a click, as `update` does it to find what is under the mouse. Of what
+is left, measuring text is the most in many views.
+`model` is the Model that the msg came to or made: only what isn't as in it is made again from the interpreter's values.
+-}
+callsFor : Model -> Inspect.Calls
+callsFor model =
+    Dict.fromList
+        [ ( "Main.displayUi"
+          , \arguments ->
+                case arguments of
+                    [ changed, display ] ->
+                        Maybe.map2 displayUi
+                            (readModel model changed)
+                            (readDisplay display)
+                            |> Maybe.map inspectElement
+
+                    _ ->
+                        Nothing
+          )
+        , ( "Main.windowView"
+          , \arguments ->
+                case arguments of
+                    [ app, changed, size ] ->
+                        Maybe.map3 windowView
+                            (readApp app)
+                            (readModel model changed)
+                            (readSize size)
+                            |> Maybe.map inspectElement
+
+                    _ ->
+                        Nothing
+          )
+        , ( "Sprite.customTextSize"
+          , \arguments ->
+                case arguments of
+                    [ fontSize, segments ] ->
+                        Maybe.map2 Sprite.customTextSize
+                            (readFontSize fontSize)
+                            (readSegments segments)
+                            |> Maybe.map inspectSize
+
+                    _ ->
+                        Nothing
+          )
+        ]
+
+
+{-| Written by tools/wire.
+-}
+readModel : Model -> Inspect.Value -> Maybe Model
+readModel =
+    Inspect.rereadByWire
+
+
+{-| Written by tools/wire.
+-}
+readDisplay : Inspect.Value -> Maybe Display
+readDisplay =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+readApp : Inspect.Value -> Maybe UiId.App
+readApp =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+readSize : Inspect.Value -> Maybe (Coord Units.UiPixels)
+readSize =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+readFontSize : Inspect.Value -> Maybe Sprite.FontSize
+readFontSize =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+readSegments : Inspect.Value -> Maybe (List Sprite.Segment)
+readSegments =
+    Inspect.readByWire
+
+
+{-| Written by tools/wire.
+-}
+inspectSize : Coord Units.UiPixels -> Inspect.Value
+inspectSize =
+    Inspect.byWire
+
+
+{-| Written by tools/wire.
+-}
+inspectElement : Ui.Element UiId -> Inspect.Value
+inspectElement =
+    Inspect.byWire
 
 
 {-| Written by tools/wire.
@@ -960,6 +1497,9 @@ isRoutine msg =
         GotInput (Ok (Mouse _ _)) ->
             True
 
+        GotInput (Ok (MouseMotion _ _)) ->
+            True
+
         GotInput (Ok (Stats _ _)) ->
             True
 
@@ -985,11 +1525,11 @@ updateModel msg model =
         ( withTiles, mapEffects ) =
             fetchWorldMapTiles handled
 
-        updated =
-            scrollToChessMove model withTiles
+        ( updated, pointerEffects ) =
+            capturePointer (scrollToChessMove model withTiles)
 
         effects =
-            handledEffects ++ mapEffects
+            handledEffects ++ mapEffects ++ pointerEffects
     in
     -- A module's check also depends on the modules it imports: when one of them is saved
     -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
@@ -1004,6 +1544,30 @@ updateModel msg model =
         }
     , effects
     )
+
+
+{-| Hides the mouse cursor, and has only how far the mouse moves come from then on, or lets it go, when an app
+wants the other.
+-}
+capturePointer : Model -> ( Model, List Effect )
+capturePointer model =
+    let
+        isWanted : Bool
+        isWanted =
+            doomIsPlayed model && Doom.hasMouse model.doom
+    in
+    if isWanted == model.pointerCaptured then
+        ( model, [] )
+
+    else
+        ( { model | pointerCaptured = isWanted }, [ Effect.CapturePointer isWanted ] )
+
+
+{-| The Doom app's window has the focus, so keys and the mouse are its.
+-}
+doomIsPlayed : Model -> Bool
+doomIsPlayed model =
+    appIsOpen UiId.DoomApp model && hasFocus UiId.DoomApp model && not model.showAppList
 
 
 {-| The jobs for workers waiting for an answer, after `msg` and the effects it gave:
@@ -1103,7 +1667,7 @@ updateHelp msg model =
                 , startupSound = StartupSound.at time model.startupSound
                 , notificationSoundAt =
                     if model.lidClosed && noOtherScreen model && not (List.isEmpty reminders) then
-                        Just (Duration.addTo time NotificationSound.headStart)
+                        Just (Duration.addTo time StartupSound.notificationHeadStart)
 
                     else
                         model.notificationSoundAt
@@ -1142,6 +1706,9 @@ updateHelp msg model =
                             []
                    )
             )
+                -- Once a second too: the conversation can go on scrolling after the last
+                -- event (a flick of the touchpad, the keyboard).
+                |> thenAtChatScrolled
 
         SnapshotWritten bytes ->
             let
@@ -1353,15 +1920,35 @@ step event unnoted =
 
                 main_ =
                     mainDisplay next
+
+                -- The Model may come from another computer (a USB stick), with its notice.
+                notifications : Notifications.Model
+                notifications =
+                    Notifications.dismiss FloatCheck.notice (dismissBuildNotices model)
+
+                wrongFloats : List String
+                wrongFloats =
+                    FloatCheck.failed ()
             in
             ( { next
                 | mouse = Coord.plus main_.position (Coord.xy (Coord.xRaw main_.size // 2) (Coord.yRaw main_.size // 2))
                 , upgradingTo = Nothing
                 , reflashNeeded = Nothing
-                , notifications = dismissBuildNotices model
+                , notifications =
+                    if List.isEmpty wrongFloats then
+                        notifications
+
+                    else
+                        Notifications.notify FloatCheck.notice notifications
                 , testFacts = Nothing
               }
-            , Effect.ReadFiles { id = commandLineId, paths = [ "/proc/cmdline" ] }
+            , (if List.isEmpty wrongFloats then
+                []
+
+               else
+                [ Effect.Log ("float math differs from what it should be: " ++ String.join ", " wrongFloats) ]
+              )
+                ++ Effect.ReadFiles { id = commandLineId, paths = [ "/proc/cmdline" ] }
                 -- A keyboard's lights start off at each boot.
                 :: Effect.KeyboardLights { capsLock = model.capsLock }
                 :: BootInfo.start
@@ -1372,7 +1959,12 @@ step event unnoted =
             if List.member "ELMOS_TEST=1" (String.words (Maybe.withDefault "" text)) then
                 ( { model | testFacts = Just [] }
                 , -- To see that worker processes work (the "worker" fact).
-                  [ Async.run (asyncRequestIdToString SelfTestJob) (Workers.SelfTest (List.range 1 1000)) ]
+                  [ Async.run (asyncRequestIdToString SelfTestJob) (Workers.SelfTest (List.range 1 1000))
+                  , Effect.Log
+                        ("test floatMath "
+                            ++ Json.Encode.encode 0 (Json.Encode.list Json.Encode.string (FloatCheck.failed ()))
+                        )
+                  ]
                 )
 
             else
@@ -1394,34 +1986,15 @@ step event unnoted =
         MidiInput device time data ->
             ( { model | midiViewer = MidiViewer.received device time data model.midiViewer }, [] )
 
-        MediaDir entries ->
-            -- Both the MIDI player and the Reddit app look on USB sticks.
-            let
-                ( midiViewer, midiEffects ) =
-                    MidiViewer.listed "/media" entries model.midiViewer
-
-                ( reddit, redditEffects ) =
-                    Reddit.mediaListed (Maybe.withDefault [] entries) model.reddit
-            in
-            ( { model | midiViewer = midiViewer, reddit = reddit }, midiEffects ++ List.map redditEffect redditEffects )
-
-        RedditCookieFiles files ->
-            Reddit.gotFiles files model.reddit
-                |> Tuple.mapBoth (\reddit -> { model | reddit = reddit }) (List.map redditEffect)
-
-        MidiDir path entries ->
-            MidiViewer.listed path entries model.midiViewer
-                |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
-
-        MidiFile path data ->
-            ( { model | midiViewer = MidiViewer.fileRead path data model.midiViewer }, [] )
+        UnaskedFile ->
+            ( model, [] )
 
         AsyncResponse id result ->
             asyncAnswered id result model
 
         AsyncOutOfMemory id ->
             if SeqDict.member id model.asyncJobs then
-                showDebug { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }
+                showSystemInfo { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }
 
             else
                 -- Not one the Model keeps (a Code app type check, which `draw` starts):
@@ -1438,7 +2011,7 @@ step event unnoted =
                 ( { model
                     | memoryLow = low
                     , msgHistory = MsgHistory.shorten model.msgHistory
-                    , notifications = Notifications.notify DebugInfo.memoryLowNotice model.notifications
+                    , notifications = Notifications.notify SystemInfo.memoryLowNotice model.notifications
                   }
                 , if droppedMiB > 0 then
                     [ Effect.Log
@@ -1459,7 +2032,7 @@ step event unnoted =
             else
                 ( { model
                     | memoryLow = low
-                    , notifications = Notifications.dismiss DebugInfo.memoryLowNotice model.notifications
+                    , notifications = Notifications.dismiss SystemInfo.memoryLowNotice model.notifications
                   }
                 , []
                 )
@@ -1469,395 +2042,16 @@ step event unnoted =
                 (storage.low && not model.storage.low)
                     || (storage.notSaving /= Nothing && model.storage.notSaving == Nothing)
             then
-                showDebug { model | storage = storage }
+                showSystemInfo { model | storage = storage }
 
             else
                 ( { model | storage = storage }, [] )
 
         Frame time posix ->
-            let
-                -- The host's clock starts again at each boot, but lastFrame is saved with
-                -- the Model, so the first frame after a restart can come "before" the last
-                -- one. A negative (or huge) step would break the animations.
-                elapsedTime : Duration
-                elapsedTime =
-                    case model.lastFrame of
-                        Just lastFrame ->
-                            time - lastFrame |> clamp 0 1000 |> Duration.milliseconds
-
-                        Nothing ->
-                            Quantity.zero
-
-                ( chess, chessEffects ) =
-                    if appIsOpen UiId.ChessApp model then
-                        Chess.onFrame (Time.posixToMillis posix) model.chess
-
-                    else
-                        ( model.chess, [] )
-
-                ( youTube, youTubeEffects ) =
-                    if appIsOpen UiId.YouTubeApp model then
-                        YouTube.onFrame posix model.youTube |> Tuple.mapSecond (List.map youTubeEffect)
-
-                    else
-                        ( model.youTube, [] )
-
-                next =
-                    { model
-                        | lastFrame = Just time
-                        , time = Just posix
-                        , startupSound = StartupSound.at posix model.startupSound
-                        , frames = model.frames + 1
-                        , frameIntervals =
-                            case model.lastFrame of
-                                Just last ->
-                                    List.take frameWindow ((time - last) :: model.frameIntervals)
-
-                                Nothing ->
-                                    model.frameIntervals
-                        , uiState =
-                            (if model.uiState.focus == Just (UiId.MediaViewer MediaViewer.Types.AddressInput) && not model.mediaViewer.videos.isOpen then
-                                -- The panel the box is in went away, as the video came: keys are for the video now.
-                                Ui.setFocus (Just (UiId.MediaViewer MediaViewer.Types.AppFrame)) model.uiState
-
-                             else
-                                model.uiState
-                            )
-                                |> Ui.onAnimationFrame elapsedTime (uiMouse model)
-                        , mediaViewer =
-                            if appIsOpen UiId.MediaViewerApp model then
-                                MediaViewer.onFrame (Just posix) model.media model.mediaViewer
-                                    |> MediaViewer.refit
-                                        (Display.uiScale (displayOf UiId.MediaViewerApp model))
-                                        (appUiSize UiId.MediaViewerApp model)
-                                        model.media
-
-                            else
-                                model.mediaViewer
-                        , notifications = Notifications.onFrame elapsedTime model.notifications
-                        , pictureZoom = PictureZoom.onFrame (Duration.inMilliseconds elapsedTime) model.pictureZoom
-                        , gameBoy =
-                            if appIsOpen UiId.GameBoyApp model then
-                                GameBoy.onFrame elapsedTime posix model.gameBoy
-
-                            else
-                                model.gameBoy
-                        , youTube = youTube
-                        , chess = chess
-                        , code =
-                            if appIsOpen UiId.CodeApp model then
-                                Code.readModules model.code
-
-                            else
-                                model.code
-                    }
-            in
-            -- `draw` draws it, unless the message is being replayed.
-            case Code.startCheckedBuild next.typeCheck next.code of
-                Just ( code, buildEffects ) ->
-                    let
-                        ( shown, openEffects ) =
-                            if List.isEmpty buildEffects then
-                                -- It has problems: they show at once.
-                                openCodeEditor { next | code = code }
-
-                            else
-                                ( { next | code = code }, [] )
-                    in
-                    ( captureFrame shown, chessEffects ++ youTubeEffects ++ buildEffects ++ openEffects )
-
-                Nothing ->
-                    ( captureFrame next, chessEffects ++ youTubeEffects )
+            newFrame time posix model
 
         HttpResponse id result ->
-            case stringToHttpRequestId id of
-                Just id2 ->
-                    let
-                        decoded : Json.Decode.Decoder value -> Result Effect.HttpError value
-                        decoded decoder =
-                            case result of
-                                Ok response ->
-                                    if response.status >= 200 && response.status < 300 then
-                                        case Effect.bodyToString response.body of
-                                            Just text ->
-                                                Json.Decode.decodeString decoder text
-                                                    |> Result.mapError
-                                                        (\error -> Effect.FailedToDecodeBody (Json.Decode.errorToString error))
-
-                                            Nothing ->
-                                                Err (Effect.badBody response)
-
-                                    else
-                                        Err (Effect.badBody response)
-
-                                Err error ->
-                                    Err error
-                    in
-                    case id2 of
-                        GeoRequest ->
-                            case model.weather of
-                                Weather.FindingPlace ->
-                                    case decoded Weather.decodePlace of
-                                        Ok place ->
-                                            ( { model | weather = Weather.LoadingForecast place }
-                                            , [ httpGet ForecastRequest (Weather.forecastUrl model.weatherUrl place) ]
-                                            )
-
-                                        Err error ->
-                                            ( { model | weather = Weather.WeatherFailed error }
-                                            , []
-                                            )
-
-                                _ ->
-                                    ( model, [] )
-
-                        ForecastRequest ->
-                            ( case model.weather of
-                                Weather.LoadingForecast place ->
-                                    case decoded Weather.decodeForecast of
-                                        Ok forecast ->
-                                            gotForecast place forecast model
-
-                                        Err error ->
-                                            { model | weather = Weather.WeatherFailed error }
-
-                                Weather.GotWeather place _ ->
-                                    -- A newer one for the same place (refreshWeather). Without it
-                                    -- the last one stays.
-                                    case decoded Weather.decodeForecast of
-                                        Ok forecast ->
-                                            gotForecast place forecast model
-
-                                        Err _ ->
-                                            model
-
-                                Weather.NoWeather ->
-                                    model
-
-                                Weather.FindingPlace ->
-                                    model
-
-                                Weather.WeatherFailed _ ->
-                                    model
-                            , []
-                            )
-
-                        NewsRequest ->
-                            ( case decoded News.decoder of
-                                Ok data ->
-                                    { model | news = News.Types.LoadedNews data }
-
-                                Err error ->
-                                    { model | news = News.Types.NewsFailed error }
-                            , []
-                            )
-
-                        ChessRequest tag ->
-                            Chess.httpResponse tag result model.chess
-                                |> Tuple.mapFirst (\chess -> { model | chess = chess })
-
-                        HackerNewsRequest request2 ->
-                            ( { model | hackerNews = HackerNews.gotHttpRequest request2 result model.hackerNews }
-                            , []
-                            )
-
-                        CalendarRequest linkId ->
-                            ( { model | calendar = Calendar.httpResponse linkId result model.calendar }, [] )
-
-                        MusicRequest request ->
-                            ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
-
-                        VideoRequest number ->
-                            let
-                                mediaViewer : MediaViewer.Model
-                                mediaViewer =
-                                    model.mediaViewer
-
-                                ( videos, maybeVideo ) =
-                                    MediaViewer.Videos.gotHttpRequest number result mediaViewer.videos
-
-                                model2 : Model
-                                model2 =
-                                    { model | mediaViewer = { mediaViewer | videos = videos } }
-                            in
-                            ( case maybeVideo of
-                                Just video ->
-                                    addMedia (MediaViewer.Video video) model2
-
-                                Nothing ->
-                                    model2
-                            , []
-                            )
-
-                        WebViewerRequest request ->
-                            let
-                                ( webViewer, requests ) =
-                                    WebViewer.gotHttpRequest request result model.webViewer
-                            in
-                            ( { model | webViewer = webViewer }
-                            , List.map webViewerNext requests
-                            )
-
-                        RedditRequest request ->
-                            let
-                                ( reddit, effects ) =
-                                    Reddit.gotHttpRequest request result model.reddit
-                            in
-                            ( { model | reddit = reddit }
-                            , List.map redditEffect effects
-                            )
-
-                        WorldMapRequest request ->
-                            let
-                                ( worldMap, effects ) =
-                                    WorldMap.gotHttpRequest
-                                        (model.time |> Maybe.map Time.posixToMillis |> Maybe.withDefault 0)
-                                        request
-                                        result
-                                        model.worldMap
-                            in
-                            ( { model | worldMap = worldMap }, List.map worldMapEffect effects )
-
-                        BlueskyRequest request ->
-                            let
-                                ( bluesky, effects ) =
-                                    Bluesky.gotHttpRequest request result model.bluesky
-                            in
-                            ( { model | bluesky = bluesky }
-                            , List.map blueskyEffect effects
-                            )
-
-                        YouTubeRequest request ->
-                            let
-                                ( youTube, effects ) =
-                                    YouTube.gotHttpRequest model.time request result model.youTube
-                            in
-                            ( { model | youTube = youTube }
-                            , List.map youTubeEffect effects
-                            )
-
-                        AtChatPictureRequest number ->
-                            let
-                                ( atChat, outMsg ) =
-                                    AtChat.gotPictureResponse number result model.atChat
-                            in
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-
-                        AtChatUploadRequest upload ->
-                            let
-                                ( atChat, outMsg ) =
-                                    AtChat.gotUploadResponse upload result model.atChat
-                            in
-                            (atChatApp model).perform outMsg { model | atChat = atChat }
-
-                        ZoomPictureRequest number ->
-                            let
-                                ( pictureZoom, effects ) =
-                                    PictureZoom.gotHttpRequest number result model.pictureZoom
-                            in
-                            ( { model | pictureZoom = pictureZoom }, List.map pictureZoomEffect effects )
-
-                        SavePictureRequest number ->
-                            let
-                                ( savedPictures, effects ) =
-                                    SavedPictures.gotHttpRequest number result model.savedPictures
-                            in
-                            ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
-
-                        WikipediaRequest request ->
-                            let
-                                ( wikipedia, effects ) =
-                                    Wikipedia.gotHttpRequest request result model.wikipedia
-                            in
-                            ( { model | wikipedia = wikipedia }, List.map wikipediaEffect effects )
-
-                        BlogsRequest request ->
-                            let
-                                ( blogs, effects ) =
-                                    Blogs.gotHttpRequest request result model.blogs
-                            in
-                            ( { model | blogs = blogs }, List.map blogsEffect effects )
-
-                        GameBoyRequest request ->
-                            let
-                                ( gameBoy, effects ) =
-                                    GameBoy.gotHttpRequest request result model.gameBoy
-                            in
-                            ( { model | gameBoy = gameBoy }, List.map gameBoyEffect effects )
-
-                        CodeRequest n ->
-                            Code.httpResponse
-                                n
-                                (case result of
-                                    Ok response ->
-                                        Ok
-                                            { status = response.status
-                                            , body = Effect.bodyToString response.body |> Maybe.withDefault ""
-                                            }
-
-                                    Err (Effect.NetworkError why) ->
-                                        -- What the host said, which tells a missing network from a refused one.
-                                        Err
-                                            ("Couldn't reach GitHub ("
-                                                ++ why
-                                                ++ "). Is Elm OS online? The Network app connects it."
-                                            )
-
-                                    Err error ->
-                                        Err (Effect.httpErrorToString error)
-                                )
-                                model.uiState
-                                model.code
-                                |> (\( code, uiState, effects ) -> ( { model | code = code, uiState = uiState }, effects ))
-
-                        CodeDeployedCheck ->
-                            -- Back to following the deployed builds, if the push is in them
-                            -- and nothing was changed since.
-                            ( model
-                            , case ( Code.awaitedCommit model.code, decoded (Json.Decode.field "status" Json.Decode.string) ) of
-                                ( Just _, Ok "ahead" ) ->
-                                    [ Effect.FollowDeployed ]
-
-                                ( Just _, Ok "identical" ) ->
-                                    [ Effect.FollowDeployed ]
-
-                                ( Just _, Ok _ ) ->
-                                    []
-
-                                ( Just _, Err _ ) ->
-                                    []
-
-                                ( Nothing, _ ) ->
-                                    []
-                            )
-
-                        GitDetailRequest sha ->
-                            ( { model | git = Git.gotDetail sha result model.git }, [] )
-
-                        GitBaseRequest generation i ->
-                            ( { model | git = Git.gotBase generation i result model.git }, [] )
-
-                        GitTreeRequest generation ->
-                            let
-                                ( git, gitEffects ) =
-                                    Git.gotCheckoutTree generation result model.git
-                            in
-                            takeCheckout { model | git = git }
-                                |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
-
-                        GitFileRequest generation i ->
-                            let
-                                ( git, gitEffects ) =
-                                    Git.gotCheckoutFile generation i result model.git
-                            in
-                            takeCheckout { model | git = git }
-                                |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
-
-                        GitRequest generation i ->
-                            ( { model | git = Git.gotResponse generation i result model.git }, [] )
-
-                Nothing ->
-                    ( model, [] )
+            httpResponse id result model
 
         Mouse x y ->
             let
@@ -1880,6 +2074,9 @@ step event unnoted =
                             -- The mouse in that display's UI pixels, even once it has left it.
                             ( dragSelect focus (uiMouseOn display model2.mouse) position model2, asciiEffects )
 
+                        Just ( display, Ui.TextInputMultilineType { position, style } ) ->
+                            ( dragSelectMultiline focus style (uiMouseOn display model2.mouse) position model2, asciiEffects )
+
                         Just ( _, Ui.ButtonType _ ) ->
                             ( model2, asciiEffects )
 
@@ -1887,16 +2084,23 @@ step event unnoted =
                             slide display focus slider model2 |> Tuple.mapSecond (\effects -> asciiEffects ++ effects)
 
                         Just ( display, Ui.ViewportType viewport ) ->
-                            ( { model2
-                                | uiState =
-                                    Ui.dragScrollbar
-                                        focus
-                                        (uiMouseOn display model2.mouse)
-                                        viewport
-                                        model2.uiState
-                              }
-                            , asciiEffects
-                            )
+                            let
+                                dragged : Model
+                                dragged =
+                                    { model2
+                                        | uiState =
+                                            Ui.dragScrollbar
+                                                focus
+                                                (uiMouseOn display model2.mouse)
+                                                viewport
+                                                model2.uiState
+                                    }
+                            in
+                            if focus == UiId.AtChat AtChat.Types.MessagesViewport then
+                                atChatScrolled dragged |> Tuple.mapSecond (\effects -> asciiEffects ++ effects)
+
+                            else
+                                ( dragged, asciiEffects )
 
                         Nothing ->
                             ( model2, asciiEffects )
@@ -1904,75 +2108,15 @@ step event unnoted =
                 _ ->
                     ( model2, asciiEffects )
 
-        Button 0 True ->
-            pressLeft model
+        MouseMotion dx dy ->
+            ( { model | doom = Doom.onMouseMoved { right = dx, down = dy } model.doom }, [] )
 
-        Button 0 False ->
-            let
-                ( chess, chessEffects ) =
-                    Chess.mouseUp (timeMillis model) model.chess
+        Button button down ->
+            if doomIsPlayed model && Doom.takesMouseButtons model.doom then
+                ( { model | doom = Doom.onMouseButton { button = button, isDown = down } model.doom }, [] )
 
-                ( model2, asciiEffects ) =
-                    releaseAsciiCollab AsciiCollab.mouseUp
-                        { model
-                            | pressed = False
-                            , selectingText = False
-                            , uiState = Ui.onMouseUp model.uiState
-                            , mediaViewer = MediaViewer.stopDragging model.mediaViewer
-                            , pictureZoom = PictureZoom.release model.pictureZoom
-                            , paint = Paint.endStroke model.paint
-                            , worldMap = WorldMap.endDrag model.worldMap
-                            , vectorEditor =
-                                VectorEditor.mouseUp
-                                    (appUiSize UiId.VectorEditorApp model)
-                                    { ctrl = model.ctrl, shift = model.shift }
-                                    model.vectorEditor
-                            , chess = chess
-                        }
-            in
-            ( model2, chessEffects ++ asciiEffects )
-
-        Button 1 True ->
-            -- The right button on the paint canvas picks up the colour there.
-            case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
-                Just paint ->
-                    ( { model | paint = paint }, [] )
-
-                Nothing ->
-                    case asciiCollabUnderMouse model of
-                        Just ( AsciiCollab.Types.GridArea, position ) ->
-                            -- The right button on ascii-collab's grid asks who wrote what is there.
-                            pressAsciiCollab AsciiCollab.rightMouseDown position model
-
-                        _ ->
-                            ( { model | pressed = True }, [] )
-
-        Button 2 True ->
-            -- The middle button over the paint canvas, or ascii-collab's grid, moves it with the mouse.
-            case ( paintCanvasUnderMouse model, vectorCanvasUnderMouse model ) of
-                ( Just _, _ ) ->
-                    ( { model | paint = Paint.startPan model.paint }, [] )
-
-                ( Nothing, Just _ ) ->
-                    ( { model | vectorEditor = VectorEditor.startPan model.vectorEditor }, [] )
-
-                ( Nothing, Nothing ) ->
-                    case asciiCollabUnderMouse model of
-                        Just ( AsciiCollab.Types.GridArea, position ) ->
-                            pressAsciiCollab AsciiCollab.middleMouseDown position model
-
-                        _ ->
-                            ( model, [] )
-
-        Button 2 False ->
-            releaseAsciiCollab AsciiCollab.middleMouseUp
-                { model
-                    | paint = Paint.endPan model.paint
-                    , vectorEditor = VectorEditor.endPan model.vectorEditor
-                }
-
-        Button _ down ->
-            ( { model | pressed = down }, [] )
+            else
+                mouseButton button down model
 
         Wheel clicks ->
             case zoomUnderMouse model of
@@ -2002,140 +2146,7 @@ step event unnoted =
                 scrollUnderMouse (hover model) (Scroll.Momentum velocity) model
 
         Key code down repeat ->
-            let
-                -- Caps Lock only changes what letters type, not shortcuts: Ctrl+S is
-                -- still "s", and Ctrl+Shift+Q still "Q".
-                key : Keyboard.Key
-                key =
-                    Keyboard.fromCode
-                        { shift = model.shift
-                        , capsLock = model.capsLock && not model.ctrl && not model.alt
-                        }
-                        code
-
-                model2 =
-                    if down && not repeat then
-                        { model | lastPressedKeys = code :: List.take 4 model.lastPressedKeys }
-
-                    else
-                        model
-            in
-            if choosingAppListKey model2 && down && not (isModifier code) then
-                if repeat then
-                    ( model2, [] )
-
-                else
-                    ( chooseAppListKey code model2, [] )
-
-            else if AppList.opens code model2.appListShortcut && down then
-                if repeat then
-                    ( model2, [] )
-
-                else if model2.showAppList then
-                    ( { model2 | showAppList = False }, [] )
-
-                else
-                    ( { model2 | showAppList = True } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
-
-            else if key == Keyboard.PrintScreen then
-                if repeat then
-                    ( model2, [] )
-
-                else if down then
-                    ( printScreenDown model2, [] )
-
-                else
-                    ( printScreenUp model2, [] )
-
-            else if model2.ctrl && model2.shift && key == Keyboard.Character "Q" && down then
-                ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
-
-            else if Keyboard.isShift code then
-                if down && not repeat && appIsOpen UiId.CodeApp model2 && shiftIsForCode model2 then
-                    let
-                        ( shifted, uiState ) =
-                            Code.shiftPressed
-                                (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model2.time))
-                                model2.uiState
-                                model2.code
-                    in
-                    ( { model2 | shift = down, code = shifted, uiState = uiState }, [] )
-
-                else
-                    ( { model2 | shift = down }, [] )
-
-            else if Keyboard.isCapsLock code then
-                if down && not repeat then
-                    ( { model2 | capsLock = not model2.capsLock }
-                    , [ Effect.KeyboardLights { capsLock = not model2.capsLock } ]
-                    )
-
-                else
-                    ( model2, [] )
-
-            else if Keyboard.isCtrl code then
-                ( { model2 | ctrl = down, vectorEditor = VectorEditor.setCtrl down model2.vectorEditor }, [] )
-
-            else if Keyboard.isAlt code then
-                ( { model2 | alt = down }, [] )
-
-            else if not down then
-                ( { model2 | gameBoy = GameBoy.onKeyUp key model2.gameBoy }, [] )
-
-            else if key == Keyboard.BrightnessUp then
-                changeBrightness 1 model2
-
-            else if key == Keyboard.BrightnessDown then
-                changeBrightness -1 model2
-
-            else if key == Keyboard.VolumeUp then
-                ( { model2 | volume = SoundVolume.step model2.time 1 model2.volume }, [] )
-
-            else if key == Keyboard.VolumeDown then
-                ( { model2 | volume = SoundVolume.step model2.time -1 model2.volume }, [] )
-
-            else if key == Keyboard.VolumeMute then
-                if repeat then
-                    ( model2, [] )
-
-                else
-                    ( { model2 | volume = SoundVolume.toggleMute model2.time model2.volume }, [] )
-
-            else if model2.paint.pickingColor && key == Keyboard.Escape then
-                let
-                    paint =
-                        model2.paint
-                in
-                ( { model2 | paint = { paint | pickingColor = False } }, [] )
-
-            else if key == Keyboard.Escape && isPrintScreenHeld model2 then
-                -- Print Screen is let go without keeping the picture.
-                ( { model2 | screenCapture = Nothing }, [] )
-
-            else if model2.showAppList then
-                -- The list covers the apps, so keys don't go to them.
-                if model2.ctrl || model2.alt then
-                    ( model2, [] )
-
-                else
-                    appListKey key model2
-
-            else
-                case keyTarget model2 of
-                    Just app ->
-                        if PictureZoom.holding app model2.pictureZoom then
-                            -- The picture covers the app, so keys don't go to it.
-                            if key == Keyboard.Escape then
-                                ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
-
-                            else
-                                ( model2, [] )
-
-                        else
-                            signalApp (AppKey { key = key, repeat = repeat }) app model2
-
-                    Nothing ->
-                        ( model2, [] )
+            keyPressed code down repeat model
 
         Renderer renderer ->
             ( { model | renderer = Just renderer }, [] )
@@ -2182,11 +2193,15 @@ step event unnoted =
 
                 code =
                     Code.withPictures (drawingEntries kept) started
+
+                ( withCommits, gitEffects ) =
+                    refreshCommits { kept | code = code }
             in
-            ( { kept
+            ( { withCommits
                 | system = Just info
-                , code = code
                 , uiState = Code.reloadShown codeUiState code
+                , pointerCaptured = False
+                , doom = Doom.programStarted model.doom
                 , install = Install.programStarted model.install
                 , network = Network.programStarted model.network
                 , notifications =
@@ -2202,7 +2217,7 @@ step event unnoted =
                             model.notifications
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
-              [ Effect.ListDisks ]
+              Effect.ListDisks :: gitEffects
             )
 
         BootInfo bootInput ->
@@ -2218,12 +2233,21 @@ step event unnoted =
                         -- The host only says when it closes or opens.
                         , lidClosed = model.lidClosed && bootInfo.boot == model.bootInfo.boot
                     }
+
+                -- The kernel starts with the older one each time.
+                soundDriver : List Effect
+                soundDriver =
+                    if bootInfo.boot /= model.bootInfo.boot then
+                        [ Effect.SoundDriver { older = model.olderSoundDriver } ]
+
+                    else
+                        []
             in
             if BootInfo.batteryLow bootInfo && not (BootInfo.batteryLow model.bootInfo) then
-                showDebug next |> Tuple.mapSecond (\more -> effects ++ more)
+                showSystemInfo next |> Tuple.mapSecond (\more -> effects ++ soundDriver ++ more)
 
             else
-                ( next, effects )
+                ( next, effects ++ soundDriver )
 
         Brightness brightnessInput ->
             Brightness.update brightnessInput model.brightness
@@ -2234,7 +2258,7 @@ step event unnoted =
             -- notice shows on the frame the host asks for after it.
             ( { model
                 | upgradingTo = Just build
-                , notifications = Notifications.notify (DebugInfo.upgradingNotice build) model.notifications
+                , notifications = Notifications.notify (SystemInfo.upgradingNotice build) model.notifications
               }
             , [ Effect.SwitchReady ]
             )
@@ -2247,7 +2271,7 @@ step event unnoted =
             else
                 ( { model
                     | reflashNeeded = Just build
-                    , notifications = Notifications.notify (DebugInfo.reflashNotice build) (dismissBuildNotices model)
+                    , notifications = Notifications.notify (SystemInfo.reflashNotice build) (dismissBuildNotices model)
                   }
                 , []
                 )
@@ -2275,12 +2299,8 @@ step event unnoted =
 
                 ( chess, chessEffects ) =
                     Chess.tlsData (timeMillis model) id data model.chess
-
-                ( model2, syncthingEffects ) =
-                    Syncthing.tlsData (timeMillis model) id data model.syncthing
-                        |> syncthingActions { model | email = email, chess = chess }
             in
-            ( model2, emailEffects ++ chessEffects ++ syncthingEffects )
+            ( { model | email = email, chess = chess }, emailEffects ++ chessEffects )
 
         TlsClosed id reason ->
             Chess.tlsClosed (timeMillis model) id reason model.chess
@@ -2299,6 +2319,12 @@ step event unnoted =
         TlsPeerOpened id certificate ->
             Syncthing.tlsPeerOpened (timeMillis model) id certificate model.syncthing |> syncthingActions model
 
+        PeerMessage id message ->
+            Syncthing.peerMessage (timeMillis model) id message model.syncthing |> syncthingActions model
+
+        PartsJoined id result ->
+            Syncthing.partsJoined (timeMillis model) id result model.syncthing |> syncthingActions model
+
         UdpPacket packet ->
             ( { model | syncthing = Syncthing.udpPacket (timeMillis model) packet model.syncthing }, [] )
 
@@ -2308,6 +2334,9 @@ step event unnoted =
                     AtChat.microphoneSound sound model.atChat
             in
             ( { model | atChat = atChat }, effects )
+
+        MicrophoneUsed name ->
+            ( { model | atChat = AtChat.microphoneUsed name model.atChat }, [] )
 
         MicrophoneFailed reason ->
             let
@@ -2340,14 +2369,27 @@ step event unnoted =
 
         DisksListed disks ->
             let
-                model2 =
+                listed =
                     { model | install = Install.disksListed disks model.install }
             in
-            if Install.fromUsbStick model2.install then
-                ( model2, [] )
+            if not (Install.fromUsbStick listed.install) then
+                let
+                    ( closed, effects ) =
+                        closeApp UiId.InstallApp listed
+                in
+                -- A disk installed to starts with the data of the stick, where Install was
+                -- open and the app list closed: show the list rather than an empty screen.
+                ( { closed | showAppList = closed.showAppList || (appIsOpen UiId.InstallApp listed && SeqDict.isEmpty closed.appDisplays) }
+                , effects
+                )
+
+            else if Install.neverListed model.install then
+                -- A new Model on a USB stick: it is most likely there to be installed. The
+                -- app list would cover the window.
+                openApp UiId.InstallApp (mainDisplay listed) { listed | showAppList = False }
 
             else
-                closeApp UiId.InstallApp model2
+                ( listed, [] )
 
         InstallUpdate status ->
             ( { model | install = Install.statusUpdate status model.install }, [] )
@@ -2371,6 +2413,563 @@ step event unnoted =
             )
 
 
+{-| A new frame is to be drawn. `step` is in pieces because the JVM build allows a function 64 KB of code.
+-}
+newFrame : Float -> Time.Posix -> Model -> ( Model, List Effect )
+newFrame time posix model =
+    let
+        -- The host's clock starts again at each boot, but lastFrame is saved with
+        -- the Model, so the first frame after a restart can come "before" the last
+        -- one. A negative (or huge) step would break the animations.
+        elapsedTime : Duration
+        elapsedTime =
+            case model.lastFrame of
+                Just lastFrame ->
+                    time - lastFrame |> clamp 0 1000 |> Duration.milliseconds
+
+                Nothing ->
+                    Quantity.zero
+
+        ( chess, chessEffects ) =
+            if appIsOpen UiId.ChessApp model then
+                Chess.onFrame (Time.posixToMillis posix) model.chess
+
+            else
+                ( model.chess, [] )
+
+        ( youTube, youTubeEffects ) =
+            if appIsOpen UiId.YouTubeApp model then
+                YouTube.onFrame posix model.youTube |> Tuple.mapSecond (List.map youTubeEffect)
+
+            else
+                ( model.youTube, [] )
+
+        next =
+            { model
+                | lastFrame = Just time
+                , time = Just posix
+                , startupSound = StartupSound.at posix model.startupSound
+                , frames = model.frames + 1
+                , frameIntervals =
+                    case model.lastFrame of
+                        Just last ->
+                            List.take frameWindow ((time - last) :: model.frameIntervals)
+
+                        Nothing ->
+                            model.frameIntervals
+                , uiState =
+                    (if model.uiState.focus == Just (UiId.MediaViewer MediaViewer.Types.AddressInput) && not model.mediaViewer.videos.isOpen then
+                        -- The panel the box is in went away, as the video came: keys are for the video now.
+                        Ui.setFocus (Just (UiId.AppFrame UiId.MediaViewerApp)) model.uiState
+
+                     else
+                        model.uiState
+                    )
+                        |> Ui.onAnimationFrame elapsedTime (uiMouse model)
+                , mediaViewer =
+                    if appIsOpen UiId.MediaViewerApp model then
+                        MediaViewer.onFrame (Just posix) model.media model.mediaViewer
+                            |> MediaViewer.refit
+                                (Display.uiScale (displayOf UiId.MediaViewerApp model))
+                                (appUiSize UiId.MediaViewerApp model)
+                                model.media
+
+                    else
+                        model.mediaViewer
+                , notifications = Notifications.onFrame elapsedTime model.notifications
+                , pictureZoom = PictureZoom.onFrame (Duration.inMilliseconds elapsedTime) model.pictureZoom
+                , gameBoy =
+                    if appIsOpen UiId.GameBoyApp model then
+                        GameBoy.onFrame elapsedTime posix model.gameBoy
+
+                    else
+                        model.gameBoy
+                , doom =
+                    if appIsOpen UiId.DoomApp model then
+                        Doom.onFrame { elapsed = elapsedTime, now = posix, isFocused = doomIsPlayed model } model.doom
+
+                    else
+                        model.doom
+                , youTube = youTube
+                , chess = chess
+                , code =
+                    if appIsOpen UiId.CodeApp model then
+                        Code.readModules model.code
+
+                    else
+                        model.code
+            }
+    in
+    -- `draw` draws it, unless the message is being replayed.
+    case Code.startCheckedBuild next.typeCheck next.code of
+        Just ( code, buildEffects ) ->
+            let
+                ( shown, openEffects ) =
+                    if List.isEmpty buildEffects then
+                        -- It has problems: they show at once.
+                        openCodeEditor { next | code = code }
+
+                    else
+                        ( { next | code = code }, [] )
+            in
+            ( captureFrame shown, chessEffects ++ youTubeEffects ++ buildEffects ++ openEffects )
+
+        Nothing ->
+            ( captureFrame next, chessEffects ++ youTubeEffects )
+
+
+{-| The answer to an HTTP request goes to the app that made it. `step` is in pieces because the JVM build allows a function 64 KB of code.
+-}
+httpResponse : String -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+httpResponse id result model =
+    case stringToHttpRequestId id of
+        Just id2 ->
+            let
+                decoded : Json.Decode.Decoder value -> Result Effect.HttpError value
+                decoded decoder =
+                    case result of
+                        Ok response ->
+                            if response.status >= 200 && response.status < 300 then
+                                case Effect.bodyToString response.body of
+                                    Just text ->
+                                        Json.Decode.decodeString decoder text
+                                            |> Result.mapError
+                                                (\error -> Effect.FailedToDecodeBody (Json.Decode.errorToString error))
+
+                                    Nothing ->
+                                        Err (Effect.badBody response)
+
+                            else
+                                Err (Effect.badBody response)
+
+                        Err error ->
+                            Err error
+            in
+            case id2 of
+                GeoRequest ->
+                    case model.weather of
+                        Weather.FindingPlace ->
+                            case decoded Weather.decodePlace of
+                                Ok place ->
+                                    ( { model | weather = Weather.LoadingForecast place }
+                                    , [ httpGet ForecastRequest (Weather.forecastUrl model.weatherUrl place) ]
+                                    )
+
+                                Err error ->
+                                    ( { model | weather = Weather.WeatherFailed error }
+                                    , []
+                                    )
+
+                        _ ->
+                            ( model, [] )
+
+                ForecastRequest ->
+                    ( case model.weather of
+                        Weather.LoadingForecast place ->
+                            case decoded Weather.decodeForecast of
+                                Ok forecast ->
+                                    gotForecast place forecast model
+
+                                Err error ->
+                                    { model | weather = Weather.WeatherFailed error }
+
+                        Weather.GotWeather place _ ->
+                            -- A newer one for the same place (refreshWeather). Without it
+                            -- the last one stays.
+                            case decoded Weather.decodeForecast of
+                                Ok forecast ->
+                                    gotForecast place forecast model
+
+                                Err _ ->
+                                    model
+
+                        Weather.NoWeather ->
+                            model
+
+                        Weather.FindingPlace ->
+                            model
+
+                        Weather.WeatherFailed _ ->
+                            model
+                    , []
+                    )
+
+                NewsRequest ->
+                    ( case decoded News.decoder of
+                        Ok data ->
+                            { model | news = News.Types.LoadedNews data }
+
+                        Err error ->
+                            { model | news = News.Types.NewsFailed error }
+                    , []
+                    )
+
+                ChessRequest tag ->
+                    Chess.httpResponse tag result model.chess
+                        |> Tuple.mapFirst (\chess -> { model | chess = chess })
+
+                HackerNewsRequest request2 ->
+                    ( { model | hackerNews = HackerNews.gotHttpRequest request2 result model.hackerNews }
+                    , []
+                    )
+
+                CalendarRequest linkId ->
+                    ( { model | calendar = Calendar.httpResponse linkId result model.calendar }, [] )
+
+                MusicRequest request ->
+                    ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
+
+                VideoRequest number ->
+                    let
+                        mediaViewer : MediaViewer.Model
+                        mediaViewer =
+                            model.mediaViewer
+
+                        ( videos, maybeVideo ) =
+                            MediaViewer.Videos.gotHttpRequest number result mediaViewer.videos
+
+                        model2 : Model
+                        model2 =
+                            { model | mediaViewer = { mediaViewer | videos = videos } }
+                    in
+                    ( case maybeVideo of
+                        Just video ->
+                            addMedia (MediaViewer.Video video) model2
+
+                        Nothing ->
+                            model2
+                    , []
+                    )
+
+                WebViewerRequest request ->
+                    let
+                        ( webViewer, requests ) =
+                            WebViewer.gotHttpRequest request result model.webViewer
+                    in
+                    ( { model | webViewer = webViewer }
+                    , List.map webViewerNext requests
+                    )
+
+                RedditRequest request ->
+                    let
+                        ( reddit, effects ) =
+                            Reddit.gotHttpRequest request result model.reddit
+                    in
+                    performReddit effects { model | reddit = reddit }
+
+                WorldMapRequest request ->
+                    let
+                        ( worldMap, effects ) =
+                            WorldMap.gotHttpRequest
+                                (model.time |> Maybe.map Time.posixToMillis |> Maybe.withDefault 0)
+                                request
+                                result
+                                model.worldMap
+                    in
+                    ( { model | worldMap = worldMap }, List.map worldMapEffect effects )
+
+                BlueskyRequest request ->
+                    let
+                        ( bluesky, effects ) =
+                            Bluesky.gotHttpRequest request result model.bluesky
+                    in
+                    ( { model | bluesky = bluesky }
+                    , List.map blueskyEffect effects
+                    )
+
+                YouTubeRequest request ->
+                    let
+                        ( youTube, effects ) =
+                            YouTube.gotHttpRequest model.time request result model.youTube
+                    in
+                    ( { model | youTube = youTube }
+                    , List.map youTubeEffect effects
+                    )
+
+                AtChatPictureRequest number ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.gotPictureResponse number result model.atChat
+                    in
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                AtChatUploadRequest upload ->
+                    let
+                        ( atChat, outMsg ) =
+                            AtChat.gotUploadResponse upload result model.atChat
+                    in
+                    (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                ZoomPictureRequest number ->
+                    let
+                        ( pictureZoom, effects ) =
+                            PictureZoom.gotHttpRequest number result model.pictureZoom
+                    in
+                    ( { model | pictureZoom = pictureZoom }, List.map pictureZoomEffect effects )
+
+                SavePictureRequest number ->
+                    let
+                        ( savedPictures, effects ) =
+                            SavedPictures.gotHttpRequest number result model.savedPictures
+                    in
+                    ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
+
+                WikipediaRequest request ->
+                    let
+                        ( wikipedia, effects ) =
+                            Wikipedia.gotHttpRequest request result model.wikipedia
+                    in
+                    ( { model | wikipedia = wikipedia }, List.map wikipediaEffect effects )
+
+                BlogsRequest request ->
+                    let
+                        ( blogs, effects ) =
+                            Blogs.gotHttpRequest request result model.blogs
+                    in
+                    ( { model | blogs = blogs }, List.map blogsEffect effects )
+
+                GameBoyRequest request ->
+                    let
+                        ( gameBoy, effects ) =
+                            GameBoy.gotHttpRequest request result model.gameBoy
+                    in
+                    ( { model | gameBoy = gameBoy }, List.map gameBoyEffect effects )
+
+                DoomRequest number ->
+                    Doom.gotDownload number result model.doom
+                        |> Tuple.mapBoth (\doom -> { model | doom = doom }) (List.map doomEffect)
+
+                CodeRequest n ->
+                    Code.httpResponse
+                        n
+                        (case result of
+                            Ok response ->
+                                Ok
+                                    { status = response.status
+                                    , body = Effect.bodyToString response.body |> Maybe.withDefault ""
+                                    }
+
+                            Err (Effect.NetworkError why) ->
+                                -- What the host said, which tells a missing network from a refused one.
+                                Err
+                                    ("Couldn't reach GitHub ("
+                                        ++ why
+                                        ++ "). Is Elm OS online? The Network app connects it."
+                                    )
+
+                            Err error ->
+                                Err (Effect.httpErrorToString error)
+                        )
+                        model.uiState
+                        model.code
+                        |> (\( code, uiState, effects ) -> ( { model | code = code, uiState = uiState }, effects ))
+
+                CodeDeployedCheck ->
+                    -- Back to following the deployed builds, if the push is in them
+                    -- and nothing was changed since.
+                    ( model
+                    , case ( Code.awaitedCommit model.code, decoded (Json.Decode.field "status" Json.Decode.string) ) of
+                        ( Just _, Ok "ahead" ) ->
+                            [ Effect.FollowDeployed ]
+
+                        ( Just _, Ok "identical" ) ->
+                            [ Effect.FollowDeployed ]
+
+                        ( Just _, Ok _ ) ->
+                            []
+
+                        ( Just _, Err _ ) ->
+                            []
+
+                        ( Nothing, _ ) ->
+                            []
+                    )
+
+                GitDetailRequest sha ->
+                    ( { model | git = Git.gotDetail sha result model.git }, [] )
+
+                GitBaseRequest generation i ->
+                    ( { model | git = Git.gotBase generation i result model.git }, [] )
+
+                GitTreeRequest generation ->
+                    let
+                        ( git, gitEffects ) =
+                            Git.gotCheckoutTree generation result model.git
+                    in
+                    takeCheckout { model | git = git }
+                        |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
+
+                GitFileRequest generation i ->
+                    let
+                        ( git, gitEffects ) =
+                            Git.gotCheckoutFile generation i result model.git
+                    in
+                    takeCheckout { model | git = git }
+                        |> Tuple.mapSecond (\checkoutEffects -> gitEffects ++ checkoutEffects)
+
+                GitRequest generation i ->
+                    ( { model | git = Git.gotResponse generation i result model.git }, [] )
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| A key went down or up, or is held down. `step` is in pieces because the JVM build allows a function 64 KB of code.
+-}
+keyPressed : Int -> Bool -> Bool -> Model -> ( Model, List Effect )
+keyPressed code down repeat model =
+    let
+        -- Caps Lock only changes what letters type, not shortcuts: Ctrl+S is
+        -- still "s", and Ctrl+Shift+Q still "Q".
+        key : Keyboard.Key
+        key =
+            Keyboard.fromCode
+                { shift = model.shift
+                , capsLock = model.capsLock && not model.ctrl && not model.alt
+                }
+                code
+
+        typed : Model
+        typed =
+            if down && not repeat then
+                { model | lastPressedKeys = code :: List.take 4 model.lastPressedKeys }
+
+            else
+                model
+
+        -- What goes up does so for the game while its window is open, whatever has the focus, so no key stays pressed.
+        model2 : Model
+        model2 =
+            if doomIsPlayed model || (not down && appIsOpen UiId.DoomApp model) then
+                { typed | doom = Doom.onLinuxKey { code = code, isDown = down } typed.doom }
+
+            else
+                typed
+    in
+    if choosingAppListKey model2 && down && not (isModifier code) then
+        if repeat then
+            ( model2, [] )
+
+        else
+            ( chooseAppListKey code model2, [] )
+
+    else if AppList.opens code model2.appListShortcut && down then
+        if repeat then
+            ( model2, [] )
+
+        else if model2.showAppList then
+            closeAppList model2
+
+        else
+            ( { model2 | showAppList = True, textCursor = Nothing } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
+
+    else if key == Keyboard.PrintScreen then
+        if repeat then
+            ( model2, [] )
+
+        else if down then
+            ( printScreenDown model2, [] )
+
+        else
+            ( printScreenUp model2, [] )
+
+    else if model2.ctrl && model2.shift && key == Keyboard.Character "Q" && down then
+        ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
+
+    else if Keyboard.isShift code then
+        if down && not repeat && appIsOpen UiId.CodeApp model2 && shiftIsForCode model2 then
+            let
+                ( shifted, uiState ) =
+                    Code.shiftPressed
+                        (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model2.time))
+                        model2.uiState
+                        model2.code
+            in
+            ( { model2 | shift = down, code = shifted, uiState = uiState }, [] )
+
+        else
+            ( { model2 | shift = down }, [] )
+
+    else if Keyboard.isCapsLock code then
+        if down && not repeat then
+            ( { model2 | capsLock = not model2.capsLock }
+            , [ Effect.KeyboardLights { capsLock = not model2.capsLock } ]
+            )
+
+        else
+            ( model2, [] )
+
+    else if Keyboard.isCtrl code then
+        ( { model2 | ctrl = down, vectorEditor = VectorEditor.setCtrl down model2.vectorEditor }, [] )
+
+    else if Keyboard.isAlt code then
+        ( { model2 | alt = down }, [] )
+
+    else if not down then
+        ( { model2 | gameBoy = GameBoy.onKeyUp key model2.gameBoy }, [] )
+
+    else if key == Keyboard.BrightnessUp then
+        changeBrightness 1 model2
+
+    else if key == Keyboard.BrightnessDown then
+        changeBrightness -1 model2
+
+    else if key == Keyboard.VolumeUp then
+        ( { model2 | volume = SoundVolume.step model2.time 1 model2.volume }, [] )
+
+    else if key == Keyboard.VolumeDown then
+        ( { model2 | volume = SoundVolume.step model2.time -1 model2.volume }, [] )
+
+    else if key == Keyboard.VolumeMute then
+        if repeat then
+            ( model2, [] )
+
+        else
+            ( { model2 | volume = SoundVolume.toggleMute model2.time model2.volume }, [] )
+
+    else if model2.paint.pickingColor && key == Keyboard.Escape then
+        let
+            paint =
+                model2.paint
+        in
+        ( { model2 | paint = { paint | pickingColor = False } }, [] )
+
+    else if key == Keyboard.Escape && isPrintScreenHeld model2 then
+        -- Print Screen is let go without keeping the picture.
+        ( { model2 | screenCapture = Nothing }, [] )
+
+    else
+        case textCursorKey key model2 of
+            Just moved ->
+                ( moved, [] )
+
+            Nothing ->
+                if model2.showAppList then
+                    -- The list covers the apps, so keys don't go to them.
+                    if model2.ctrl || model2.alt then
+                        ( model2, [] )
+
+                    else
+                        appListKey key model2
+
+                else
+                    case keyTarget model2 of
+                        Just app ->
+                            if PictureZoom.holding app model2.pictureZoom then
+                                -- The picture covers the app, so keys don't go to it.
+                                if key == Keyboard.Escape then
+                                    ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
+
+                                else
+                                    ( model2, [] )
+
+                            else
+                                signalApp (AppKey { key = key, repeat = repeat }) app model2
+
+                        Nothing ->
+                            ( model2, [] )
+
+
 {-| After a scan, join a saved network if there is reason to (`Network.reconnect`).
 -}
 reconnect : Model -> ( Model, List Effect )
@@ -2383,15 +2982,33 @@ reconnect model =
             ( model, [] )
 
 
-{-| Fetches the weather when the computer has just got onto a network, by cable or wifi.
+{-| Fetches the weather when the computer has just got onto a network, by cable or wifi, and
+the commits an open Git app lacks.
 -}
 whenOnline : Model -> Model -> ( Model, List Effect )
 whenOnline before after =
     if Network.isOnline after.network && not (Network.isOnline before.network) then
-        fetchWeather after
+        let
+            ( withWeather, weatherEffects ) =
+                fetchWeather after
+        in
+        refreshCommits withWeather |> Tuple.mapSecond (\gitEffects -> weatherEffects ++ gitEffects)
 
     else
         ( after, [] )
+
+
+{-| A Git app left open while Elm OS changed to a newer version (an install, an update) has
+a list from before that version's commit: this loads it again.
+-}
+refreshCommits : Model -> ( Model, List Effect )
+refreshCommits model =
+    if appIsOpen UiId.GitApp model && Network.isOnline model.network && Git.lacksRunning (gitContext model) model.git then
+        Git.refresh (gitRequest model) model.git
+            |> Tuple.mapFirst (\git -> { model | git = git })
+
+    else
+        ( model, [] )
 
 
 {-| The weather to show when wifi goes (or is about to change networks): it stays if a
@@ -2485,11 +3102,8 @@ click model id =
         UiId.Code appId ->
             elementApp (codeApp model) Clicked appId model
 
-        UiId.DebugInfo appId ->
-            elementApp (debugApp model) Clicked appId model
-
-        UiId.About appId ->
-            elementApp (aboutApp model) Clicked appId model
+        UiId.SystemInfo appId ->
+            elementApp (systemInfoApp model) Clicked appId model
 
         UiId.Calculator appId ->
             elementApp (calculatorApp model) Clicked appId model
@@ -2587,6 +3201,12 @@ click model id =
         UiId.YouTube appId ->
             elementApp (youTubeApp model) Clicked appId model
 
+        UiId.GoGame appId ->
+            elementApp (goGameApp model) Clicked appId model
+
+        UiId.Doom appId ->
+            elementApp (doomApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2632,6 +3252,11 @@ click model id =
         UiId.MuteButton ->
             ( { model | volume = SoundVolume.toggleMute model.time model.volume }, [] )
 
+        UiId.OlderSoundDriverButton ->
+            ( { model | olderSoundDriver = not model.olderSoundDriver }
+            , [ Effect.SoundDriver { older = not model.olderSoundDriver } ]
+            )
+
         UiId.TestSoundButton ->
             -- A little ahead, as the sound card plays what it is given some tens of ms
             -- later: a sound that starts "now" would lose its start.
@@ -2664,8 +3289,11 @@ click model id =
             -- Its click goes to `openSource`, before any element's.
             ( model, [] )
 
+        UiId.AppFrame _ ->
+            ( model, [] )
+
         UiId.AppListOverlay ->
-            ( { model | showAppList = False }, [] )
+            closeAppList model
 
         UiId.AppListText ->
             ( model, [] )
@@ -2723,11 +3351,8 @@ elementChanged elementEvent id model =
         UiId.Code appId ->
             elementApp (codeApp model) elementEvent appId model
 
-        UiId.DebugInfo appId ->
-            elementApp (debugApp model) elementEvent appId model
-
-        UiId.About appId ->
-            elementApp (aboutApp model) elementEvent appId model
+        UiId.SystemInfo appId ->
+            elementApp (systemInfoApp model) elementEvent appId model
 
         UiId.Calculator appId ->
             elementApp (calculatorApp model) elementEvent appId model
@@ -2825,6 +3450,12 @@ elementChanged elementEvent id model =
         UiId.YouTube appId ->
             elementApp (youTubeApp model) elementEvent appId model
 
+        UiId.GoGame appId ->
+            elementApp (goGameApp model) elementEvent appId model
+
+        UiId.Doom appId ->
+            elementApp (doomApp model) elementEvent appId model
+
         UiId.PowerOffButton ->
             ( model, [] )
 
@@ -2861,6 +3492,9 @@ elementChanged elementEvent id model =
         UiId.TestSoundButton ->
             ( model, [] )
 
+        UiId.OlderSoundDriverButton ->
+            ( model, [] )
+
         UiId.ConfirmPowerButton ->
             ( model, [] )
 
@@ -2868,6 +3502,9 @@ elementChanged elementEvent id model =
             ( model, [] )
 
         UiId.UiSourceMapLine _ ->
+            ( model, [] )
+
+        UiId.AppFrame _ ->
             ( model, [] )
 
         UiId.AppListOverlay ->
@@ -2981,11 +3618,8 @@ onAppClose app model =
 appOf : UiId -> Maybe UiId.App
 appOf id =
     case id of
-        UiId.DebugInfo _ ->
-            Just UiId.DebugApp
-
-        UiId.About _ ->
-            Just UiId.AboutApp
+        UiId.SystemInfo _ ->
+            Just UiId.SystemInfoApp
 
         UiId.Editor _ ->
             Just UiId.EditorApp
@@ -3030,6 +3664,9 @@ appOf id =
             Nothing
 
         UiId.TestSoundButton ->
+            Nothing
+
+        UiId.OlderSoundDriverButton ->
             Nothing
 
         UiId.Network _ ->
@@ -3135,11 +3772,20 @@ appOf id =
         UiId.YouTube _ ->
             Just UiId.YouTubeApp
 
+        UiId.GoGame _ ->
+            Just UiId.GoGameApp
+
+        UiId.Doom _ ->
+            Just UiId.DoomApp
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
         UiId.Lazy _ ->
             Nothing
+
+        UiId.AppFrame app ->
+            Just app
 
         UiId.AppListOverlay ->
             Nothing
@@ -3330,22 +3976,7 @@ clickSave source model =
     in
     case List.indexedMap Tuple.pair model.media |> List.filter isIt of
         ( index, _ ) :: _ ->
-            let
-                ( opened, effects ) =
-                    ensureOpen UiId.MediaViewerApp model
-            in
-            ( { opened
-                | mediaViewer =
-                    MediaViewer.selectItem
-                        (Display.uiScale (displayOf UiId.MediaViewerApp opened))
-                        (appUiSize UiId.MediaViewerApp opened)
-                        opened.time
-                        opened.media
-                        index
-                        opened.mediaViewer
-              }
-            , effects
-            )
+            showMedia index model
 
         [] ->
             let
@@ -3353,6 +3984,43 @@ clickSave source model =
                     SavedPictures.save source model.savedPictures
             in
             ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
+
+
+{-| Shows the item at this place in `media` in the Media viewer.
+-}
+showMedia : Int -> Model -> ( Model, List Effect )
+showMedia index model =
+    let
+        ( opened, effects ) =
+            ensureOpen UiId.MediaViewerApp model
+    in
+    ( { opened
+        | mediaViewer =
+            MediaViewer.selectItem
+                (Display.uiScale (displayOf UiId.MediaViewerApp opened))
+                (appUiSize UiId.MediaViewerApp opened)
+                opened.time
+                opened.media
+                index
+                opened.mediaViewer
+      }
+    , effects
+    )
+
+
+{-| Where a picture or video in the Media viewer came from.
+-}
+mediaAddress : MediaViewer.Item -> Maybe String
+mediaAddress item =
+    case item of
+        MediaViewer.SavedPicture saved ->
+            Just saved.shownAt
+
+        MediaViewer.Video video ->
+            Just video.url
+
+        MediaViewer.Recording _ ->
+            Nothing
 
 
 {-| A click on a picture (SavedPictures.saveable): it fills the window it is in.
@@ -3418,28 +4086,77 @@ savedPicturesEffect effect =
             Async.run (asyncRequestIdToString (SavePictureJob number)) (Workers.StudyPicture body)
 
 
-redditEffect : Reddit.Effect -> Effect
+{-| Does what the Reddit app asked for, given the model after the change that asked.
+-}
+performReddit : List Reddit.Effect -> Model -> ( Model, List Effect )
+performReddit asked model =
+    ( List.foldl scrollReddit model asked, List.filterMap redditEffect asked )
+
+
+scrollReddit : Reddit.Effect -> Model -> Model
+scrollReddit effect model =
+    case effect of
+        Reddit.ScrollToEnd number ->
+            let
+                viewportId : UiId
+                viewportId =
+                    UiId.Reddit (Reddit.Types.PostsViewport number)
+
+                size : Coord Units.UiPixels
+                size =
+                    appUiSize UiId.RedditApp model
+            in
+            case
+                Ui.viewportScroll
+                    viewportId
+                    (Reddit.view model.savedPictures size model.time model.utcOffsetMinutes model.reddit)
+                    model.uiState
+            of
+                Just { maxScroll } ->
+                    { model | uiState = Ui.scrollViewportTo viewportId (ceiling maxScroll) model.uiState }
+
+                Nothing ->
+                    model
+
+        Reddit.Fetch _ _ _ ->
+            model
+
+        Reddit.Send _ _ _ _ ->
+            model
+
+        Reddit.Decode _ _ _ ->
+            model
+
+
+{-| What the host is asked to do for it.
+-}
+redditEffect : Reddit.Effect -> Maybe Effect
 redditEffect effect =
     case effect of
         Reddit.Fetch request url headers ->
-            Effect.Http
-                { id = httpRequestIdToString (RedditRequest request)
-                , method = "GET"
-                , url = url
-                , headers = headers
-                , body = Effect.noBody
-                , timeoutMs = Just (Duration.seconds 30)
-                , maxBytes = Nothing
-                }
+            Just (redditHttp request "GET" url headers Effect.noBody)
+
+        Reddit.Send request url headers body ->
+            Just (redditHttp request "POST" url headers (Bytes.Encode.encode (Bytes.Encode.string body)))
 
         Reddit.Decode request maxSize body ->
-            Async.run (asyncRequestIdToString (RedditJob request)) (Workers.DecodePicture maxSize body)
+            Just (Async.run (asyncRequestIdToString (RedditJob request)) (Workers.DecodePicture maxSize body))
 
-        Reddit.MountUsb ->
-            Effect.MountRemovable
+        Reddit.ScrollToEnd _ ->
+            Nothing
 
-        Reddit.ReadCookieFiles paths ->
-            Effect.ReadFiles { id = Reddit.cookieFilesId, paths = paths }
+
+redditHttp : Reddit.RequestId -> String -> String -> List ( String, String ) -> Bytes -> Effect
+redditHttp request method url headers body =
+    Effect.Http
+        { id = httpRequestIdToString (RedditRequest request)
+        , method = method
+        , url = url
+        , headers = headers
+        , body = body
+        , timeoutMs = Just (Duration.seconds 30)
+        , maxBytes = Nothing
+        }
 
 
 worldMapEffect : WorldMap.Effect -> Effect
@@ -3724,8 +4441,12 @@ type AsyncRequestId
     | RedditJob Reddit.RequestId
       -- A game's picture in the Game Boy app, to decode.
     | GameBoyJob GameBoy.RequestId
+      -- A download of the Doom app's, to unpack.
+    | DoomJob Int
       -- The computer's move in the Chess app (Chess.Computer's id for it).
     | ChessJob Chess.Computer.JobId
+      -- The Go app's look at a position, by its neural network.
+    | GoGameJob GoGame.Types.JobId
       -- A picture in a blog post, to decode.
     | BlogsJob Blogs.RequestId
     | WikipediaJob Wikipedia.RequestId
@@ -3733,6 +4454,10 @@ type AsyncRequestId
     | ZoomPictureJob Int
       -- A picture being saved, to decode and read (SavedPictures.elm).
     | SavePictureJob Int
+      -- A list of files from a Syncthing device, to read (Syncthing.ListNumber).
+    | SyncthingListJob Int
+      -- A file from a Syncthing device, to read (Syncthing.FileNumber).
+    | SyncthingFileJob Int
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -3770,8 +4495,14 @@ asyncRequestIdToString request =
         GameBoyJob picture ->
             "async_gameboy_" ++ GameBoy.requestIdToString picture
 
+        DoomJob number ->
+            "async_doom_" ++ String.fromInt number
+
         ChessJob job ->
             "async_" ++ Chess.Computer.jobIdToString job
+
+        GoGameJob (GoGame.Types.JobId number) ->
+            "async_gogame_" ++ String.fromInt number
 
         BlogsJob picture ->
             "async_blogs_" ++ Blogs.requestIdToString picture
@@ -3784,6 +4515,12 @@ asyncRequestIdToString request =
 
         ZoomPictureJob number ->
             "async_zoompicture_" ++ String.fromInt number
+
+        SyncthingListJob number ->
+            "async_syncthinglist_" ++ String.fromInt number
+
+        SyncthingFileJob number ->
+            "async_syncthingfile_" ++ String.fromInt number
 
 
 {-| A worker's answer, or why there is none.
@@ -3814,11 +4551,23 @@ asyncAnswered id result model =
                                 Ok (Workers.ChessMoved _) ->
                                     Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
 
+                                Ok (Workers.GoAnalysed _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a Go analysis's answer" ) ]
+
                                 Ok (Workers.ShieldedFile _) ->
                                     Json.Encode.object [ ( "error", Json.Encode.string "an encrypted file" ) ]
 
                                 Ok (Workers.StudiedPicture _) ->
                                     Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Ok (Workers.SyncthingListRead _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Ok (Workers.SyncthingFileRead _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
+                                Ok (Workers.WadUnpacked _) ->
+                                    Json.Encode.object [ ( "error", Json.Encode.string "a WAD" ) ]
 
                                 Err error ->
                                     Json.Encode.object [ ( "error", Json.Encode.string error ) ]
@@ -3851,10 +4600,22 @@ asyncAnswered id result model =
                         Ok (Workers.ChessMoved _) ->
                             typeChecked (Err "the answer wasn't a type check's")
 
+                        Ok (Workers.GoAnalysed _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
                         Ok (Workers.ShieldedFile _) ->
                             typeChecked (Err "the answer wasn't a type check's")
 
                         Ok (Workers.StudiedPicture _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.WadUnpacked _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.SyncthingListRead _) ->
+                            typeChecked (Err "the answer wasn't a type check's")
+
+                        Ok (Workers.SyncthingFileRead _) ->
                             typeChecked (Err "the answer wasn't a type check's")
 
                         Err error ->
@@ -3880,10 +4641,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -3891,6 +4664,53 @@ asyncAnswered id result model =
                     ( { model | reddit = Reddit.gotPicture picture (Err error) model.reddit }
                     , [ asyncBug id error ]
                     )
+
+        Just (DoomJob number) ->
+            let
+                got : Result String Bytes -> List Effect -> ( Model, List Effect )
+                got wad bugs =
+                    ( { model | doom = Doom.gotWad number wad model.doom }, bugs )
+
+                wrongAnswer : ( Model, List Effect )
+                wrongAnswer =
+                    got (Err "it couldn't be unpacked.") [ asyncBug id "the answer wasn't a WAD" ]
+            in
+            case result of
+                Ok (Workers.WadUnpacked wad) ->
+                    got wad []
+
+                Ok (Workers.SelfTestDone _) ->
+                    wrongAnswer
+
+                Ok (Workers.TypeChecked _) ->
+                    wrongAnswer
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    wrongAnswer
+
+                Ok (Workers.PictureDecoded _) ->
+                    wrongAnswer
+
+                Ok (Workers.StudiedPicture _) ->
+                    wrongAnswer
+
+                Ok (Workers.ChessMoved _) ->
+                    wrongAnswer
+
+                Ok (Workers.ShieldedFile _) ->
+                    wrongAnswer
+
+                Ok (Workers.GoAnalysed _) ->
+                    wrongAnswer
+
+                Ok (Workers.SyncthingListRead _) ->
+                    wrongAnswer
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    wrongAnswer
+
+                Err error ->
+                    got (Err "it couldn't be unpacked.") [ asyncBug id error ]
 
         Just (GameBoyJob picture) ->
             let
@@ -3922,10 +4742,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     wrongAnswer
 
+                Ok (Workers.GoAnalysed _) ->
+                    wrongAnswer
+
                 Ok (Workers.ShieldedFile _) ->
                     wrongAnswer
 
                 Ok (Workers.StudiedPicture _) ->
+                    wrongAnswer
+
+                Ok (Workers.WadUnpacked _) ->
+                    wrongAnswer
+
+                Ok (Workers.SyncthingListRead _) ->
+                    wrongAnswer
+
+                Ok (Workers.SyncthingFileRead _) ->
                     wrongAnswer
 
                 Err error ->
@@ -3948,10 +4780,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -3984,7 +4828,19 @@ asyncAnswered id result model =
                         Ok (Workers.StudiedPicture _) ->
                             wrong
 
+                        Ok (Workers.WadUnpacked _) ->
+                            wrong
+
+                        Ok (Workers.SyncthingListRead _) ->
+                            wrong
+
+                        Ok (Workers.SyncthingFileRead _) ->
+                            wrong
+
                         Ok (Workers.ChessMoved _) ->
+                            wrong
+
+                        Ok (Workers.GoAnalysed _) ->
                             wrong
 
                         Err error ->
@@ -4026,10 +4882,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4057,10 +4925,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4086,10 +4966,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4115,10 +5007,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4128,6 +5032,9 @@ asyncAnswered id result model =
             case result of
                 Ok (Workers.ChessMoved move) ->
                     ( { model | chess = Chess.computerMoved job move model.chess }, [] )
+
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
                 Ok (Workers.SelfTestDone _) ->
                     ( model, [ asyncBug id "the answer wasn't a chess move" ] )
@@ -4147,8 +5054,56 @@ asyncAnswered id result model =
                 Ok (Workers.StudiedPicture _) ->
                     ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
                 Err error ->
                     ( model, [ asyncBug id error ] )
+
+        Just (GoGameJob job) ->
+            case result of
+                Ok (Workers.GoAnalysed analysis) ->
+                    goGameAnswered job analysis model
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a Go analysis" ] )
+
+                Err error ->
+                    goGameAnswered job Nothing model
+                        |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
 
         Just (ZoomPictureJob number) ->
             let
@@ -4170,7 +5125,19 @@ asyncAnswered id result model =
                         Ok (Workers.StudiedPicture _) ->
                             ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.WadUnpacked _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.SyncthingListRead _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.SyncthingFileRead _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Ok (Workers.ChessMoved _) ->
+                            ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.GoAnalysed _) ->
                             ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ShieldedFile _) ->
@@ -4194,27 +5161,32 @@ asyncAnswered id result model =
                                 answer
                                 model.savedPictures
 
-                        model2 : Model
-                        model2 =
-                            { model
-                                | savedPictures = savedPictures
-                                , syncthing =
-                                    case ( answer, SavedPictures.addressOf number model.savedPictures ) of
-                                        ( Err reason, Just address ) ->
-                                            Syncthing.pictureRejected address reason model.syncthing
+                        withSaved : Model
+                        withSaved =
+                            { model | savedPictures = savedPictures }
 
-                                        _ ->
-                                            model.syncthing
-                            }
+                        ( model2, syncthingEffects ) =
+                            (case maybeSaved of
+                                Just saved ->
+                                    addMedia (MediaViewer.SavedPicture saved) withSaved
+
+                                Nothing ->
+                                    withSaved
+                            )
+                                |> tellSyncthing (Result.map (\_ -> ()) answer)
                     in
-                    ( case maybeSaved of
-                        Just saved ->
-                            addMedia (MediaViewer.SavedPicture saved) model2
+                    ( model2, List.map savedPicturesEffect effects ++ syncthingEffects )
+
+                -- If the picture is one of its files.
+                tellSyncthing : Result String () -> Model -> ( Model, List Effect )
+                tellSyncthing outcome model2 =
+                    case SavedPictures.addressOf number model.savedPictures of
+                        Just address ->
+                            Syncthing.pictureStudied (timeMillis model2) address outcome model2.syncthing
+                                |> syncthingActions model2
 
                         Nothing ->
-                            model2
-                    , List.map savedPicturesEffect effects
-                    )
+                            ( model2, [] )
             in
             case result of
                 Ok (Workers.StudiedPicture answer) ->
@@ -4235,7 +5207,13 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
                     ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
 
                 Err error ->
@@ -4243,6 +5221,116 @@ asyncAnswered id result model =
                     -- small one is tried next.
                     studied (Err error)
                         |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+        Just (SyncthingListJob number) ->
+            let
+                read : Result String Syncthing.Protocol.FileList -> ( Model, List Effect )
+                read answer =
+                    Syncthing.listRead (timeMillis model) (Syncthing.ListNumber number) answer model.syncthing
+                        |> syncthingActions model
+            in
+            case result of
+                Ok (Workers.SyncthingListRead maybeList) ->
+                    read (Result.fromMaybe "it is broken" maybeList)
+
+                Ok (Workers.SyncthingFileRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a list of files" ] )
+
+                Err error ->
+                    read (Err error) |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
+
+        Just (SyncthingFileJob number) ->
+            let
+                read : Result String Workers.SyncthingFile -> ( Model, List Effect )
+                read answer =
+                    let
+                        syncthing : { model : Syncthing.Model, file : Maybe Syncthing.File, actions : List Syncthing.Action }
+                        syncthing =
+                            Syncthing.fileRead (timeMillis model) (Syncthing.FileNumber number) (Result.map (\_ -> ()) answer) model.syncthing
+
+                        given : Model
+                        given =
+                            case ( syncthing.file, answer ) of
+                                ( Just file, Ok content ) ->
+                                    addSyncthingFile file content model
+
+                                ( Just _, Err _ ) ->
+                                    model
+
+                                ( Nothing, _ ) ->
+                                    model
+                    in
+                    syncthingActions given ( syncthing.model, syncthing.actions )
+            in
+            case result of
+                Ok (Workers.SyncthingFileRead answer) ->
+                    read answer
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.SelfTestDone _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.TypeChecked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.TypeCheckedRules _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.PictureDecoded _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.ChessMoved _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.ShieldedFile _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a file's" ] )
+
+                Err error ->
+                    read (Err error) |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
 
         Just (WikipediaJob picture) ->
             case result of
@@ -4261,10 +5349,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4287,10 +5387,22 @@ asyncAnswered id result model =
                 Ok (Workers.ChessMoved _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                Ok (Workers.GoAnalysed _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                 Ok (Workers.ShieldedFile _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Ok (Workers.StudiedPicture _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.WadUnpacked _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingListRead _) ->
+                    ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                Ok (Workers.SyncthingFileRead _) ->
                     ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                 Err error ->
@@ -4340,14 +5452,26 @@ stringToAsyncRequestId string =
         "async" :: "gameboy" :: rest ->
             GameBoy.stringToRequestId rest |> Maybe.map GameBoyJob
 
+        [ "async", "doom", number ] ->
+            String.toInt number |> Maybe.map DoomJob
+
         [ "async", "chess", n ] ->
             Just (ChessJob (Chess.Computer.jobId ("chess_" ++ n)))
+
+        [ "async", "gogame", number ] ->
+            String.toInt number |> Maybe.map (\n -> GoGameJob (GoGame.Types.JobId n))
 
         [ "async", "savepicture", number ] ->
             String.toInt number |> Maybe.map SavePictureJob
 
         [ "async", "zoompicture", number ] ->
             String.toInt number |> Maybe.map ZoomPictureJob
+
+        [ "async", "syncthinglist", number ] ->
+            String.toInt number |> Maybe.map SyncthingListJob
+
+        [ "async", "syncthingfile", number ] ->
+            String.toInt number |> Maybe.map SyncthingFileJob
 
         "async" :: "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaJob
@@ -4411,6 +5535,8 @@ type HttpRequestId
       -- A picture being saved (SavedPictures.elm).
     | SavePictureRequest Int
     | GameBoyRequest GameBoy.RequestId
+      -- A game for the Doom app, by the download's number.
+    | DoomRequest Int
     | MusicRequest Music.RequestId
     | VideoRequest Int
       -- The Code app's commits (Code.GitHub.requestId).
@@ -4481,6 +5607,9 @@ httpRequestIdToString request =
 
         GameBoyRequest request2 ->
             "gameboy_" ++ GameBoy.requestIdToString request2
+
+        DoomRequest number ->
+            "doom_" ++ String.fromInt number
 
         MusicRequest request2 ->
             "music_" ++ Music.requestIdToString request2
@@ -4575,6 +5704,9 @@ stringToHttpRequestId string =
 
         "gameboy" :: rest ->
             GameBoy.stringToRequestId rest |> Maybe.map GameBoyRequest
+
+        [ "doom", number ] ->
+            String.toInt number |> Maybe.map DoomRequest
 
         [ "code", n ] ->
             String.toInt n |> Maybe.map CodeRequest
@@ -4975,7 +6107,8 @@ dragSelectMultiline id style mouse position model =
     }
 
 
-{-| The mouse moved with its button down after going down in the text box `focus`, at
+{-| The mouse moved with its button down after going down in the text box `focus` (with one line, or the
+Code app's), at
 `position` on its display: select from there to the mouse (`mouse`, in that display's
 UI pixels).
 -}
@@ -5006,12 +6139,8 @@ dragSelect focus mouse position model =
             }
 
         UiId.Editor Editor.Types.Input ->
-            dragSelectMultiline
-                (UiId.Editor Editor.Types.Input)
-                (Editor.style (appUiSize UiId.EditorApp model))
-                mouse
-                position
-                model
+            -- Boxes with many lines are `dragSelectMultiline`'s.
+            model
 
         UiId.Code Code.Types.Input ->
             dragSelectCode (codeStyle model) mouse position model
@@ -5038,9 +6167,6 @@ dragSelect focus mouse position model =
             model
 
         UiId.Network Network.Types.NetworkListViewport ->
-            model
-
-        UiId.Network Network.Types.AppFrame ->
             model
 
         UiId.PowerOffButton ->
@@ -5082,19 +6208,64 @@ dragSelect focus mouse position model =
         UiId.TestSoundButton ->
             model
 
+        UiId.OlderSoundDriverButton ->
+            model
+
         UiId.Calculator _ ->
             model
 
         UiId.TicTacToe _ ->
             model
 
-        UiId.Editor Editor.Types.AppFrame ->
+        UiId.Editor Editor.Types.AroundText ->
             model
 
-        UiId.DebugInfo _ ->
+        UiId.Editor Editor.Types.PreviewButton ->
             model
 
-        UiId.About _ ->
+        UiId.Editor Editor.Types.Preview ->
+            model
+
+        UiId.Editor Editor.Types.PreviewText ->
+            model
+
+        UiId.Editor Editor.Types.NameInput ->
+            dragSelectSingleLine Editor.nameStyle focus mouse position model
+
+        UiId.Editor (Editor.Types.FormattingButton _) ->
+            model
+
+        UiId.Editor Editor.Types.SaveButton ->
+            model
+
+        UiId.Editor Editor.Types.LoadButton ->
+            model
+
+        UiId.Editor Editor.Types.NewButton ->
+            model
+
+        UiId.Editor Editor.Types.FilesViewport ->
+            model
+
+        UiId.Editor (Editor.Types.FileButton _) ->
+            model
+
+        UiId.Editor (Editor.Types.DeleteButton _) ->
+            model
+
+        UiId.Editor Editor.Types.SaveChangesButton ->
+            model
+
+        UiId.Editor Editor.Types.DiscardButton ->
+            model
+
+        UiId.Editor Editor.Types.ReplaceButton ->
+            model
+
+        UiId.Editor Editor.Types.CancelButton ->
+            model
+
+        UiId.SystemInfo _ ->
             model
 
         UiId.Weather _ ->
@@ -5235,11 +6406,11 @@ dragSelect focus mouse position model =
         UiId.Syncthing Syncthing.Types.AddressInput ->
             dragSelectSingleLine Syncthing.textInputStyle focus mouse position model
 
+        UiId.Syncthing Syncthing.Types.SearchInput ->
+            dragSelectSingleLine Syncthing.textInputStyle focus mouse position model
+
         UiId.Syncthing _ ->
             model
-
-        UiId.AtChat AtChat.Types.MessageInput ->
-            dragSelectSingleLine (AtChat.textInputStyle (appUiSize UiId.AtChatApp model)) focus mouse position model
 
         UiId.AtChat AtChat.Types.EmailInput ->
             dragSelectSingleLine AtChat.formInputStyle focus mouse position model
@@ -5258,6 +6429,9 @@ dragSelect focus mouse position model =
 
         UiId.AtChat _ ->
             model
+
+        UiId.Replay Replay.Types.LogSearchInput ->
+            dragSelectSingleLine Replay.logSearchStyle focus mouse position model
 
         UiId.Replay _ ->
             model
@@ -5289,10 +6463,22 @@ dragSelect focus mouse position model =
         UiId.YouTube _ ->
             model
 
+        UiId.Doom Doom.Types.AddressInput ->
+            dragSelectSingleLine Doom.textInputStyle focus mouse position model
+
+        UiId.Doom _ ->
+            model
+
+        UiId.GoGame _ ->
+            model
+
         UiId.UiSourceMapLine _ ->
             model
 
         UiId.Lazy _ ->
+            model
+
+        UiId.AppFrame _ ->
             model
 
         UiId.AppListOverlay ->
@@ -5373,7 +6559,10 @@ whatever the UI under the mouse asks for (`Ui.cursorAt`). `uis` is each display'
 -}
 cursorShape : Model -> List ( Display, Ui.Element UiId ) -> Cursor
 cursorShape model uis =
-    if model.paint.pickingColor then
+    if model.pointerCaptured then
+        Cursor.Hidden
+
+    else if model.paint.pickingColor then
         Cursor.Crosshair
 
     else
@@ -5393,26 +6582,31 @@ cursorShape model uis =
                         mouse =
                             uiMouseOn display (mousePosition model)
                     in
-                    case Ui.hoverIdOnly model.uiState mouse ui of
-                        ( UiId.SaveablePicture _, _ ) :: _ ->
-                            -- A click zooms it.
-                            Cursor.Pointer
+                    if model.ctrl && Ui.textUnder model.uiState mouse ui /= Nothing then
+                        -- A click puts a cursor in it (`ctrlClickText`).
+                        Cursor.Text
 
-                        ( UiId.AsciiCollab AsciiCollab.Types.GridArea, _ ) :: _ ->
-                            AsciiCollab.mouseCursor (appUiSize UiId.AsciiCollabApp model) model.asciiCollab
+                    else
+                        case Ui.hoverIdOnly model.uiState mouse ui of
+                            ( UiId.SaveablePicture _, _ ) :: _ ->
+                                -- A click zooms it.
+                                Cursor.Pointer
 
-                        ( id, _ ) :: _ ->
-                            if
-                                isVideoPlayingAt id model
-                                    && (model.uiState.mouseStill.seconds |> Quantity.greaterThanOrEqualTo cursorShownFor)
-                            then
-                                Cursor.Hidden
+                            ( UiId.AsciiCollab AsciiCollab.Types.GridArea, _ ) :: _ ->
+                                AsciiCollab.mouseCursor (appUiSize UiId.AsciiCollabApp model) model.asciiCollab
 
-                            else
-                                Ui.cursorAt model.uiState mouse ui
+                            ( id, _ ) :: _ ->
+                                if
+                                    isVideoPlayingAt id model
+                                        && (model.uiState.mouseStill.seconds |> Quantity.greaterThanOrEqualTo cursorShownFor)
+                                then
+                                    Cursor.Hidden
 
-                        [] ->
-                            Cursor.Arrow
+                                else
+                                    Ui.cursorAt model.uiState mouse ui
+
+                            [] ->
+                                Cursor.Arrow
 
                 [] ->
                     Cursor.Arrow
@@ -5444,7 +6638,17 @@ view model cursor display ui =
         model.showUiBorders
         hovered
         display.size
-        ui
+        (case model.textCursor of
+            Just textCursor ->
+                if textCursor.display == display.id then
+                    Ui.withTextCursor model.uiState textCursor.cursor ui
+
+                else
+                    ui
+
+            Nothing ->
+                ui
+        )
         ++ uiSourceMapView model display ui
         ++ (if Display.contains model.mouse display then
                 Cursor.view
@@ -6193,12 +7397,103 @@ pressAsciiCollab press position model =
         { model | asciiCollab = press (appEvent (asciiCollabApp model) model) position model.asciiCollab }
 
 
+{-| A button of the mouse (0 left, 1 right, 2 middle) went down or up.
+-}
+mouseButton : Int -> Bool -> Model -> ( Model, List Effect )
+mouseButton button down model =
+    case ( button, down ) of
+        ( 0, True ) ->
+            pressLeft model
+
+        ( 0, False ) ->
+            let
+                ( chess, chessEffects ) =
+                    Chess.mouseUp (timeMillis model) model.chess
+
+                ( model2, asciiEffects ) =
+                    releaseAsciiCollab AsciiCollab.mouseUp
+                        { model
+                            | pressed = False
+                            , selectingText = False
+                            , uiState = Ui.onMouseUp model.uiState
+                            , mediaViewer = MediaViewer.stopDragging model.mediaViewer
+                            , pictureZoom = PictureZoom.release model.pictureZoom
+                            , paint = Paint.endStroke model.paint
+                            , worldMap = WorldMap.endDrag model.worldMap
+                            , vectorEditor =
+                                VectorEditor.mouseUp
+                                    (appUiSize UiId.VectorEditorApp model)
+                                    { ctrl = model.ctrl, shift = model.shift }
+                                    model.vectorEditor
+                            , chess = chess
+                        }
+            in
+            ( model2, chessEffects ++ asciiEffects )
+
+        ( 1, True ) ->
+            -- The right button on the paint canvas picks up the colour there.
+            case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                Just paint ->
+                    ( { model | paint = paint }, [] )
+
+                Nothing ->
+                    case asciiCollabUnderMouse model of
+                        Just ( AsciiCollab.Types.GridArea, position ) ->
+                            -- The right button on ascii-collab's grid asks who wrote what is there.
+                            pressAsciiCollab AsciiCollab.rightMouseDown position model
+
+                        _ ->
+                            ( { model | pressed = True }, [] )
+
+        ( 2, True ) ->
+            -- The middle button over the paint canvas, or ascii-collab's grid, moves it with the mouse.
+            case ( paintCanvasUnderMouse model, vectorCanvasUnderMouse model ) of
+                ( Just _, _ ) ->
+                    ( { model | paint = Paint.startPan model.paint }, [] )
+
+                ( Nothing, Just _ ) ->
+                    ( { model | vectorEditor = VectorEditor.startPan model.vectorEditor }, [] )
+
+                ( Nothing, Nothing ) ->
+                    case asciiCollabUnderMouse model of
+                        Just ( AsciiCollab.Types.GridArea, position ) ->
+                            pressAsciiCollab AsciiCollab.middleMouseDown position model
+
+                        _ ->
+                            ( model, [] )
+
+        ( 2, False ) ->
+            releaseAsciiCollab AsciiCollab.middleMouseUp
+                { model
+                    | paint = Paint.endPan model.paint
+                    , vectorEditor = VectorEditor.endPan model.vectorEditor
+                }
+
+        _ ->
+            ( { model | pressed = down }, [] )
+
+
 {-| The left mouse button went down. The app whose window that was in has the focus then, unless the
 press moved the focus somewhere else.
 -}
 pressLeft : Model -> ( Model, List Effect )
-pressLeft model =
+pressLeft before =
+    case ctrlClickText before of
+        Just inText ->
+            ( inText, [] )
+
+        Nothing ->
+            pressLeftHelper before
+
+
+pressLeftHelper : Model -> ( Model, List Effect )
+pressLeftHelper before =
     let
+        -- A click takes the cursor out of the text it was in.
+        model : Model
+        model =
+            { before | textCursor = Nothing }
+
         ( pressed, effects ) =
             pressElement model
     in
@@ -6218,6 +7513,89 @@ pressLeft model =
 
         Nothing ->
             ( pressed, effects )
+
+
+{-| Ctrl+click on text that isn't a text box: puts a cursor in it, and doesn't press what is there.
+The focus goes to the app itself, so that no text box shows a cursor too.
+-}
+ctrlClickText : Model -> Maybe Model
+ctrlClickText model =
+    -- These clicks only point at something.
+    if model.ctrl && not model.paint.pickingColor && not model.showUiBorders then
+        let
+            display : Display
+            display =
+                mouseDisplay model
+        in
+        case Ui.textCursorAt model.uiState (uiMouse model) (displayUi model display) of
+            Just cursor ->
+                Just
+                    { model
+                        | textCursor = Just { display = display.id, cursor = cursor }
+                        , uiState =
+                            case windowUnderMouse model of
+                                Just ( app, _ ) ->
+                                    Ui.setFocus (Just (UiId.AppFrame app)) model.uiState
+
+                                Nothing ->
+                                    model.uiState
+                    }
+
+            Nothing ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| A key while there is a cursor in the text of the UI (`ctrlClickText`): the ones that move it,
+Ctrl+A, Ctrl+C, and Escape, which takes it away. Nothing for any other key, or when what it was in
+isn't shown any more.
+-}
+textCursorKey : Keyboard.Key -> Model -> Maybe Model
+textCursorKey key model =
+    case model.textCursor of
+        Just { display, cursor } ->
+            let
+                texts : Array (TextCursor.Placed UiId)
+                texts =
+                    List.filter (\shown -> shown.id == display) model.displays
+                        |> List.head
+                        |> Maybe.map (\shown -> Ui.placedTexts model.uiState cursor (displayUi model shown))
+                        |> Maybe.withDefault Array.empty
+            in
+            if Array.isEmpty texts || model.alt then
+                Nothing
+
+            else if key == Keyboard.Escape then
+                Just { model | textCursor = Nothing }
+
+            else if model.ctrl && key == Keyboard.Character "a" then
+                Just { model | textCursor = Just { display = display, cursor = TextCursor.selectAll texts cursor } }
+
+            else if model.ctrl && key == Keyboard.Character "c" then
+                Just { model | clipboard = TextCursor.copied texts cursor |> Maybe.withDefault model.clipboard }
+
+            else
+                case TextCursor.move { ctrl = model.ctrl } key texts cursor of
+                    Just moved ->
+                        Just
+                            { model
+                                | textCursor = Just { display = display, cursor = moved }
+                                , uiState =
+                                    case TextCursor.shownLine texts moved of
+                                        Just { id, line } ->
+                                            Ui.scrollToShow id line model.uiState
+
+                                        Nothing ->
+                                            model.uiState
+                            }
+
+                    Nothing ->
+                        Nothing
+
+        Nothing ->
+            Nothing
 
 
 {-| Presses what is under the mouse.
@@ -6283,239 +7661,254 @@ pressElement model =
         )
 
     else
-        case hover model of
-            ( UiId.MediaViewer MediaViewer.Types.ImageArea, _ ) :: _ ->
-                ( { model
-                    | mediaViewer = MediaViewer.startDragging model.mediaViewer
-                    , uiState = Ui.setFocus Nothing model.uiState
-                  }
-                , []
+        pressHovered cursor model
+
+
+{-| Presses what the mouse is over. Apart from `pressElement` because the JVM build allows a function
+64 KB of code.
+-}
+pressHovered : Coord Units.UiPixels -> Model -> ( Model, List Effect )
+pressHovered cursor model =
+    case hover model of
+        ( UiId.MediaViewer MediaViewer.Types.ImageArea, _ ) :: _ ->
+            ( { model
+                | mediaViewer = MediaViewer.startDragging model.mediaViewer
+                , uiState = Ui.setFocus Nothing model.uiState
+              }
+            , []
+            )
+
+        ( UiId.WorldMap WorldMap.Types.Canvas, _ ) :: _ ->
+            ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
+
+        ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
+            let
+                press =
+                    if model.shift then
+                        Paint.lineTo
+
+                    else
+                        Paint.startStroke
+            in
+            ( { model
+                | paint = press (Coord.minus relativePositionToUi cursor) model.paint
+                , uiState = Ui.setFocus Nothing model.uiState
+              }
+            , []
+            )
+
+        ( UiId.VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
+            ( { model
+                | vectorEditor =
+                    VectorEditor.mouseDown
+                        (appUiSize UiId.VectorEditorApp model)
+                        { ctrl = model.ctrl, shift = model.shift }
+                        (Coord.minus relativePositionToUi cursor)
+                        model.vectorEditor
+                , uiState = Ui.setFocus Nothing model.uiState
+              }
+            , []
+            )
+
+        ( UiId.Chess (Chess.Types.Square square), { relativePositionToUi } ) :: _ ->
+            pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
+
+        ( UiId.Chess (Chess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
+            pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
+
+        ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
+            pressAsciiCollab AsciiCollab.mouseDown (Coord.minus relativePositionToUi cursor) model
+
+        ( id, element ) :: _ ->
+            case linkOpener id of
+                Just open ->
+                    case Ui.linkAt (Coord.minus element.relativePositionToUi cursor) element.ui of
+                        Just link ->
+                            open link model
+
+                        Nothing ->
+                            ( model, [] )
+
+                Nothing ->
+                    pressInput cursor id element model
+
+        [] ->
+            ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
+
+
+{-| What pressing a link inside this element's text does with the link, or Nothing if the element's text
+has no links to press.
+-}
+linkOpener : UiId -> Maybe (String -> Model -> ( Model, List Effect ))
+linkOpener id =
+    case id of
+        UiId.HackerNews HackerNews.Types.CommentLink ->
+            Just
+                (\url model ->
+                    case HackerNews.linkedPost url of
+                        Just postId ->
+                            click model (UiId.HackerNews (HackerNews.Types.PostButton postId))
+
+                        Nothing ->
+                            if HackerNews.isExternalLink url then
+                                openInWebViewer url model
+
+                            else
+                                ( model, [] )
                 )
 
-            ( UiId.WorldMap WorldMap.Types.Canvas, _ ) :: _ ->
-                ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
+        UiId.Wikipedia Wikipedia.Types.Link ->
+            Just
+                (\url model ->
+                    case Wikipedia.openLink url model.wikipedia of
+                        Just ( wikipedia, outMsg ) ->
+                            performWikipedia outMsg { model | wikipedia = wikipedia }
 
-            ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
-                let
-                    press =
-                        if model.shift then
-                            Paint.lineTo
-
-                        else
-                            Paint.startStroke
-                in
-                ( { model
-                    | paint = press (Coord.minus relativePositionToUi cursor) model.paint
-                    , uiState = Ui.setFocus Nothing model.uiState
-                  }
-                , []
+                        Nothing ->
+                            openInWebViewer url model
                 )
 
-            ( UiId.VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
-                ( { model
-                    | vectorEditor =
-                        VectorEditor.mouseDown
-                            (appUiSize UiId.VectorEditorApp model)
-                            { ctrl = model.ctrl, shift = model.shift }
-                            (Coord.minus relativePositionToUi cursor)
-                            model.vectorEditor
-                    , uiState = Ui.setFocus Nothing model.uiState
-                  }
-                , []
+        UiId.Blogs Blogs.Types.Link ->
+            Just
+                (\url model ->
+                    case Blogs.openLink url model.blogs of
+                        Just ( blogs, outMsg ) ->
+                            performBlogs outMsg { model | blogs = blogs }
+
+                        Nothing ->
+                            openInWebViewer url model
                 )
 
-            ( UiId.Chess (Chess.Types.Square square), { relativePositionToUi } ) :: _ ->
-                pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
+        UiId.GameBoy GameBoy.Types.AuthorLink ->
+            Just
+                (\author model ->
+                    let
+                        ( gameBoy, outMsg ) =
+                            GameBoy.searchAuthor author model.gameBoy
+                    in
+                    (gameBoyApp model).perform outMsg { model | gameBoy = gameBoy }
+                )
 
-            ( UiId.Chess (Chess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
-                pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
+        UiId.GameBoy GameBoy.Types.Link ->
+            Just openInWebViewer
 
-            ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
-                pressAsciiCollab AsciiCollab.mouseDown (Coord.minus relativePositionToUi cursor) model
+        UiId.Doom Doom.Types.Link ->
+            Just openInWebViewer
 
-            ( UiId.HackerNews HackerNews.Types.CommentLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case HackerNews.linkedPost url of
-                            Just postId ->
-                                click model (UiId.HackerNews (HackerNews.Types.PostButton postId))
+        UiId.AtChat (AtChat.Types.MessageLink _) ->
+            Just
+                (\url model ->
+                    case AtChat.openLink url model.atChat of
+                        Just ( atChat, outMsg ) ->
+                            (atChatApp model).perform outMsg { model | atChat = atChat }
 
-                            Nothing ->
-                                if HackerNews.isExternalLink url then
-                                    openInWebViewer url model
+                        Nothing ->
+                            openInWebViewer url model
+                )
 
-                                else
-                                    ( model, [] )
+        UiId.Email Email.Types.MessageLink ->
+            Just openInWebViewer
 
-                    Nothing ->
-                        ( model, [] )
+        UiId.Bluesky Bluesky.Types.PostLink ->
+            Just
+                (\url model ->
+                    case Bluesky.openLink url model.bluesky of
+                        Just ( bluesky, Bluesky.Requests effects ) ->
+                            ( { model | bluesky = bluesky }, List.map blueskyEffect effects )
 
-            ( UiId.Wikipedia Wikipedia.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case Wikipedia.openLink url model.wikipedia of
-                            Just ( wikipedia, outMsg ) ->
-                                performWikipedia outMsg { model | wikipedia = wikipedia }
+                        Just ( bluesky, Bluesky.NoOutMsg ) ->
+                            ( { model | bluesky = bluesky }, [] )
 
-                            Nothing ->
-                                openInWebViewer url model
+                        Nothing ->
+                            openInWebViewer url model
+                )
 
-                    Nothing ->
-                        ( model, [] )
+        UiId.YouTube YouTube.Types.TextLink ->
+            Just openInWebViewer
 
-            ( UiId.Blogs Blogs.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case Blogs.openLink url model.blogs of
-                            Just ( blogs, outMsg ) ->
-                                performBlogs outMsg { model | blogs = blogs }
+        UiId.Reddit Reddit.Types.PostLink ->
+            Just
+                (\url model ->
+                    case Reddit.openLink url model.reddit of
+                        Just ( reddit, Reddit.Requests effects ) ->
+                            performReddit effects { model | reddit = reddit }
 
-                            Nothing ->
-                                openInWebViewer url model
+                        Just ( reddit, Reddit.NoOutMsg ) ->
+                            ( { model | reddit = reddit }, [] )
 
-                    Nothing ->
-                        ( model, [] )
+                        Nothing ->
+                            openInWebViewer url model
+                )
 
-            ( UiId.GameBoy GameBoy.Types.AuthorLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just author ->
-                        let
-                            ( gameBoy, outMsg ) =
-                                GameBoy.searchAuthor author model.gameBoy
-                        in
-                        (gameBoyApp model).perform outMsg { model | gameBoy = gameBoy }
+        UiId.Editor Editor.Types.PreviewText ->
+            Just openInWebViewer
 
-                    Nothing ->
-                        ( model, [] )
+        UiId.WebViewer WebViewer.Types.PageLink ->
+            Just openInWebViewer
 
-            ( UiId.GameBoy GameBoy.Types.Link, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
+        _ ->
+            Nothing
 
-                    Nothing ->
-                        ( model, [] )
 
-            ( UiId.AtChat (AtChat.Types.MessageLink _), { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
+{-| The left button went down on an element that isn't a canvas or a link: a button, a text box, a slider.
+-}
+pressInput : Coord Units.UiPixels -> UiId -> { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } -> Model -> ( Model, List Effect )
+pressInput cursor id { relativePositionToUi, ui } model =
+    let
+        model2 : Model
+        model2 =
+            { model
+                | uiState =
+                    Ui.onMouseDown
+                        (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                        model.shift
+                        relativePositionToUi
+                        cursor
+                        id
+                        ui
+                        model.uiState
+            }
 
-                    Nothing ->
-                        ( model, [] )
+        ( model3, effects ) =
+            case findInput id model2 of
+                Just ( display, Ui.SliderType slider ) ->
+                    slide display id slider model2
 
-            ( UiId.Email Email.Types.MessageLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
+                Just ( _, Ui.ButtonType _ ) ->
+                    click model2 id
 
-                    Nothing ->
-                        ( model, [] )
+                Just ( _, Ui.TextInputType _ ) ->
+                    click model2 id
 
-            ( UiId.Bluesky Bluesky.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case Bluesky.openLink url model.bluesky of
-                            Just ( bluesky, Bluesky.Requests effects ) ->
-                                ( { model | bluesky = bluesky }, List.map blueskyEffect effects )
+                Just ( _, Ui.TextInputMultilineType _ ) ->
+                    click model2 id
 
-                            Just ( bluesky, Bluesky.NoOutMsg ) ->
-                                ( { model | bluesky = bluesky }, [] )
+                Just ( _, Ui.ViewportType _ ) ->
+                    click model2 id
 
-                            Nothing ->
-                                openInWebViewer url model
+                Nothing ->
+                    click model2 id
+    in
+    case ( id, model3.ctrl ) of
+        ( UiId.Code Code.Types.Input, True ) ->
+            -- Ctrl+click on a name goes to its definition (or from
+            -- its definition to where it is used), and on a picture of
+            -- Assets.Drawings opens it in Paint or the Vector editor.
+            case
+                Code.drawingAt model3.uiState model3.code
+                    |> Maybe.andThen (\function -> openDrawing function model3)
+            of
+                Just ( model4, openEffects ) ->
+                    ( model4, effects ++ openEffects )
 
-                    Nothing ->
-                        ( model, [] )
+                Nothing ->
+                    ctrlClickName id model3 effects
 
-            ( UiId.YouTube YouTube.Types.TextLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
-
-                    Nothing ->
-                        ( model, [] )
-
-            ( UiId.Reddit Reddit.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        case Reddit.openLink url model.reddit of
-                            Just ( reddit, Reddit.Requests effects ) ->
-                                ( { model | reddit = reddit }, List.map redditEffect effects )
-
-                            Just ( reddit, Reddit.NoOutMsg ) ->
-                                ( { model | reddit = reddit }, [] )
-
-                            Nothing ->
-                                openInWebViewer url model
-
-                    Nothing ->
-                        ( model, [] )
-
-            ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
-                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                    Just url ->
-                        openInWebViewer url model
-
-                    Nothing ->
-                        ( model, [] )
-
-            ( id, { relativePositionToUi, ui } ) :: _ ->
-                let
-                    model2 : Model
-                    model2 =
-                        { model
-                            | uiState =
-                                Ui.onMouseDown
-                                    (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                                    model.shift
-                                    relativePositionToUi
-                                    cursor
-                                    id
-                                    ui
-                                    model.uiState
-                        }
-
-                    ( model3, effects ) =
-                        case findInput id model2 of
-                            Just ( display, Ui.SliderType slider ) ->
-                                slide display id slider model2
-
-                            Just ( _, Ui.ButtonType _ ) ->
-                                click model2 id
-
-                            Just ( _, Ui.TextInputType _ ) ->
-                                click model2 id
-
-                            Just ( _, Ui.ViewportType _ ) ->
-                                click model2 id
-
-                            Nothing ->
-                                click model2 id
-                in
-                case ( id, model3.ctrl ) of
-                    ( UiId.Code Code.Types.Input, True ) ->
-                        -- Ctrl+click on a name goes to its definition (or from
-                        -- its definition to where it is used), and on a picture of
-                        -- Assets.Drawings opens it in Paint or the Vector editor.
-                        case
-                            Code.drawingAt model3.uiState model3.code
-                                |> Maybe.andThen (\function -> openDrawing function model3)
-                        of
-                            Just ( model4, openEffects ) ->
-                                ( model4, effects ++ openEffects )
-
-                            Nothing ->
-                                ctrlClickName id model3 effects
-
-                    _ ->
-                        -- Only a press on the focused text box itself starts a
-                        -- drag selection (a button that moves the focus to a
-                        -- text box, like the module list, must not).
-                        ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
-
-            [] ->
-                ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
+        _ ->
+            -- Only a press on the focused text box itself starts a
+            -- drag selection (a button that moves the focus to a
+            -- text box, like the module list, must not).
+            ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
 
 
 {-| A mouse button went up, wherever the mouse is.
@@ -6653,7 +8046,16 @@ scrollUnderMouseOutsideViewer : Hovered -> Scroll.By -> Model -> ( Model, List E
 scrollUnderMouseOutsideViewer hovered scrollBy model =
     case List.filter (\( _, { ui } ) -> Ui.scrolls ui) hovered of
         ( id, { ui } ) :: _ ->
-            ( { model | uiState = Ui.onWheel id scrollBy ui model.uiState }, [] )
+            let
+                wheeled : Model
+                wheeled =
+                    { model | uiState = Ui.onWheel id scrollBy ui model.uiState }
+            in
+            if id == UiId.AtChat AtChat.Types.MessagesViewport then
+                atChatScrolled wheeled
+
+            else
+                ( wheeled, [] )
 
         [] ->
             ( model, [] )
@@ -6743,7 +8145,7 @@ displayUi model display =
         top : Int
         top =
             if model.showAppList then
-                Coord.yRaw (Ui.size (windowControls UiId.DebugApp model)) + 8
+                Coord.yRaw (Ui.size (windowControls UiId.SystemInfoApp model)) + 8
 
             else
                 8
@@ -6769,7 +8171,7 @@ displayUi model display =
             ( bounds.topLeft
             , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
                 |> (if hasFocus app model then
-                        focusOutline
+                        Ui.withOutlineColor Color.focusedWindowColor
 
                     else
                         identity
@@ -6817,24 +8219,6 @@ displayUi model display =
                 ( Coord.origin, Ui.empty )
            ]
         |> Ui.inFront
-
-
-{-| The window of the app with the focus, with an outline in front of it: an app's own border would
-be under a zoomed picture or a video that fills the window.
--}
-focusOutline : Ui.Element UiId -> Ui.Element UiId
-focusOutline window =
-    Ui.inFront
-        [ ( Coord.origin, window )
-        , ( Coord.origin
-          , Ui.elWithSize
-                { size = Ui.size window
-                , pad = Ui.noPadding
-                , style = Ui.BorderOnly { borderWidth = 2, borderColor = Color.focusedUiColor }
-                }
-                (\_ -> Ui.empty)
-          )
-        ]
 
 
 {-| In the top right corner of the display being recorded, until Print Screen stops it. It isn't
@@ -6910,18 +8294,18 @@ dismissBuildNotices model =
         Notifications.dismiss
         model.notifications
         (List.filterMap identity
-            [ Maybe.map DebugInfo.upgradingNotice model.upgradingTo
-            , Maybe.map DebugInfo.reflashNotice model.reflashNeeded
+            [ Maybe.map SystemInfo.upgradingNotice model.upgradingTo
+            , Maybe.map SystemInfo.reflashNotice model.reflashNeeded
             ]
         )
 
 
-{-| Opens the Debug app on the main display as the newest window, for a problem with the
+{-| Opens the System info app on the main display as the newest window, for a problem with the
 computer in `notices` or `outOfMemory`.
 -}
-showDebug : Model -> ( Model, List Effect )
-showDebug model =
-    openApp UiId.DebugApp (mainDisplay model) model
+showSystemInfo : Model -> ( Model, List Effect )
+showSystemInfo model =
+    openApp UiId.SystemInfoApp (mainDisplay model) model
 
 
 
@@ -6990,9 +8374,6 @@ Code.NewApp writes (the Code app's "New app" button, or `make new-app NAME=...`)
 -}
 type alias AppWiring appModel id outMsg =
     { app : UiId.App
-    , -- The element all of the app's others are in: what has the focus when the app does,
-      -- but nothing in it that takes keys itself, such as a text box.
-      frame : UiId
     , -- The app's own id, if this is one of its elements.
       ownId : UiId -> Maybe id
     , get : Model -> appModel
@@ -7046,14 +8427,29 @@ appListKey key model =
                     ( model, [] )
 
         AppList.Close ->
-            ( { model | showAppList = False }, [] )
+            closeAppList model
 
         AppList.Ignored ->
             ( model, [] )
 
 
-{-| What is typed in the app list, to find an app.
+{-| With only one app open, it gets the focus: keys can only be for that one.
 -}
+closeAppList : Model -> ( Model, List Effect )
+closeAppList model =
+    let
+        closed : Model
+        closed =
+            { model | showAppList = False }
+    in
+    case SeqDict.keys model.appDisplays of
+        [ app ] ->
+            signalApp AppFocused app closed
+
+        _ ->
+            ( closed, [] )
+
+
 isModifier : Int -> Bool
 isModifier code =
     Keyboard.isShift code || Keyboard.isCtrl code || Keyboard.isAlt code || Keyboard.isCapsLock code
@@ -7116,7 +8512,7 @@ appListKeyChooser shortcut =
     in
     Ui.row
         12
-        [ Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } status
+        [ status
         , Ui.elWithId
             UiId.AppListChooseKey
             { pad = Ui.padXY 12 4, style = Ui.defaultElBorderAndFill }
@@ -7215,11 +8611,7 @@ signalApp signal app model =
                     runSignal (codeApp model) signal model
 
                 AppFocused ->
-                    if Replay.isShown model.replay then
-                        runSignal (replayApp model) signal model
-
-                    else
-                        runSignal (codeApp model) signal model
+                    runSignal (codeApp model) signal model
 
         UiId.MediaViewerApp ->
             runSignal (mediaViewerApp model) signal model
@@ -7236,8 +8628,8 @@ signalApp signal app model =
         UiId.MidiViewerApp ->
             runSignal (midiViewerApp model) signal model
 
-        UiId.DebugApp ->
-            runSignal (debugApp model) signal model
+        UiId.SystemInfoApp ->
+            runSignal (systemInfoApp model) signal model
 
         UiId.NetworkApp ->
             runSignal (networkApp model) signal model
@@ -7283,6 +8675,12 @@ signalApp signal app model =
 
         UiId.YouTubeApp ->
             runSignal (youTubeApp model) signal model
+
+        UiId.GoGameApp ->
+            runSignal (goGameApp model) signal model
+
+        UiId.DoomApp ->
+            runSignal (doomApp model) signal model
 
 
 {-| What an app plays, if it is one that makes sound.
@@ -7341,8 +8739,8 @@ appAudio app model =
         UiId.MidiViewerApp ->
             wiringAudio (midiViewerApp model)
 
-        UiId.DebugApp ->
-            wiringAudio (debugApp model)
+        UiId.SystemInfoApp ->
+            wiringAudio (systemInfoApp model)
 
         UiId.NetworkApp ->
             wiringAudio (networkApp model)
@@ -7389,6 +8787,12 @@ appAudio app model =
         UiId.YouTubeApp ->
             wiringAudio (youTubeApp model)
 
+        UiId.GoGameApp ->
+            wiringAudio (goGameApp model)
+
+        UiId.DoomApp ->
+            wiringAudio (doomApp model)
+
 
 wiringAudio : AppWiring appModel id outMsg -> App.AppAudio Model
 wiringAudio wiring =
@@ -7428,7 +8832,7 @@ runSignal wiring signal model =
             in
             if hasFocus wiring.app model && after.uiState.focus == Nothing && appIsOpen wiring.app after then
                 -- The key left a text box (Escape does): the app still has the focus.
-                focusOn (Just wiring.frame) after |> Tuple.mapSecond (\_ -> effects)
+                focusOn (Just (UiId.AppFrame wiring.app)) after |> Tuple.mapSecond (\_ -> effects)
 
             else
                 ( after, effects )
@@ -7438,7 +8842,7 @@ runSignal wiring signal model =
                 noEffects model
 
             else
-                focusOn (Just wiring.frame) model
+                focusOn (Just (UiId.AppFrame wiring.app)) model
 
 
 {-| Lets an app know about something that happened to one of its elements.
@@ -7546,20 +8950,21 @@ appEvent wiring model =
     , alt = model.alt
     , time = model.time
     , size = appUiSize wiring.app model
+    , hasFocus = hasFocus wiring.app model
     , focus = Maybe.andThen wiring.ownId model.uiState.focus
     , uiState = model.uiState.uiState
     }
 
 
 {-| The Ui.Model an app gives back, which it made from its `appEvent`. That doesn't say when the focus
-is elsewhere, so the focus stays there unless the app moved it to an element.
+is elsewhere, or on the app's window, so the focus stays there unless the app moved it to an element.
 -}
 changeUiState : UiId.App -> Ui.Model UiId -> Model -> Model
 changeUiState app changed model =
     { model
         | uiState =
             { focus =
-                if changed.focus == Nothing && not (hasFocus app model) then
+                if changed.focus == Nothing && (not (hasFocus app model) || model.uiState.focus == Just (UiId.AppFrame app)) then
                     model.uiState.focus
 
                 else
@@ -7604,18 +9009,10 @@ showText id text model =
     focusOn (Just id) { model | uiState = Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) model.uiState }
 
 
-aboutApp : Model -> AppWiring () About.Types.UiId About.OutMsg
+aboutApp : Model -> AppWiring () Never About.OutMsg
 aboutApp _ =
     { app = UiId.AboutApp
-    , frame = UiId.About About.Types.AppFrame
-    , ownId =
-        \uiId ->
-            case uiId of
-                UiId.About appId ->
-                    Just appId
-
-                _ ->
-                    Nothing
+    , ownId = \_ -> Nothing
     , get = \_ -> ()
     , set = \() model -> model
     , audio = About.audio
@@ -7636,42 +9033,40 @@ aboutApp _ =
     }
 
 
-debugApp : Model -> AppWiring () DebugInfo.Types.UiId DebugInfo.OutMsg
-debugApp _ =
-    { app = UiId.DebugApp
-    , frame = UiId.DebugInfo DebugInfo.Types.AppFrame
+systemInfoApp : Model -> AppWiring () SystemInfo.Types.UiId SystemInfo.OutMsg
+systemInfoApp _ =
+    { app = UiId.SystemInfoApp
     , ownId =
         \uiId ->
             case uiId of
-                UiId.DebugInfo appId ->
+                UiId.SystemInfo appId ->
                     Just appId
 
                 _ ->
                     Nothing
     , get = \_ -> ()
     , set = \() model -> model
-    , audio = DebugInfo.audio
-    , noOutMsg = DebugInfo.NoOutMsg
+    , audio = SystemInfo.audio
+    , noOutMsg = SystemInfo.NoOutMsg
     , perform =
         \outMsg model ->
             case outMsg of
-                DebugInfo.NoOutMsg ->
+                SystemInfo.NoOutMsg ->
                     ( model, [] )
     , handlers =
-        { onAppOpen = DebugInfo.onAppOpen
-        , onAppClose = DebugInfo.onAppClose
-        , onClick = DebugInfo.onClick
-        , onKey = DebugInfo.onKey
-        , onSlide = DebugInfo.onSlide
-        , onTextInput = DebugInfo.onTextInput
+        { onAppOpen = SystemInfo.onAppOpen
+        , onAppClose = SystemInfo.onAppClose
+        , onClick = SystemInfo.onClick
+        , onKey = SystemInfo.onKey
+        , onSlide = SystemInfo.onSlide
+        , onTextInput = SystemInfo.onTextInput
         }
     }
 
 
-editorApp : Model -> AppWiring () Editor.Types.UiId Editor.OutMsg
+editorApp : Model -> AppWiring Editor.Model Editor.Types.UiId Editor.OutMsg
 editorApp _ =
     { app = UiId.EditorApp
-    , frame = UiId.Editor Editor.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7680,8 +9075,8 @@ editorApp _ =
 
                 _ ->
                     Nothing
-    , get = \_ -> ()
-    , set = \() model -> model
+    , get = .editor
+    , set = \editor model -> { model | editor = editor }
     , audio = Editor.audio
     , noOutMsg = Editor.NoOutMsg
     , perform =
@@ -7690,8 +9085,60 @@ editorApp _ =
                 Editor.NoOutMsg ->
                     ( model, [] )
 
-                Editor.FocusText ->
-                    focusOn (Just (UiId.Editor Editor.Types.Input)) model
+                Editor.Focus keysGoTo ->
+                    focusOn (Just (editorFocus keysGoTo)) model
+
+                Editor.FocusName ->
+                    let
+                        nameId : UiId
+                        nameId =
+                            UiId.Editor Editor.Types.NameInput
+
+                        selectAll : TextInput.State -> TextInput.State
+                        selectAll state =
+                            { state | cursorPosition = String.length state.text, cursorSize = -(String.length state.text) }
+                    in
+                    focusOn
+                        (Just nameId)
+                        { model
+                            | uiState =
+                                Ui.insertElement
+                                    nameId
+                                    (Ui.TextInputState (TextInput.replaceState selectAll (Ui.getTextInput nameId model.uiState)))
+                                    model.uiState
+                        }
+
+                Editor.Show shown ->
+                    let
+                        withName : Ui.Model UiId
+                        withName =
+                            Ui.insertElement
+                                (UiId.Editor Editor.Types.NameInput)
+                                (Ui.TextInputState (TextInput.withText shown.name))
+                                model.uiState
+                    in
+                    focusOn
+                        (Just (editorFocus shown.focus))
+                        { model
+                            | uiState =
+                                case shown.text of
+                                    Just text ->
+                                        Ui.insertElement
+                                            (UiId.Editor Editor.Types.Input)
+                                            (Ui.TextInputMultilineState (TextInputMultiline.withText text))
+                                            withName
+
+                                    Nothing ->
+                                        withName
+                        }
+
+                Editor.ShowRow span ->
+                    focusOn
+                        (Just (UiId.AppFrame UiId.EditorApp))
+                        { model | uiState = Ui.scrollToShow (UiId.Editor Editor.Types.FilesViewport) span model.uiState }
+
+                Editor.KeyUsed ->
+                    ( model, [] )
     , handlers =
         { onAppOpen = Editor.onAppOpen
         , onAppClose = Editor.onAppClose
@@ -7703,10 +9150,19 @@ editorApp _ =
     }
 
 
+editorFocus : Editor.KeysGoTo -> UiId
+editorFocus keysGoTo =
+    case keysGoTo of
+        Editor.TextBox ->
+            UiId.Editor Editor.Types.Input
+
+        Editor.Window ->
+            UiId.AppFrame UiId.EditorApp
+
+
 newsApp : Model -> AppWiring News.Types.NewsState News.Types.UiId News.OutMsg
 newsApp _ =
     { app = UiId.NewsApp
-    , frame = UiId.News News.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7741,7 +9197,6 @@ newsApp _ =
 weatherApp : Model -> AppWiring Weather.WeatherState Weather.Types.UiId Weather.OutMsg
 weatherApp _ =
     { app = UiId.WeatherApp
-    , frame = UiId.Weather Weather.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7776,7 +9231,6 @@ weatherApp _ =
 networkApp : Model -> AppWiring Network Network.Types.UiId Network.OutMsg
 networkApp _ =
     { app = UiId.NetworkApp
-    , frame = UiId.Network Network.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7823,7 +9277,6 @@ networkApp _ =
 hackerNewsApp : Model -> AppWiring HackerNews.Model HackerNews.Types.UiId HackerNews.OutMsg
 hackerNewsApp _ =
     { app = UiId.HackerNewsApp
-    , frame = UiId.HackerNews HackerNews.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7858,7 +9311,6 @@ hackerNewsApp _ =
 emailApp : Model -> AppWiring Email.Model Email.Types.UiId Email.OutMsg
 emailApp _ =
     { app = UiId.EmailApp
-    , frame = UiId.Email Email.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7896,7 +9348,6 @@ emailApp _ =
 webViewerApp : Model -> AppWiring WebViewer.Model WebViewer.Types.UiId WebViewer.OutMsg
 webViewerApp _ =
     { app = UiId.WebViewerApp
-    , frame = UiId.WebViewer WebViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7924,7 +9375,6 @@ webViewerApp _ =
 asciiCollabApp : Model -> AppWiring AsciiCollab.Model AsciiCollab.Types.UiId AsciiCollab.OutMsg
 asciiCollabApp main_ =
     { app = UiId.AsciiCollabApp
-    , frame = UiId.AsciiCollab AsciiCollab.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7971,7 +9421,6 @@ asciiCollabApp main_ =
 calculatorApp : Model -> AppWiring Calculator.Model Calculator.Types.UiId Calculator.OutMsg
 calculatorApp main_ =
     { app = UiId.CalculatorApp
-    , frame = UiId.Calculator Calculator.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -7991,7 +9440,7 @@ calculatorApp main_ =
                     ( model, [] )
 
                 Calculator.TakeFocus ->
-                    focusOn (Just (UiId.Calculator Calculator.Types.AppFrame)) model
+                    focusOn (Just (UiId.AppFrame UiId.CalculatorApp)) model
 
                 Calculator.Copy text ->
                     ( { model | clipboard = text }, [] )
@@ -8009,7 +9458,6 @@ calculatorApp main_ =
 ticTacToeApp : Model -> AppWiring TicTacToe.Model TicTacToe.Types.UiId TicTacToe.OutMsg
 ticTacToeApp _ =
     { app = UiId.TicTacToeApp
-    , frame = UiId.TicTacToe TicTacToe.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8029,7 +9477,7 @@ ticTacToeApp _ =
                     ( model, [] )
 
                 TicTacToe.TakeFocus ->
-                    focusOn (Just (UiId.TicTacToe TicTacToe.Types.AppFrame)) model
+                    focusOn (Just (UiId.AppFrame UiId.TicTacToeApp)) model
     , handlers =
         { onAppOpen = TicTacToe.onAppOpen
         , onAppClose = TicTacToe.onAppClose
@@ -8047,7 +9495,6 @@ shows (`drawingsChanged`).
 paintApp : Model -> AppWiring Paint.Model Paint.Types.UiId Paint.OutMsg
 paintApp _ =
     { app = UiId.PaintApp
-    , frame = UiId.Paint Paint.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8101,7 +9548,6 @@ paintApp _ =
 vectorEditorApp : Model -> AppWiring VectorEditor.Model VectorEditor.Types.UiId VectorEditor.OutMsg
 vectorEditorApp _ =
     { app = UiId.VectorEditorApp
-    , frame = UiId.VectorEditor VectorEditor.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8153,7 +9599,6 @@ vectorEditorApp _ =
 codeApp : Model -> AppWiring Code.Model Code.Types.UiId Code.OutMsg
 codeApp model =
     { app = UiId.CodeApp
-    , frame = UiId.Code Code.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8198,7 +9643,6 @@ codeApp model =
 mediaViewerApp : Model -> AppWiring MediaViewer.Model MediaViewer.Types.UiId MediaViewer.OutMsg
 mediaViewerApp model =
     { app = UiId.MediaViewerApp
-    , frame = UiId.MediaViewer MediaViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8220,6 +9664,13 @@ mediaViewerApp model =
                 MediaViewer.DeleteItem index ->
                     ( { model2
                         | media = List.take index model2.media ++ List.drop (index + 1) model2.media
+                        , syncthing =
+                            case List.drop index model2.media |> List.head |> Maybe.andThen mediaAddress of
+                                Just address ->
+                                    Syncthing.fileRemoved address model2.syncthing
+
+                                Nothing ->
+                                    model2.syncthing
                         , savedPictures =
                             case List.head (List.drop index model2.media) of
                                 Just (MediaViewer.SavedPicture saved) ->
@@ -8301,7 +9752,6 @@ mediaViewerApp model =
 installApp : Model -> AppWiring Install.Model Install.Types.UiId Install.OutMsg
 installApp _ =
     { app = UiId.InstallApp
-    , frame = UiId.Install Install.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8336,7 +9786,6 @@ installApp _ =
 gitApp : Model -> AppWiring Git.Types.Model Git.Types.UiId Git.OutMsg
 gitApp model =
     { app = UiId.GitApp
-    , frame = UiId.Git Git.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8393,7 +9842,6 @@ gitApp model =
 modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.OutMsg EditedModel)
 modelViewerApp model =
     { app = UiId.ModelViewerApp
-    , frame = UiId.ModelViewer ModelViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8448,7 +9896,6 @@ replaceModel changed current =
 midiViewerApp : Model -> AppWiring MidiViewer.Model MidiViewer.Types.UiId MidiViewer.OutMsg
 midiViewerApp main_ =
     { app = UiId.MidiViewerApp
-    , frame = UiId.MidiViewer MidiViewer.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8467,9 +9914,6 @@ midiViewerApp main_ =
                 MidiViewer.NoOutMsg ->
                     ( model, [] )
 
-                MidiViewer.Host effects ->
-                    ( model, effects )
-
                 MidiViewer.LeaveBox ->
                     focusOn Nothing model
     , handlers =
@@ -8486,7 +9930,6 @@ midiViewerApp main_ =
 chessApp : Model -> AppWiring Chess.Model Chess.Types.UiId Chess.OutMsg
 chessApp _ =
     { app = UiId.ChessApp
-    , frame = UiId.Chess Chess.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8509,7 +9952,7 @@ chessApp _ =
                     ( model, effects )
 
                 Chess.TakeFocus ->
-                    focusOn (Just (UiId.Chess Chess.Types.AppFrame)) model
+                    focusOn (Just (UiId.AppFrame UiId.ChessApp)) model
 
                 Chess.ClearTokenBox effects ->
                     ( { model
@@ -8532,7 +9975,6 @@ chessApp _ =
 blueskyApp : Model -> AppWiring Bluesky.Model Bluesky.Types.UiId Bluesky.OutMsg
 blueskyApp _ =
     { app = UiId.BlueskyApp
-    , frame = UiId.Bluesky Bluesky.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8567,7 +10009,6 @@ blueskyApp _ =
 blogsApp : Model -> AppWiring Blogs.Model Blogs.Types.UiId Blogs.OutMsg
 blogsApp _ =
     { app = UiId.BlogsApp
-    , frame = UiId.Blogs Blogs.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8595,7 +10036,6 @@ blogsApp _ =
 redditApp : Model -> AppWiring Reddit.Model Reddit.Types.UiId Reddit.OutMsg
 redditApp _ =
     { app = UiId.RedditApp
-    , frame = UiId.Reddit Reddit.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8615,7 +10055,7 @@ redditApp _ =
                     ( model, [] )
 
                 Reddit.Requests effects ->
-                    ( model, List.map redditEffect effects )
+                    performReddit effects model
     , handlers =
         { onAppOpen = Reddit.onAppOpen
         , onAppClose = Reddit.onAppClose
@@ -8637,10 +10077,27 @@ gameBoyEffect effect =
             Async.run (asyncRequestIdToString (GameBoyJob request)) (Workers.DecodePicture maxSize body)
 
 
+doomEffect : Doom.Effect -> Effect
+doomEffect effect =
+    case effect of
+        Doom.HttpGet number url ->
+            Effect.Http
+                { id = httpRequestIdToString (DoomRequest number)
+                , method = "GET"
+                , url = url
+                , headers = []
+                , body = Effect.noBody
+                , timeoutMs = Just (Duration.minutes 10)
+                , maxBytes = Just Doom.Wads.maxBytes
+                }
+
+        Doom.Unpack number packed ->
+            Async.run (asyncRequestIdToString (DoomJob number)) (Workers.UnpackWad packed)
+
+
 gameBoyApp : Model -> AppWiring GameBoy.Model GameBoy.Types.UiId GameBoy.OutMsg
 gameBoyApp _ =
     { app = UiId.GameBoyApp
-    , frame = UiId.GameBoy GameBoy.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8659,8 +10116,11 @@ gameBoyApp _ =
                 GameBoy.NoOutMsg ->
                     ( model, [] )
 
+                GameBoy.GameRemoved address ->
+                    ( { model | syncthing = Syncthing.fileRemoved address model.syncthing }, [] )
+
                 GameBoy.TakeFocus ->
-                    focusOn (Just (UiId.GameBoy GameBoy.Types.AppFrame)) model
+                    focusOn (Just (UiId.AppFrame UiId.GameBoyApp)) model
 
                 GameBoy.Requests effects ->
                     ( model, List.map gameBoyEffect effects )
@@ -8692,7 +10152,6 @@ gameBoyApp _ =
 worldMapApp : Model -> AppWiring WorldMap.Model WorldMap.Types.UiId WorldMap.OutMsg
 worldMapApp _ =
     { app = UiId.WorldMapApp
-    , frame = UiId.WorldMap WorldMap.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8727,7 +10186,6 @@ worldMapApp _ =
 wikipediaApp : Model -> AppWiring Wikipedia.Model Wikipedia.Types.UiId Wikipedia.OutMsg
 wikipediaApp _ =
     { app = UiId.WikipediaApp
-    , frame = UiId.Wikipedia Wikipedia.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8770,7 +10228,6 @@ musicGet request url =
 musicApp : Model -> AppWiring Music.Model Music.Types.UiId Music.OutMsg
 musicApp _ =
     { app = UiId.MusicApp
-    , frame = UiId.Music Music.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8788,6 +10245,9 @@ musicApp _ =
             case outMsg of
                 Music.NoOutMsg ->
                     ( model, [] )
+
+                Music.SongRemoved address ->
+                    ( { model | syncthing = Syncthing.fileRemoved address model.syncthing }, [] )
 
                 Music.HttpGet request url ->
                     ( model, [ musicGet request url ] )
@@ -8825,7 +10285,6 @@ spreadsheetApp main_ =
             ( { model | uiState = uiState }, [] )
     in
     { app = UiId.SpreadsheetApp
-    , frame = UiId.Spreadsheet Spreadsheet.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -8866,15 +10325,24 @@ spreadsheetApp main_ =
     }
 
 
-{-| What an app's window shows: the app's own view (`appConfig`), with a zoomed picture over it
+{-| What an app's window shows: the app's own view (`appConfig`) in the window's border and fill, with a zoomed picture over it
 if there is one (PictureZoom.elm).
 -}
 windowView : UiId.App -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 windowView app model size =
+    let
+        -- The border is drawn behind the view, so a video that fills the window covers it.
+        framed : Ui.Element UiId
+        framed =
+            Ui.elWithId
+                (UiId.AppFrame app)
+                { pad = Ui.noPadding, style = Ui.windowBorderAndFill }
+                ((appConfig app model).view size)
+    in
     case PictureZoom.zoomedIn app model.pictureZoom of
         Just zoom ->
             Ui.inFront
-                [ ( Coord.origin, (appConfig app model).view size )
+                [ ( Coord.origin, framed )
                 , ( Coord.origin, PictureZoom.view (uiScaleOf app model) size zoom )
                 ]
 
@@ -8882,12 +10350,12 @@ windowView app model size =
             case FilePicker.openIn app model.filePicker of
                 Just picking ->
                     Ui.inFront
-                        [ ( Coord.origin, (appConfig app model).view size )
+                        [ ( Coord.origin, framed )
                         , ( Coord.origin, FilePicker.view model.lazyCache size (filePickerSources model) picking )
                         ]
 
                 Nothing ->
-                    (appConfig app model).view size
+                    framed
 
 
 {-| Where the file picker finds files: what the apps keep.
@@ -8898,6 +10366,7 @@ filePickerSources model =
     , paintings = model.paint.saved
     , vectorDrawings = model.vectorEditor.saved
     , songs = model.music.songs
+    , textFiles = model.editor.files
     , syncthing = model.syncthing
     }
 
@@ -8949,83 +10418,164 @@ syncthingAction action model =
         Syncthing.Do effect ->
             ( model, [ effect ] )
 
-        Syncthing.Arrived kind file bytes ->
-            case kind of
-                Syncthing.Song ->
-                    case Music.addFile model.time { url = file.address, name = file.name } bytes model.music of
-                        Ok music ->
-                            ( { model | music = music }, [] )
+        Syncthing.ReadList (Syncthing.ListNumber number) body ->
+            ( model, [ Async.run (asyncRequestIdToString (SyncthingListJob number)) (Workers.SyncthingList body) ] )
 
-                        Err reason ->
-                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
+        Syncthing.ReadFile (Syncthing.FileNumber number) kind bytes ->
+            ( model, [ Async.run (asyncRequestIdToString (SyncthingFileJob number)) (Workers.SyncthingRead kind bytes) ] )
 
-                Syncthing.Video ->
-                    case MediaViewer.Videos.fromFile { url = file.address, name = file.name } bytes of
-                        Ok video ->
-                            ( removeVideo file.address model |> addMedia (MediaViewer.Video video), [] )
+        Syncthing.PictureArrived file bytes ->
+            let
+                without : Model
+                without =
+                    removePicture file.address model
 
-                        Err reason ->
-                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
-
-                Syncthing.Picture ->
-                    let
-                        without : Model
-                        without =
-                            removePicture file.address model
-
-                        ( savedPictures, effects ) =
-                            SavedPictures.add file.address bytes without.savedPictures
-                    in
-                    ( { without | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
-
-                Syncthing.Game ->
-                    case GameBoy.addFile { address = file.address, title = file.name } bytes model.gameBoy of
-                        Ok gameBoy ->
-                            ( { model | gameBoy = gameBoy }, [] )
-
-                        Err reason ->
-                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
-
-                Syncthing.Text ->
-                    -- It waits in the Syncthing app until it is opened.
-                    ( model, [] )
+                ( savedPictures, effects ) =
+                    SavedPictures.add file.address bytes without.savedPictures
+            in
+            ( { without | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
 
         Syncthing.Gone kind file ->
             case kind of
-                Syncthing.Song ->
+                Syncthing.Types.Song ->
                     ( { model | music = Music.removeFile model.time file.address model.music }, [] )
 
-                Syncthing.Video ->
+                Syncthing.Types.Video ->
                     ( removeVideo file.address model, [] )
 
-                Syncthing.Picture ->
+                Syncthing.Types.Picture ->
                     ( removePicture file.address model, [] )
 
-                Syncthing.Game ->
+                Syncthing.Types.Game ->
                     ( { model | gameBoy = GameBoy.removeFile file.address model.gameBoy }, [] )
 
-                Syncthing.Text ->
+                Syncthing.Types.Text ->
                     ( model, [] )
+
+        Syncthing.FolderGone addresses ->
+            ( removeSyncthingFiles addresses model, [] )
+
+        Syncthing.OpenFile kind file ->
+            openSyncthingFile kind file model
 
         Syncthing.OpenText file bytes ->
             case Effect.bodyToString bytes of
                 Just text ->
-                    { model
-                        | uiState =
-                            Ui.updateElement
-                                (UiId.Editor Editor.Types.Input)
-                                (\_ ->
-                                    Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState
-                                        |> TextInputMultiline.replaceText (String.replace "\u{000D}" "" text)
-                                        |> Ui.TextInputMultilineState
-                                        |> Just
-                                )
-                                model.uiState
-                    }
-                        |> ensureOpen UiId.EditorApp
+                    let
+                        ( editor, outMsg ) =
+                            Editor.openText
+                                { name = file.name, text = String.replace "\u{000D}" "" text }
+                                (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState).input.current.text
+                                model.editor
+
+                        ( opened, openEffects ) =
+                            ensureOpen UiId.EditorApp { model | editor = editor }
+
+                        ( shown, showEffects ) =
+                            (editorApp opened).perform outMsg opened
+                    in
+                    ( shown, openEffects ++ showEffects )
 
                 Nothing ->
                     ( { model | syncthing = Syncthing.rejected file "It isn't text" model.syncthing }, [] )
+
+
+{-| Shows a file that came from another device in its app: a song plays there, and a game starts. If the app doesn't have
+it any more, the Syncthing app offers to fetch it again.
+-}
+openSyncthingFile : Syncthing.Types.Kind -> Syncthing.File -> Model -> ( Model, List Effect )
+openSyncthingFile kind file model =
+    let
+        -- The place of the first of these that is this file.
+        find : (a -> Bool) -> List a -> Maybe Int
+        find isIt list =
+            List.indexedMap Tuple.pair list |> List.filter (\( _, item ) -> isIt item) |> List.head |> Maybe.map Tuple.first
+
+        inMediaViewer : Maybe ( Model, List Effect )
+        inMediaViewer =
+            find (\item -> mediaAddress item == Just file.address) model.media |> Maybe.map (\index -> showMedia index model)
+
+        clickIn : UiId.App -> (Model -> ( Model, List Effect )) -> ( Model, List Effect )
+        clickIn app pressed =
+            let
+                ( opened, effects ) =
+                    ensureOpen app model
+            in
+            pressed opened |> Tuple.mapSecond (\more -> effects ++ more)
+
+        shown : Maybe ( Model, List Effect )
+        shown =
+            case kind of
+                Syncthing.Types.Picture ->
+                    inMediaViewer
+
+                Syncthing.Types.Video ->
+                    inMediaViewer
+
+                Syncthing.Types.Song ->
+                    List.filter (\song -> song.url == file.address) model.music.songs
+                        |> List.head
+                        |> Maybe.map
+                            (\song ->
+                                clickIn UiId.MusicApp (\opened -> elementApp (musicApp opened) Clicked (Music.Types.SongButton song.id) opened)
+                            )
+
+                Syncthing.Types.Game ->
+                    find (\game -> game.address == file.address) model.gameBoy.games
+                        |> Maybe.map
+                            (\index ->
+                                clickIn UiId.GameBoyApp (\opened -> elementApp (gameBoyApp opened) Clicked (GameBoy.Types.PlayButton index) opened)
+                            )
+
+                Syncthing.Types.Text ->
+                    -- `OpenText`'s.
+                    Just ( model, [] )
+    in
+    case shown of
+        Just result ->
+            result
+
+        Nothing ->
+            ( { model | syncthing = Syncthing.fileRemoved file.address model.syncthing }, [] )
+
+
+{-| Takes the files with these addresses out of their apps. There can be 10,000s.
+-}
+removeSyncthingFiles : SeqSet String -> Model -> Model
+removeSyncthingFiles addresses model =
+    let
+        isGone : MediaViewer.Item -> Bool
+        isGone item =
+            case mediaAddress item of
+                Just address ->
+                    SeqSet.member address addresses
+
+                Nothing ->
+                    False
+
+        media : List MediaViewer.Item
+        media =
+            List.filter (\item -> not (isGone item)) model.media
+    in
+    { model
+        | media = media
+        , mediaViewer =
+            MediaViewer.itemsRemoved
+                { scale = Display.uiScale (displayOf UiId.MediaViewerApp model)
+                , window = appUiSize UiId.MediaViewerApp model
+                , before = model.media
+                , items = media
+                }
+                isGone
+                model.mediaViewer
+        , savedPictures = SeqSet.foldl SavedPictures.cancel model.savedPictures addresses
+        , music =
+            List.filter (\song -> SeqSet.member song.url addresses) model.music.songs
+                |> List.foldl (\song music -> Music.removeFile model.time song.url music) model.music
+        , gameBoy =
+            List.filter (\game -> SeqSet.member game.address addresses) model.gameBoy.games
+                |> List.foldl (\game gameBoy -> GameBoy.removeFile game.address gameBoy) model.gameBoy
+    }
 
 
 {-| Takes a picture that was saved from this address out of the Media viewer.
@@ -9088,10 +10638,25 @@ removeMedia isIt model =
             model
 
 
+{-| Gives a file from another device to the app for it, instead of the one that came before.
+-}
+addSyncthingFile : Syncthing.File -> Workers.SyncthingFile -> Model -> Model
+addSyncthingFile file content model =
+    case content of
+        Workers.Song song ->
+            { model | music = Music.addFile model.time { url = file.address, name = file.name } song model.music }
+
+        Workers.Video video ->
+            removeVideo file.address model
+                |> addMedia (MediaViewer.Video (MediaViewer.Videos.fromFile { url = file.address, name = file.name } video))
+
+        Workers.Game rom ->
+            { model | gameBoy = GameBoy.addFile { address = file.address, title = file.name } rom model.gameBoy }
+
+
 syncthingApp : Model -> AppWiring Syncthing.Model Syncthing.Types.UiId Syncthing.OutMsg
 syncthingApp _ =
     { app = UiId.SyncthingApp
-    , frame = UiId.Syncthing Syncthing.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9126,7 +10691,6 @@ syncthingApp _ =
 atChatApp : Model -> AppWiring AtChat.Model AtChat.Types.UiId AtChat.OutMsg
 atChatApp main_ =
     { app = UiId.AtChatApp
-    , frame = UiId.AtChat AtChat.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9147,32 +10711,48 @@ atChatApp main_ =
 
                 AtChat.Do actions ->
                     let
-                        ( withDraft, draftEffects ) =
-                            case actions.setDraft of
-                                Just text ->
-                                    showText (UiId.AtChat AtChat.Types.MessageInput) text model
+                        -- The boxes the app puts text in.
+                        withText : Model
+                        withText =
+                            List.foldl
+                                (\( id, state ) built ->
+                                    { built
+                                        | uiState =
+                                            Ui.insertElement
+                                                (UiId.AtChat id)
+                                                (AtChat.textBoxState (appUiSize UiId.AtChatApp built) built.atChat id state)
+                                                built.uiState
+                                    }
+                                )
+                                model
+                                actions.setText
 
-                                Nothing ->
-                                    ( model, [] )
-
-                        ( withInput, inputEffects ) =
-                            case actions.emptyInput of
+                        -- Only when nothing else has the focus: what the server says mustn't
+                        -- move it out of another app.
+                        focused : Model
+                        focused =
+                            case actions.focus of
                                 Just id ->
-                                    showText (UiId.AtChat id) "" withDraft
+                                    if model.uiState.focus == Nothing || hasFocus UiId.AtChatApp model then
+                                        { withText | uiState = Ui.setFocus (Just (UiId.AtChat id)) withText.uiState }
+
+                                    else
+                                        withText
 
                                 Nothing ->
-                                    ( withDraft, [] )
+                                    withText
 
                         ( opened, linkEffects ) =
                             case actions.openLink of
                                 Just url ->
-                                    openInWebViewer url withInput
+                                    openInWebViewer url focused
 
                                 Nothing ->
-                                    ( withInput, [] )
+                                    ( focused, [] )
                     in
                     ( { opened
                         | uiState = atChatScroll actions.scroll opened
+                        , clipboard = Maybe.withDefault opened.clipboard actions.copy
                         , filePicker =
                             if List.member AtChat.PickFile actions.requests then
                                 FilePicker.open UiId.AtChatApp opened.filePicker
@@ -9180,7 +10760,7 @@ atChatApp main_ =
                             else
                                 opened.filePicker
                       }
-                    , actions.effects ++ List.concatMap atChatRequest actions.requests ++ draftEffects ++ inputEffects ++ linkEffects
+                    , actions.effects ++ List.concatMap atChatRequest actions.requests ++ linkEffects
                     )
     , handlers =
         { onAppOpen = AtChat.onAppOpen
@@ -9193,12 +10773,23 @@ atChatApp main_ =
     }
 
 
+{-| The id if it is of the Msgs tab.
+-}
+replayId : UiId -> Maybe Replay.Types.UiId
+replayId id =
+    case id of
+        UiId.Replay replay ->
+            Just replay
+
+        _ ->
+            Nothing
+
+
 {-| The Code app's msgs (Replay.elm): a part of it with its own Model and ids, as it needs what only Main has.
 -}
 replayApp : Model -> AppWiring Replay.Model Replay.Types.UiId Replay.OutMsg
 replayApp main_ =
     { app = UiId.CodeApp
-    , frame = UiId.Replay Replay.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9221,6 +10812,9 @@ replayApp main_ =
                     -- What is typed goes nowhere, rather than into the code that isn't shown now.
                     focusOn Nothing { model | msgHistory = MsgHistory.setRecording recording model.msgHistory }
 
+                Replay.Copy text ->
+                    ( { model | clipboard = text }, [] )
+
                 Replay.BackToEditing ->
                     focusOn (Just (UiId.Code Code.Types.Input)) (showCodeEditor model)
 
@@ -9233,10 +10827,10 @@ replayApp main_ =
     , handlers =
         { onAppOpen = Replay.onAppOpen
         , onAppClose = Replay.onAppClose
-        , onClick = Replay.onClick main_.msgHistory
+        , onClick = Replay.onClick main_.utcOffsetMinutes main_.msgHistory
         , onKey = Replay.onKey
         , onSlide = Replay.onSlide
-        , onTextInput = Replay.onTextInput
+        , onTextInput = Replay.onTextInput main_.utcOffsetMinutes
         }
     }
 
@@ -9258,7 +10852,6 @@ openCodeEditor model =
 calendarApp : Model -> AppWiring Calendar.Model Calendar.Types.UiId Calendar.OutMsg
 calendarApp main_ =
     { app = UiId.CalendarApp
-    , frame = UiId.Calendar Calendar.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9312,7 +10905,6 @@ calendarApp main_ =
 youTubeApp : Model -> AppWiring YouTube.Model YouTube.Types.UiId YouTube.OutMsg
 youTubeApp _ =
     { app = UiId.YouTubeApp
-    , frame = UiId.YouTube YouTube.Types.AppFrame
     , ownId =
         \uiId ->
             case uiId of
@@ -9350,6 +10942,142 @@ youTubeApp _ =
     }
 
 
+goGameApp : Model -> AppWiring GoGame.Model GoGame.Types.UiId GoGame.OutMsg
+goGameApp _ =
+    { app = UiId.GoGameApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.GoGame appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .goGame
+    , set = \goGame model -> { model | goGame = goGame }
+    , audio = GoGame.audio
+    , noOutMsg = GoGame.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                GoGame.NoOutMsg ->
+                    ( model, [] )
+
+                GoGame.Judge jobId job ->
+                    ( model, [ goGameJudge jobId job ] )
+    , handlers =
+        { onAppOpen = GoGame.onAppOpen
+        , onAppClose = GoGame.onAppClose
+        , onClick = GoGame.onClick
+        , onKey = GoGame.onKey
+        , onSlide = GoGame.onSlide
+        , onTextInput = GoGame.onTextInput
+        }
+    }
+
+
+doomApp : Model -> AppWiring Doom.Model Doom.Types.UiId Doom.OutMsg
+doomApp _ =
+    { app = UiId.DoomApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Doom appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .doom
+    , set = \doom model -> { model | doom = doom }
+    , audio = Doom.audio
+    , noOutMsg = Doom.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Doom.NoOutMsg ->
+                    ( model, [] )
+
+                Doom.KeyUsed ->
+                    ( model, [] )
+
+                Doom.TakeFocus ->
+                    focusOn (Just (UiId.AppFrame UiId.DoomApp)) model
+
+                Doom.Requests effects ->
+                    ( model, List.map doomEffect effects )
+    , handlers =
+        { onAppOpen = Doom.onAppOpen
+        , onAppClose = Doom.onAppClose
+        , onClick = Doom.onClick
+        , onKey = Doom.onKey
+        , onSlide = Doom.onSlide
+        , onTextInput = Doom.onTextInput
+        }
+    }
+
+
+goGameJudge : GoGame.Types.JobId -> GoGame.Bot.Job -> Effect
+goGameJudge jobId job =
+    Async.run (asyncRequestIdToString (GoGameJob jobId)) (Workers.WorkOutGoMove job)
+
+
+{-| A worker's look at a position, for the Go app, which may ask for another.
+-}
+goGameAnswered : GoGame.Types.JobId -> Maybe GoGame.Bot.Analysis -> Model -> ( Model, List Effect )
+goGameAnswered jobId analysis model =
+    case GoGame.judged (timeMillis model) jobId analysis model.goGame of
+        ( goGame, GoGame.NoOutMsg ) ->
+            ( { model | goGame = goGame }, [] )
+
+        ( goGame, GoGame.Judge next job ) ->
+            ( { model | goGame = goGame }, [ goGameJudge next job ] )
+
+
+goGameScreen : Model -> GoGame.Screen
+goGameScreen model =
+    { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.GoGameApp model) }
+
+
+thenAtChatScrolled : ( Model, List Effect ) -> ( Model, List Effect )
+thenAtChatScrolled ( model, effects ) =
+    atChatScrolled model |> Tuple.mapSecond (\more -> effects ++ more)
+
+
+atChatScreen : Model -> { lazyCache : Ui.LazyCache UiId, uiScale : Units.UiScale }
+atChatScreen model =
+    { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.AtChatApp model) }
+
+
+{-| Tells the at-chat app where its conversation is scrolled to, after it was scrolled: near
+the top it gets older messages, and at the bottom the new ones count as seen.
+-}
+atChatScrolled : Model -> ( Model, List Effect )
+atChatScrolled model =
+    let
+        viewportId : UiId
+        viewportId =
+            UiId.AtChat AtChat.Types.MessagesViewport
+    in
+    if appIsOpen UiId.AtChatApp model then
+        case Ui.viewportScroll viewportId (AtChat.view (atChatScreen model) (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes model.atChat) model.uiState of
+            Just { maxScroll } ->
+                let
+                    ( atChat, outMsg ) =
+                        AtChat.messagesScrolled
+                            { scrolled = negate (Quantity.unwrap (Ui.getViewport viewportId model.uiState).target)
+                            , maxScroll = maxScroll
+                            }
+                            model.atChat
+                in
+                (atChatApp model).perform outMsg { model | atChat = atChat }
+
+            Nothing ->
+                ( model, [] )
+
+    else
+        ( model, [] )
+
+
 {-| Where the at-chat app's conversation is scrolled to after a change: the model before the
 change is drawn too, to see how its height changed.
 -}
@@ -9362,7 +11090,7 @@ atChatScroll scroll model =
 
         scrollOf : AtChat.Model -> Maybe { scrolled : Float, maxScroll : Float }
         scrollOf atChat =
-            Ui.viewportScroll viewportId (AtChat.view (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes atChat) model.uiState
+            Ui.viewportScroll viewportId (AtChat.view (atChatScreen model) (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes atChat) model.uiState
 
         toBottom : Ui.Model UiId
         toBottom =
@@ -9399,6 +11127,20 @@ atChatScroll scroll model =
 
                 _ ->
                     model.uiState
+
+        AtChat.ScrollBy pixels ->
+            case scrollOf model.atChat of
+                Just { scrolled } ->
+                    Ui.scrollViewportTo viewportId (round scrolled + pixels) model.uiState
+
+                Nothing ->
+                    model.uiState
+
+        AtChat.ScrollTo pixels ->
+            Ui.scrollViewportTo viewportId pixels model.uiState
+
+        AtChat.ScrollToShow place ->
+            Ui.scrollToShow viewportId place model.uiState
 
 
 atChatRequest : AtChat.Request -> List Effect
@@ -9559,7 +11301,7 @@ appConfig app model =
             { name = "Editor"
             , view =
                 \size ->
-                    Editor.view size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState)
+                    Editor.view size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState) model.editor
             , sizes = Editor.windowSizes
             }
 
@@ -9568,7 +11310,7 @@ appConfig app model =
             , view =
                 \size ->
                     if Replay.isShown model.replay then
-                        Replay.view { size = size, versionHere = Code.versionHere model.uiState model.code } model.msgHistory model.replay
+                        Replay.view { size = size, versionHere = Code.versionHere model.uiState model.code, utcOffsetMinutes = model.utcOffsetMinutes } model.msgHistory model.replay
 
                     else
                         Code.view
@@ -9586,10 +11328,10 @@ appConfig app model =
             , sizes = Code.windowSizes
             }
 
-        UiId.DebugApp ->
-            { name = "Debug"
-            , view = DebugInfo.view model
-            , sizes = DebugInfo.windowSizes
+        UiId.SystemInfoApp ->
+            { name = "System info"
+            , view = SystemInfo.view model
+            , sizes = SystemInfo.windowSizes
             }
 
         UiId.NetworkApp ->
@@ -9666,7 +11408,7 @@ appConfig app model =
 
         UiId.RedditApp ->
             { name = "Reddit"
-            , view = \size -> Reddit.view model.savedPictures size model.time model.reddit
+            , view = \size -> Reddit.view model.savedPictures size model.time model.utcOffsetMinutes model.reddit
             , sizes = Reddit.windowSizes
             }
 
@@ -9702,13 +11444,13 @@ appConfig app model =
 
         UiId.SyncthingApp ->
             { name = "Syncthing"
-            , view = \size -> Syncthing.view size model.syncthing
+            , view = \size -> Syncthing.view model.lazyCache size model.syncthing
             , sizes = Syncthing.windowSizes
             }
 
         UiId.AtChatApp ->
             { name = "at-chat"
-            , view = \size -> AtChat.view size model.utcOffsetMinutes model.atChat
+            , view = \size -> AtChat.view (atChatScreen model) size model.utcOffsetMinutes model.atChat
             , sizes = AtChat.windowSizes
             }
 
@@ -9729,6 +11471,18 @@ appConfig app model =
                         (appVolume UiId.YouTubeApp model)
                         model.youTube
             , sizes = YouTube.windowSizes
+            }
+
+        UiId.DoomApp ->
+            { name = "Doom"
+            , view = \size -> Doom.view size model.doom
+            , sizes = Doom.windowSizes
+            }
+
+        UiId.GoGameApp ->
+            { name = "Go"
+            , view = \size -> GoGame.view (goGameScreen model) size model.goGame
+            , sizes = GoGame.windowSizes
             }
 
 
@@ -9754,13 +11508,14 @@ persistConfig =
     }
 
 
-{-| Persist's isSlowToReplay: a frame of a Game Boy game takes the emulator milliseconds.
+{-| Persist's isSlowToReplay: a frame of a Game Boy game or of Doom takes milliseconds.
 -}
 isSlowToReplay : Msg -> Model -> Bool
 isSlowToReplay msg model =
     case msg of
         GotInput (Ok (Frame _ _)) ->
-            appIsOpen UiId.GameBoyApp model && GameBoy.isRunning model.gameBoy
+            (appIsOpen UiId.GameBoyApp model && GameBoy.isRunning model.gameBoy)
+                || (appIsOpen UiId.DoomApp model && Doom.isRunning model.doom)
 
         _ ->
             False
@@ -9800,7 +11555,7 @@ draw msg beforeDraw =
                         -- The Msgs tab's interpreter goes further here for the same reason.
                         stepped : Model
                         stepped =
-                            { beforeDraw | replay = Replay.frame beforeDraw.msgHistory beforeDraw.replay }
+                            { beforeDraw | replay = Replay.frame beforeDraw.auditLog beforeDraw.msgHistory beforeDraw.replay }
                     in
                     ( case TypeCheck.toSave checked of
                         Just ( saved, cache ) ->
@@ -9845,7 +11600,10 @@ draw msg beforeDraw =
                                 |> clamp 0 1000
                                 |> Duration.milliseconds
                     in
-                    { unfaded | uiState = Ui.fadeScrollbars elapsed mouse hovered unfaded.uiState }
+                    { unfaded
+                        | uiState = Ui.fadeScrollbars elapsed mouse hovered unfaded.uiState
+                        , replay = Replay.hover (List.head hovered |> Maybe.andThen (\( id, _ ) -> replayId id)) unfaded.replay
+                    }
 
                 cursor =
                     cursorShape model uis
@@ -9927,7 +11685,7 @@ audio model =
         , StartupSound.audio model.startupSound
         , case model.notificationSoundAt of
             Just at ->
-                Audio.audio NotificationSound.source at
+                Audio.audio StartupSound.notificationSound at
 
             Nothing ->
                 Audio.silence
@@ -10062,7 +11820,7 @@ testFacts model uis =
       -- sprite's 2x picture (pixels) (scripts/test-persist.py).
       json "assets"
         (Json.Encode.list Json.Encode.int
-            (List.map (\song -> Bytes.width (LargeData.get song.file)) MidiViewer.Songs.builtIn
+            (List.map (\song -> Bytes.width (LargeData.get song.file)) MidiViewer.builtInSongs
                 ++ List.map
                     (\( name, _ ) -> String.length (SpritePictures.get 2 name).rgba // 8)
                     (List.take 1 SpritePictures.all)
@@ -10132,7 +11890,7 @@ testFacts model uis =
                     ""
             )
         )
-    , json "notice" (Json.Encode.string (String.join "; " (DebugInfo.notices model)))
+    , json "notice" (Json.Encode.string (String.join "; " (SystemInfo.notices model)))
     ]
 
 
@@ -10519,7 +12277,7 @@ toolbar model width =
         { width = Just (Units.inUi width), height = Nothing }
 
 
-{-| A brightness key or the debug app's - and + buttons: one step brighter (1) or darker (-1).
+{-| A brightness key or the System info app's - and + buttons: one step brighter (1) or darker (-1).
 -}
 changeBrightness : Int -> Model -> ( Model, List Effect )
 changeBrightness direction model =

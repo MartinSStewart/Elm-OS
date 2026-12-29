@@ -17,7 +17,7 @@ module Brightness exposing
 (host/init/src/files.rs); which backlight to use and how bright it should be is
 decided here.
 
-  - The level is chosen with the keyboard's brightness keys or the debug app's - and +
+  - The level is chosen with the keyboard's brightness keys or the System info app's - and +
     buttons, in steps of 5%. It is saved with the Model, so it comes back after a
     restart or a power cut (the firmware sets its own level at each boot).
   - It never goes below 1%, and never to 0: on many panels 0 turns the light off

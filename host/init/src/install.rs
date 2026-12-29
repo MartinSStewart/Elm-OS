@@ -8,7 +8,7 @@
 //! partition they chose to erase, or a whole disk), and changes nothing else on the
 //! disk: no other partition is moved, resized or written to.
 //!
-//!   "Elm OS"        EFI system partition, FAT32, 256 MiB: EFI/BOOT/BOOTX64.EFI, the
+//!   "Elm OS"        EFI system partition, FAT32, 1 GiB: EFI/BOOT/BOOTX64.EFI, the
 //!                   kernel with the initramfs, copied from the one Elm OS booted from.
 //!                   It is Elm OS's own, so another system's EFI partition (Windows',
 //!                   Mint's GRUB) is never touched. Fixed size, room for a bigger kernel.
@@ -48,9 +48,10 @@ use crate::disks::{self, Gpt, GptPartition, Guid};
 use crate::elm;
 
 const MIB: u64 = 1 << 20;
-const ESP_BYTES: u64 = 256 * MIB;
+/// Room for two kernels, each with the Elm program in it: an update writes the new one beside the
+/// old one. (256 MiB before 2026-12-29: see write_kernel_into.)
+const ESP_BYTES: u64 = 1024 * MIB;
 const TOOLS_MIN_BYTES: u64 = 1536 * MIB;
-const DATA_MIN_BYTES: u64 = 512 * MIB;
 pub const ESP_NAME: &str = "Elm OS";
 const BOOT_FILE: &str = "\\EFI\\BOOT\\BOOTX64.EFI";
 
@@ -268,13 +269,14 @@ pub struct Plan {
     pub data: (u64, u64),
 }
 
-/// The bytes a target needs at least, for a tools partition of `tools_bytes`.
-pub fn needed_bytes(tools_bytes: u64) -> u64 {
-    ESP_BYTES + tools_bytes.max(TOOLS_MIN_BYTES) + DATA_MIN_BYTES
+/// The bytes a target needs at least, for a tools partition of `tools_bytes` and a data partition
+/// that starts as a copy of one of `data_bytes`.
+pub fn needed_bytes(tools_bytes: u64, data_bytes: u64) -> u64 {
+    ESP_BYTES + align_up(tools_bytes, MIB).max(TOOLS_MIN_BYTES) + align_up(data_bytes, MIB)
 }
 
 /// Plans an install from what the disk looks like (as `describe` lists it).
-pub fn plan(info: &DiskInfo, target: &InstallTarget, tools_bytes: u64) -> Result<Plan, String> {
+pub fn plan(info: &DiskInfo, target: &InstallTarget, tools_bytes: u64, data_bytes: u64) -> Result<Plan, String> {
     let (fresh, replaces, start, end) = match (target, info.table) {
         (InstallTarget::WholeDisk, _) => (true, None, MIB, align_down(info.bytes - MIB, MIB)),
         (InstallTarget::Free { start }, DiskTable::Empty) if *start == MIB => {
@@ -303,11 +305,11 @@ pub fn plan(info: &DiskInfo, target: &InstallTarget, tools_bytes: u64) -> Result
     };
     let tools = align_up(tools_bytes, MIB).max(TOOLS_MIN_BYTES);
     let room = end.saturating_sub(start);
-    if room < needed_bytes(tools_bytes) {
+    if room < needed_bytes(tools_bytes, data_bytes) {
         return Err(format!(
             "That space is {}, but Elm OS needs at least {}.",
             size_text(room),
-            size_text(needed_bytes(tools_bytes))
+            size_text(needed_bytes(tools_bytes, data_bytes))
         ));
     }
     let esp = (start, ESP_BYTES);
@@ -785,11 +787,28 @@ fn grub_entry(volume_id: u32) -> String {
     )
 }
 
+/// Puts the kernel in an EFI partition: beside the one there, then in its place, so that a power
+/// cut leaves one that starts. The 256 MiB partitions of before 2026-12-29 may not have room for
+/// both: then the old one goes first, and after a power cut the disk needs the stick's update again.
 fn write_kernel_into(fs: &fatfs::FileSystem<Slice>, kernel: &[u8]) -> Result<(), String> {
     let root = fs.root_dir();
     let _ = root.create_dir("EFI");
     let _ = root.create_dir("EFI/BOOT");
     let _ = root.remove("EFI/BOOT/BOOTX64.NEW");
+    let stats = fs.stats().map_err(|e| e.to_string())?;
+    let clusters = |bytes: u64| bytes.div_ceil(stats.cluster_size() as u64);
+    let free = stats.free_clusters() as u64;
+    if clusters(kernel.len() as u64) > free {
+        let old = match root.open_file("EFI/BOOT/BOOTX64.EFI") {
+            Ok(mut f) => clusters(f.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?),
+            Err(_) => 0,
+        };
+        if clusters(kernel.len() as u64) > free + old {
+            return Err(format!("This Elm OS's kernel ({}) is too big for its EFI partition.", size_text(kernel.len() as u64)));
+        }
+        log!("install", "no room for two kernels in the EFI partition: replacing the old one");
+        root.remove("EFI/BOOT/BOOTX64.EFI").map_err(|e| format!("Removing the old kernel: {e}"))?;
+    }
     let mut f = root.create_file("EFI/BOOT/BOOTX64.NEW").map_err(|e| e.to_string())?;
     f.truncate().map_err(|e| e.to_string())?;
     f.write_all(kernel).map_err(|e| format!("Writing the kernel: {e}"))?;
@@ -803,7 +822,7 @@ fn do_install(p: &mut Progress, disk: &str, layout_was: &str, target: &InstallTa
     p.step("Checking the disk", 0.0);
     let src = source()?;
     let (f, info) = open_target(disk, layout_was)?;
-    let plan = plan(&info, target, src.tools.1)?;
+    let plan = plan(&info, target, src.tools.1, src.data.1)?;
     log!("install", "/dev/{disk}: {plan:?}");
     let (bytes, sector) = geometry(disk);
     let old_gpt = disks::read_gpt(disk).ok();
@@ -1249,25 +1268,27 @@ mod tests {
                 region(513 * MIB + 50 * GIB, 10 * GIB, None),
             ],
         );
-        let plan = plan(&d, &InstallTarget::Free { start: 513 * MIB + 50 * GIB }, 600 * MIB).unwrap();
+        let plan = plan(&d, &InstallTarget::Free { start: 513 * MIB + 50 * GIB }, 600 * MIB, 2 * GIB).unwrap();
         let s = 513 * MIB + 50 * GIB;
         assert_eq!(plan.esp, (s, ESP_BYTES));
         assert_eq!(plan.tools, (s + ESP_BYTES, TOOLS_MIN_BYTES));
         assert_eq!(plan.data.0 + plan.data.1, s + 10 * GIB);
         assert!(!plan.fresh);
         // The EFI partition can't be chosen, nor too small a space, nor free space that moved.
-        assert!(super::plan(&d, &InstallTarget::Partition { number: 1 }, 0).is_err());
-        assert!(super::plan(&d, &InstallTarget::Free { start: MIB }, 0).is_err());
+        // Nor one that the data partition's copy wouldn't fit in.
+        assert!(super::plan(&d, &InstallTarget::Free { start: s }, 600 * MIB, 8 * GIB).unwrap_err().contains("needs at least 10.5 GiB"));
+        assert!(super::plan(&d, &InstallTarget::Partition { number: 1 }, 0, 0).is_err());
+        assert!(super::plan(&d, &InstallTarget::Free { start: MIB }, 0, 0).is_err());
         let small = info(DiskTable::Gpt, vec![region(MIB, 2 * GIB, None)]);
-        assert!(super::plan(&small, &InstallTarget::Free { start: MIB }, 0).unwrap_err().contains("needs at least"));
+        assert!(super::plan(&small, &InstallTarget::Free { start: MIB }, 0, 0).unwrap_err().contains("needs at least"));
         // A partition instead.
-        let plan = super::plan(&d, &InstallTarget::Partition { number: 2 }, 0).unwrap();
+        let plan = super::plan(&d, &InstallTarget::Partition { number: 2 }, 0, 0).unwrap();
         assert_eq!(plan.replaces, Some(2));
         assert_eq!(plan.data.0 + plan.data.1, 513 * MIB + 50 * GIB);
         // MBR: whole disk only.
         let mbr = info(DiskTable::Mbr, vec![region(MIB, 50 * GIB, Some((1, Contents::Ntfs)))]);
-        assert!(super::plan(&mbr, &InstallTarget::Partition { number: 1 }, 0).is_err());
-        assert!(super::plan(&mbr, &InstallTarget::WholeDisk, 0).unwrap().fresh);
+        assert!(super::plan(&mbr, &InstallTarget::Partition { number: 1 }, 0, 0).is_err());
+        assert!(super::plan(&mbr, &InstallTarget::WholeDisk, 0, 0).unwrap().fresh);
     }
 
     #[test]
@@ -1276,7 +1297,7 @@ mod tests {
         let disk = 8 * GIB;
         let d = info(DiskTable::Empty, vec![region(MIB, disk - 2 * MIB, None)]);
         let d = DiskInfo { bytes: disk, ..d };
-        let plan = plan(&d, &InstallTarget::WholeDisk, 0).unwrap();
+        let plan = plan(&d, &InstallTarget::WholeDisk, 0, 0).unwrap();
         let (table, numbers) = new_entries(None, 128, &plan, sector).unwrap();
         assert_eq!(numbers, [1, 2, 3]);
         let writes = gpt_writes(disk, sector, None, &table, true);
@@ -1321,6 +1342,32 @@ mod tests {
         assert_eq!(table[0].as_ref(), Some(&old.partitions[0]));
         assert_eq!(table[1].as_ref(), Some(&old.partitions[1]));
         assert_eq!(table[3].as_ref().unwrap().name, disks::TOOLS);
+    }
+
+    #[test]
+    fn replaces_a_kernel_with_or_without_room_for_two() {
+        let path = std::env::temp_dir().join(format!("elmos-esp-{}", std::process::id()));
+        let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+        let len = 40 * MIB;
+        file.set_len(len).unwrap();
+        let mut slice = Slice { file: &file, start: 0, len, pos: 0, read_only: false };
+        fatfs::format_volume(&mut slice, fatfs::FormatVolumeOptions::new()).unwrap();
+        let fs = fatfs::FileSystem::new(slice, fatfs::FsOptions::new()).unwrap();
+        let read = || {
+            let mut kernel = Vec::new();
+            fs.root_dir().open_file("EFI/BOOT/BOOTX64.EFI").unwrap().read_to_end(&mut kernel).unwrap();
+            kernel
+        };
+        // The first; one beside it; one that only fits in its place.
+        for (byte, mib) in [(1, 10), (2, 25), (3, 30)] {
+            let kernel = vec![byte; (mib * MIB) as usize];
+            write_kernel_into(&fs, &kernel).unwrap();
+            assert!(read() == kernel);
+        }
+        // One that doesn't fit at all leaves the old one.
+        assert!(write_kernel_into(&fs, &vec![4; (50 * MIB) as usize]).unwrap_err().contains("too big"));
+        assert!(read() == vec![3; (30 * MIB) as usize]);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

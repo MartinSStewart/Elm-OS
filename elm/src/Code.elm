@@ -53,6 +53,7 @@ module Code exposing
     , reloadShown
     , restored
     , rulesAnswer
+    , runningChangedModules
     , runningCommit
     , save
     , shiftPressed
@@ -1271,7 +1272,7 @@ onClickHelp :
     -> ( Model, Ui.Model UiId, List Effect )
 onClickHelp pictures id boxStyle typeCheck uiState model =
     case id of
-        Code.Types.AppFrame ->
+        Code.Types.AroundText ->
             -- A click around the text still types into it.
             if model.module_ == Nothing || not (codeShown model) then
                 ( model, uiState, [] )
@@ -2176,7 +2177,7 @@ removedPictures model =
 
 
 {-| Whether some module has `Assets.Drawings.name`. A plain search, as the views ask: imports
-have no aliases or exposed values (elm-review), so every use is written so.
+have no aliases or exposed values (Rules.QualifiedImports), so every use is written so.
 -}
 drawingUsed : String -> Model -> Bool
 drawingUsed name model =
@@ -2307,6 +2308,15 @@ noCommitToStartFrom =
 conflictsLeft : String
 conflictsLeft =
     "Some modules still have conflicts from applying a stash (lines between <<<<<<< and >>>>>>>). Choose what to keep in each, and remove the markers, first."
+
+
+{-| The modules a build made here changed from the commit it was made on (BuildInfo.base),
+but the generated ones, which a build writes anyway. For the System info app.
+-}
+runningChangedModules : List String
+runningChangedModules =
+    List.map Tuple.first BuildInfo.base
+        |> List.filter (\name -> not (List.member name generatedModules))
 
 
 {-| The commit the running program is, for the Git app: Nothing when it was made here
@@ -2518,7 +2528,7 @@ migrationNeeded need model =
                         ++ name
                         ++ ", which is among the modules now. "
                         ++ (if String.contains "Unimplemented {-" need.text then
-                                "Fill in each Unimplemented in it, then Build and run again."
+                                "Fill in each Unimplemented in it (or, where there's a guess after it, check that and delete the Unimplemented and its comment), then Build and run again."
 
                             else
                                 "It has nothing left to fill in, so Build and run again to use it."
@@ -5426,7 +5436,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
         body : Ui.Element UiId
         body =
             if not (narrow windowSize) then
-                Ui.row gap [ modules listHeight, pane ]
+                Ui.rowTop gap [ modules listHeight, pane ]
 
             else if modulesShown model then
                 Ui.inFront
@@ -5505,7 +5515,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                 )
     in
     Ui.elWithId
-        (UiId.Code Code.Types.AppFrame)
+        (UiId.Code Code.Types.AroundText)
         -- The code shows in whole lines, so what's left of the window's height under them
         -- goes below the status line.
         { pad =
@@ -5514,7 +5524,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
             , left = 8
             , right = 8
             }
-        , style = Ui.windowBorderAndFill
+        , style = Ui.NoBorderOrFill
         }
         content
 
@@ -6207,7 +6217,7 @@ findBar options width =
         label text =
             Ui.left
                 (Coord.x (Ui.size (Ui.text "Replace")))
-                (Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.text text))
+                (Ui.text text)
 
         inputWidth : Int
         inputWidth =
@@ -7004,12 +7014,32 @@ runMigration boxStyle types actions uiState model =
                    )
     in
     case WireGen.Generate.migrationOf { migration = actions.module_, model = "Main.Model", types = types } files of
-        Ok { source, added } ->
+        Ok { source, added, moved } ->
             applyChanges
                 boxStyle
                 actions
                 (\_ -> Ok [ ( actions.module_, source ) ])
-                (\_ -> "Added " ++ namesList (shortList added) ++ " at the end.")
+                (\_ ->
+                    "Added "
+                        ++ namesList (shortList added)
+                        ++ " at the end."
+                        ++ (case moved of
+                                Just { old, new, guessed } ->
+                                    " "
+                                        ++ new
+                                        ++ " was "
+                                        ++ old
+                                        ++ (if guessed then
+                                                ", as a guess: check it, then delete the Unimplemented."
+
+                                            else
+                                                "."
+                                           )
+
+                                Nothing ->
+                                    ""
+                           )
+                )
                 uiState
                 model
 

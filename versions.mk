@@ -17,6 +17,10 @@ ECO_COMMIT := 8a6c82aabc8e3320068eabc245c8b6612f5c0313
 ECO_LLVM_IMAGE := ghcr.io/eco-lang/eco-llvm-alpine:8d4fc8f1d17e64e1826346a0230a87b50ec371e4-3713fde133f8
 ECO_VER := 0.3.0-elmos.8a6c82a
 
+# The JDK (Eclipse Temurin) that runs `make dev-jvm`: the one in eco's deps/versions.env.
+JDK_VER := 27.0.1.1+4
+JDK_SHA256 := 005e57ee860978acfeeff1be2b30f770664fe2b941e9b803c61c76992086d107
+
 # Node.js, which runs the quick JavaScript build of the Elm program that the Code app's
 # "Build and run" switches to while the native build is being made (host/init/src/build.rs).
 # The musl build from unofficial-builds.nodejs.org, on the tools partition only. SHA-256 of

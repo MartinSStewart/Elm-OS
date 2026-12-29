@@ -42,13 +42,13 @@ import Streamed exposing (Streamed)
 import Time
 import YouTube.Api
 import YouTube.Bilibili
-import YouTube.VideoId
+import YouTube.Types
 import YouTube.Vimeo
 
 
 type Player
     = Player
-        { id : YouTube.VideoId.VideoId
+        { id : YouTube.Types.VideoId
         , info : Maybe YouTube.Api.Info
         , -- What of `info` has come so far, for a site that takes more than one question to say it.
           asking : Asking
@@ -98,7 +98,7 @@ type Wanted
 
 {-| Plays this video from this many milliseconds from its start.
 -}
-start : { id : YouTube.VideoId.VideoId, quality : Int, position : Int } -> Player
+start : { id : YouTube.Types.VideoId, quality : Int, position : Int } -> Player
 start options =
     Player
         { id = options.id
@@ -123,7 +123,7 @@ notStarted =
     Starting { pictures = Nothing, sound = Nothing }
 
 
-videoId : Player -> YouTube.VideoId.VideoId
+videoId : Player -> YouTube.Types.VideoId
 videoId (Player player) =
     player.id
 
@@ -442,13 +442,13 @@ wantedNow now (Player player) =
 
 {-| The next question about the video.
 -}
-infoRequest : YouTube.VideoId.VideoId -> Asking -> YouTube.Api.Request
+infoRequest : YouTube.Types.VideoId -> Asking -> YouTube.Api.Request
 infoRequest video asking =
     case video of
-        YouTube.VideoId.YouTubeVideo id ->
+        YouTube.Types.YouTubeVideo id ->
             YouTube.Api.videoRequest id
 
-        YouTube.VideoId.VimeoVideo id ->
+        YouTube.Types.VimeoVideo id ->
             case asking of
                 HasVimeoConfig config ->
                     YouTube.Vimeo.playlistRequest config
@@ -462,7 +462,7 @@ infoRequest video asking =
                 HasBilibiliDetails _ ->
                     YouTube.Vimeo.configRequest id
 
-        YouTube.VideoId.BilibiliVideo id ->
+        YouTube.Types.BilibiliVideo id ->
             case asking of
                 AskedNothing ->
                     YouTube.Bilibili.visitorRequest
@@ -626,10 +626,10 @@ gotInfo body (Player player) =
             Player { player | info = Just known, isStale = False, asking = AskedNothing }
     in
     case player.id of
-        YouTube.VideoId.YouTubeVideo _ ->
+        YouTube.Types.YouTubeVideo _ ->
             read YouTube.Api.decodeInfo done
 
-        YouTube.VideoId.VimeoVideo _ ->
+        YouTube.Types.VimeoVideo _ ->
             case player.asking of
                 HasVimeoConfig config ->
                     read (YouTube.Vimeo.decodePlaylist config) done
@@ -648,7 +648,7 @@ gotInfo body (Player player) =
                 HasBilibiliDetails _ ->
                     notUnderstood
 
-        YouTube.VideoId.BilibiliVideo _ ->
+        YouTube.Types.BilibiliVideo _ ->
             case player.asking of
                 AskedNothing ->
                     read YouTube.Bilibili.decodeVisitor (\visitor -> Player { player | asking = HasBilibiliVisitor visitor })
@@ -663,35 +663,35 @@ gotInfo body (Player player) =
                     notUnderstood
 
 
-siteName : YouTube.VideoId.VideoId -> String
+siteName : YouTube.Types.VideoId -> String
 siteName video =
     case video of
-        YouTube.VideoId.YouTubeVideo _ ->
+        YouTube.Types.YouTubeVideo _ ->
             "YouTube"
 
-        YouTube.VideoId.VimeoVideo _ ->
+        YouTube.Types.VimeoVideo _ ->
             "Vimeo"
 
-        YouTube.VideoId.BilibiliVideo _ ->
+        YouTube.Types.BilibiliVideo _ ->
             "bilibili"
 
 
 {-| Why a question about the video was refused.
 -}
-refusal : YouTube.VideoId.VideoId -> Effect.HttpResponse -> String
+refusal : YouTube.Types.VideoId -> Effect.HttpResponse -> String
 refusal video response =
     case video of
-        YouTube.VideoId.YouTubeVideo _ ->
+        YouTube.Types.YouTubeVideo _ ->
             YouTube.Api.errorText (Effect.badBody response)
 
-        YouTube.VideoId.VimeoVideo _ ->
+        YouTube.Types.VimeoVideo _ ->
             if response.status == 403 then
                 "Vimeo doesn't let this video be played outside its website."
 
             else
                 "Vimeo answered with an error (" ++ String.fromInt response.status ++ ")."
 
-        YouTube.VideoId.BilibiliVideo _ ->
+        YouTube.Types.BilibiliVideo _ ->
             if response.status == 412 then
                 "bilibili takes this network's requests for a bot's, and refuses them for now. Try again later."
 

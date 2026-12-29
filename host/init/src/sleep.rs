@@ -1,6 +1,6 @@
 //! Sleeping: `PowerAction::Sleep`, which Elm asks for when a laptop's lid closes
 //! (Main.elm). Suspends to RAM and returns once the computer wakes, with a report of
-//! how it went (`SleepReport`), which the Debug app shows.
+//! how it went (`SleepReport`), which the System info app shows.
 //!
 //! While asleep only the lid and the power button should wake the computer: a
 //! keyboard, touchpad or USB device would wake it in a bag (the lid pressing on the

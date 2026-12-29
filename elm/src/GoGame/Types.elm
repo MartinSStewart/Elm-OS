@@ -1,0 +1,34 @@
+module GoGame.Types exposing (JobId(..), UiId(..))
+
+{-| The ids of the Go app's elements and jobs: here rather than in GoGame.elm, as UiId.elm
+imports them and can't import a module that imports it.
+-}
+
+import GoGame.Bot
+import GoGame.Rules
+
+
+{-| Which of the app's worker jobs an answer is for.
+-}
+type JobId
+    = JobId Int
+
+
+type UiId
+    = Intersection GoGame.Rules.Point
+    | ChooseLevel GoGame.Bot.Level
+    | ChooseSide (Maybe GoGame.Rules.Side)
+    | ChooseRules GoGame.Rules.Ruleset
+    | ChooseHandicap Int
+    | StartGame
+    | PassTurn
+    | TakeBack
+    | Hint
+    | Estimate
+    | Resign
+    | CancelResign
+    | PlayOn
+    | NewGame
+    | Earlier
+    | Later
+    | Present

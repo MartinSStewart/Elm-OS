@@ -1,0 +1,849 @@
+module SystemInfo exposing (Info, OutMsg(..), Running, audio, buildLines, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
+
+{-| The System info app: the build, the displays, the mouse, frame times and the boot's timings,
+and the screen's brightness and the sound's volume.
+-}
+
+import About.Types
+import App
+import BootInfo
+import Brightness
+import BuildInfo
+import Clock
+import Code
+import Color
+import Coord exposing (Coord)
+import Display exposing (Display)
+import Git
+import Git.CommitHash
+import Git.Types
+import HostMessage
+import Layout
+import Nonempty exposing (Nonempty(..))
+import Quantity exposing (Quantity)
+import SeqDict
+import SoundVolume
+import Sprite
+import SystemInfo.Types
+import Time
+import Ui
+import UiId exposing (UiId)
+import Units
+import Weather
+
+
+{-| What the app shows, from the Model.
+-}
+type alias Info a =
+    { a
+        | displays : List Display
+        , mouse : Coord Units.DevicePixels
+        , renderer : Maybe SystemInfo.Types.RendererInfo
+        , stats : Maybe SystemInfo.Types.SystemStats
+        , frameIntervals : List Float
+        , frameTimings : List SystemInfo.Types.FrameTiming
+        , bootInfo : BootInfo.Model
+        , brightness : Brightness.Model
+        , volume : SoundVolume.Model
+        , olderSoundDriver : Bool
+        , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
+        , time : Maybe Time.Posix
+        , utcOffsetMinutes : Maybe Int
+        , sleeps : SystemInfo.Types.Sleeps
+        , upgradingTo : Maybe String
+        , outOfMemory : List String
+        , lastPressedKeys : List Int
+        , reflashNeeded : Maybe String
+        , memoryLow : Bool
+        , storage : HostMessage.StorageState
+        , system : Maybe About.Types.SystemInfo
+        , code : Code.Model
+        , git : Git.Types.Model
+    }
+
+
+{-| Which Elm code runs, for `buildLines`.
+-}
+type alias Running =
+    { -- About.Types.SystemInfo's: "" for the build Elm OS was installed with.
+      build : String
+    , -- BuildInfo's: the commit elm/src was at ("" with changes that weren't committed), and
+      -- the branch.
+      commit : String
+    , branch : String
+    , -- The commit the boot image was made from, "-dirty" with changes that weren't committed.
+      imageCommit : String
+    , -- The modules a build made here changed from `commit`.
+      changed : List String
+    , -- The commit that has a build made here's changes, once there is one.
+      committedAs : Maybe String
+    }
+
+
+{-| What says which code runs, so it can't be taken for another: the build's name if it was
+made on this computer, the commit, what was changed or where it came from. `about` gives what
+is known of a commit (its age and subject), or "".
+-}
+buildLines : (String -> String) -> Running -> List String
+buildLines about running =
+    let
+        named : String -> String
+        named commit =
+            "commit " ++ String.left 7 commit ++ about commit
+    in
+    if String.startsWith "local-" running.build then
+        (running.build
+            ++ ", built on this computer"
+            ++ (if String.startsWith "local-js-" running.build then
+                    " (as JavaScript)"
+
+                else
+                    ""
+               )
+        )
+            :: (case running.committedAs of
+                    Just commit ->
+                        [ "the same code as " ++ named commit ]
+
+                    Nothing ->
+                        if running.commit == "" then
+                            [ "from code that wasn't committed, so there is no commit to name" ]
+
+                        else if List.isEmpty running.changed then
+                            [ named running.commit, "with no changes" ]
+
+                        else
+                            [ named running.commit, "plus changes to " ++ moduleNames running.changed ]
+               )
+
+    else
+        let
+            origin : String
+            origin =
+                (if running.build == "" then
+                    "installed with Elm OS"
+
+                 else
+                    "downloaded update"
+                )
+                    ++ (if running.branch == "" then
+                            ""
+
+                        else
+                            ", from " ++ running.branch
+                       )
+        in
+        if running.commit /= "" then
+            [ named running.commit, origin ]
+
+        else if running.build /= "" then
+            -- A downloaded build is named after its commit.
+            [ named running.build, origin ]
+
+        else
+            [ imageCommitText running.imageCommit, origin ]
+
+
+{-| Module names, as many as help tell builds apart.
+-}
+moduleNames : List String -> String
+moduleNames names =
+    let
+        shown : Int
+        shown =
+            5
+    in
+    if List.length names <= shown then
+        String.join ", " names
+
+    else
+        String.join ", " (List.take shown names)
+            ++ " and "
+            ++ String.fromInt (List.length names - shown)
+            ++ " more modules"
+
+
+{-| `git describe --always --dirty` of what the boot image was made from, in words.
+-}
+imageCommitText : String -> String
+imageCommitText commit =
+    if commit == "" || commit == "unknown" || commit == "dev" then
+        "an unknown commit"
+
+    else if String.endsWith "-dirty" commit then
+        "commit " ++ String.dropRight 6 commit ++ " plus changes that weren't committed"
+
+    else
+        "commit " ++ commit
+
+
+runningCode : Info a -> About.Types.SystemInfo -> Running
+runningCode model system =
+    { build = system.build
+    , commit = BuildInfo.commit
+    , branch = BuildInfo.branch
+    , imageCommit = system.commit
+    , changed = Code.runningChangedModules
+    , committedAs =
+        if List.isEmpty Code.runningChangedModules then
+            Nothing
+
+        else
+            Maybe.map Git.CommitHash.toString (Code.runningCommit model.code)
+    }
+
+
+{-| What the Git app has loaded of a commit: how old it is and its subject.
+-}
+aboutCommit : Info a -> String -> String
+aboutCommit model hash =
+    case SeqDict.get (Git.CommitHash.fromString hash) model.git.commits of
+        Just commit ->
+            (case model.time of
+                Just now ->
+                    ", " ++ Git.relativeTime (Time.posixToMillis now // 1000) commit.time
+
+                Nothing ->
+                    ""
+            )
+                ++ ": "
+                ++ commit.subject
+
+        Nothing ->
+            ""
+
+
+{-| The Build rows: the first has the label.
+-}
+buildRows : Info a -> Coord Units.UiPixels -> List (Ui.Element id)
+buildRows model size2 =
+    case model.system of
+        Just system ->
+            List.indexedMap
+                (\i text ->
+                    line
+                        (if i == 0 then
+                            "Build"
+
+                         else
+                            ""
+                        )
+                        text
+                        size2
+                )
+                (buildLines (aboutCommit model) (runningCode model system))
+
+        Nothing ->
+            [ line "Build" "?" size2 ]
+
+
+{-| The boot image: its commit, which has the host and kernel (a downloaded build or one made
+here leaves them as they are), and its hash.
+-}
+imageLine : Info a -> Coord Units.UiPixels -> Ui.Element id
+imageLine model size2 =
+    line "Image"
+        ((case model.system of
+            Just system ->
+                imageCommitText system.commit ++ ", "
+
+            Nothing ->
+                ""
+         )
+            ++ BootInfo.buildText model.bootInfo
+        )
+        size2
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen []
+
+
+{-| A label and its value, on as many lines as the value needs.
+-}
+line : String -> String -> Coord Units.UiPixels -> Ui.Element id
+line label value size2 =
+    let
+        room : Quantity Int Units.UiPixels
+        room =
+            Quantity.minus (Units.ui (10 * 10)) (Coord.x size2)
+    in
+    Ui.rowTop
+        0
+        [ Ui.monoText (String.padRight 10 ' ' label)
+        , Ui.monoText
+            (if Coord.x (Sprite.textSize Sprite.Small Sprite.Mono value) |> Quantity.lessThanOrEqualTo room then
+                value
+
+             else
+                Sprite.wrap Sprite.Small Sprite.Mono room value
+            )
+        ]
+
+
+{-| The System info app: the build, the displays, the mouse, frame times and the boot's timings.
+-}
+view : Info a -> Coord Units.UiPixels -> Ui.Element UiId
+view model size =
+    App.smallWindow
+        { title = "System info", size = size }
+        (\size2 ->
+            let
+                rendererLine =
+                    case model.renderer of
+                        Just { gpu, name } ->
+                            Ui.row
+                                4
+                                [ Ui.monoText (String.padRight 10 ' ' "Renderer")
+                                , badge Sprite.Small gpu
+                                , Ui.monoText
+                                    ((if gpu then
+                                        "GPU, "
+
+                                      else
+                                        "CPU, "
+                                     )
+                                        ++ Sprite.ellipsis Sprite.Small Sprite.Mono (Units.ui (40 * 10)) name
+                                    )
+                                ]
+
+                        Nothing ->
+                            line "Renderer" "?" size2
+
+                cursorLine =
+                    line "Cursor"
+                        (case Maybe.map .hardwareCursor model.renderer of
+                            Just True ->
+                                "cursor plane, moved by the host (orange: Elm's)"
+
+                            _ ->
+                                "drawn by Elm"
+                        )
+                        size2
+
+                onGpu =
+                    Maybe.map .gpu model.renderer |> Maybe.withDefault False
+
+                statsLines =
+                    case model.stats of
+                        Just stats ->
+                            [ line "CPU"
+                                (Weather.fixed 0 stats.cpu
+                                    ++ "% of "
+                                    ++ String.fromInt stats.cores
+                                    ++ " cores"
+                                )
+                                size2
+                            , line "1 core"
+                                ("Elm "
+                                    ++ Weather.fixed 0 stats.cpuElm
+                                    ++ "%, host "
+                                    ++ Weather.fixed 0 stats.cpuHost
+                                    ++ "%, elmos-gpu "
+                                    ++ Weather.fixed 0 stats.cpuGpu
+                                    ++ "%"
+                                )
+                                size2
+                            , line
+                                "Memory"
+                                (String.fromInt stats.memUsed ++ " / " ++ String.fromInt stats.memTotal ++ " MB")
+                                size2
+                            ]
+
+                        Nothing ->
+                            []
+
+                seconds ms =
+                    Weather.fixed 2 (ms / 1000) ++ " s"
+
+                notice text =
+                    Ui.customTextWrapped
+                        Sprite.Small
+                        (Coord.x size2)
+                        [ { text = text
+                          , color = Color.errorColor
+                          , font = Sprite.Sans Sprite.Regular
+                          , decorations = []
+                          , link = Nothing
+                          }
+                        ]
+
+                outOfMemoryLine id =
+                    Ui.row
+                        8
+                        [ Ui.text (id ++ " ran out of memory.")
+                        , Ui.button { id = UiId.RetryJobButton id, pad = Ui.padXY 6 0 } (Ui.text "Retry")
+                        , Ui.button { id = UiId.StopJobButton id, pad = Ui.padXY 6 0 } (Ui.text "Stop")
+                        ]
+            in
+            -- Scrolls when the rows are taller than the window.
+            Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.RowsViewport, viewportHeight = Coord.y size2 }
+                (Ui.column
+                    3
+                    (List.map notice (notices model)
+                        ++ List.map (\id -> outOfMemoryLine id) model.outOfMemory
+                        ++ buildRows model size2
+                        ++ imageLine model size2
+                        :: List.indexedMap
+                            (\i display ->
+                                line
+                                    (if i == 0 then
+                                        "Screen"
+
+                                     else
+                                        ""
+                                    )
+                                    (display.name
+                                        ++ " "
+                                        ++ String.fromInt (Coord.xRaw display.size)
+                                        ++ " x "
+                                        ++ String.fromInt (Coord.yRaw display.size)
+                                        ++ ", UI scale "
+                                        ++ String.fromInt (Units.scaleInt (Display.uiScale display))
+                                        ++ "x"
+                                    )
+                                    size2
+                            )
+                            model.displays
+                        ++ [ line
+                                "Mouse"
+                                (String.fromInt (Coord.xRaw model.mouse)
+                                    ++ ", "
+                                    ++ String.fromInt (Coord.yRaw model.mouse)
+                                )
+                                size2
+                           , rendererLine
+                           , cursorLine
+                           , line "Frame" (frameText model.frameIntervals) size2
+                           , line "Snapshot" (snapshotText model) size2
+                           , line "Keys" (String.join ", " (List.map String.fromInt model.lastPressedKeys)) size2
+                           , line "Battery" (Maybe.withDefault "none" (BootInfo.batteryText model.bootInfo)) size2
+                           ]
+                        ++ restartLines model size2
+                        ++ sleepLines model size2
+                        ++ timingLines onGpu model.frameTimings size2
+                        ++ statsLines
+                        ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
+                                :: brightnessLine model.brightness
+                                :: volumeLine model.volume
+                                :: Ui.row
+                                    8
+                                    [ Ui.monoText (String.padRight 10 ' ' "Sound")
+                                    , Ui.button
+                                        { id = UiId.TestSoundButton, pad = Ui.padXY 6 0 }
+                                        (Ui.monoText "Play a test sound")
+                                    , Ui.checkbox
+                                        { id = UiId.OlderSoundDriverButton, pad = Ui.padXY 6 0, isChecked = model.olderSoundDriver }
+                                        (Ui.monoText "Older driver (no built-in microphones)")
+                                    ]
+                                :: List.map
+                                    (\( label, text ) -> line label text size2)
+                                    (BootInfo.bootRows seconds model.bootInfo)
+                           )
+                    )
+                )
+        )
+
+
+{-| What needs attention, at the top of the System info app: an upgrade going on, a newer build that
+needs a reflash, low memory (which Main also shows in the corner of the screen,
+Notifications.elm), nothing being saved, a data disk low on space, a battery nearly empty (for
+which the System info app opens, Main's `showSystemInfo`). Jobs whose worker ran out of memory are listed
+there too, and open it (`outOfMemory`).
+-}
+notices : Info a -> List String
+notices model =
+    List.filterMap identity
+        [ if BootInfo.batteryLow model.bootInfo then
+            Maybe.map
+                (\battery -> "The battery is low (" ++ battery ++ "). Plug the computer in.")
+                (BootInfo.batteryText model.bootInfo)
+
+          else
+            Nothing
+        , Maybe.map upgradingNotice model.upgradingTo
+        , Maybe.map reflashNotice model.reflashNeeded
+        , if model.memoryLow then
+            Just memoryLowNotice
+
+          else
+            Nothing
+        , Maybe.map
+            (\why ->
+                "Nothing is being saved until the next restart (" ++ why ++ "). Changes made until then will be lost."
+            )
+            model.storage.notSaving
+        , if model.storage.low then
+            Just
+                ("The data disk is running low on space: "
+                    ++ String.fromInt model.storage.freeMiB
+                    ++ " MiB free. When it is full, nothing more is saved."
+                )
+
+          else
+            Nothing
+        ]
+
+
+upgradingNotice : String -> String
+upgradingNotice build =
+    "Upgrade to " ++ build ++ " in progress"
+
+
+reflashNotice : String -> String
+reflashNotice build =
+    "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
+
+
+memoryLowNotice : String
+memoryLowNotice =
+    "The computer is low on memory. Closing apps frees some."
+
+
+brightnessLine : Brightness.Model -> Ui.Element UiId
+brightnessLine brightness =
+    case Brightness.percentText brightness of
+        Just percent ->
+            Ui.row
+                8
+                [ Ui.monoText (String.padRight 10 ' ' "Backlight" ++ String.padRight 5 ' ' percent)
+                , Ui.button { id = UiId.BrightnessDownButton, pad = Ui.padXY 6 0 } (Ui.monoText "-")
+                , Ui.button { id = UiId.BrightnessUpButton, pad = Ui.padXY 6 0 } (Ui.monoText "+")
+                ]
+
+        Nothing ->
+            Ui.monoText (String.padRight 10 ' ' "Backlight" ++ "none (brightness is set on the monitor)")
+
+
+{-| The sound's volume, with buttons to change it (the volume keys do too, SoundVolume.elm).
+-}
+volumeLine : SoundVolume.Model -> Ui.Element UiId
+volumeLine volume =
+    Ui.row
+        8
+        [ Ui.monoText (String.padRight 10 ' ' "Volume" ++ String.padRight 6 ' ' (SoundVolume.percentText volume))
+        , Ui.button { id = UiId.VolumeDownButton, pad = Ui.padXY 6 0 } (Ui.monoText "-")
+        , Ui.button { id = UiId.VolumeUpButton, pad = Ui.padXY 6 0 } (Ui.monoText "+")
+        , Ui.checkbox { id = UiId.MuteButton, pad = Ui.padXY 6 0, isChecked = volume.muted } (Ui.monoText "Mute")
+        ]
+
+
+{-| Green for the GPU, orange for the CPU, as the host's old corner badge was.
+-}
+badge : Sprite.FontSize -> Bool -> Ui.Element id
+badge fontSize gpu =
+    let
+        side =
+            Sprite.lineHeight fontSize
+
+        size =
+            ( side, side )
+    in
+    Ui.triangles
+        { size = size
+        , triangles =
+            Sprite.rectangle
+                (if gpu then
+                    Color.rgb 0.3 0.8 0.45
+
+                 else
+                    Color.rgb 1 0.6 0.1
+                )
+                { topLeft = Coord.origin, bottomRight = Coord.xy 99999 99999 }
+                Coord.origin
+                size
+        }
+
+
+frameText : List Float -> String
+frameText frameIntervals =
+    case frameIntervals of
+        [] ->
+            "waiting"
+
+        intervals ->
+            let
+                average =
+                    List.sum intervals / toFloat (List.length intervals)
+
+                maximum =
+                    List.maximum intervals |> Maybe.withDefault 0
+            in
+            "avg "
+                ++ Weather.fixed 1 average
+                ++ " ms, max "
+                ++ Weather.fixed 1 maximum
+                ++ " ms ("
+                ++ Weather.fixed 0 (1000 / max 0.001 average)
+                ++ " fps)"
+
+
+{-| Each step of the last few frames (the host's timings, `FrameTiming`), from the host
+asking Elm for a frame to it being on the screen: the average and the slowest, in
+milliseconds. A frame shows on the vblank after it is ready, so one whose "Shown" is over
+a refresh is a frame late.
+-}
+timingLines : Bool -> List SystemInfo.Types.FrameTiming -> Coord Units.UiPixels -> List (Ui.Element UiId)
+timingLines onGpu frames size =
+    let
+        -- Between two of a frame's times since the ask: Nothing unless both are known.
+        between : (SystemInfo.Types.FrameTiming -> Maybe Float) -> (SystemInfo.Types.FrameTiming -> Maybe Float) -> SystemInfo.Types.FrameTiming -> Maybe Float
+        between from to frame =
+            Maybe.map2 (-) (to frame) (from frame)
+
+        answered : SystemInfo.Types.FrameTiming -> Maybe Float
+        answered frame =
+            Maybe.map (\submit -> frame.elm + submit) frame.submit
+
+        step : ( String, SystemInfo.Types.FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId)
+        step ( label, value ) =
+            case List.filterMap value frames of
+                [] ->
+                    Nothing
+
+                values ->
+                    Just
+                        (line label
+                            ("avg "
+                                ++ Weather.fixed 2 (List.sum values / toFloat (List.length values))
+                                ++ ", max "
+                                ++ Weather.fixed 2 (List.maximum values |> Maybe.withDefault 0)
+                                ++ " ms"
+                            )
+                            size
+                        )
+
+        late : Int
+        late =
+            List.length (List.filter (\frame -> Maybe.withDefault 0 frame.interval > 25) frames)
+    in
+    List.filterMap step
+        [ ( "Elm", \frame -> Just frame.elm )
+        , ( if onGpu then
+                "Submit"
+
+            else
+                "Raster"
+          , .submit
+          )
+        , -- The pipe to elmos-gpu.
+          ( "To GPU", between answered .received )
+        , -- Its CPU work: vertices, GL, the page flips.
+          ( "elmos-gpu", between .received .queued )
+        , ( "GPU", .gpu )
+        , -- The GPU finishing, then the wait for the refresh.
+          ( "To vblank", between .queued .shown )
+        , -- All of it, from the ask.
+          ( "Shown", .shown )
+        ]
+        ++ [ line "Late"
+                (String.fromInt late
+                    ++ " of the last "
+                    ++ String.fromInt (List.length frames)
+                    ++ " frames over 25 ms apart"
+                )
+                size
+           ]
+
+
+{-| Each time since boot that a program hung or crashed and Elm OS started again, newest
+first, or that there were none.
+-}
+restartLines : Info a -> Coord Units.UiPixels -> List (Ui.Element UiId)
+restartLines model size =
+    case List.reverse (Maybe.map .restarts model.system |> Maybe.withDefault []) of
+        [] ->
+            [ line "Restarts" "none since boot" size ]
+
+        restarts ->
+            List.indexedMap
+                (\i restart ->
+                    line
+                        (if i == 0 then
+                            "Restarts"
+
+                         else
+                            ""
+                        )
+                        (Clock.timeOnly model.utcOffsetMinutes (Time.millisToPosix restart.at) ++ ": " ++ restart.why)
+                        size
+                )
+                restarts
+
+
+{-| The last few sleeps, newest first (how long, how much of it in S0ix, what woke the
+computer), and the PCI devices without a driver, which stay powered on while asleep and
+can keep the chipset out of S0ix.
+-}
+sleepLines : Info a -> Coord Units.UiPixels -> List (Ui.Element UiId)
+sleepLines model size =
+    let
+        labelled : String -> List String -> List (Ui.Element UiId)
+        labelled label texts =
+            List.indexedMap
+                (\i text ->
+                    line
+                        (if i == 0 then
+                            label
+
+                         else
+                            ""
+                        )
+                        text
+                        size
+                )
+                texts
+    in
+    labelled "Sleeps"
+        (case List.reverse model.sleeps.reports of
+            [] ->
+                [ "none since boot" ]
+
+            reports ->
+                List.concatMap (sleepText model) (List.take 3 reports)
+        )
+        ++ labelled "No driver"
+            (case model.sleeps.noDriver of
+                [] ->
+                    [ "none" ]
+
+                devices ->
+                    devices
+            )
+
+
+{-| A sleep in two lines, so the window's width doesn't cut off what woke it, and one or two
+more about its alarm.
+-}
+sleepText : Info a -> SystemInfo.Types.SleepReport -> List String
+sleepText model report =
+    let
+        at =
+            Clock.timeOnly model.utcOffsetMinutes (Time.millisToPosix report.at)
+    in
+    if report.error /= "" then
+        [ at ++ " failed:", "  " ++ report.error ]
+
+    else
+        [ at
+            ++ " "
+            ++ duration report.asleepS
+            ++ " "
+            ++ report.kind
+            ++ (case report.lowPowerS of
+                    Just low ->
+                        ", S0ix " ++ Weather.fixed 0 (100 * low / max 1 report.asleepS) ++ "%"
+
+                    Nothing ->
+                        ""
+               )
+        , "  woke: "
+            ++ (if report.wokeBy == "" then
+                    "?"
+
+                else
+                    report.wokeBy
+               )
+        ]
+            ++ (case report.alarmS of
+                    Just alarm ->
+                        if report.alarmError == "" then
+                            [ "  alarm: after " ++ duration alarm ]
+
+                        else
+                            [ "  alarm: after " ++ duration alarm ++ ", failed", "  " ++ report.alarmError ]
+
+                    Nothing ->
+                        []
+               )
+
+
+duration : Float -> String
+duration seconds =
+    if seconds < 60 then
+        Weather.fixed 0 seconds ++ " s"
+
+    else if seconds < 3600 then
+        Weather.fixed 0 (seconds / 60) ++ " min"
+
+    else
+        Weather.fixed 1 (seconds / 3600) ++ " h"
+
+
+{-| The size of the Model's newest snapshot, and when it was written.
+-}
+snapshotText : Info a -> String
+snapshotText model =
+    case model.lastSnapshot of
+        Nothing ->
+            "none yet"
+
+        Just snapshot ->
+            let
+                kilobytes =
+                    Weather.fixed 1 (toFloat snapshot.bytes / 1024) ++ " KB"
+            in
+            case snapshot.time of
+                Just time ->
+                    kilobytes
+                        ++ " at "
+                        ++ Clock.timeOnly model.utcOffsetMinutes time
+                        ++ (case model.time of
+                                Just now ->
+                                    ", "
+                                        ++ String.fromInt
+                                            (max 0 (Time.posixToMillis now - Time.posixToMillis time) // 1000)
+                                        ++ " s ago"
+
+                                Nothing ->
+                                    ""
+                           )
+
+                Nothing ->
+                    kilobytes
+
+
+{-| The app keeps nothing of its own, so its Model is `()`, and asks nothing of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+
+
+onAppOpen : App.Event SystemInfo.Types.UiId -> () -> ( (), OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
+
+
+onAppClose : App.Event SystemInfo.Types.UiId -> () -> ( (), OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
+
+
+{-| It makes no sound.
+-}
+audio : App.AppAudio ()
+audio =
+    App.NoAppAudio
+
+
+onClick : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> () -> ( (), OutMsg )
+onClick _ _ model =
+    ( model, NoOutMsg )
+
+
+onKey : App.Event SystemInfo.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )

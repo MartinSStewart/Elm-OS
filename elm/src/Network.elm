@@ -457,9 +457,6 @@ onClick event id model =
                 Nothing ->
                     ( model, NoOutMsg )
 
-        Network.Types.AppFrame ->
-            ( model, NoOutMsg )
-
 
 {-| Whether this is the network wifi is on, or joining.
 -}
@@ -540,7 +537,7 @@ most 63 characters).
 view : Bool -> Network -> Coord Units.UiPixels -> Ui.Element UiId
 view passwordValid network size =
     App.smallWindow2
-        { id = UiId.Network Network.Types.AppFrame, title = "Network" }
+        "Network"
         (rows passwordValid network)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
@@ -700,8 +697,7 @@ joinRows passwordValid model =
                     [ if selectedNeedsPassword model then
                         Ui.row
                             6
-                            [ -- lined up with the text in the box, which is inset by its pad
-                              Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.text "Password")
+                            [ Ui.text "Password"
                             , passwordInput passwordValid model
                             , Ui.checkbox { id = uiId Network.Types.ShowPasswordButton, pad = small, isChecked = model.showPassword } (Ui.text "Show")
                             ]

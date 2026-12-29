@@ -250,8 +250,8 @@ pub fn snapshot_large(file: &[u8]) -> Option<Vec<String>> {
 
 /// Deletes the files in `dir`, the LargeData directory, that nothing needs: those no
 /// snapshot file in `data` names (`snapshot_large`: the snapshot, the one kept before a
-/// switch and an unreadable one), no message in `log` names (`names_file` says which file
-/// a message names: a big HTTP body), and half-written ones. Only while no program is
+/// switch and an unreadable one), no message in `log` names (`names_file` says which files
+/// a message names: a big HTTP body's, say), and half-written ones. Only while no program is
 /// writing one. Nothing is deleted when one of those snapshot files doesn't say which
 /// files it needs: one written by an older build, or an unreadable one that Elm kept as
 /// it was (Persist.elm writes just the snapshot, without the list). Gives how many files it deleted, their bytes and how
@@ -260,7 +260,7 @@ pub fn clean_large_data(
     data: &Path,
     dir: &Path,
     log: &MsgLog,
-    names_file: impl Fn(&[u8]) -> Option<String>,
+    names_file: impl Fn(&[u8]) -> Vec<String>,
 ) -> io::Result<Option<(usize, u64, usize)>> {
     let listing = match std::fs::read_dir(dir) {
         Ok(listing) => listing,
@@ -410,11 +410,11 @@ mod tests {
         // The Model a build couldn't read, as Persist.elm keeps it: no list of its files,
         // so nothing is deleted (it needs "old", but nothing says so).
         std::fs::write(data.join("snapshot-unreadable"), b"the newer build's Model").unwrap();
-        assert_eq!(clean_large_data(&data, &large, &log, |_| None).unwrap(), None);
+        assert_eq!(clean_large_data(&data, &large, &log, |_| Vec::new()).unwrap(), None);
         assert!(large.join("old").exists() && large.join("junk").exists());
         // With every kept snapshot listing its files, the rest go.
         std::fs::write(data.join("snapshot-unreadable"), frame_snapshot_with_large(b"older", &["old".to_owned()])).unwrap();
-        assert_eq!(clean_large_data(&data, &large, &log, |_| None).unwrap(), Some((1, 4, 2)));
+        assert_eq!(clean_large_data(&data, &large, &log, |_| Vec::new()).unwrap(), Some((1, 4, 2)));
         assert!(large.join("needed").exists() && large.join("old").exists() && !large.join("junk").exists());
     }
 

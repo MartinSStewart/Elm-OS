@@ -19,9 +19,9 @@
 //!     keep its shortcuts (PrintScreen, say) to itself while a window has the focus,
 //!     as QEMU does (shortcuts.rs). The cursor is your desktop's, showing Elm's
 //!     picture of it, as if it were on a cursor plane, so Elm draws its orange "frame
-//!     lag" copy.
+//!     lag" copy. `make paste` types the clipboard, through a socket (`listen_for_keys`).
 //!   - HTTP is real: host/init's http.rs, compiled in as it is.
-//!   - Reading files is real too (host/init's files.rs): the debug overlay shows your
+//!   - Reading files is real too (host/init's files.rs): the System info app shows your
 //!     computer's battery, for instance. Writing kernel settings (writeSys) is ignored.
 //!   - The data disk is a directory (--data): Persist.elm's snapshot and log go there,
 //!     so the Model comes back the next time, as on Elm OS.
@@ -29,7 +29,7 @@
 //!   - MIDI is real (host/init's midi.rs): a USB piano keyboard plugged into your
 //!     computer shows in the MIDI app, unless another program has it open.
 //!   - So is the microphone (microphone.rs), but not the sound that Elm plays: there is none.
-//!   - The debug overlay's stats are host/init's stats.rs, measuring this process
+//!   - The System info app's stats are host/init's stats.rs, measuring this process
 //!     and the Elm program's.
 //!
 //! Given a command to rebuild the program with (--rebuild; `make dev` gives it
@@ -61,6 +61,10 @@ mod files;
 mod http;
 #[path = "../../init/src/tls_socket.rs"]
 mod tls_socket;
+#[path = "../../init/src/bep.rs"]
+mod bep;
+#[path = "../../init/src/parts.rs"]
+mod parts;
 #[path = "../../init/src/udp.rs"]
 mod udp;
 #[path = "../../init/src/websocket.rs"]
@@ -87,8 +91,9 @@ mod shortcuts;
 mod sys;
 
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::num::NonZeroU32;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::rc::Rc;
@@ -100,10 +105,10 @@ use common::raster;
 use protocol::{Display, Effect, PowerAction, Scene, ToElm, WifiState};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::platform::scancode::PhysicalKeyExtScancode;
-use winit::window::{CustomCursor, Window, WindowId};
+use winit::window::{CursorGrabMode, CustomCursor, Window, WindowId};
 
 use program::{Built, FromProgram, Watch};
 
@@ -238,6 +243,9 @@ struct Runner {
     /// Elm's last Effect::Cursor, and whether the windows show it yet.
     cursor: Option<(u32, u32, protocol::CursorImage)>,
     cursor_shown: bool,
+    /// Elm has captured the mouse (Effect::CapturePointer), and how far it moved since Elm heard.
+    captured: bool,
+    motion: (f64, f64),
     watch: Option<Watch>,
     watched_at: Instant,
     started: Instant,
@@ -340,6 +348,7 @@ impl Runner {
             let _ = r.child.wait();
         }
         elm::disconnect();
+        self.capture(false);
         self.switching = None;
         self.awaiting_frame = false;
     }
@@ -447,7 +456,7 @@ impl Runner {
                 }
                 self.awaiting_frame = false;
                 // Elm draws every frame; most are the same as the last. (Unlike /init,
-                // which draws them all, so the debug overlay's raster time is lower here.)
+                // which draws them all, so the System info app's raster time is lower here.)
                 if scenes == self.shown {
                     return;
                 }
@@ -502,12 +511,15 @@ impl Runner {
             Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
             Effect::TlsSend { id, data } => tls_socket::send(&id, data),
             Effect::TlsClose { id } => tls_socket::close(&id),
+            Effect::PeerMessagesDone { id, count } => tls_socket::peer_messages_done(&id, count),
+            Effect::JoinParts { id, parts } => parts::join(id, parts),
             Effect::MakeCertificate { name } => tls_socket::make_certificate(&name),
             Effect::TlsOpenPeer { id, host, port, certificate, key, protocol } => {
                 tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
             }
             Effect::UdpListen { port } => udp::listen(port),
-            Effect::Microphone { on } => microphone::turn(on),
+            Effect::Microphone { on } => microphone::turn(on, |_, _, samples| Some(samples)),
+            Effect::SoundDriver { .. } => {}
             Effect::ShowVideos { videos } => {
                 // The scene after this one can have the same triangles.
                 if self.videos.show(&videos) {
@@ -572,6 +584,7 @@ impl Runner {
             }),
             // The desktop's own keyboard handling lights its keys.
             Effect::KeyboardLights { .. } => {}
+            Effect::CapturePointer { on } => self.capture(on),
             // Workers are the program started again (host/init/src/workers.rs). A
             // rebuild is another build: its jobs go to new workers.
             Effect::Async { id, job } => {
@@ -594,6 +607,7 @@ impl Runner {
             // to it directly.
             Effect::Audio { .. } => {}
             Effect::AudioSamples { .. } => log!("dev", "the Elm program sent AudioSamples, which only the audio process sends"),
+            Effect::MicrophoneCleaned { .. } => log!("dev", "the Elm program sent MicrophoneCleaned, which only the audio process sends"),
             Effect::FollowDeployed => elm::send(&ToElm::Build {
                 status: protocol::BuildStatus::Failed {
                     step: "Going back to the deployed build".into(),
@@ -647,6 +661,29 @@ impl Runner {
             self.mouse_moved = false;
             elm::send(&ToElm::Mouse { x: self.mouse.0, y: self.mouse.1 });
         }
+        // Whole counts, the rest next time.
+        let (dx, dy) = (self.motion.0.trunc(), self.motion.1.trunc());
+        if dx != 0.0 || dy != 0.0 {
+            self.motion = (self.motion.0 - dx, self.motion.1 - dy);
+            elm::send(&ToElm::MouseMotion { dx: dx as i32, dy: dy as i32 });
+        }
+    }
+
+    /// Keeps the desktop's cursor in the windows while Elm has the mouse, or lets it go.
+    fn capture(&mut self, on: bool) {
+        self.captured = on;
+        self.motion = (0.0, 0.0);
+        for screen in self.screens.iter().filter(|s| !on || s.window.has_focus()) {
+            // X11 has no Locked, and Wayland and macOS can't always do Confined.
+            let grabbed = if on {
+                screen.window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| screen.window.set_cursor_grab(CursorGrabMode::Confined))
+            } else {
+                screen.window.set_cursor_grab(CursorGrabMode::None)
+            };
+            if let Err(e) = grabbed {
+                log!("dev", "can't hold the mouse: {e}");
+            }
+        }
     }
 
     fn ask_for_frame(&mut self) {
@@ -691,7 +728,7 @@ impl Runner {
             screen.present();
         }
         if self.boot.is_none() {
-            // Since the dev runner started, for the debug overlay's boot time.
+            // Since the dev runner started, for the System info app's boot time.
             let ms = |d: Duration| (d.as_secs_f64() * 1000.0).round();
             let elm_at = self.running.as_ref().map_or(Duration::ZERO, |r| r.started - self.started);
             let boot = ToElm::Boot { init_ms: 0.0, elm_ms: ms(elm_at), frame_ms: ms(self.started.elapsed()) };
@@ -756,6 +793,9 @@ impl Runner {
                     elm::send(&ToElm::DisplaysChanged { displays: self.displays() });
                 }
             }
+            // Another window had the mouse meanwhile.
+            WindowEvent::Focused(true) if self.captured => self.capture(true),
+            WindowEvent::CursorMoved { .. } if self.captured => {}
             WindowEvent::CursorMoved { position, .. } => {
                 // Sent once per turn of the loop (send_mouse), not for each of the
                 // many events a move makes: each is a Msg for Elm, logged to disk.
@@ -933,6 +973,15 @@ impl ApplicationHandler for Runner {
         }
     }
 
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
+            if self.captured {
+                self.motion.0 += dx;
+                self.motion.1 += dy;
+            }
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let next = self.tick();
         self.show_cursor(event_loop);
@@ -957,6 +1006,29 @@ fn system(commit: &str) -> ToElm {
         })
         .unwrap_or_else(|| "unknown".into());
     ToElm::System { kernel: format!("Linux {kernel} (dev runner)"), cpu, commit: commit.to_owned(), build: String::new(), restarts: Vec::new() }
+}
+
+/// Takes keys from other programs, for `make paste` (scripts/paste.py), on a socket at `path`:
+/// each line is a key's Linux code, then 1 as it goes down or 0 as it comes up.
+fn listen_for_keys(path: &Path) {
+    // One left behind by a runner that was killed.
+    let _ = std::fs::remove_file(path);
+    let listener = match UnixListener::bind(path) {
+        Ok(listener) => listener,
+        Err(e) => {
+            log!("dev", "make paste won't work: {}: {e}", path.display());
+            return;
+        }
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                if let Some((code, down)) = line.split_once(' ').and_then(|(code, down)| Some((code.parse().ok()?, down == "1"))) {
+                    elm::send(&ToElm::Key { code, down, repeat: false });
+                }
+            }
+        }
+    });
 }
 
 fn main() {
@@ -988,6 +1060,7 @@ fn main() {
     let _ = LARGE_DATA_DIR.set(data.join(protocol::LARGE_DATA_DIR));
     elm::clean_large_data(&data);
     midi::start();
+    listen_for_keys(&run_dir.join("dev-keys.sock"));
     let mut runner = Runner {
         o,
         screens: Vec::new(),
@@ -1020,6 +1093,8 @@ fn main() {
         ui_scale: 1.0,
         cursor: None,
         cursor_shown: false,
+        captured: false,
+        motion: (0.0, 0.0),
         watch,
         watched_at: Instant::now(),
         started: Instant::now(),

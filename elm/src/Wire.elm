@@ -16,6 +16,7 @@ module Wire exposing
     , decodeInterner
     , decodeJson
     , decodeKv
+    , decodeLargeCustom
     , decodeLargeData
     , decodeList
     , decodeMaybe
@@ -45,6 +46,7 @@ module Wire exposing
     , encodeInterner
     , encodeJson
     , encodeKv
+    , encodeLargeCustom
     , encodeLargeData
     , encodeList
     , encodeMaybe
@@ -73,6 +75,7 @@ module Wire exposing
     , map3
     , map4
     , map5
+    , refsIn
     , storeBytes
     , storedBytes
     , succeed
@@ -112,7 +115,8 @@ transcription of it) writes each kind of value:
     0 and its Rata Die
   - Time.Posix is its milliseconds, as an Int
 
-Snapshots (Persist.elm) differ in one way: an Int past 32 bits is 255 and the Int as
+Snapshots (Persist.elm) differ in two ways. The number of a variant is two bytes, big-endian, in a type with more
+than 256 of them (`encodeLargeCustom`). And an Int past 32 bits is 255 and the Int as
 a big-endian 64-bit integer (`encodeSnapshotInt`), since eco's Ints are 64-bit and a
 float would round those past 2^53. Every other Int is written the same either way.
 tools/wire writes snapshot codecs (`w3_encode_T`) for the Model's types, and Lamdera
@@ -413,6 +417,14 @@ encodeCustom tag args =
     Bytes.Encode.sequence (Bytes.Encode.unsignedInt8 tag :: args)
 
 
+{-| Of a type with more than 256 variants: the number is two bytes, big-endian. (Lamdera's Wire3 writes only the
+lower byte, so it can't read those back.)
+-}
+encodeLargeCustom : Int -> List Value -> Value
+encodeLargeCustom tag args =
+    Bytes.Encode.sequence (Bytes.Encode.unsignedInt16 Bytes.BE tag :: args)
+
+
 
 -- DECODING
 
@@ -530,15 +542,39 @@ Nothing when there is no such file.
 -}
 storedBytes : String -> Maybe (LargeData Bytes)
 storedBytes key =
-    LargeData.stored { typeName = bytesType, current = True } (Bytes.Decode.decode decodeBytes) key
+    LargeData.stored { typeName = bytesType, current = hasValueHash key } (Bytes.Decode.decode decodeBytes) key
+
+
+{-| Whether a key says what its value's hash is. It doesn't for a file the host wrote ("h"), or one of
+those that was saved again without having been read whole ("u"). Told that such a file is `current`,
+the next `LargeData.set`, of anything, reads the whole file to hash it: far too slow with a folder of
+songs and videos. Otherwise it is hashed if it's ever read whole, and until then `set` of the same
+value only gives another handle.
+-}
+hasValueHash : String -> Bool
+hasValueHash key =
+    case String.split "-" key of
+        _ :: tag :: _ ->
+            tag /= "h" && tag /= "u"
+
+        _ ->
+            False
+
+
+{-| The LargeData whose keys are in some bytes made with the encoders here, for `afterSnapshot`.
+-}
+refsIn : Bytes -> LargeData.Refs
+refsIn bytes =
+    LargeData.refsIn bytes
 
 
 {-| See LargeData: called once a snapshot is encoded, it gives the files the snapshot needs, and drops
-the values that nothing saved.
+the values that nothing saved. `kept` are those in the pieces that weren't encoded again.
+Each file's name is 64 letters, after a byte with that number.
 -}
-afterSnapshot : Bytes -> List String
-afterSnapshot snapshot =
-    LargeData.afterSnapshot snapshot
+afterSnapshot : Bytes -> List LargeData.Refs -> Bytes
+afterSnapshot snapshot kept =
+    LargeData.afterSnapshot snapshot kept
 
 
 {-| Takes values that are in files out of memory, to be read again when used, until this many bytes
@@ -569,11 +605,11 @@ decodeLargeData typeName format older dec =
                                 ( False, \_ -> Nothing )
 
                             ( Nothing, Just _ ) ->
-                                ( True, Bytes.Decode.decode dec )
+                                ( hasValueHash key, Bytes.Decode.decode dec )
 
                             ( Just keyFormat, Just upgrades ) ->
                                 if keyFormat == format then
-                                    ( True, Bytes.Decode.decode dec )
+                                    ( hasValueHash key, Bytes.Decode.decode dec )
 
                                 else
                                     case upgrades keyFormat of
@@ -833,6 +869,11 @@ decodeJson =
 decodeCustom : (Int -> Decoder a) -> Decoder a
 decodeCustom forTag =
     Bytes.Decode.unsignedInt8 |> Bytes.Decode.andThen forTag
+
+
+decodeLargeCustom : (Int -> Decoder a) -> Decoder a
+decodeLargeCustom forTag =
+    Bytes.Decode.unsignedInt16 Bytes.BE |> Bytes.Decode.andThen forTag
 
 
 succeed : a -> Decoder a

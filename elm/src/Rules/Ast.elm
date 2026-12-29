@@ -1,6 +1,7 @@
 module Rules.Ast exposing
     ( Annotation(..)
     , AnnotationNode(..)
+    , BindKind(..)
     , CallLayout(..)
     , CheckedModule
     , Comments
@@ -14,6 +15,7 @@ module Rules.Ast exposing
     , ExprNode(..)
     , Field
     , Frame
+    , Header
     , Import
     , Layout(..)
     , LetDefinition(..)
@@ -35,16 +37,22 @@ module Rules.Ast exposing
     , UseKind(..)
     , boundNames
     , call
+    , children
     , declarationName
     , declarationNames
     , expressions
     , expressionsIn
+    , header
     , infos
     , mapDeclaration
     , mapModule
+    , new
     , noComments
+    , operators
+    , patternBinds
     , patternNames
     , replace
+    , signature
     , uncheck
     , uncheckDeclaration
     , uncheckModule
@@ -68,6 +76,8 @@ So a rule can't read a type that isn't there, or one that a fix made wrong.
 
 -}
 
+import Compiler.Core.Annotation
+import Compiler.Core.Snippet
 import Compiler.IR.Canonical
 import Compiler.IR.Source
 import Compiler.IR.Source.Shader
@@ -157,7 +167,7 @@ type alias Module region info =
     }
 
 
-{-| The parts of a module no rule reads yet, kept to print them again: the `module` line, its
+{-| The parts of a module kept to print them again (`header` reads them): the `module` line, its
 doc comment, and the comments around it.
 -}
 type alias Frame =
@@ -175,6 +185,17 @@ type alias Import region =
     , moduleName : String
     , alias_ : Maybe String
     , exposing_ : Exposing
+    }
+
+
+{-| What a module's header says. `exposesAll` is where the `(..)` is, and `exposes` is
+empty then.
+-}
+type alias Header region =
+    { imports : List (Import region)
+    , exposesAll : Maybe Region
+    , exposes : List { region : Region, exposed : Exposed }
+    , docs : Maybe { region : Region, text : String }
     }
 
 
@@ -377,6 +398,18 @@ value qualifier name =
 call : NewExpr -> List NewExpr -> NewExpr
 call function arguments =
     new (Call AllOnOneLine function arguments)
+
+
+{-| `a + b * c`, on one line unless it is told otherwise.
+-}
+operators : Layout -> NewExpr -> List ( String, NewExpr ) -> NewExpr
+operators layout first rest =
+    case rest of
+        [] ->
+            first
+
+        _ ->
+            new (Operators layout first (List.map (\( operator, right ) -> { region = (), operator = operator, right = right }) rest))
 
 
 new : ExprNode () () -> NewExpr
@@ -815,6 +848,216 @@ mapAnnotation mapper (Annotation data) =
 
 
 -- READING
+
+
+header : Module region info -> Header region
+header module_ =
+    let
+        without : Header region
+        without =
+            { imports = module_.imports, exposesAll = Nothing, exposes = [], docs = Nothing }
+    in
+    case module_.frame.header of
+        Just written ->
+            let
+                (Compiler.Core.Annotation.At exportsRegion exports) =
+                    Compiler.IR.Source.c2Value written.exports
+
+                withDocs : Header region
+                withDocs =
+                    { without
+                        | docs =
+                            case written.docs of
+                                Ok (Compiler.IR.Source.Comment (Compiler.Core.Snippet.Snippet { fptr, offset, length })) ->
+                                    Just { region = toRegion exportsRegion, text = String.slice offset (offset + length) fptr }
+
+                                Err _ ->
+                                    Nothing
+                    }
+            in
+            case exports of
+                Compiler.IR.Source.Open _ _ ->
+                    { withDocs | exposesAll = Just (toRegion exportsRegion) }
+
+                Compiler.IR.Source.Explicit (Compiler.Core.Annotation.At _ list) ->
+                    { withDocs | exposes = List.map (\one -> toExposed (Compiler.IR.Source.c2Value one)) list }
+
+        Nothing ->
+            without
+
+
+toExposed : Compiler.IR.Source.Exposed -> { region : Region, exposed : Exposed }
+toExposed one =
+    case one of
+        Compiler.IR.Source.Lower (Compiler.Core.Annotation.At region name) ->
+            { region = toRegion region, exposed = ExposedValue name }
+
+        Compiler.IR.Source.Upper (Compiler.Core.Annotation.At region name) ( _, Compiler.IR.Source.Public _ ) ->
+            { region = toRegion region, exposed = ExposedTypeWithVariants name }
+
+        Compiler.IR.Source.Upper (Compiler.Core.Annotation.At region name) ( _, Compiler.IR.Source.Private ) ->
+            { region = toRegion region, exposed = ExposedType name }
+
+        Compiler.IR.Source.Operator region name ->
+            { region = toRegion region, exposed = ExposedOperator name }
+
+
+toRegion : Compiler.Core.Annotation.Region -> Region
+toRegion (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startRow startColumn) (Compiler.Core.Annotation.Position endRow endColumn)) =
+    { start = { row = startRow, column = startColumn }, end = { row = endRow, column = endColumn } }
+
+
+{-| The types named where others can see them if the declaration is exposed: in a value's
+annotation, a record alias, or a type's constructors if they are exposed too.
+-}
+signature : { withConstructors : Bool } -> Declaration region info -> List (NameUse region info)
+signature { withConstructors } declaration =
+    let
+        types : List (Annotation region info) -> List (NameUse region info)
+        types annotations =
+            List.foldr annotationParts [] annotations |> List.filterMap partName
+    in
+    case declaration of
+        ValueDeclaration data ->
+            types (Maybe.map .tipe data.definition.annotation |> Maybe.map List.singleton |> Maybe.withDefault [])
+
+        CustomTypeDeclaration data ->
+            if withConstructors then
+                types (List.concatMap .arguments data.constructors)
+
+            else
+                []
+
+        AliasDeclaration data ->
+            types [ data.tipe ]
+
+        PortDeclaration data ->
+            types [ data.tipe ]
+
+        UnparsedDeclaration _ ->
+            []
+
+
+{-| The names a pattern gives, each with where it is, and whether it is a record's field, or given
+with `as`.
+-}
+patternBinds : Pattern region info -> List { name : String, region : region, kind : BindKind }
+patternBinds pattern =
+    patternParts pattern []
+        |> List.concatMap
+            (\part ->
+                case part of
+                    PatternPart (Pattern data) ->
+                        case data.node of
+                            VariablePattern name ->
+                                [ { name = name, region = data.region, kind = VariableBind } ]
+
+                            RecordPattern fields _ ->
+                                List.map (\field -> { name = field.name, region = field.region, kind = FieldBind }) fields
+
+                            AsPattern _ field ->
+                                [ { name = field.name, region = field.region, kind = AsBind } ]
+
+                            _ ->
+                                []
+
+                    ExprPart _ ->
+                        []
+
+                    AnnotationPart _ ->
+                        []
+            )
+
+
+type BindKind
+    = VariableBind
+    | FieldBind
+    | AsBind
+
+
+{-| The expressions directly inside one, those in the definitions of a `let` too.
+-}
+children : Expr region info -> List (Expr region info)
+children (Expr data) =
+    case data.node of
+        CharLiteral _ ->
+            []
+
+        StringLiteral _ ->
+            []
+
+        IntLiteral _ _ ->
+            []
+
+        FloatLiteral _ _ ->
+            []
+
+        Name _ ->
+            []
+
+        OperatorFunction _ ->
+            []
+
+        Negate inner ->
+            [ inner ]
+
+        Operators _ first rest ->
+            first :: List.map .right rest
+
+        Lambda _ _ body ->
+            [ body ]
+
+        Call _ function arguments ->
+            function :: arguments
+
+        If first elseIfs else_ ->
+            first.condition :: first.then_ :: List.concatMap (\elseIf -> [ elseIf.condition, elseIf.then_ ]) elseIfs ++ [ else_ ]
+
+        Let definitions body ->
+            List.filterMap
+                (\definition ->
+                    case definition of
+                        LetDefinition let_ ->
+                            Just let_.definition.body
+
+                        LetDestructuring let_ ->
+                            Just let_.body
+
+                        UnparsedLet _ ->
+                            Nothing
+                )
+                definitions
+                ++ [ body ]
+
+        Case _ subject branches ->
+            subject :: List.map .body branches
+
+        Accessor _ ->
+            []
+
+        Access record _ ->
+            [ record ]
+
+        RecordUpdate _ record updated _ ->
+            record :: List.map .value updated
+
+        RecordLiteral _ given _ ->
+            List.map .value given
+
+        ListLiteral _ items _ ->
+            items
+
+        Unit ->
+            []
+
+        Tuple _ first second rest ->
+            first :: second :: rest
+
+        Shader _ ->
+            []
+
+        UnparsedExpr _ ->
+            []
 
 
 {-| What a declaration declares.

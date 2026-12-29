@@ -5,7 +5,10 @@ module Color exposing
     , asciiCollabIconRed
     , asciiCollabLinkColor
     , asciiCollabShade
+    , atChatBadgeColor
+    , atChatHighlightColor
     , atChatIconColor
+    , atChatMentionColor
     , black
     , checkerColor
     , chessBlackPieceColor
@@ -39,14 +42,29 @@ module Color exposing
     , findMatchColor
     , focusedInputColor
     , focusedUiColor
+    , focusedWindowColor
     , fromInt
     , gameBoyShade
     , gitLaneColor
     , gitRunningRowColor
     , gitSelectedRowColor
+    , goBlackStoneColor
+    , goBlackStoneEdgeColor
+    , goBlackStoneShineColor
+    , goBoardColor
+    , goHintColor
+    , goLineColor
+    , goMarkColor
+    , goWhiteStoneColor
+    , goWhiteStoneEdgeColor
+    , goWhiteStoneShineColor
     , highlightColor
+    , inputCodeColor
+    , inputMentionColor
+    , inputSpoilerColor
     , lineNumberColor
     , linkColor
+    , microphoneLevelColor
     , midiChannelColor
     , midiKeyColor
     , midiKeyNameColor
@@ -198,6 +216,11 @@ linkColor =
     rgb255 120 170 255
 
 
+microphoneLevelColor : Color
+microphoneLevelColor =
+    rgb255 90 190 100
+
+
 errorColor : Color
 errorColor =
     rgb255 255 105 95
@@ -276,6 +299,14 @@ focusedInputColor =
 focusedUiColor : Color
 focusedUiColor =
     rgb255 90 140 255
+
+
+{-| The border of the window with the focus: fainter than `focusedUiColor`, but not to be mistaken
+for `outlineColor`, the border of the others.
+-}
+focusedWindowColor : Color
+focusedWindowColor =
+    rgb255 82 113 180
 
 
 {-| Selected and hovered buttons, and the border of focused text inputs.
@@ -741,6 +772,76 @@ chessTargetColor =
     rgb255 60 120 200
 
 
+{-| The Go app's board: its wood.
+-}
+goBoardColor : Color
+goBoardColor =
+    rgb255 196 160 104
+
+
+{-| The board's grid and marked points.
+-}
+goLineColor : Color
+goLineColor =
+    rgb255 76 58 36
+
+
+{-| A black stone.
+-}
+goBlackStoneColor : Color
+goBlackStoneColor =
+    rgb255 42 42 46
+
+
+{-| The rim of a black stone.
+-}
+goBlackStoneEdgeColor : Color
+goBlackStoneEdgeColor =
+    rgb255 16 16 18
+
+
+{-| The light on a black stone.
+-}
+goBlackStoneShineColor : Color
+goBlackStoneShineColor =
+    rgb255 82 82 90
+
+
+{-| A white stone.
+-}
+goWhiteStoneColor : Color
+goWhiteStoneColor =
+    rgb255 232 229 220
+
+
+{-| The rim of a white stone.
+-}
+goWhiteStoneEdgeColor : Color
+goWhiteStoneEdgeColor =
+    rgb255 130 122 108
+
+
+{-| The light on a white stone.
+-}
+goWhiteStoneShineColor : Color
+goWhiteStoneShineColor =
+    rgb255 255 255 252
+
+
+{-| The dot on the last stone played.
+-}
+goMarkColor : Color
+goMarkColor =
+    rgb255 210 70 50
+
+
+{-| The dot on the point of a hint.
+-}
+goHintColor : Color
+goHintColor =
+    rgba255 60 130 220 220
+
+
 {-| The Game Boy app's screen: its four shades, from 0, the lightest, to 3. The brightness and
 the contrast are 0 to 1, and at 0.5 the shades are as they are here.
 -}
@@ -799,6 +900,44 @@ asciiCollabLinkColor =
 asciiCollabShade : Color
 asciiCollabShade =
     rgba255 0 0 0 128
+
+
+{-| Behind the at-chat message a reply is being written to, or that was jumped to.
+-}
+atChatHighlightColor : Color
+atChatHighlightColor =
+    rgb255 58 70 92
+
+
+{-| Behind code, spoilers and mentions while a message is typed in at-chat.
+-}
+inputCodeColor : Color
+inputCodeColor =
+    rgb255 44 42 50
+
+
+inputSpoilerColor : Color
+inputSpoilerColor =
+    rgb255 72 67 62
+
+
+inputMentionColor : Color
+inputMentionColor =
+    rgb255 38 46 92
+
+
+{-| Behind an at-chat message that mentions this user.
+-}
+atChatMentionColor : Color
+atChatMentionColor =
+    rgb255 74 62 34
+
+
+{-| at-chat's count of unread mentions and direct messages, and the line over new messages.
+-}
+atChatBadgeColor : Color
+atChatBadgeColor =
+    rgb255 214 64 58
 
 
 {-| Behind the initials of an at-chat guild or person without a picture (at-chat's

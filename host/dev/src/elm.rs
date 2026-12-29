@@ -96,7 +96,7 @@ pub fn clean_large_data(data: &std::path::Path) {
     let s = state();
     let Some(log) = s.log.as_ref() else { return };
     let dir = data.join(protocol::LARGE_DATA_DIR);
-    let names_file = |message: &[u8]| protocol::stored_file(&ToElm::from_bytes(message)?);
+    let names_file = |message: &[u8]| ToElm::from_bytes(message).map_or(Vec::new(), |msg| protocol::stored_files(&msg));
     match common::msglog::clean_large_data(data, &dir, log, names_file) {
         Ok(Some((removed, bytes, kept))) if removed > 0 => {
             log!("dev", "deleted {removed} LargeData files nothing needs ({bytes} bytes); {kept} kept")
@@ -127,6 +127,8 @@ pub fn send(msg: &ToElm) {
     | ToElm::UdpPacket { .. }
     | ToElm::Certificate { .. }
     | ToElm::TlsData { .. }
+    | ToElm::PeerMessage { .. }
+    | ToElm::PartsJoined { .. }
     | ToElm::TlsClosed { .. } = msg
     {
         if s.stream.is_none() {

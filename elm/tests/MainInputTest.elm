@@ -3,48 +3,19 @@ module MainInputTest exposing (suite)
 {-| Which app the mouse and the keys reach (Main.update).
 -}
 
-import About.Types
-import AtChat.Types
-import Blogs.Types
-import Bluesky.Types
-import Calculator.Types
-import Calendar.Types
-import Chess.Types
 import Code
-import Code.Types
 import Coord
-import DebugInfo.Types
 import Editor.Types
-import Email.Types
 import Expect
-import GameBoy.Types
-import Git.Types
-import HackerNews.Types
 import HostMessage
+import Install
 import Install.Types
 import Main
-import MediaViewer.Types
-import MidiViewer.Types
-import ModelViewer.Types
-import Music.Types
-import Network.Types
-import News.Types
-import Paint.Types
-import Reddit.Types
 import SeqDict
 import SeqSet
-import Spreadsheet.Types
-import Syncthing.Types
 import Test exposing (Test)
-import TicTacToe.Types
 import Ui
 import UiId exposing (UiId)
-import VectorEditor.Types
-import Weather.Types
-import WebViewer.Types
-import Wikipedia.Types
-import WorldMap.Types
-import YouTube.Types
 
 
 send : List HostMessage.ToElm -> Main.Model -> Main.Model
@@ -72,6 +43,47 @@ withApps apps =
         | appDisplays = SeqDict.fromList (List.map (\app -> ( app, "eDP-1" )) apps)
         , showAppList = False
     }
+
+
+{-| The disk Elm OS started from, a USB stick or not.
+-}
+bootDisk : Bool -> Install.Types.Disk
+bootDisk usb =
+    { name = "sda"
+    , model = "Disk"
+    , bytes = 8000000000
+    , usb = usb
+    , booted = True
+    , busy = True
+    , installed = False
+    , layout = ""
+    , table = Install.Types.Gpt
+    , regions = []
+    }
+
+
+{-| As Elm OS first starts, with its display known.
+-}
+newModel : () -> Main.Model
+newModel () =
+    let
+        started : Main.Model
+        started =
+            withApps []
+    in
+    { started | showAppList = True }
+
+
+{-| Whether the Install app and the app list show after these disks are listed.
+-}
+installAndList : List HostMessage.ToElm -> Main.Model -> ( Bool, Bool )
+installAndList messages model =
+    let
+        after : Main.Model
+        after =
+            send messages model
+    in
+    ( SeqDict.member UiId.InstallApp after.appDisplays, after.showAppList )
 
 
 {-| Whether the wheel, with the mouse in the middle of the Paint app, zooms its canvas.
@@ -163,48 +175,95 @@ clickAt x y model =
     send [ HostMessage.Mouse x y, HostMessage.Button 0 True, HostMessage.Button 0 False ] model
 
 
-{-| Each app, and what has the focus after a click where nothing in it takes the click.
+{-| Every app but the text editor, where a click beside the text goes to its text box.
 -}
-appFrames : List ( UiId.App, UiId )
-appFrames =
-    [ ( UiId.AboutApp, UiId.About About.Types.AppFrame )
-    , ( UiId.DebugApp, UiId.DebugInfo DebugInfo.Types.AppFrame )
-    , ( UiId.NetworkApp, UiId.Network Network.Types.AppFrame )
-    , ( UiId.WeatherApp, UiId.Weather Weather.Types.AppFrame )
-    , ( UiId.NewsApp, UiId.News News.Types.AppFrame )
-    , ( UiId.HackerNewsApp, UiId.HackerNews HackerNews.Types.AppFrame )
-    , ( UiId.EmailApp, UiId.Email Email.Types.AppFrame )
-    , ( UiId.WebViewerApp, UiId.WebViewer WebViewer.Types.AppFrame )
-    , ( UiId.CalculatorApp, UiId.Calculator Calculator.Types.AppFrame )
-    , ( UiId.TicTacToeApp, UiId.TicTacToe TicTacToe.Types.AppFrame )
-    , ( UiId.PaintApp, UiId.Paint Paint.Types.AppFrame )
-    , ( UiId.VectorEditorApp, UiId.VectorEditor VectorEditor.Types.AppFrame )
-    , ( UiId.CodeApp, UiId.Code Code.Types.AppFrame )
-    , ( UiId.MediaViewerApp, UiId.MediaViewer MediaViewer.Types.AppFrame )
-    , ( UiId.GitApp, UiId.Git Git.Types.AppFrame )
-    , ( UiId.ModelViewerApp, UiId.ModelViewer ModelViewer.Types.AppFrame )
-    , ( UiId.MidiViewerApp, UiId.MidiViewer MidiViewer.Types.AppFrame )
-    , ( UiId.ChessApp, UiId.Chess Chess.Types.AppFrame )
-    , ( UiId.BlueskyApp, UiId.Bluesky Bluesky.Types.AppFrame )
-    , ( UiId.BlogsApp, UiId.Blogs Blogs.Types.AppFrame )
-    , ( UiId.RedditApp, UiId.Reddit Reddit.Types.AppFrame )
-    , ( UiId.GameBoyApp, UiId.GameBoy GameBoy.Types.AppFrame )
-    , ( UiId.WorldMapApp, UiId.WorldMap WorldMap.Types.AppFrame )
-    , ( UiId.WikipediaApp, UiId.Wikipedia Wikipedia.Types.AppFrame )
-    , ( UiId.MusicApp, UiId.Music Music.Types.AppFrame )
-    , ( UiId.SpreadsheetApp, UiId.Spreadsheet Spreadsheet.Types.AppFrame )
-    , ( UiId.SyncthingApp, UiId.Syncthing Syncthing.Types.AppFrame )
-    , ( UiId.AtChatApp, UiId.AtChat AtChat.Types.AppFrame )
-    , ( UiId.CalendarApp, UiId.Calendar Calendar.Types.AppFrame )
-    , ( UiId.YouTubeApp, UiId.YouTube YouTube.Types.AppFrame )
-    , ( UiId.InstallApp, UiId.Install Install.Types.AppFrame )
+allButEditor : List UiId.App
+allButEditor =
+    [ UiId.AboutApp
+    , UiId.SystemInfoApp
+    , UiId.NetworkApp
+    , UiId.WeatherApp
+    , UiId.NewsApp
+    , UiId.HackerNewsApp
+    , UiId.EmailApp
+    , UiId.WebViewerApp
+    , UiId.CalculatorApp
+    , UiId.TicTacToeApp
+    , UiId.PaintApp
+    , UiId.VectorEditorApp
+    , UiId.CodeApp
+    , UiId.MediaViewerApp
+    , UiId.GitApp
+    , UiId.ModelViewerApp
+    , UiId.MidiViewerApp
+    , UiId.ChessApp
+    , UiId.BlueskyApp
+    , UiId.BlogsApp
+    , UiId.RedditApp
+    , UiId.GameBoyApp
+    , UiId.WorldMapApp
+    , UiId.WikipediaApp
+    , UiId.MusicApp
+    , UiId.SpreadsheetApp
+    , UiId.SyncthingApp
+    , UiId.AtChatApp
+    , UiId.CalendarApp
+    , UiId.YouTubeApp
+    , UiId.InstallApp
     ]
+
+
+{-| The ways to show the app list and close it with a key: Escape, and the Windows key.
+-}
+closingWithKey : List (Main.Model -> Main.Model)
+closingWithKey =
+    [ \model -> send [ HostMessage.Key 1 True False ] { model | showAppList = True }
+    , \model -> send [ HostMessage.Key 125 True False, HostMessage.Key 125 False False, HostMessage.Key 125 True False ] model
+    ]
+
+
+{-| Also with a click beside a window's controls.
+-}
+closingAppList : List (Main.Model -> Main.Model)
+closingAppList =
+    closingWithKey ++ [ clickInList 300 17 ]
 
 
 suite : Test
 suite =
     Test.describe "Which app input reaches"
-        [ Test.test "the wheel reaches Paint's canvas"
+        [ Test.test "a new Model on a USB stick opens Install, with the app list closed"
+            (\_ ->
+                installAndList [ HostMessage.Disks [ bootDisk True ] ] (newModel ())
+                    |> Expect.equal ( True, False )
+            )
+        , Test.test "a new Model started from a disk doesn't open Install"
+            (\_ ->
+                installAndList [ HostMessage.Disks [ bootDisk False ] ] (newModel ())
+                    |> Expect.equal ( False, True )
+            )
+        , Test.test "a Model from before a restart doesn't open Install"
+            (\_ ->
+                let
+                    listed : Main.Model
+                    listed =
+                        send [ HostMessage.Disks [ bootDisk False ] ] (newModel ())
+                in
+                installAndList [ HostMessage.Disks [ bootDisk True ] ]
+                    { listed | install = Install.programStarted listed.install }
+                    |> Expect.equal ( False, True )
+            )
+        , Test.test "Install left open on a disk installed to closes, for the app list"
+            (\_ ->
+                let
+                    onStick : Main.Model
+                    onStick =
+                        send [ HostMessage.Disks [ bootDisk True ] ] (newModel ())
+                in
+                installAndList [ HostMessage.Disks [ bootDisk False ] ] onStick
+                    |> Expect.equal ( False, True )
+            )
+        , Test.test "the wheel reaches Paint's canvas"
             (\_ -> wheelZoomsPaint False |> Expect.equal True)
         , Test.test "the wheel doesn't go through the app list"
             (\_ -> wheelZoomsPaint True |> Expect.equal False)
@@ -221,7 +280,7 @@ suite =
             )
         , Test.test "opening an app closes the oldest one when they can't all have a window"
             (\_ ->
-                (withApps [ UiId.DebugApp, UiId.VectorEditorApp ] |> openPaint).appDisplays
+                (withApps [ UiId.SystemInfoApp, UiId.VectorEditorApp ] |> openPaint).appDisplays
                     |> SeqDict.keys
                     |> Expect.equal [ UiId.VectorEditorApp, UiId.PaintApp ]
             )
@@ -233,8 +292,8 @@ suite =
             )
         , Test.test "the Close button on a window closes that app only, and the app list stays"
             (\_ ->
-                -- The Debug app has the left half, 956 wide.
-                clickInList 920 17 (withApps [ UiId.DebugApp, UiId.CalculatorApp ])
+                -- The System info app has the left half, 956 wide.
+                clickInList 920 17 (withApps [ UiId.SystemInfoApp, UiId.CalculatorApp ])
                     |> (\model -> ( SeqDict.keys model.appDisplays, model.showAppList ))
                     |> Expect.equal ( [ UiId.CalculatorApp ], True )
             )
@@ -276,34 +335,65 @@ suite =
                     |> Expect.equal [ ( UiId.GameBoyApp, True ) ]
             )
         , Test.test "a click beside a window's controls hides the app list"
-            (\_ -> (clickInList 300 17 (withApps [ UiId.DebugApp ])).showAppList |> Expect.equal False)
+            (\_ -> (clickInList 300 17 (withApps [ UiId.SystemInfoApp ])).showAppList |> Expect.equal False)
         , Test.test "a click at the edge of any app's window gives the app the focus"
             (\_ ->
                 List.map
-                    (\( app, _ ) -> ( app, (clickAt 0 0 (withApps [ app ])).uiState.focus ))
-                    appFrames
-                    |> Expect.equal (List.map (\( app, frame ) -> ( app, Just frame )) appFrames)
+                    (\app -> (clickAt 0 0 (withApps [ app ])).uiState.focus)
+                    allButEditor
+                    |> Expect.equal (List.map (\app -> Just (UiId.AppFrame app)) allButEditor)
             )
         , Test.test "a click in the text editor's window beside the text goes to its text box"
             (\_ -> (clickAt 3 3 (withApps [ UiId.EditorApp ])).uiState.focus |> Expect.equal (Just (UiId.Editor Editor.Types.Input)))
         , Test.test "a click in another app's window moves the focus there"
             (\_ ->
-                -- The Debug app has the left half, 956 wide.
-                withApps [ UiId.DebugApp, UiId.HackerNewsApp ]
+                -- The System info app has the left half, 956 wide.
+                withApps [ UiId.SystemInfoApp, UiId.HackerNewsApp ]
                     |> clickAt 3 3
                     |> clickAt 964 3
                     |> .uiState
                     |> .focus
-                    |> Expect.equal (Just (UiId.HackerNews HackerNews.Types.AppFrame))
+                    |> Expect.equal (Just (UiId.AppFrame UiId.HackerNewsApp))
             )
         , Test.test "Escape in a text box leaves the focus in the app"
             (\_ ->
                 (withApps [ UiId.EditorApp ] |> clickAt 3 3 |> send [ HostMessage.Key 1 True False ]).uiState.focus
-                    |> Expect.equal (Just (UiId.Editor Editor.Types.AppFrame))
+                    |> Expect.equal (Just (UiId.AppFrame UiId.EditorApp))
             )
         , Test.test "an app opened from the app list gets the focus"
             (\_ ->
                 (withApps [ UiId.CalculatorApp ] |> clickAt 3 3 |> openPaint).uiState.focus
-                    |> Expect.equal (Just (UiId.Paint Paint.Types.AppFrame))
+                    |> Expect.equal (Just (UiId.AppFrame UiId.PaintApp))
+            )
+        , Test.test "closing the app list gives the focus to the only open app"
+            (\_ ->
+                List.map
+                    (\close -> (close (withApps [ UiId.HackerNewsApp ])).uiState.focus)
+                    closingAppList
+                    |> Expect.equal (List.map (\_ -> Just (UiId.AppFrame UiId.HackerNewsApp)) closingAppList)
+            )
+        , Test.test "closing the app list with a key leaves the focus in the only open app's text box"
+            (\_ ->
+                List.map
+                    (\close -> (withApps [ UiId.EditorApp ] |> clickAt 3 3 |> close).uiState.focus)
+                    closingWithKey
+                    |> Expect.equal (List.map (\_ -> Just (UiId.Editor Editor.Types.Input)) closingWithKey)
+            )
+        , Test.test "closing the app list with two apps open doesn't choose one"
+            (\_ ->
+                List.map
+                    (\close -> (close (withApps [ UiId.SystemInfoApp, UiId.HackerNewsApp ])).uiState.focus)
+                    closingAppList
+                    |> Expect.equal (List.map (\_ -> Nothing) closingAppList)
+            )
+        , Test.test "the app left after closing the other one in the app list gets the focus"
+            (\_ ->
+                -- The Close button of the System info app, which has the left half.
+                (withApps [ UiId.SystemInfoApp, UiId.CalculatorApp ]
+                    |> clickAt 3 3
+                    |> clickInList 920 17
+                    |> send [ HostMessage.Key 1 True False ]
+                ).uiState.focus
+                    |> Expect.equal (Just (UiId.AppFrame UiId.CalculatorApp))
             )
         ]

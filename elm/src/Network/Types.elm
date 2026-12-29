@@ -20,8 +20,7 @@ ssidToString (Ssid ssid) =
 
 
 type UiId
-    = AppFrame
-    | RefreshButton
+    = RefreshButton
     | NetworkButton Ssid
     | PasswordInput
     | ShowPasswordButton

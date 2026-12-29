@@ -8,7 +8,7 @@ The declaration takes along every declaration of its module that it uses, and th
 theirs: the module it came from will import the new one (it still uses what moved, mostly),
 so the new one can't import it back. What stays behind imports the new module and writes
 what it uses of the moved code qualified (`New.name`): imports have no `exposing` or alias
-(elm/review/src/QualifiedImports.elm).
+(elm/src/Rules/QualifiedImports.elm).
 
 The moved code is copied line for line, with its doc comments and the `--` comments just
 above it. The new module gets the imports the moved code needs, under the names the old
@@ -1354,7 +1354,7 @@ needOf source imported bound ref =
 
 
 {-| Writes `module_.` in front of a name the code uses unqualified (imports have no
-`exposing` and no alias, see elm/review/src/QualifiedImports.elm).
+`exposing` and no alias, see elm/src/Rules/QualifiedImports.elm).
 -}
 qualifyRef : String -> Ref -> { line : Int, column : Int, length : Int, text : String }
 qualifyRef module_ ref =

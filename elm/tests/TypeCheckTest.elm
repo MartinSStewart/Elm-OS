@@ -414,18 +414,18 @@ codeRules =
     Test.describe "code rules"
         [ Test.test "an import with an alias, and the fix"
             (\_ ->
-                check [] "module B exposing (b)\n\nimport Dict as D\n\n\nb =\n    D.empty\n"
+                check [] "module B exposing (b)\n\nimport Dict as D\n\n\nb : D.Dict () ()\nb =\n    D.empty\n"
                     |> Expect.equal
                         (Just
                             ( [ ( "QualifiedImports", 3 ) ]
-                            , TypeCheck.Saved.RulesDone (Just "module B exposing (b)\n\nimport Dict\n\n\nb =\n    Dict.empty\n")
+                            , TypeCheck.Saved.RulesDone (Just "module B exposing (b)\n\nimport Dict exposing (Dict)\n\n\nb : Dict () ()\nb =\n    Dict.empty\n")
                             )
                         )
             )
         , Test.test "another app's id, made through two modules"
             (\_ ->
-                check otherAppsId "module B exposing (b)\n\nimport Middle\n\n\nb =\n    Middle.c\n"
-                    |> Expect.equal (Just ( [ ( "OnlyOwnUiIds", 7 ) ], TypeCheck.Saved.RulesDone Nothing ))
+                check otherAppsId "module B exposing (b)\n\nimport Middle\nimport UiId exposing (UiId)\n\n\nb : UiId\nb =\n    Middle.c\n"
+                    |> Expect.equal (Just ( [ ( "OnlyOwnUiIds", 9 ) ], TypeCheck.Saved.RulesDone Nothing ))
             )
         ]
 

@@ -13,7 +13,8 @@ import SeqDict exposing (SeqDict)
 UiId.elm holds them (see its note).
 -}
 type UiId
-    = AppFrame
+    = -- What is around the text, up to the window's edge: a click there types into the text.
+      AroundText
     | Input
     | ModulesViewport
     | ModulesButton

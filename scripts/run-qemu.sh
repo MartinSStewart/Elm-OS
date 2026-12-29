@@ -48,7 +48,7 @@ cd "$(dirname "$0")/.."
 # eco builds for x86-64-v3 (AVX2), so the emulated CPU must have it.
 ACCEL="-cpu max"
 [ -w /dev/kvm ] && ACCEL="-enable-kvm -cpu host"
-# QEMU's control socket, which `make paste` (scripts/qemu-paste.py) types through.
+# QEMU's control socket, which `make paste` (scripts/paste.py) types through.
 QMP="-qmp unix:build/qemu-qmp.sock,server=on,wait=off"
 AUDIO_DRIVER="${QEMU_AUDIO:-}"
 if [ -z "$AUDIO_DRIVER" ]; then
@@ -88,7 +88,7 @@ if [ "$1" = --usb ]; then
     [ -f "$f" ] && OVMF=$f && break
   done
   [ -n "$OVMF" ] || { echo "No UEFI firmware for QEMU found. Install it with: sudo apt install ovmf"; exit 1; }
-  exec qemu-system-x86_64 $ACCEL -machine q35 -m 2G -smp 2 -bios "$OVMF" \
+  exec qemu-system-x86_64 $ACCEL -machine q35 -m 4G -smp 2 -bios "$OVMF" \
     -drive if=none,id=stick,format=raw,file=build/elmos-usb.img,snapshot=on \
     -device qemu-xhci -device usb-storage,drive=stick,bootindex=0 \
     -device usb-kbd -device usb-tablet -vga none -device "$VGA" -nic user,model=e1000e \
