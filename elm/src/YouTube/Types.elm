@@ -40,7 +40,7 @@ type UiId
       -- By the place in the list of a video or channel of YouTube's search results.
     | HideChannelButton Int
     | UnhideChannelButton ChannelId
-      -- Shows the hidden channels, in place of the page.
+      -- The tab with the hidden channels.
     | OptionsButton
     | OptionsViewport
       -- The player's. Clicking the picture plays and pauses too.

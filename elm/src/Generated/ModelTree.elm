@@ -19603,7 +19603,7 @@ choose_WorldMap_Types_UiId put i =
 
 
 tree_YouTube_Model put value =
-    ModelTree.record [ "visit", "back", "forward", "player", "subscriptions", "feeds", "feedRequests", "history", "filter", "hiddenChannels", "nameRequests", "showsOptions", "quality", "fillsWindow", "showsSubtitles", "subtitles", "pictures", "counter" ] (field_YouTube_Model put value)
+    ModelTree.record [ "visit", "back", "forward", "player", "subscriptions", "feeds", "feedRequests", "history", "filter", "hiddenChannels", "nameRequests", "quality", "fillsWindow", "showsSubtitles", "subtitles", "pictures", "counter" ] (field_YouTube_Model put value)
 
 
 field_YouTube_Model put value i =
@@ -19642,21 +19642,18 @@ field_YouTube_Model put value i =
             ModelTree.seqDict ModelTree.int tree_YouTube_Types_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | nameRequests = x })) value.nameRequests
 
         11 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showsOptions = x })) value.showsOptions
-
-        12 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | quality = x })) value.quality
 
-        13 ->
+        12 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fillsWindow = x })) value.fillsWindow
 
-        14 ->
+        13 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showsSubtitles = x })) value.showsSubtitles
 
-        15 ->
+        14 ->
             tree_YouTube_Subtitles (ModelTree.Put (\x -> ModelTree.apply put { value | subtitles = x })) value.subtitles
 
-        16 ->
+        15 ->
             ModelTree.seqDict tree_YouTube_Types_VideoId tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         _ ->
@@ -19686,6 +19683,9 @@ tree_YouTube_Page put value =
         YouTube.WatchPage _ ->
             ModelTree.variant "WatchPage" 1 (args_YouTube_Page put value) names_YouTube_Page (choose_YouTube_Page put)
 
+        YouTube.OptionsPage ->
+            ModelTree.variant "OptionsPage" 0 (args_YouTube_Page put value) names_YouTube_Page (choose_YouTube_Page put)
+
 
 args_YouTube_Page put value i =
     case value of
@@ -19710,11 +19710,15 @@ args_YouTube_Page put value i =
         YouTube.WatchPage a0 ->
             tree_YouTube_Api_Video (ModelTree.Put (\new -> ModelTree.apply put (YouTube.WatchPage new))) a0
 
+        YouTube.OptionsPage ->
+            ModelTree.noChild i
+
 
 names_YouTube_Page =
     [ "SubscriptionsPage"
     , "HistoryPage"
     , "BilibiliPage"
+    , "OptionsPage"
     ]
 
 
@@ -19726,8 +19730,11 @@ choose_YouTube_Page put i =
         1 ->
             ModelTree.apply put YouTube.HistoryPage
 
-        _ ->
+        2 ->
             ModelTree.apply put YouTube.BilibiliPage
+
+        _ ->
+            ModelTree.apply put YouTube.OptionsPage
 
 
 tree_YouTube_PictureEntry put value =

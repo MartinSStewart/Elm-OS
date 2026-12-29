@@ -99,8 +99,6 @@ type alias Model =
       hiddenChannels : SeqDict YouTube.Types.ChannelId String
     , -- The hidden channels whose names were asked for, by the numbers of the requests.
       nameRequests : SeqDict Int YouTube.Types.ChannelId
-    , -- Whether the list of hidden channels is shown in place of the page.
-      showsOptions : Bool
     , -- The most lines a video's pictures should have (720 for 720p).
       quality : Int
     , -- The video takes the whole window.
@@ -137,6 +135,8 @@ type Page
     | BilibiliPage
     | ChannelPage YouTube.Types.ChannelId
     | WatchPage YouTube.Api.Video
+      -- The app's options: the hidden channels.
+    | OptionsPage
 
 
 type Waiting
@@ -210,7 +210,6 @@ init =
     , filter = YouTube.Types.AllVideos
     , hiddenChannels = SeqDict.empty
     , nameRequests = SeqDict.empty
-    , showsOptions = False
     , quality = 720
     , fillsWindow = False
     , showsSubtitles = False
@@ -315,6 +314,9 @@ onAppOpen _ model =
             load model |> toOutMsg
 
         HistoryPage ->
+            load model |> toOutMsg
+
+        OptionsPage ->
             load model |> toOutMsg
 
         ResultsPage _ ->
@@ -466,11 +468,7 @@ click event id model =
             fetchPictures { model | hiddenChannels = SeqDict.remove channelId model.hiddenChannels }
 
         YouTube.Types.OptionsButton ->
-            if model.showsOptions then
-                fetchPictures { model | showsOptions = False }
-
-            else
-                fetchNames { model | showsOptions = True }
+            open event.time OptionsPage model
 
         YouTube.Types.OptionsViewport ->
             ( model, [] )
@@ -585,10 +583,7 @@ onKey event press model =
             ( model, NoOutMsg )
 
     else if press.key == Keyboard.Escape then
-        if model.showsOptions then
-            button YouTube.Types.OptionsButton
-
-        else if model.fillsWindow && model.player /= Nothing then
+        if model.fillsWindow && model.player /= Nothing then
             button YouTube.Types.WideButton
 
         else
@@ -659,6 +654,9 @@ searchButtonOf page =
         WatchPage _ ->
             YouTube.Types.SearchButton
 
+        OptionsPage ->
+            YouTube.Types.SearchButton
+
 
 {-| The seek bar was moved: the video goes there. Or the volume's slider was.
 -}
@@ -725,6 +723,9 @@ itemsOf model visit =
             allItemsOf model visit
 
         WatchPage _ ->
+            allItemsOf model visit
+
+        OptionsPage ->
             allItemsOf model visit
 
 
@@ -848,6 +849,9 @@ allItemsOf model visit =
         WatchPage _ ->
             visit.items
 
+        OptionsPage ->
+            visit.items
+
 
 itemAt : Int -> Model -> Maybe YouTube.Api.Item
 itemAt index model =
@@ -883,6 +887,9 @@ channelShown model =
             Nothing
 
         BilibiliPage ->
+            Nothing
+
+        OptionsPage ->
             Nothing
 
 
@@ -924,7 +931,7 @@ search results event model =
 open : Maybe Time.Posix -> Page -> Model -> ( Model, List Effect )
 open now page model =
     if page == model.visit.page then
-        refresh { model | showsOptions = False }
+        refresh model
 
     else
         goTo now
@@ -963,7 +970,7 @@ goTo now changed =
     let
         model : Model
         model =
-            rememberPosition now { changed | showsOptions = False }
+            rememberPosition now changed
     in
     case model.visit.page of
         WatchPage video ->
@@ -1014,6 +1021,9 @@ goTo now changed =
             show { model | player = Nothing }
 
         ChannelPage _ ->
+            show { model | player = Nothing }
+
+        OptionsPage ->
             show { model | player = Nothing }
 
 
@@ -1093,6 +1103,9 @@ load model =
 
         HistoryPage ->
             fetchPictures model
+
+        OptionsPage ->
+            fetchNames model
 
         ResultsPage query ->
             loadList (YouTube.Api.searchRequest query) model
@@ -1199,6 +1212,9 @@ loadMore model =
             ( model, [] )
 
         WatchPage _ ->
+            ( model, [] )
+
+        OptionsPage ->
             ( model, [] )
 
 
@@ -1360,6 +1376,9 @@ describe id info model =
                     visit
 
                 ChannelPage _ ->
+                    visit
+
+                OptionsPage ->
                     visit
         )
         { model | history = List.map (\watched -> { watched | video = describeVideo watched.video }) model.history }
@@ -1535,6 +1554,10 @@ listAnswer isFirst visit result =
             youTube YouTube.Api.decodePage
 
         HistoryPage ->
+            youTube YouTube.Api.decodePage
+
+        -- Nothing is asked for.
+        OptionsPage ->
             youTube YouTube.Api.decodePage
 
         ResultsPage _ ->
@@ -1902,7 +1925,7 @@ windowView windowSize time volume model =
             gap
             [ headerView model
             , \target ->
-                if model.showsOptions then
+                if model.visit.page == OptionsPage then
                     Ui.viewport2
                         (UiId.YouTube YouTube.Types.OptionsViewport)
                         (Ui.el2 { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill } (optionsView model))
@@ -1957,15 +1980,14 @@ headerView model =
             [ button YouTube.Types.BackButton "< Back" (not (List.isEmpty model.back))
             , button YouTube.Types.ForwardButton "Forward >" (not (List.isEmpty model.forward))
             , Ui.radioRow (Ui.padXY 6 1)
-                [ pageOption YouTube.Types.SubscriptionsButton "Subscriptions" SubscriptionsPage
-                , pageOption YouTube.Types.HistoryButton "History" HistoryPage
+                [ pageOption YouTube.Types.SubscriptionsButton "YouTube" SubscriptionsPage
                 , pageOption YouTube.Types.BilibiliButton "bilibili" BilibiliPage
                 , pageOption YouTube.Types.VimeoButton "Vimeo" vimeoPage
+                , pageOption YouTube.Types.HistoryButton "History" HistoryPage
+                , pageOption YouTube.Types.OptionsButton "Options" OptionsPage
                 ]
                 |> Ui.fixed2
             , button YouTube.Types.RefreshButton "Refresh" True
-            , Ui.checkbox { id = UiId.YouTube YouTube.Types.OptionsButton, pad = Ui.padXY 6 0, isChecked = model.showsOptions } (Ui.text "Options")
-                |> Ui.fixed2
             , statusView model
             ]
         , Ui.rowFromLeft
@@ -2111,7 +2133,7 @@ listView size time model =
                     nothingFound query
 
                 BilibiliPage ->
-                    [ dimText "Popular on bilibili now. Chinese characters can't be shown yet." ]
+                    [ dimText "Popular on bilibili now." ]
 
                 ChannelPage _ ->
                     case model.visit.channel of
@@ -2129,6 +2151,10 @@ listView size time model =
                             []
 
                 WatchPage _ ->
+                    []
+
+                -- `optionsView` is shown instead.
+                OptionsPage ->
                     []
     in
     Ui.column2
