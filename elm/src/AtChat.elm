@@ -512,7 +512,11 @@ gotRandomBytes hex model =
                     connect { model | clientId = Just id }
 
                 Nothing ->
-                    ( { model | connection = Disconnected { reason = "couldn't read /dev/urandom", retryAt = model.now + retryDelay } }
+                    ( { model
+                        | connection =
+                            Disconnected
+                                { reason = "couldn't read /dev/urandom", retryAt = model.now + retryDelay }
+                      }
                     , []
                     )
 
@@ -678,7 +682,12 @@ hexToBytes : String -> Bytes.Encode.Encoder
 hexToBytes hex =
     List.range 0 (String.length hex // 2 - 1)
         |> List.map
-            (\i -> String.slice (i * 2) (i * 2 + 2) hex |> Hex.fromString |> Result.withDefault 0 |> Bytes.Encode.unsignedInt8)
+            (\i ->
+                String.slice (i * 2) (i * 2 + 2) hex
+                    |> Hex.fromString
+                    |> Result.withDefault 0
+                    |> Bytes.Encode.unsignedInt8
+            )
         |> Bytes.Encode.sequence
 
 
@@ -695,7 +704,11 @@ tick isOpen time model =
         Connected ->
             if model2.now - model2.lastSent >= 30000 then
                 ( { model2 | lastSent = model2.now }
-                , [ socketSend (Bytes.Encode.encode (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 2, Bytes.Encode.unsignedInt8 1 ])) ]
+                , [ socketSend
+                        (Bytes.Encode.encode
+                            (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 2, Bytes.Encode.unsignedInt8 1 ])
+                        )
+                  ]
                 )
 
             else
@@ -784,7 +797,9 @@ decodeFromServer length =
                             |> Bytes.Decode.andThen
                                 (\version ->
                                     -- What is left, read once the version is known to be ours.
-                                    Bytes.Decode.map (ToFrontend version) (Bytes.Decode.bytes (length - 1 - varIntLength version))
+                                    Bytes.Decode.map
+                                        (ToFrontend version)
+                                        (Bytes.Decode.bytes (length - 1 - varIntLength version))
                                 )
 
                     4 ->
@@ -809,7 +824,14 @@ host effects =
 
 noActions : Actions
 noActions =
-    { effects = [], requests = [], scroll = NoScroll, setText = [], focus = Nothing, openLink = Nothing, copy = Nothing }
+    { effects = []
+    , requests = []
+    , scroll = NoScroll
+    , setText = []
+    , focus = Nothing
+    , openLink = Nothing
+    , copy = Nothing
+    }
 
 
 {-| `host`, and this box of the login form is emptied and focused.
@@ -831,7 +853,9 @@ textAtEnd text =
 textBoxState : Coord Units.UiPixels -> Model -> AtChat.Types.UiId -> TextInput.State -> Ui.ElementState
 textBoxState windowSize model id state =
     let
-        rich : (Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId) -> Ui.ElementState
+        rich :
+            (Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId)
+            -> Ui.ElementState
         rich input =
             case model.state of
                 LoggedIn data ->
@@ -950,10 +974,14 @@ updateFromBackend toFrontend model =
                     ( { model | state = mapLoginError "That code isn't right." model.state }, NoOutMsg )
 
                 AtChat.Protocol.NeedsTwoFactorToken ->
-                    ( { model | state = LoginForm (EnterTwoFactorCode Nothing), code = "" }, emptyInput AtChat.Types.CodeInput [] )
+                    ( { model | state = LoginForm (EnterTwoFactorCode Nothing), code = "" }
+                    , emptyInput AtChat.Types.CodeInput []
+                    )
 
                 AtChat.Protocol.NeedsAccountSetup ->
-                    ( { model | state = LoginForm (EnterName Nothing), name = "" }, emptyInput AtChat.Types.NameInput [] )
+                    ( { model | state = LoginForm (EnterName Nothing), name = "" }
+                    , emptyInput AtChat.Types.NameInput []
+                    )
 
                 AtChat.Protocol.RecoveryPasswordInvalid ->
                     ( { model | state = mapLoginError "That password isn't right." model.state }, NoOutMsg )
@@ -962,10 +990,14 @@ updateFromBackend toFrontend model =
                     ( { model | state = LoginForm (EnterEmail (Just "This account was deleted.")) }, NoOutMsg )
 
         AtChat.Protocol.GetLoginTokenRateLimited ->
-            ( { model | state = LoginForm (EnterEmail (Just "Too many tries. Wait a few minutes and try again.")) }, NoOutMsg )
+            ( { model | state = LoginForm (EnterEmail (Just "Too many tries. Wait a few minutes and try again.")) }
+            , NoOutMsg
+            )
 
         AtChat.Protocol.SignupsDisabledResponse ->
-            ( { model | state = LoginForm (EnterEmail (Just "at-chat isn't taking new accounts right now.")) }, NoOutMsg )
+            ( { model | state = LoginForm (EnterEmail (Just "at-chat isn't taking new accounts right now.")) }
+            , NoOutMsg
+            )
 
         AtChat.Protocol.LoggedOutSession ->
             endCall { model | state = LoginForm (EnterEmail Nothing) } |> Tuple.mapSecond host
@@ -1007,7 +1039,12 @@ updateFromBackend toFrontend model =
                         | state =
                             LoggedIn
                                 { data
-                                    | local = AtChat.Local.updateFromBackend AtChat.FrontendExtra.changeUpdate Nothing localMsg data.local
+                                    | local =
+                                        AtChat.Local.updateFromBackend
+                                            AtChat.FrontendExtra.changeUpdate
+                                            Nothing
+                                            localMsg
+                                            data.local
                                     , calls = callsAfter localMsg data.calls
                                 }
                         , callVideos = callVideosAfter localMsg model.callVideos
@@ -1028,7 +1065,8 @@ updateFromBackend toFrontend model =
                     case model.state of
                         LoggedIn before ->
                             loggedIn loginData Nothing model
-                                |> Tuple.mapFirst (mapLoggedIn (\reloaded -> { reloaded | composers = before.composers }))
+                                |> Tuple.mapFirst
+                                    (mapLoggedIn (\reloaded -> { reloaded | composers = before.composers }))
                                 |> andThen
                                     (\model2 ->
                                         case before.selected of
@@ -1174,7 +1212,11 @@ changeLocally time change data model =
             (AtChat.Local.model data.local).localUser.session.userId
 
         ( changeId, local2 ) =
-            AtChat.Local.update AtChat.FrontendExtra.changeUpdate time (AtChat.Protocol.LocalChange userId change) data.local
+            AtChat.Local.update
+                AtChat.FrontendExtra.changeUpdate
+                time
+                (AtChat.Protocol.LocalChange userId change)
+                data.local
     in
     send
         (AtChat.Protocol.LocalModelChangeRequest changeId change)
@@ -1377,7 +1419,9 @@ toggleMicrophone model =
         changeMicrophone (MicrophoneOff Nothing) model
 
     else
-        changeMicrophone (MicrophoneOn { name = Nothing, input = Microphone.init, encoder = Opus.Encoder.init, sent = 0 }) model
+        changeMicrophone
+            (MicrophoneOn { name = Nothing, input = Microphone.init, encoder = Opus.Encoder.init, sent = 0 })
+            model
 
 
 changeMicrophone : MicrophoneState -> Model -> ( Model, OutMsg )
@@ -1430,7 +1474,10 @@ microphoneSound sound model =
 
                 label : String
                 label =
-                    senderLabel ( (AtChat.Local.model data.local).localUser.session.userId, AtChat.Effect.Lamdera.ClientId lamderaId )
+                    senderLabel
+                        ( (AtChat.Local.model data.local).localUser.session.userId
+                        , AtChat.Effect.Lamdera.ClientId lamderaId
+                        )
             in
             ( { model | microphone = MicrophoneOn { on | input = newInput, encoder = newEncoder, sent = on.sent + 1 } }
             , [ Effect.WebSocketSend
@@ -1498,7 +1545,11 @@ toggleCall model =
                             (leaveEffects
                                 ++ [ Effect.WebSocketOpen
                                         { id = callSocketId
-                                        , url = callUrl (AtChat.Local.model data.local).localUser.session.userId lamderaId callId
+                                        , url =
+                                            callUrl
+                                                (AtChat.Local.model data.local).localUser.session.userId
+                                                lamderaId
+                                                callId
                                         , headers =
                                             case model.sessionCookie of
                                                 Just cookie ->
@@ -1527,7 +1578,11 @@ leaveCall data model =
         Just _ ->
             let
                 ( left, effects ) =
-                    changeLocally (Time.millisToPosix model.now) (AtChat.Protocol.Local_VoiceChatChange (AtChat.Call.Local_Leave (Time.millisToPosix model.now))) data model
+                    changeLocally
+                        (Time.millisToPosix model.now)
+                        (AtChat.Protocol.Local_VoiceChatChange (AtChat.Call.Local_Leave (Time.millisToPosix model.now)))
+                        data
+                        model
             in
             endCall left |> Tuple.mapSecond (\endEffects -> endEffects ++ effects)
 
@@ -1675,7 +1730,9 @@ callDelay =
 -}
 videoFiles : Model -> List VideoFile
 videoFiles model =
-    SeqDict.values model.callVideos |> List.filter (\video -> LiveVideo.size video /= Nothing) |> List.map VideoFile.live
+    SeqDict.values model.callVideos
+        |> List.filter (\video -> LiveVideo.size video /= Nothing)
+        |> List.map VideoFile.live
 
 
 {-| The call's sound.
@@ -1713,14 +1770,21 @@ select guildOrDmId thread model =
                             AtChat.SetViewing.ViewChannel
                                 { id = id
                                 , channelHeaderTab = Nothing
-                                , previouslyLastViewedMessage = AtChat.LocalState.previouslyLastViewedMessage anyId local
+                                , previouslyLastViewedMessage =
+                                    AtChat.LocalState.previouslyLastViewedMessage
+                                        anyId
+                                        local
                                 }
                                 AtChat.UserSession.EmptyPlaceholder
 
                         ( AtChat.Id.GuildOrDmId_Guild id, Just threadId ) ->
                             AtChat.SetViewing.ViewChannelThread
                                 { id = { guildId = id.guildId, channelId = id.channelId, threadId = threadId }
-                                , previouslyLastViewedMessage = AtChat.LocalState.previouslyLastViewedThreadMessage anyId threadId local
+                                , previouslyLastViewedMessage =
+                                    AtChat.LocalState.previouslyLastViewedThreadMessage
+                                        anyId
+                                        threadId
+                                        local
                                 }
                                 AtChat.UserSession.EmptyPlaceholder
 
@@ -1728,14 +1792,21 @@ select guildOrDmId thread model =
                             AtChat.SetViewing.ViewDm
                                 { id = id
                                 , channelHeaderTab = Nothing
-                                , previouslyLastViewedMessage = AtChat.LocalState.previouslyLastViewedMessage anyId local
+                                , previouslyLastViewedMessage =
+                                    AtChat.LocalState.previouslyLastViewedMessage
+                                        anyId
+                                        local
                                 }
                                 AtChat.UserSession.EmptyPlaceholder
 
                         ( AtChat.Id.GuildOrDmId_Dm id, Just threadId ) ->
                             AtChat.SetViewing.ViewDmThread
                                 { id = { otherUserId = id.otherUserId, threadId = threadId }
-                                , previouslyLastViewedMessage = AtChat.LocalState.previouslyLastViewedThreadMessage anyId threadId local
+                                , previouslyLastViewedMessage =
+                                    AtChat.LocalState.previouslyLastViewedThreadMessage
+                                        anyId
+                                        threadId
+                                        local
                                 }
                                 AtChat.UserSession.EmptyPlaceholder
 
@@ -1863,8 +1934,16 @@ opened data =
                                                     , threads = channel.threads
                                                     , typed =
                                                         SeqDict.toList guild.lastTypedAt
-                                                            |> List.filter (\( _, typed ) -> typed.channelId == channelId)
-                                                            |> List.map (\( userId, typed ) -> ( userId, { threadRoute = typed.threadRoute, time = typed.time } ))
+                                                            |> List.filter
+                                                                (\( _, typed ) -> typed.channelId == channelId)
+                                                            |> List.map
+                                                                (\( userId, typed ) ->
+                                                                    ( userId
+                                                                    , { threadRoute = typed.threadRoute
+                                                                      , time = typed.time
+                                                                      }
+                                                                    )
+                                                                )
                                                     }
                                                 )
                                     )
@@ -1873,7 +1952,8 @@ opened data =
                             let
                                 dmChannel : AtChat.DmChannel.FrontendDmChannel
                                 dmChannel =
-                                    SeqDict.get otherUserId local.dmChannels |> Maybe.withDefault AtChat.DmChannel.frontendInit
+                                    SeqDict.get otherUserId local.dmChannels
+                                        |> Maybe.withDefault AtChat.DmChannel.frontendInit
                             in
                             Just
                                 { name = userName local otherUserId
@@ -1887,7 +1967,10 @@ opened data =
                 myId =
                     local.localUser.session.userId
 
-                typing : (AtChat.Id.ThreadRouteWithMaybeMessage -> Maybe (Maybe Int)) -> List ( AtChat.Id.Id AtChat.Id.UserId, Typed ) -> List Typist
+                typing :
+                    (AtChat.Id.ThreadRouteWithMaybeMessage -> Maybe (Maybe Int))
+                    -> List ( AtChat.Id.Id AtChat.Id.UserId, Typed )
+                    -> List Typist
                 typing inHere typed =
                     List.filterMap
                         (\( userId, { threadRoute, time } ) ->
@@ -1895,7 +1978,9 @@ opened data =
                                 Nothing
 
                             else
-                                Maybe.map (\editing -> { userId = userId, editing = editing, time = time }) (inHere threadRoute)
+                                Maybe.map
+                                    (\editing -> { userId = userId, editing = editing, time = time })
+                                    (inHere threadRoute)
                         )
                         typed
             in
@@ -1942,7 +2027,12 @@ opened data =
                             OpenThread
                                 guildOrDmId
                                 (AtChat.MessageArray.get threadId channel.messages
-                                    |> Maybe.map (\message -> { message = message, repliedTo = \id -> AtChat.MessageArray.get id channel.messages })
+                                    |> Maybe.map
+                                        (\message ->
+                                            { message = message
+                                            , repliedTo = \id -> AtChat.MessageArray.get id channel.messages
+                                            }
+                                        )
                                 )
                                 { name = "Thread in " ++ channel.name
                                 , messages = thread.messages
@@ -2027,7 +2117,13 @@ mapComposer : (Composer -> Composer) -> LoggedInData -> LoggedInData
 mapComposer change data =
     case data.selected of
         Just selected ->
-            { data | composers = SeqDict.insert ( selected, data.thread ) (change (composerAt ( selected, data.thread ) data)) data.composers }
+            { data
+                | composers =
+                    SeqDict.insert
+                        ( selected, data.thread )
+                        (change (composerAt ( selected, data.thread ) data))
+                        data.composers
+            }
 
         Nothing ->
             data
@@ -2061,11 +2157,22 @@ sendDraft utcOffsetMinutes event model =
                     let
                         sent : LoggedInData
                         sent =
-                            mapComposer (\before -> { before | draft = "", replyTo = Nothing, attachments = SeqDict.empty })
-                                { data | confirmingDelete = Nothing, scrolledUp = False, newBelow = 0, mention = Nothing }
+                            mapComposer
+                                (\before -> { before | draft = "", replyTo = Nothing, attachments = SeqDict.empty })
+                                { data
+                                    | confirmingDelete = Nothing
+                                    , scrolledUp = False
+                                    , newBelow = 0
+                                    , mention = Nothing
+                                }
                     in
                     sendWriting utcOffsetMinutes event (NewOne composer.replyTo) text files open sent model
-                        |> thenDo { noActions | setText = [ ( AtChat.Types.MessageInput, textAtEnd "" ) ], focus = Just AtChat.Types.MessageInput, scroll = ScrollToBottom }
+                        |> thenDo
+                            { noActions
+                                | setText = [ ( AtChat.Types.MessageInput, textAtEnd "" ) ]
+                                , focus = Just AtChat.Types.MessageInput
+                                , scroll = ScrollToBottom
+                            }
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -2144,10 +2251,30 @@ sendWriting utcOffsetMinutes event writing text files open data model =
                                     (\key ->
                                         case open of
                                             OpenChannel _ conversation ->
-                                                encryptedChange time timeZone local key otherUserId text files writing conversation model
+                                                encryptedChange
+                                                    time
+                                                    timeZone
+                                                    local
+                                                    key
+                                                    otherUserId
+                                                    text
+                                                    files
+                                                    writing
+                                                    conversation
+                                                    model
 
                                             OpenThread _ _ conversation ->
-                                                encryptedChange time timeZone local key otherUserId text files writing conversation model
+                                                encryptedChange
+                                                    time
+                                                    timeZone
+                                                    local
+                                                    key
+                                                    otherUserId
+                                                    text
+                                                    files
+                                                    writing
+                                                    conversation
+                                                    model
                                     )
                             )
 
@@ -2170,7 +2297,9 @@ sendWriting utcOffsetMinutes event writing text files open data model =
             sendChange change model1
 
         Just Nothing ->
-            ( { model | privateKeyError = Just "Enter your private key to send in this encrypted conversation." }, NoOutMsg )
+            ( { model | privateKeyError = Just "Enter your private key to send in this encrypted conversation." }
+            , NoOutMsg
+            )
 
         Nothing ->
             sendChange
@@ -2196,7 +2325,14 @@ composedChange :
 composedChange time timeZone guildOrDmId text files writing conversation =
     case writing of
         NewOne replyTo ->
-            AtChat.Protocol.Local_SendMessage time timeZone guildOrDmId text (conversation.replyRoute (Maybe.map AtChat.Id.fromInt replyTo)) files []
+            AtChat.Protocol.Local_SendMessage
+                time
+                timeZone
+                guildOrDmId
+                text
+                (conversation.replyRoute (Maybe.map AtChat.Id.fromInt replyTo))
+                files
+                []
 
         Edited id ->
             AtChat.Protocol.Local_SendEditMessage
@@ -2237,7 +2373,11 @@ loadOlder model =
                         Just (OpenThread guildOrDmId _ { visibleMessages }) ->
                             case data.thread of
                                 Just threadId ->
-                                    if AtChat.Id.toInt visibleMessages.oldest > 0 && not visibleMessages.loadingMessages then
+                                    if
+                                        AtChat.Id.toInt visibleMessages.oldest
+                                            > 0
+                                            && not visibleMessages.loadingMessages
+                                    then
                                         Just
                                             (AtChat.Protocol.Local_LoadThreadMessages
                                                 guildOrDmId
@@ -2284,10 +2424,18 @@ changeMessage toChange id model =
                 change =
                     case opened data of
                         Just (OpenChannel guildOrDmId conversation) ->
-                            Just (toChange (AtChat.Id.GuildOrDmId guildOrDmId) (conversation.route (AtChat.Id.fromInt id)))
+                            Just
+                                (toChange
+                                    (AtChat.Id.GuildOrDmId guildOrDmId)
+                                    (conversation.route (AtChat.Id.fromInt id))
+                                )
 
                         Just (OpenThread guildOrDmId _ conversation) ->
-                            Just (toChange (AtChat.Id.GuildOrDmId guildOrDmId) (conversation.route (AtChat.Id.fromInt id)))
+                            Just
+                                (toChange
+                                    (AtChat.Id.GuildOrDmId guildOrDmId)
+                                    (conversation.route (AtChat.Id.fromInt id))
+                                )
 
                         Nothing ->
                             Nothing
@@ -2321,7 +2469,9 @@ reactionsOf id data =
         myId =
             (AtChat.Local.model data.local).localUser.session.userId
 
-        fromMessage : AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId -> List ( AtChat.Emoji.EmojiOrCustomEmoji, { count : Int, mine : Bool } )
+        fromMessage :
+            AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId
+            -> List ( AtChat.Emoji.EmojiOrCustomEmoji, { count : Int, mine : Bool } )
         fromMessage message =
             case message of
                 AtChat.Message.UserTextMessage message2 ->
@@ -2335,10 +2485,14 @@ reactionsOf id data =
     in
     case opened data of
         Just (OpenChannel _ conversation) ->
-            AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages |> Maybe.map fromMessage |> Maybe.withDefault []
+            AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages
+                |> Maybe.map fromMessage
+                |> Maybe.withDefault []
 
         Just (OpenThread _ _ conversation) ->
-            AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages |> Maybe.map fromMessage |> Maybe.withDefault []
+            AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages
+                |> Maybe.map fromMessage
+                |> Maybe.withDefault []
 
         Nothing ->
             []
@@ -2502,7 +2656,11 @@ startEditing utcOffsetMinutes event id model =
                                 | state =
                                     LoggedIn
                                         (mapComposer (\before -> { before | editing = Just edit })
-                                            { data | confirmingDelete = Nothing, highlighted = Nothing, mention = Nothing }
+                                            { data
+                                                | confirmingDelete = Nothing
+                                                , highlighted = Nothing
+                                                , mention = Nothing
+                                            }
                                         )
                             }
                     in
@@ -2529,7 +2687,9 @@ startEditing utcOffsetMinutes event id model =
 -}
 cancelEdit : Model -> ( Model, OutMsg )
 cancelEdit model =
-    ( mapLoggedIn (\data -> mapComposer (\composer -> { composer | editing = Nothing }) { data | mention = Nothing }) model
+    ( mapLoggedIn
+        (\data -> mapComposer (\composer -> { composer | editing = Nothing }) { data | mention = Nothing })
+        model
     , Do { noActions | focus = Just AtChat.Types.MessageInput, scroll = FollowNewMessages model }
     )
 
@@ -2554,21 +2714,45 @@ saveEdit utcOffsetMinutes event model =
                                 before =
                                     case open of
                                         OpenChannel _ conversation ->
-                                            messageText (zone utcOffsetMinutes) local (decryptedIn data model) edit.number conversation
+                                            messageText
+                                                (zone utcOffsetMinutes)
+                                                local
+                                                (decryptedIn data model)
+                                                edit.number
+                                                conversation
 
                                         OpenThread _ _ conversation ->
-                                            messageText (zone utcOffsetMinutes) local (decryptedIn data model) edit.number conversation
+                                            messageText
+                                                (zone utcOffsetMinutes)
+                                                local
+                                                (decryptedIn data model)
+                                                edit.number
+                                                conversation
 
                                 done : LoggedInData
                                 done =
-                                    mapComposer (\composer -> { composer | editing = Nothing }) { data | mention = Nothing }
+                                    mapComposer
+                                        (\composer -> { composer | editing = Nothing })
+                                        { data | mention = Nothing }
                             in
                             if before == Just (NonemptyString.toString text) then
                                 cancelEdit model
 
                             else
-                                sendWriting utcOffsetMinutes event (Edited edit.number) text SeqDict.empty open done model
-                                    |> thenDo { noActions | focus = Just AtChat.Types.MessageInput, scroll = FollowNewMessages model }
+                                sendWriting
+                                    utcOffsetMinutes
+                                    event
+                                    (Edited edit.number)
+                                    text
+                                    SeqDict.empty
+                                    open
+                                    done
+                                    model
+                                    |> thenDo
+                                        { noActions
+                                            | focus = Just AtChat.Types.MessageInput
+                                            , scroll = FollowNewMessages model
+                                        }
 
                         Nothing ->
                             ( model, NoOutMsg )
@@ -2583,7 +2767,13 @@ saveEdit utcOffsetMinutes event model =
             ( model, NoOutMsg )
 
 
-messageText : AtChat.Effect.Time.Zone -> AtChat.LocalState.LocalState -> Decrypted -> Int -> Conversation messageId -> Maybe String
+messageText :
+    AtChat.Effect.Time.Zone
+    -> AtChat.LocalState.LocalState
+    -> Decrypted
+    -> Int
+    -> Conversation messageId
+    -> Maybe String
 messageText timeZone local decrypted id conversation =
     case AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages |> Maybe.map (readable decrypted) of
         Just (AtChat.Message.UserTextMessage message) ->
@@ -2600,11 +2790,14 @@ messageText timeZone local decrypted id conversation =
             Nothing
 
 
-channelNames : AtChat.LocalState.LocalState -> SeqDict ( AtChat.Id.Id AtChat.Id.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) { name : String }
+channelNames :
+    AtChat.LocalState.LocalState
+    -> SeqDict ( AtChat.Id.Id AtChat.Id.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) { name : String }
 channelNames local =
     SeqDict.values local.guilds
         |> List.concatMap (\guild -> SeqDict.toList guild.channels)
-        |> List.map (\( channelId, channel ) -> ( ( channelId, Nothing ), { name = AtChat.ChannelName.toString channel.name } ))
+        |> List.map
+            (\( channelId, channel ) -> ( ( channelId, Nothing ), { name = AtChat.ChannelName.toString channel.name } ))
         |> SeqDict.fromList
 
 
@@ -2644,7 +2837,8 @@ wroteInBox event editedNumber text model =
             case change of
                 Just change2 ->
                     if now - model.lastTypingSent >= 3000 && String.trim text /= "" then
-                        changeLocally (Time.millisToPosix now) change2 data { model | lastTypingSent = now } |> Tuple.mapSecond host
+                        changeLocally (Time.millisToPosix now) change2 data { model | lastTypingSent = now }
+                            |> Tuple.mapSecond host
 
                     else
                         ( model, NoOutMsg )
@@ -2663,7 +2857,10 @@ typingChange : Time.Posix -> AtChat.Id.GuildOrDmId -> Writing -> Conversation me
 typingChange time guildOrDmId writing conversation =
     case writing of
         Edited id ->
-            AtChat.Protocol.Local_MemberEditTyping time (AtChat.Id.GuildOrDmId guildOrDmId) (conversation.route (AtChat.Id.fromInt id))
+            AtChat.Protocol.Local_MemberEditTyping
+                time
+                (AtChat.Id.GuildOrDmId guildOrDmId)
+                (conversation.route (AtChat.Id.fromInt id))
 
         NewOne _ ->
             AtChat.Protocol.Local_MemberTyping time ( AtChat.Id.GuildOrDmId guildOrDmId, conversation.threadRoute )
@@ -2677,7 +2874,9 @@ submit model =
         LoginForm (EnterEmail _) ->
             case AtChat.EmailAddress.fromString (String.trim model.email) of
                 Just email ->
-                    send (AtChat.Protocol.GetLoginTokenRequest email) { model | state = LoginForm (EnterCode email Nothing), code = "" }
+                    send
+                        (AtChat.Protocol.GetLoginTokenRequest email)
+                        { model | state = LoginForm (EnterCode email Nothing), code = "" }
                         |> Tuple.mapSecond (emptyInput AtChat.Types.CodeInput)
 
                 Nothing ->
@@ -2692,7 +2891,13 @@ submit model =
         LoginForm (EnterName _) ->
             case AtChat.PersonName.fromString (String.trim model.name) of
                 Ok name ->
-                    send (AtChat.Protocol.FinishUserCreationRequest AtChat.Protocol.InitialLoadRequested_None name userAgent) model
+                    send
+                        (AtChat.Protocol.FinishUserCreationRequest
+                            AtChat.Protocol.InitialLoadRequested_None
+                            name
+                            userAgent
+                        )
+                        model
                         |> Tuple.mapSecond host
 
                 Err error ->
@@ -2705,7 +2910,10 @@ submit model =
             ( model, NoOutMsg )
 
 
-sendCode : (AtChat.Protocol.InitialLoadRequest -> Int -> AtChat.UserAgent.UserAgent -> AtChat.Protocol.ToBackend) -> Model -> ( Model, OutMsg )
+sendCode :
+    (AtChat.Protocol.InitialLoadRequest -> Int -> AtChat.UserAgent.UserAgent -> AtChat.Protocol.ToBackend)
+    -> Model
+    -> ( Model, OutMsg )
 sendCode toBackend model =
     case String.toInt (String.filter Char.isDigit model.code) of
         Just code ->
@@ -2740,7 +2948,10 @@ deriveDmKey privateKeyText otherPublicKey =
     case AtChat.X25519.privateKeyFromString privateKeyText of
         Ok privateKey ->
             AtChat.X25519.sharedSecret privateKey otherPublicKey
-                |> Maybe.map (\secret -> Sha256.hkdf { salt = zeros 32, info = e2eeInfo } (AtChat.X25519.sharedSecretToBytes secret))
+                |> Maybe.map
+                    (\secret ->
+                        Sha256.hkdf { salt = zeros 32, info = e2eeInfo } (AtChat.X25519.sharedSecretToBytes secret)
+                    )
 
         Err _ ->
             Nothing
@@ -2750,7 +2961,11 @@ decryptContent : Bytes -> AtChat.Encryption.EncryptedData Content -> Maybe Conte
 decryptContent keyBytes (AtChat.Encryption.EncryptedData data) =
     AesGcm.key keyBytes
         |> Maybe.andThen (\key -> AesGcm.decrypt key data)
-        |> Maybe.andThen (\bytes -> AtChat.Serialize.decodeFromBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec bytes |> Result.toMaybe)
+        |> Maybe.andThen
+            (\bytes ->
+                AtChat.Serialize.decodeFromBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec bytes
+                    |> Result.toMaybe
+            )
 
 
 {-| A conversation's encrypted messages decrypted.
@@ -2817,7 +3032,9 @@ readable decrypted message =
             message
 
 
-encryptedContent : AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId -> Maybe (AtChat.Encryption.EncryptedData Content)
+encryptedContent :
+    AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId
+    -> Maybe (AtChat.Encryption.EncryptedData Content)
 encryptedContent message =
     case message of
         AtChat.Message.EncryptedUserTextMessage data ->
@@ -2922,11 +3139,17 @@ withE2ee ( model, outMsg ) =
                                 encrypted =
                                     (case open of
                                         OpenChannel _ conversation ->
-                                            AtChat.MessageArray.toList conversation.messages |> List.filterMap (\( _, message ) -> encryptedContent message)
+                                            AtChat.MessageArray.toList conversation.messages
+                                                |> List.filterMap (\( _, message ) -> encryptedContent message)
 
                                         OpenThread _ root conversation ->
-                                            (Maybe.andThen (\rootData -> encryptedContent rootData.message) root |> Maybe.map List.singleton |> Maybe.withDefault [])
-                                                ++ (AtChat.MessageArray.toList conversation.messages |> List.filterMap (\( _, message ) -> encryptedContent message))
+                                            (Maybe.andThen (\rootData -> encryptedContent rootData.message) root
+                                                |> Maybe.map List.singleton
+                                                |> Maybe.withDefault []
+                                            )
+                                                ++ (AtChat.MessageArray.toList conversation.messages
+                                                        |> List.filterMap (\( _, message ) -> encryptedContent message)
+                                                   )
                                     )
                                         |> List.filter (\content -> not (SeqDict.member content before))
                             in
@@ -2939,7 +3162,11 @@ withE2ee ( model, outMsg ) =
                                     else
                                         SeqDict.insert
                                             (AtChat.Id.toInt otherUserId)
-                                            (List.foldl (\content -> SeqDict.insert content (decryptContent key content)) before encrypted)
+                                            (List.foldl
+                                                (\content -> SeqDict.insert content (decryptContent key content))
+                                                before
+                                                encrypted
+                                            )
                                             model.decrypted
                               }
                             , outMsg
@@ -2982,10 +3209,20 @@ encryptOldMessages localChange model =
                                     let
                                         messages : List ( AtChat.Id.ThreadRouteWithMessage, Content )
                                         messages =
-                                            List.map (\( messageId, content ) -> ( AtChat.Id.NoThreadWithMessage messageId, content )) (SeqDict.toList conversation.channel)
+                                            List.map
+                                                (\( messageId, content ) ->
+                                                    ( AtChat.Id.NoThreadWithMessage messageId, content )
+                                                )
+                                                (SeqDict.toList conversation.channel)
                                                 ++ List.concatMap
                                                     (\( threadId, thread ) ->
-                                                        List.map (\( messageId, content ) -> ( AtChat.Id.ViewThreadWithMessage threadId messageId, content )) (SeqDict.toList thread)
+                                                        List.map
+                                                            (\( messageId, content ) ->
+                                                                ( AtChat.Id.ViewThreadWithMessage threadId messageId
+                                                                , content
+                                                                )
+                                                            )
+                                                            (SeqDict.toList thread)
                                                     )
                                                     (SeqDict.toList conversation.threads)
 
@@ -2998,7 +3235,13 @@ encryptOldMessages localChange model =
                                                     in
                                                     ( ( route
                                                       , fileHashes content
-                                                      , encryptWith key iv (AtChat.Serialize.encodeToBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec content)
+                                                      , encryptWith
+                                                            key
+                                                            iv
+                                                            (AtChat.Serialize.encodeToBytesWithoutVersion
+                                                                AtChat.Message.contentAndEmbedsCodec
+                                                                content
+                                                            )
                                                       )
                                                         :: list
                                                     , model4
@@ -3010,7 +3253,14 @@ encryptOldMessages localChange model =
                                         ( model5, newEffects ) =
                                             case model2.state of
                                                 LoggedIn data2 ->
-                                                    changeLocally (Time.millisToPosix model2.now) (AtChat.Protocol.Local_EncryptOldMessages dmId (List.reverse encrypted)) data2 model2
+                                                    changeLocally
+                                                        (Time.millisToPosix model2.now)
+                                                        (AtChat.Protocol.Local_EncryptOldMessages
+                                                            dmId
+                                                            (List.reverse encrypted)
+                                                        )
+                                                        data2
+                                                        model2
 
                                                 CheckingLogin ->
                                                     ( model2, [] )
@@ -3060,7 +3310,11 @@ e2eeChange change model =
         LoggedIn data ->
             case opened data |> Maybe.andThen openDm of
                 Just otherUserId ->
-                    changeLocally (Time.millisToPosix model.now) (change { otherUserId = otherUserId }) data { model | privateKeyError = Nothing }
+                    changeLocally
+                        (Time.millisToPosix model.now)
+                        (change { otherUserId = otherUserId })
+                        data
+                        { model | privateKeyError = Nothing }
                         |> Tuple.mapSecond host
 
                 Nothing ->
@@ -3126,7 +3380,11 @@ encryptedChange time timeZone local key otherUserId text files writing conversat
         richText =
             AtChat.RichText.fromNonemptyString timeZone (AtChat.User.allUsers local.localUser) (channelNames local) text
 
-        editing : Maybe ( Int, AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId) )
+        editing :
+            Maybe
+                ( Int
+                , AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+                )
         editing =
             case writing of
                 Edited id ->
@@ -3156,7 +3414,10 @@ encryptedChange time timeZone local key otherUserId text files writing conversat
 
         encrypted : AtChat.Encryption.EncryptedData Content
         encrypted =
-            encryptWith key iv (AtChat.Serialize.encodeToBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec content)
+            encryptWith
+                key
+                iv
+                (AtChat.Serialize.encodeToBytesWithoutVersion AtChat.Message.contentAndEmbedsCodec content)
 
         new : Maybe (AtChat.Id.Id messageId) -> AtChat.Protocol.LocalChange
         new replyTo =
@@ -3176,7 +3437,13 @@ encryptedChange time timeZone local key otherUserId text files writing conversat
                     |> SeqSet.fromList
                 )
                 encrypted
-                (encryptWith key notificationIv (Bytes.Encode.encode (Bytes.Encode.string (String.left 200 (plainText local (Nonempty.toList richText))))))
+                (encryptWith
+                    key
+                    notificationIv
+                    (Bytes.Encode.encode
+                        (Bytes.Encode.string (String.left 200 (plainText local (Nonempty.toList richText))))
+                    )
+                )
                 (conversation.replyRoute replyTo)
     in
     ( case writing of
@@ -3215,7 +3482,10 @@ maxUploadSize =
 it is uploaded now, encrypted first in an encrypted direct message, and [!n] goes in the text
 where it is.
 -}
-filePicked : { name : String, mimeType : String, bytes : LargeData Bytes, imageSize : Maybe ( Int, Int ) } -> Model -> ( Model, OutMsg )
+filePicked :
+    { name : String, mimeType : String, bytes : LargeData Bytes, imageSize : Maybe ( Int, Int ) }
+    -> Model
+    -> ( Model, OutMsg )
 filePicked file model =
     case model.state of
         LoggedIn data ->
@@ -3244,7 +3514,11 @@ filePicked file model =
 
                         draft : String
                         draft =
-                            if String.isEmpty composer.draft || String.endsWith " " composer.draft || String.endsWith "\n" composer.draft then
+                            if
+                                String.isEmpty composer.draft
+                                    || String.endsWith " " composer.draft
+                                    || String.endsWith "\n" composer.draft
+                            then
                                 composer.draft ++ reference
 
                             else
@@ -3311,12 +3585,22 @@ filePicked file model =
                                     (Just key)
                                     Encrypting
                                     [ ShieldFile model.uploadCounter
-                                        { key = key, iv = Sha256.hmacSha256 key (Bytes.Encode.encode (Bytes.Encode.string "iv")) |> firstBytes 12 }
+                                        { key = key
+                                        , iv =
+                                            Sha256.hmacSha256 key (Bytes.Encode.encode (Bytes.Encode.string "iv"))
+                                                |> firstBytes 12
+                                        }
                                         file.bytes
                                     ]
 
                             Just Nothing ->
-                                ( { model | privateKeyError = Just "Enter your private key to send files in this encrypted conversation." }, NoOutMsg )
+                                ( { model
+                                    | privateKeyError =
+                                        Just
+                                            "Enter your private key to send files in this encrypted conversation."
+                                  }
+                                , NoOutMsg
+                                )
 
                             Nothing ->
                                 attach
@@ -3348,7 +3632,13 @@ fileKey conversationKey model =
         conversationKey
         (Bytes.Encode.encode
             (Bytes.Encode.string
-                ("file " ++ String.fromInt model.uploadCounter ++ " " ++ String.fromInt model.now ++ " " ++ Maybe.withDefault "" model.clientId)
+                ("file "
+                    ++ String.fromInt model.uploadCounter
+                    ++ " "
+                    ++ String.fromInt model.now
+                    ++ " "
+                    ++ Maybe.withDefault "" model.clientId
+                )
             )
         )
 
@@ -3390,7 +3680,10 @@ gotShieldedFile upload result model =
                             , headers = ( "Content-Type", "application/octet-stream" ) :: cookieHeader model
                             , body =
                                 -- No thumbnail: its length, 0, then the file.
-                                Bytes.Encode.sequence [ Bytes.Encode.unsignedInt32 Bytes.BE 0, Bytes.Encode.bytes (LargeData.get cipherText) ]
+                                Bytes.Encode.sequence
+                                    [ Bytes.Encode.unsignedInt32 Bytes.BE 0
+                                    , Bytes.Encode.bytes (LargeData.get cipherText)
+                                    ]
                                     |> Bytes.Encode.encode
                                     |> LargeData.set
                             }
@@ -3410,7 +3703,14 @@ gotUploadResponse upload result model =
         upload
         (case result of
             Ok response ->
-                case Effect.bodyToString response.body |> Maybe.andThen (\text -> Json.Decode.decodeString (Json.Decode.field "hash" Json.Decode.string) text |> Result.toMaybe) of
+                case
+                    Effect.bodyToString response.body
+                        |> Maybe.andThen
+                            (\text ->
+                                Json.Decode.decodeString (Json.Decode.field "hash" Json.Decode.string) text
+                                    |> Result.toMaybe
+                            )
+                of
                     Just hash ->
                         if response.status >= 200 && response.status < 300 then
                             Uploaded (AtChat.FileStatus.fileHash hash)
@@ -3460,7 +3760,10 @@ setUploadState upload state model =
 -}
 withoutAttachments : SeqDict Int Attachment -> String -> String
 withoutAttachments attachments text =
-    List.foldl (\number sofar -> String.replace ("[!" ++ String.fromInt number ++ "]") "" sofar) text (SeqDict.keys attachments)
+    List.foldl
+        (\number sofar -> String.replace ("[!" ++ String.fromInt number ++ "]") "" sofar)
+        text
+        (SeqDict.keys attachments)
 
 
 {-| The files picked, once all are uploaded; Nothing while any isn't.
@@ -3502,7 +3805,9 @@ readyAttachments composer =
                                     , isEncrypted =
                                         case attachment.key of
                                             Just key ->
-                                                AtChat.FileStatus.IsEncrypted (AtChat.FileStatus.AesPrivateKey key) AtChat.FileStatus.NoEncryptedThumbnail
+                                                AtChat.FileStatus.IsEncrypted
+                                                    (AtChat.FileStatus.AesPrivateKey key)
+                                                    AtChat.FileStatus.NoEncryptedThumbnail
 
                                             Nothing ->
                                                 AtChat.FileStatus.IsNotEncrypted
@@ -3566,7 +3871,10 @@ attachedFiles message =
                                             case file.metadata of
                                                 Just (AtChat.FileStatus.FileMetadata_Image { imageSize }) ->
                                                     if AtChat.FileStatus.hasThumbnailImage imageSize then
-                                                        Just ("https://at-chat.app/file/t/" ++ AtChat.FileStatus.fileHashToString file.fileHash)
+                                                        Just
+                                                            ("https://at-chat.app/file/t/"
+                                                                ++ AtChat.FileStatus.fileHashToString file.fileHash
+                                                            )
 
                                                     else
                                                         Just url
@@ -3600,10 +3908,16 @@ attachedFiles message =
                                             if isShownPicture file.contentType then
                                                 case thumbnail of
                                                     AtChat.FileStatus.HasEncryptedThumbnail ->
-                                                        Just ("https://at-chat.app/file/t/" ++ AtChat.FileStatus.fileHashToString file.fileHash)
+                                                        Just
+                                                            ("https://at-chat.app/file/t/"
+                                                                ++ AtChat.FileStatus.fileHashToString file.fileHash
+                                                            )
 
                                                     AtChat.FileStatus.NoEncryptedThumbnail ->
-                                                        Just ("https://at-chat.app/file/136/" ++ AtChat.FileStatus.fileHashToString file.fileHash)
+                                                        Just
+                                                            ("https://at-chat.app/file/136/"
+                                                                ++ AtChat.FileStatus.fileHashToString file.fileHash
+                                                            )
 
                                             else
                                                 Nothing
@@ -3643,7 +3957,9 @@ wantedPictures model =
                 decrypted =
                     decryptedIn data model
 
-                pictures : AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId) -> List ( String, Maybe Bytes )
+                pictures :
+                    AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+                    -> List ( String, Maybe Bytes )
                 pictures message =
                     attachedFiles (readable decrypted message)
                         |> List.filterMap (\file -> Maybe.map (\url -> ( url, file.pictureKey )) file.pictureUrl)
@@ -3669,7 +3985,8 @@ wantedPictures model =
 
                 authorsOf : Conversation messageId -> List (AtChat.Id.Id AtChat.Id.UserId)
                 authorsOf conversation =
-                    AtChat.MessageArray.toList conversation.messages |> List.filterMap (\( _, message ) -> messageAuthor message)
+                    AtChat.MessageArray.toList conversation.messages
+                        |> List.filterMap (\( _, message ) -> messageAuthor message)
 
                 authors : List (AtChat.Id.Id AtChat.Id.UserId)
                 authors =
@@ -3678,7 +3995,11 @@ wantedPictures model =
                             authorsOf conversation
 
                         Just (OpenThread _ root conversation) ->
-                            (Maybe.andThen (\rootData -> messageAuthor rootData.message) root |> Maybe.map List.singleton |> Maybe.withDefault []) ++ authorsOf conversation
+                            (Maybe.andThen (\rootData -> messageAuthor rootData.message) root
+                                |> Maybe.map List.singleton
+                                |> Maybe.withDefault []
+                            )
+                                ++ authorsOf conversation
 
                         Nothing ->
                             []
@@ -3727,7 +4048,14 @@ withPictures ( model, outMsg ) =
     ( { model
         | pictures =
             List.foldl
-                (\( url, number ) -> SeqDict.insert url { number = number, state = PictureLoading, key = SeqDict.get url wanted |> Maybe.andThen identity })
+                (\( url, number ) ->
+                    SeqDict.insert
+                        url
+                        { number = number
+                        , state = PictureLoading
+                        , key = SeqDict.get url wanted |> Maybe.andThen identity
+                        }
+                )
                 kept
                 numbered
         , pictureCounter = model.pictureCounter + List.length new
@@ -3737,7 +4065,9 @@ withPictures ( model, outMsg ) =
             outMsg
 
         _ ->
-            combine outMsg (Do { noActions | requests = List.map (\( url, number ) -> FetchPicture number url) numbered })
+            combine
+                outMsg
+                (Do { noActions | requests = List.map (\( url, number ) -> FetchPicture number url) numbered })
     )
 
 
@@ -3928,7 +4258,13 @@ that message is clicked. Nothing where a box was clicked, where something else t
 -}
 focusAfterClick : App.Event AtChat.Types.UiId -> AtChat.Types.UiId -> Model -> Maybe AtChat.Types.UiId
 focusAfterClick event id model =
-    if keepsFocus id || event.focus == Just AtChat.Types.MessagesViewport || event.focus == Just AtChat.Types.SidebarViewport then
+    if
+        keepsFocus id
+            || event.focus
+            == Just AtChat.Types.MessagesViewport
+            || event.focus
+            == Just AtChat.Types.SidebarViewport
+    then
         Nothing
 
     else if showsConversation event model then
@@ -3990,19 +4326,29 @@ clicked utcOffsetMinutes event id model =
             ( { model | state = LoginForm (EnterEmail Nothing), code = "" }, NoOutMsg )
 
         AtChat.Types.ChannelButton guildId channelId ->
-            select (AtChat.Id.GuildOrDmId_Guild { guildId = AtChat.Id.fromInt guildId, channelId = AtChat.Id.fromInt channelId }) Nothing model
+            select
+                (AtChat.Id.GuildOrDmId_Guild
+                    { guildId = AtChat.Id.fromInt guildId, channelId = AtChat.Id.fromInt channelId }
+                )
+                Nothing
+                model
 
         AtChat.Types.DmButton otherUserId ->
             select (AtChat.Id.GuildOrDmId_Dm { otherUserId = AtChat.Id.fromInt otherUserId }) Nothing model
 
         AtChat.Types.ThreadListButton guildId channelId threadId ->
             select
-                (AtChat.Id.GuildOrDmId_Guild { guildId = AtChat.Id.fromInt guildId, channelId = AtChat.Id.fromInt channelId })
+                (AtChat.Id.GuildOrDmId_Guild
+                    { guildId = AtChat.Id.fromInt guildId, channelId = AtChat.Id.fromInt channelId }
+                )
                 (Just (AtChat.Id.fromInt threadId))
                 model
 
         AtChat.Types.DmThreadListButton otherUserId threadId ->
-            select (AtChat.Id.GuildOrDmId_Dm { otherUserId = AtChat.Id.fromInt otherUserId }) (Just (AtChat.Id.fromInt threadId)) model
+            select
+                (AtChat.Id.GuildOrDmId_Dm { otherUserId = AtChat.Id.fromInt otherUserId })
+                (Just (AtChat.Id.fromInt threadId))
+                model
 
         AtChat.Types.BackButton ->
             case model.state of
@@ -4068,9 +4414,17 @@ clicked utcOffsetMinutes event id model =
 
                         draft : String
                         draft =
-                            withoutAttachments (SeqDict.filter (\key _ -> key == number) composer.attachments) composer.draft
+                            withoutAttachments
+                                (SeqDict.filter (\key _ -> key == number) composer.attachments)
+                                composer.draft
                     in
-                    ( mapLoggedIn (mapComposer (\before -> { before | draft = draft, attachments = SeqDict.remove number before.attachments })) model
+                    ( mapLoggedIn
+                        (mapComposer
+                            (\before ->
+                                { before | draft = draft, attachments = SeqDict.remove number before.attachments }
+                            )
+                        )
+                        model
                     , Do
                         { noActions
                             | setText = [ ( AtChat.Types.MessageInput, textAtEnd draft ) ]
@@ -4143,7 +4497,10 @@ clicked utcOffsetMinutes event id model =
         AtChat.Types.QuickReaction number index ->
             case List.drop index quickReactions |> List.head of
                 Just emoji ->
-                    toggleReaction number (AtChat.Emoji.EmojiOrCustomEmoji_Emoji (AtChat.Emoji.UnicodeEmoji emoji)) model
+                    toggleReaction
+                        number
+                        (AtChat.Emoji.EmojiOrCustomEmoji_Emoji (AtChat.Emoji.UnicodeEmoji emoji))
+                        model
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -4181,7 +4538,9 @@ clicked utcOffsetMinutes event id model =
                                         |> Maybe.map attachedFiles
                                         |> Maybe.withDefault []
                                     )
-                                        ++ (Maybe.map (\{ message } -> attachedFiles message) root |> Maybe.withDefault [])
+                                        ++ (Maybe.map (\{ message } -> attachedFiles message) root
+                                                |> Maybe.withDefault []
+                                           )
 
                                 Nothing ->
                                     []
@@ -4217,10 +4576,20 @@ clicked utcOffsetMinutes event id model =
                         text =
                             case opened data of
                                 Just (OpenChannel _ conversation) ->
-                                    messageText (zone utcOffsetMinutes) local (decryptedIn data model) number conversation
+                                    messageText
+                                        (zone utcOffsetMinutes)
+                                        local
+                                        (decryptedIn data model)
+                                        number
+                                        conversation
 
                                 Just (OpenThread _ _ conversation) ->
-                                    messageText (zone utcOffsetMinutes) local (decryptedIn data model) number conversation
+                                    messageText
+                                        (zone utcOffsetMinutes)
+                                        local
+                                        (decryptedIn data model)
+                                        number
+                                        conversation
 
                                 Nothing ->
                                     Nothing
@@ -4271,7 +4640,14 @@ clicked utcOffsetMinutes event id model =
                 ( { model | privateKeyError = Just "Enter your private key first." }, NoOutMsg )
 
             else
-                e2eeChange (\dmId -> AtChat.Protocol.Local_AcceptE2ee dmId (Time.millisToPosix model.now) AtChat.UserSession.EmptyPlaceholder) model
+                e2eeChange
+                    (\dmId ->
+                        AtChat.Protocol.Local_AcceptE2ee
+                            dmId
+                            (Time.millisToPosix model.now)
+                            AtChat.UserSession.EmptyPlaceholder
+                    )
+                    model
 
         AtChat.Types.DeclineE2eeButton ->
             e2eeChange AtChat.Protocol.Local_DeclineE2eeRequest model
@@ -4285,10 +4661,20 @@ clicked utcOffsetMinutes event id model =
         AtChat.Types.PrivateKeyButton ->
             case model.state of
                 LoggedIn data ->
-                    case AtChat.User.privateKeyForAccount model.privateKeyDraft (AtChat.Local.model data.local).localUser.user of
+                    case
+                        AtChat.User.privateKeyForAccount
+                            model.privateKeyDraft
+                            (AtChat.Local.model data.local).localUser.user
+                    of
                         Ok _ ->
                             withE2ee
-                                ( { model | privateKey = Just (String.trim model.privateKeyDraft), privateKeyDraft = "", privateKeyError = Nothing, dmKeys = SeqDict.empty, decrypted = SeqDict.empty }
+                                ( { model
+                                    | privateKey = Just (String.trim model.privateKeyDraft)
+                                    , privateKeyDraft = ""
+                                    , privateKeyError = Nothing
+                                    , dmKeys = SeqDict.empty
+                                    , decrypted = SeqDict.empty
+                                  }
                                 , NoOutMsg
                                 )
 
@@ -4569,12 +4955,15 @@ searchKey utcOffsetMinutes event press model =
         LoggedIn data ->
             if press.key == Keyboard.Enter then
                 case
-                    List.filterMap .id (sidebarEntries Nothing (sidebarWidthFor event.size) data model (AtChat.Local.model data.local))
+                    List.filterMap
+                        .id
+                        (sidebarEntries Nothing (sidebarWidthFor event.size) data model (AtChat.Local.model data.local))
                         |> List.head
                 of
                     Just first ->
                         onClick utcOffsetMinutes event first { model | search = "" }
-                            |> Tuple.mapSecond (combine (Do { noActions | setText = [ ( AtChat.Types.SearchInput, textAtEnd "" ) ] }))
+                            |> Tuple.mapSecond
+                                (combine (Do { noActions | setText = [ ( AtChat.Types.SearchInput, textAtEnd "" ) ] }))
 
                     Nothing ->
                         ( model, Do noActions )
@@ -4624,7 +5013,13 @@ mentionFocused event data =
         data.mention
 
 
-suggestionKey : App.Event AtChat.Types.UiId -> App.KeyPress -> List String -> Mention -> Model -> Maybe ( Model, OutMsg )
+suggestionKey :
+    App.Event AtChat.Types.UiId
+    -> App.KeyPress
+    -> List String
+    -> Mention
+    -> Model
+    -> Maybe ( Model, OutMsg )
 suggestionKey event press matches mention model =
     let
         count : Int
@@ -4633,7 +5028,11 @@ suggestionKey event press matches mention model =
 
         choose : Int -> ( Model, OutMsg )
         choose step =
-            ( mapLoggedIn (\data -> { data | mention = Just { mention | chosen = modBy count (mention.chosen + step) } }) model, Do noActions )
+            ( mapLoggedIn
+                (\data -> { data | mention = Just { mention | chosen = modBy count (mention.chosen + step) } })
+                model
+            , Do noActions
+            )
     in
     if count == 0 then
         Nothing
@@ -4773,7 +5172,13 @@ insertSuggestion : Int -> App.Event AtChat.Types.UiId -> Model -> ( Model, OutMs
 insertSuggestion index event model =
     case model.state of
         LoggedIn data ->
-            case Maybe.andThen (\mention -> List.drop index (suggestions data mention) |> List.head |> Maybe.map (Tuple.pair mention)) data.mention of
+            case
+                Maybe.andThen
+                    (\mention ->
+                        List.drop index (suggestions data mention) |> List.head |> Maybe.map (Tuple.pair mention)
+                    )
+                    data.mention
+            of
                 Just ( mention, name ) ->
                     let
                         state : TextInput.State
@@ -4792,7 +5197,12 @@ insertSuggestion index event model =
                             }
                     in
                     ( mapLoggedIn (\data2 -> setBoxText mention.box filled.text { data2 | mention = Nothing }) model
-                    , Do { noActions | setText = [ ( mention.box, filled ) ], focus = Just mention.box, scroll = FollowNewMessages model }
+                    , Do
+                        { noActions
+                            | setText = [ ( mention.box, filled ) ]
+                            , focus = Just mention.box
+                            , scroll = FollowNewMessages model
+                        }
                     )
 
                 Nothing ->
@@ -4810,7 +5220,9 @@ insertSuggestion index event model =
 setBoxText : AtChat.Types.UiId -> String -> LoggedInData -> LoggedInData
 setBoxText box text data =
     if box == AtChat.Types.EditInput then
-        mapComposer (\composer -> { composer | editing = Maybe.map (\edit -> { edit | text = text }) composer.editing }) data
+        mapComposer
+            (\composer -> { composer | editing = Maybe.map (\edit -> { edit | text = text }) composer.editing })
+            data
 
     else
         mapComposer (\composer -> { composer | draft = text }) data
@@ -4829,13 +5241,19 @@ typedInBox event box text model =
 
                 typed : LoggedInData
                 typed =
-                    setBoxText box text { data | mention = mentionIn box (boxText box event), confirmingDelete = Nothing }
+                    setBoxText
+                        box
+                        text
+                        { data | mention = mentionIn box (boxText box event), confirmingDelete = Nothing }
 
                 -- Whether the box or the suggestions over it got taller or shorter: the
                 -- conversation then keeps showing the newest message.
                 moved : Bool
                 moved =
-                    boxSize event.size data box before /= boxSize event.size typed box (composerOf typed) || data.mention /= typed.mention
+                    boxSize event.size data box before
+                        /= boxSize event.size typed box (composerOf typed)
+                        || data.mention
+                        /= typed.mention
 
                 editedNumber : Maybe Int
                 editedNumber =
@@ -4930,7 +5348,12 @@ openLink url model =
                                 |> List.head
                                 |> Maybe.map
                                     (\( guildId, _ ) ->
-                                        select (AtChat.Id.GuildOrDmId_Guild { guildId = guildId, channelId = AtChat.Id.fromInt id }) Nothing model
+                                        select
+                                            (AtChat.Id.GuildOrDmId_Guild
+                                                { guildId = guildId, channelId = AtChat.Id.fromInt id }
+                                            )
+                                            Nothing
+                                            model
                                     )
                         )
                         (String.toInt channelId)
@@ -5328,7 +5751,9 @@ iconOf screen width color icon =
             Ui.lazy4 lazyCache iconPicture uiScale width color icon
 
         Nothing ->
-            Ui.elWithSize { size = Coord.xy width width, pad = Ui.noPadding, style = Ui.NoBorderOrFill } (\_ -> Ui.empty)
+            Ui.elWithSize
+                { size = Coord.xy width width, pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+                (\_ -> Ui.empty)
 
 
 iconPicture : Units.UiScale -> Int -> Color -> AtChat.Types.Icon -> Ui.Element UiId
@@ -5495,13 +5920,19 @@ loginView windowSize step model =
 
         startOver : Ui.Element UiId
         startOver =
-            Ui.button { id = UiId.AtChat AtChat.Types.StartOverButton, pad = Ui.padXY 6 0 } (Ui.text "Use another email")
+            Ui.button
+                { id = UiId.AtChat AtChat.Types.StartOverButton, pad = Ui.padXY 6 0 }
+                (Ui.text "Use another email")
     in
     centered windowSize
         (heading "at-chat"
             :: (case step of
                     EnterEmail error ->
-                        form "Log in with your email address: at-chat sends you a code." AtChat.Types.EmailInput "Login" error
+                        form
+                            "Log in with your email address: at-chat sends you a code."
+                            AtChat.Types.EmailInput
+                            "Login"
+                            error
 
                     EnterCode email error ->
                         form
@@ -5512,10 +5943,15 @@ loginView windowSize step model =
                             ++ [ startOver ]
 
                     EnterTwoFactorCode error ->
-                        form "Type the code from your authenticator app." AtChat.Types.CodeInput "Log in" error ++ [ startOver ]
+                        form "Type the code from your authenticator app." AtChat.Types.CodeInput "Log in" error
+                            ++ [ startOver ]
 
                     EnterName error ->
-                        form "This is a new account. What should people call you?" AtChat.Types.NameInput "Create account" error
+                        form
+                            "This is a new account. What should people call you?"
+                            AtChat.Types.NameInput
+                            "Create account"
+                            error
                )
             ++ [ case model.connection of
                     Connected ->
@@ -5558,7 +5994,14 @@ loggedInView screen windowSize timeZone data model =
 
 {-| The search box, then the servers with their channels and threads, then the direct messages.
 -}
-sidebarView : DrawnOn -> Coord Units.UiPixels -> Int -> LoggedInData -> Model -> AtChat.LocalState.LocalState -> Ui.Element UiId
+sidebarView :
+    DrawnOn
+    -> Coord Units.UiPixels
+    -> Int
+    -> LoggedInData
+    -> Model
+    -> AtChat.LocalState.LocalState
+    -> Ui.Element UiId
 sidebarView screen windowSize width data model local =
     let
         search : Ui.Element UiId
@@ -5599,7 +6042,12 @@ withPlaceholder isEmpty words box =
             , ( Coord.xy placeholderLeft placeholderTop
               , Ui.colorText
                     Color.dimTextColor
-                    (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui (boxWidth - 2 * placeholderLeft)) words)
+                    (Sprite.ellipsis
+                        Sprite.Small
+                        (Sprite.Sans Sprite.Regular)
+                        (Units.ui (boxWidth - 2 * placeholderLeft))
+                        words
+                    )
               )
             ]
 
@@ -5678,9 +6126,18 @@ sidebarEntries screen width data model local =
 
                             unreadCount : Int
                             unreadCount =
-                                case SeqDict.get ( AtChat.Id.GuildOrDmId guildOrDmId, threadId ) user.lastViewedThreadMessage of
+                                case
+                                    SeqDict.get
+                                        ( AtChat.Id.GuildOrDmId guildOrDmId, threadId )
+                                        user.lastViewedThreadMessage
+                                of
                                     Just lastViewed ->
-                                        max 0 (AtChat.MessageArray.length thread.messages - 1 - AtChat.Id.toInt lastViewed)
+                                        max
+                                            0
+                                            (AtChat.MessageArray.length thread.messages
+                                                - 1
+                                                - AtChat.Id.toInt lastViewed
+                                            )
 
                                     Nothing ->
                                         0
@@ -5708,14 +6165,32 @@ sidebarEntries screen width data model local =
                             shown : Bool
                             shown =
                                 if query == "" then
-                                    isSelected || notification /= Quiet || model.now - lastMessageAt < 7 * 24 * 60 * 60 * 1000
+                                    isSelected
+                                        || notification
+                                        /= Quiet
+                                        || model.now
+                                        - lastMessageAt
+                                        < 7
+                                        * 24
+                                        * 60
+                                        * 60
+                                        * 1000
 
                                 else
                                     parentMatches || matches name
                         in
                         if shown then
                             Just
-                                { entry = sidebarRow screen width (buttonId (AtChat.Id.toInt threadId)) isSelected 16 Nothing name notification
+                                { entry =
+                                    sidebarRow
+                                        screen
+                                        width
+                                        (buttonId (AtChat.Id.toInt threadId))
+                                        isSelected
+                                        16
+                                        Nothing
+                                        name
+                                        notification
                                 , notification = notification
                                 , order =
                                     if isSelected then
@@ -5768,7 +6243,8 @@ sidebarEntries screen width data model local =
                                             let
                                                 guildOrDmId : AtChat.Id.GuildOrDmId
                                                 guildOrDmId =
-                                                    AtChat.Id.GuildOrDmId_Guild { guildId = guildId, channelId = channelId }
+                                                    AtChat.Id.GuildOrDmId_Guild
+                                                        { guildId = guildId, channelId = channelId }
 
                                                 nameOfChannel : String
                                                 nameOfChannel =
@@ -5780,27 +6256,64 @@ sidebarEntries screen width data model local =
 
                                                 notification : Notification
                                                 notification =
-                                                    channelNotification local guildId channelId AtChat.Id.NoThread (unreadCountOf (AtChat.Id.GuildOrDmId guildOrDmId) user channel.messages)
+                                                    channelNotification
+                                                        local
+                                                        guildId
+                                                        channelId
+                                                        AtChat.Id.NoThread
+                                                        (unreadCountOf
+                                                            (AtChat.Id.GuildOrDmId guildOrDmId)
+                                                            user
+                                                            channel.messages
+                                                        )
 
-                                                threads : List { entry : SidebarEntry, notification : Notification, order : Int }
+                                                threads :
+                                                    List
+                                                        { entry : SidebarEntry
+                                                        , notification : Notification
+                                                        , order : Int
+                                                        }
                                                 threads =
                                                     threadEntries
                                                         guildOrDmId
                                                         channel.messages
                                                         channel.threads
                                                         channelMatches
-                                                        (\threadId count -> channelNotification local guildId channelId (AtChat.Id.ViewThread threadId) count)
-                                                        (AtChat.Types.ThreadListButton (AtChat.Id.toInt guildId) (AtChat.Id.toInt channelId))
+                                                        (\threadId count ->
+                                                            channelNotification
+                                                                local
+                                                                guildId
+                                                                channelId
+                                                                (AtChat.Id.ViewThread threadId)
+                                                                count
+                                                        )
+                                                        (AtChat.Types.ThreadListButton
+                                                            (AtChat.Id.toInt guildId)
+                                                            (AtChat.Id.toInt channelId)
+                                                        )
                                             in
                                             if channelMatches || not (List.isEmpty threads) then
                                                 Just
                                                     { -- at-chat's order: ones with mentions, then unread ones, then the rest, each by name.
-                                                      order = ( List.foldl (\found lowest -> min lowest (rankOf found)) (rankOf notification) (List.map .notification threads), String.toLower nameOfChannel )
+                                                      order =
+                                                        ( List.foldl
+                                                            (\found lowest -> min lowest (rankOf found))
+                                                            (rankOf notification)
+                                                            (List.map .notification threads)
+                                                        , String.toLower nameOfChannel
+                                                        )
                                                     , entries =
                                                         sidebarRow screen
                                                             width
-                                                            (AtChat.Types.ChannelButton (AtChat.Id.toInt guildId) (AtChat.Id.toInt channelId))
-                                                            (data.selected == Just guildOrDmId && data.thread == Nothing)
+                                                            (AtChat.Types.ChannelButton
+                                                                (AtChat.Id.toInt guildId)
+                                                                (AtChat.Id.toInt channelId)
+                                                            )
+                                                            (data.selected
+                                                                == Just guildOrDmId
+                                                                && data.thread
+                                                                == Nothing
+                                                            )
                                                             0
                                                             (Just AtChat.Types.HashtagIcon)
                                                             nameOfChannel
@@ -5818,7 +6331,13 @@ sidebarEntries screen width data model local =
                             []
 
                         else
-                            heading_ (Ui.row 6 [ iconView model.pictures listIconSize guild.icon guildName, Ui.colorText Color.dimTextColor guildName |> besideIcon [ Ui.empty ] ])
+                            heading_
+                                (Ui.row
+                                    6
+                                    [ iconView model.pictures listIconSize guild.icon guildName
+                                    , Ui.colorText Color.dimTextColor guildName |> besideIcon [ Ui.empty ]
+                                    ]
+                                )
                                 :: channels
                     )
 
@@ -5854,9 +6373,18 @@ sidebarEntries screen width data model local =
                                     + SeqDict.foldl
                                         (\threadId thread count ->
                                             count
-                                                + (case SeqDict.get ( AtChat.Id.GuildOrDmId guildOrDmId, threadId ) user.lastViewedThreadMessage of
+                                                + (case
+                                                    SeqDict.get
+                                                        ( AtChat.Id.GuildOrDmId guildOrDmId, threadId )
+                                                        user.lastViewedThreadMessage
+                                                   of
                                                     Just lastViewed ->
-                                                        max 0 (AtChat.MessageArray.length thread.messages - 1 - AtChat.Id.toInt lastViewed)
+                                                        max
+                                                            0
+                                                            (AtChat.MessageArray.length thread.messages
+                                                                - 1
+                                                                - AtChat.Id.toInt lastViewed
+                                                            )
 
                                                     Nothing ->
                                                         0
@@ -6091,7 +6619,16 @@ badgeOf notification =
             Nothing
 
 
-sidebarRow : Maybe DrawnOn -> Int -> AtChat.Types.UiId -> Bool -> Int -> Maybe AtChat.Types.Icon -> String -> Notification -> SidebarEntry
+sidebarRow :
+    Maybe DrawnOn
+    -> Int
+    -> AtChat.Types.UiId
+    -> Bool
+    -> Int
+    -> Maybe AtChat.Types.Icon
+    -> String
+    -> Notification
+    -> SidebarEntry
 sidebarRow screen width id isSelected indent icon label notification =
     let
         inner : Int
@@ -6194,9 +6731,18 @@ dmRow width model local otherUserId dmChannel isSelected notification =
         lines : Ui.Element UiId
         lines =
             Ui.column 2
-                [ Ui.row 6 [ cutText nameWidth (boldWhen (notification /= Quiet)) Color.textColor name |> Ui.left (Units.ui nameWidth), time ]
+                [ Ui.row
+                    6
+                    [ cutText nameWidth (boldWhen (notification /= Quiet)) Color.textColor name
+                        |> Ui.left (Units.ui nameWidth)
+                    , time
+                    ]
                 , Ui.row 6
-                    [ cutText previewWidth (Sprite.Sans Sprite.Regular) Color.dimTextColor (dmPreview model local otherUserId dmChannel)
+                    [ cutText
+                        previewWidth
+                        (Sprite.Sans Sprite.Regular)
+                        Color.dimTextColor
+                        (dmPreview model local otherUserId dmChannel)
                         |> Ui.left (Units.ui previewWidth)
                     , badge
                     ]
@@ -6243,7 +6789,12 @@ elapsed milliseconds =
         String.fromInt (minutes // (365 * 24 * 60)) ++ "y"
 
 
-dmPreview : Model -> AtChat.LocalState.LocalState -> AtChat.Id.Id AtChat.Id.UserId -> AtChat.DmChannel.FrontendDmChannel -> String
+dmPreview :
+    Model
+    -> AtChat.LocalState.LocalState
+    -> AtChat.Id.Id AtChat.Id.UserId
+    -> AtChat.DmChannel.FrontendDmChannel
+    -> String
 dmPreview model local otherUserId dmChannel =
     let
         myId : AtChat.Id.Id AtChat.Id.UserId
@@ -6253,7 +6804,8 @@ dmPreview model local otherUserId dmChannel =
         typingNow : List Bool
         typingNow =
             SeqDict.toList dmChannel.lastTypedAt
-                |> List.filter (\( userId, typed ) -> userId /= myId && model.now - Time.posixToMillis typed.time < typingWindow)
+                |> List.filter
+                    (\( userId, typed ) -> userId /= myId && model.now - Time.posixToMillis typed.time < typingWindow)
                 |> List.map
                     (\( _, typed ) ->
                         case typed.threadRoute of
@@ -6282,7 +6834,9 @@ dmPreview model local otherUserId dmChannel =
 
         [] ->
             case
-                AtChat.MessageArray.get (AtChat.Id.fromInt (AtChat.MessageArray.length dmChannel.messages - 1)) dmChannel.messages
+                AtChat.MessageArray.get
+                    (AtChat.Id.fromInt (AtChat.MessageArray.length dmChannel.messages - 1))
+                    dmChannel.messages
                     |> Maybe.map (readable (decryptedWith otherUserId model))
             of
                 Just (AtChat.Message.UserTextMessage message) ->
@@ -6346,7 +6900,12 @@ messageIconSize =
 {-| A guild's or person's picture, or their initials (up to three, as at-chat shows) while
 there is none.
 -}
-iconView : SeqDict String { number : Int, state : PictureState, key : Maybe Bytes } -> Int -> Maybe AtChat.FileStatus.FileHash -> String -> Ui.Element id
+iconView :
+    SeqDict String { number : Int, state : PictureState, key : Maybe Bytes }
+    -> Int
+    -> Maybe AtChat.FileStatus.FileHash
+    -> String
+    -> Ui.Element id
 iconView pictures size icon name =
     let
         initials : Ui.Element id
@@ -6391,7 +6950,10 @@ guildIconUrl hash =
 
 {-| A message's text without its formatting, on one line, for the snippet above a reply.
 -}
-plainText : AtChat.LocalState.LocalState -> List (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)) -> String
+plainText :
+    AtChat.LocalState.LocalState
+    -> List (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+    -> String
 plainText local list =
     List.map
         (\richText ->
@@ -6495,7 +7057,12 @@ callButtons screen data model =
                     callButton screen AtChat.Types.MicrophoneButton AtChat.Types.MicrophoneIcon Color.textColor "Mute"
 
                   else
-                    callButton screen AtChat.Types.MicrophoneButton AtChat.Types.MicrophoneIcon Color.dimTextColor "Unmute"
+                    callButton
+                        screen
+                        AtChat.Types.MicrophoneButton
+                        AtChat.Types.MicrophoneIcon
+                        Color.dimTextColor
+                        "Unmute"
                 ]
 
             else
@@ -6516,7 +7083,9 @@ them, or the one that was made big.
 callVideosView : Coord Units.UiPixels -> AtChat.LocalState.LocalState -> LoggedInData -> Model -> List (Ui.Element UiId)
 callVideosView area local data model =
     let
-        ofPeer : ( ( AtChat.Id.Id AtChat.Id.UserId, AtChat.Effect.Lamdera.ClientId ), AtChat.Call.RemoteCallData ) -> List { name : String, video : LiveVideo }
+        ofPeer :
+            ( ( AtChat.Id.Id AtChat.Id.UserId, AtChat.Effect.Lamdera.ClientId ), AtChat.Call.RemoteCallData )
+            -> List { name : String, video : LiveVideo }
         ofPeer ( peer, callData ) =
             List.filterMap
                 (\source ->
@@ -6538,7 +7107,10 @@ callVideosView area local data model =
             case Maybe.map callOf data.selected of
                 Just callId ->
                     if model.call == Just callId then
-                        SeqDict.get callId data.calls |> Maybe.withDefault SeqDict.empty |> SeqDict.toList |> List.concatMap ofPeer
+                        SeqDict.get callId data.calls
+                            |> Maybe.withDefault SeqDict.empty
+                            |> SeqDict.toList
+                            |> List.concatMap ofPeer
 
                     else
                         []
@@ -6642,7 +7214,8 @@ callVideoView size { name, video } =
                 (Ui.triangles
                     { size = size
                     , triangles =
-                        Sprite.rectangle Color.black { topLeft = Coord.origin, bottomRight = size } Coord.origin size ++ picture
+                        Sprite.rectangle Color.black { topLeft = Coord.origin, bottomRight = size } Coord.origin size
+                            ++ picture
                     }
                 )
           )
@@ -6677,11 +7250,18 @@ microphoneLine width maybeName input =
                         { size = levelSize
                         , triangles =
                             rectangle Color.black (Coord.xRaw levelSize)
-                                ++ rectangle Color.microphoneLevelColor (round (input.loudness * toFloat (Coord.xRaw levelSize)))
+                                ++ rectangle
+                                    Color.microphoneLevelColor
+                                    (round (input.loudness * toFloat (Coord.xRaw levelSize)))
                         }
                     )
                 , Ui.colorText Color.dimTextColor
-                    (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui (width - Coord.xRaw levelSize - gap)) name)
+                    (Sprite.ellipsis
+                        Sprite.Small
+                        (Sprite.Sans Sprite.Regular)
+                        (Units.ui (width - Coord.xRaw levelSize - gap))
+                        name
+                    )
                 ]
 
         Nothing ->
@@ -6724,7 +7304,13 @@ callLines width local data model =
                 []
 
             else
-                Ui.text (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui width) ("In the call: " ++ String.join ", " names))
+                Ui.text
+                    (Sprite.ellipsis
+                        Sprite.Small
+                        (Sprite.Sans Sprite.Regular)
+                        (Units.ui width)
+                        ("In the call: " ++ String.join ", " names)
+                    )
                     :: (case model.microphone of
                             MicrophoneOff (Just reason) ->
                                 [ wrapped width Color.errorColor ("The microphone doesn't work: " ++ reason) ]
@@ -6779,7 +7365,10 @@ conversationView screen windowSize timeZone narrow data local model =
                 , List.map .view parts.items
                     |> Ui.column gap
                     |> Ui.left (Units.ui (conversationWidth windowSize))
-                    |> Ui.viewport { id = UiId.AtChat AtChat.Types.MessagesViewport, viewportHeight = Units.ui parts.messagesHeight }
+                    |> Ui.viewport
+                        { id = UiId.AtChat AtChat.Types.MessagesViewport
+                        , viewportHeight = Units.ui parts.messagesHeight
+                        }
                 , parts.composer
                 ]
 
@@ -6839,12 +7428,20 @@ conversationParts screen windowSize timeZone narrow data local model =
                     ++ (if String.startsWith "# " title then
                             [ Ui.row 2
                                 [ iconOf screen 14 Color.textColor AtChat.Types.HashtagIcon
-                                , heading (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 270)) (String.dropLeft 2 title))
+                                , heading
+                                    (Sprite.ellipsis
+                                        Sprite.Small
+                                        (Sprite.Sans Sprite.Bold)
+                                        (Units.ui (width - 270))
+                                        (String.dropLeft 2 title)
+                                    )
                                 ]
                             ]
 
                         else
-                            [ heading (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 270)) title) ]
+                            [ heading
+                                (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 270)) title)
+                            ]
                        )
                     ++ callButtons screen data model
                     ++ [ case model.connection of
@@ -6958,7 +7555,11 @@ composerView screen windowSize data local open typists model =
                     [ Ui.row
                         gap
                         [ iconOf screen 14 Color.dimTextColor AtChat.Types.ReplyIcon
-                        , cutText (width - 80) (Sprite.Sans Sprite.Regular) Color.dimTextColor ("Reply to " ++ authorName local open number)
+                        , cutText
+                            (width - 80)
+                            (Sprite.Sans Sprite.Regular)
+                            Color.dimTextColor
+                            ("Reply to " ++ authorName local open number)
                         , iconButton screen AtChat.Types.CancelButton 14 Color.textColor AtChat.Types.CloseIcon
                         ]
                     ]
@@ -6974,7 +7575,11 @@ composerView screen windowSize data local open typists model =
         typingRow =
             Ui.row
                 gap
-                [ cutText (width - Coord.xRaw (Ui.size counter) - gap) (Sprite.Sans Sprite.Regular) Color.dimTextColor (typingText local typists)
+                [ cutText
+                    (width - Coord.xRaw (Ui.size counter) - gap)
+                    (Sprite.Sans Sprite.Regular)
+                    Color.dimTextColor
+                    (typingText local typists)
                     |> Ui.left (Units.ui (width - Coord.xRaw (Ui.size counter) - gap))
                 , counter
                 ]
@@ -7068,7 +7673,11 @@ suggestionList width data mention =
                         Ui.NoBorderOrFill
                 , borderAndFillFocus = Ui.BorderOnly { borderWidth = 2, borderColor = Color.highlightColor }
                 }
-                (cutText (width - 12) (Sprite.Sans Sprite.Regular) Color.textColor (String.fromChar mention.trigger ++ name)
+                (cutText
+                    (width - 12)
+                    (Sprite.Sans Sprite.Regular)
+                    Color.textColor
+                    (String.fromChar mention.trigger ++ name)
                     |> Ui.left (Units.ui (width - 12))
                 )
         )
@@ -7085,7 +7694,10 @@ typingWindow =
 
 typingText : AtChat.LocalState.LocalState -> List Typist -> String
 typingText local typists =
-    case List.filter (\typist -> typist.editing == Nothing) typists |> List.map (\{ userId } -> userName local userId) of
+    case
+        List.filter (\typist -> typist.editing == Nothing) typists
+            |> List.map (\{ userId } -> userName local userId)
+    of
         [] ->
             " "
 
@@ -7147,7 +7759,9 @@ attachmentLines width composer =
                             (Units.ui (width - 80))
                             ("[!" ++ String.fromInt number ++ "] " ++ attachment.name ++ ", " ++ status)
                         )
-                    , Ui.button { id = UiId.AtChat (AtChat.Types.RemoveAttachmentButton number), pad = Ui.padXY 6 0 } (Ui.text "Remove")
+                    , Ui.button
+                        { id = UiId.AtChat (AtChat.Types.RemoveAttachmentButton number), pad = Ui.padXY 6 0 }
+                        (Ui.text "Remove")
                     ]
             )
 
@@ -7164,9 +7778,22 @@ e2eeLines width local open model =
         -- Only when both people have a key (the website's private key setting).
         requestButton : List (Ui.Element UiId)
         requestButton =
-            case Maybe.map2 Tuple.pair model.privateKey (open |> Maybe.andThen openDm |> Maybe.andThen (\otherUserId -> SeqDict.get otherUserId (AtChat.User.allUsers local.localUser)) |> Maybe.andThen .publicKey) of
+            case
+                Maybe.map2
+                    Tuple.pair
+                    model.privateKey
+                    (open
+                        |> Maybe.andThen openDm
+                        |> Maybe.andThen
+                            (\otherUserId -> SeqDict.get otherUserId (AtChat.User.allUsers local.localUser))
+                        |> Maybe.andThen .publicKey
+                    )
+            of
                 Just _ ->
-                    Ui.button { id = UiId.AtChat AtChat.Types.RequestE2eeButton, pad = Ui.padXY 6 0 } (Ui.text "Ask to encrypt this conversation") :: error
+                    Ui.button
+                        { id = UiId.AtChat AtChat.Types.RequestE2eeButton, pad = Ui.padXY 6 0 }
+                        (Ui.text "Ask to encrypt this conversation")
+                        :: error
 
                 Nothing ->
                     []
@@ -7175,7 +7802,8 @@ e2eeLines width local open model =
         keyBox =
             Ui.row
                 gap
-                [ Ui.textInput { id = UiId.AtChat AtChat.Types.PrivateKeyInput, style = privateKeyInputStyle, isValid = True }
+                [ Ui.textInput
+                    { id = UiId.AtChat AtChat.Types.PrivateKeyInput, style = privateKeyInputStyle, isValid = True }
                 , Ui.button { id = UiId.AtChat AtChat.Types.PrivateKeyButton, pad = Ui.padXY 6 0 } (Ui.text "Use key")
                 ]
 
@@ -7193,7 +7821,9 @@ e2eeLines width local open model =
             case SeqDict.get otherUserId local.dmChannels |> Maybe.map .e2ee of
                 Just (AtChat.DmChannel.E2eeEnabled _) ->
                     if model.privateKey == Nothing then
-                        line Color.dimTextColor "This conversation is end-to-end encrypted. To read and write in it, enter your private key (the website shows it under encryption):"
+                        line
+                            Color.dimTextColor
+                            "This conversation is end-to-end encrypted. To read and write in it, enter your private key (the website shows it under encryption):"
                             :: keyBox
                             :: error
 
@@ -7203,14 +7833,20 @@ e2eeLines width local open model =
                 Just (AtChat.DmChannel.E2eeRequestedBy ( userId, _ )) ->
                     -- In the conversation with oneself, one's own request is accepted as at-chat does.
                     if userId == local.localUser.session.userId && otherUserId /= userId then
-                        line Color.dimTextColor ("Waiting for " ++ userName local otherUserId ++ " to accept end-to-end encryption.")
-                            :: Ui.button { id = UiId.AtChat AtChat.Types.CancelE2eeButton, pad = Ui.padXY 6 0 } (Ui.text "Cancel the request")
+                        line
+                            Color.dimTextColor
+                            ("Waiting for " ++ userName local otherUserId ++ " to accept end-to-end encryption.")
+                            :: Ui.button
+                                { id = UiId.AtChat AtChat.Types.CancelE2eeButton, pad = Ui.padXY 6 0 }
+                                (Ui.text "Cancel the request")
                             :: error
 
                     else
                         line Color.dimTextColor (userName local userId ++ " asked to turn on end-to-end encryption.")
                             :: (if model.privateKey == Nothing then
-                                    [ line Color.dimTextColor "To accept, first enter your private key (the website shows it under encryption):"
+                                    [ line
+                                        Color.dimTextColor
+                                        "To accept, first enter your private key (the website shows it under encryption):"
                                     , keyBox
                                     ]
 
@@ -7219,8 +7855,12 @@ e2eeLines width local open model =
                                )
                             ++ Ui.row
                                 gap
-                                [ Ui.button { id = UiId.AtChat AtChat.Types.AcceptE2eeButton, pad = Ui.padXY 6 0 } (Ui.text "Accept")
-                                , Ui.button { id = UiId.AtChat AtChat.Types.DeclineE2eeButton, pad = Ui.padXY 6 0 } (Ui.text "Decline")
+                                [ Ui.button
+                                    { id = UiId.AtChat AtChat.Types.AcceptE2eeButton, pad = Ui.padXY 6 0 }
+                                    (Ui.text "Accept")
+                                , Ui.button
+                                    { id = UiId.AtChat AtChat.Types.DeclineE2eeButton, pad = Ui.padXY 6 0 }
+                                    (Ui.text "Decline")
                                 ]
                             :: error
 
@@ -7310,7 +7950,11 @@ new ones.
 messageItems : MessageContext -> Maybe ThreadRoot -> Conversation messageId -> List MessageItem
 messageItems context root conversation =
     let
-        loaded : List ( AtChat.Id.Id messageId, AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId) )
+        loaded :
+            List
+                ( AtChat.Id.Id messageId
+                , AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+                )
         loaded =
             AtChat.MessageArray.toList conversation.messages |> List.map (Tuple.mapSecond (readable context.decrypted))
 
@@ -7332,7 +7976,12 @@ messageItems context root conversation =
                 [ plainItem (Ui.colorText Color.dimTextColor "Loading...") ]
 
             else if AtChat.Id.toInt conversation.visibleMessages.oldest > 0 then
-                [ plainItem (Ui.button { id = UiId.AtChat AtChat.Types.OlderMessagesButton, pad = Ui.padXY 6 0 } (Ui.text "Older messages")) ]
+                [ plainItem
+                    (Ui.button
+                        { id = UiId.AtChat AtChat.Types.OlderMessagesButton, pad = Ui.padXY 6 0 }
+                        (Ui.text "Older messages")
+                    )
+                ]
 
             else
                 []
@@ -7346,14 +7995,28 @@ messageItems context root conversation =
                     [ plainItem
                         (Ui.el
                             { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill }
-                            (withAuthorIcon context Nothing message (\narrow -> messageBody narrow Nothing (\replyId -> repliedTo replyId |> Maybe.map (readable context.decrypted)) (readable context.decrypted message) |> Ui.column 2))
+                            (withAuthorIcon
+                                context
+                                Nothing
+                                message
+                                (\narrow ->
+                                    messageBody
+                                        narrow
+                                        Nothing
+                                        (\replyId -> repliedTo replyId |> Maybe.map (readable context.decrypted))
+                                        (readable context.decrypted message)
+                                        |> Ui.column 2
+                                )
+                            )
                         )
                     ]
 
                 Nothing ->
                     []
 
-        lookUp : AtChat.Id.Id messageId -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+        lookUp :
+            AtChat.Id.Id messageId
+            -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
         lookUp replyId =
             AtChat.MessageArray.get replyId conversation.messages |> Maybe.map (readable context.decrypted)
 
@@ -7551,7 +8214,9 @@ dividerLine width isNew label =
 
         rule : Int -> Ui.Element UiId
         rule length =
-            Ui.elWithSize { size = Coord.xy (max 0 length) 1, pad = Ui.noPadding, style = Ui.FillOnly color } (\_ -> Ui.empty)
+            Ui.elWithSize
+                { size = Coord.xy (max 0 length) 1, pad = Ui.noPadding, style = Ui.FillOnly color }
+                (\_ -> Ui.empty)
 
         side : Int
         side =
@@ -7566,7 +8231,10 @@ it, as on at-chat.
 messageView :
     MessageContext
     -> Int
-    -> (AtChat.Id.Id messageId -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)))
+    ->
+        (AtChat.Id.Id messageId
+         -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+        )
     -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
     -> Ui.Element UiId
 messageView context number lookUp message =
@@ -7623,7 +8291,9 @@ messageView context number lookUp message =
                 { pad = Ui.noPadding, style = Ui.FillOnly Color.fillColor }
                 (Ui.row
                     0
-                    (List.indexedMap (\index emoji -> sizedButton (AtChat.Types.QuickReaction number index) (Ui.text emoji)) quickReactions
+                    (List.indexedMap
+                        (\index emoji -> sizedButton (AtChat.Types.QuickReaction number index) (Ui.text emoji))
+                        quickReactions
                         ++ (if isText then
                                 [ toolButton (AtChat.Types.ReplyButton number) AtChat.Types.ReplyIcon ]
 
@@ -7655,7 +8325,11 @@ messageView context number lookUp message =
                                     sizedButton (AtChat.Types.DeleteButton number) (Ui.text "Really delete?")
 
                                   else
-                                    bigIconButton context.screen (AtChat.Types.DeleteButton number) Color.errorColor AtChat.Types.DeleteIcon
+                                    bigIconButton
+                                        context.screen
+                                        (AtChat.Types.DeleteButton number)
+                                        Color.errorColor
+                                        AtChat.Types.DeleteIcon
                                 ]
 
                             else
@@ -7718,7 +8392,12 @@ messageView context number lookUp message =
 context with the width that is left. Pressing the picture of a message with a number opens a
 direct message with its author.
 -}
-withAuthorIcon : MessageContext -> Maybe Int -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId -> (MessageContext -> Ui.Element UiId) -> Ui.Element UiId
+withAuthorIcon :
+    MessageContext
+    -> Maybe Int
+    -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId
+    -> (MessageContext -> Ui.Element UiId)
+    -> Ui.Element UiId
 withAuthorIcon context number message content =
     let
         icon : Ui.Element UiId
@@ -7728,7 +8407,11 @@ withAuthorIcon context number message content =
                     let
                         picture : Ui.Element UiId
                         picture =
-                            iconView context.pictures messageIconSize (userIcon context.local userId) (userName context.local userId)
+                            iconView
+                                context.pictures
+                                messageIconSize
+                                (userIcon context.local userId)
+                                (userName context.local userId)
                     in
                     case number of
                         Just number2 ->
@@ -7737,7 +8420,9 @@ withAuthorIcon context number message content =
                                 , pad = Ui.noPadding
                                 , inFront = []
                                 , style = Ui.NoBorderOrFill
-                                , borderAndFillFocus = Ui.BorderOnly { borderWidth = 2, borderColor = Color.highlightColor }
+                                , borderAndFillFocus =
+                                    Ui.BorderOnly
+                                        { borderWidth = 2, borderColor = Color.highlightColor }
                                 }
                                 picture
 
@@ -7745,7 +8430,9 @@ withAuthorIcon context number message content =
                             picture
 
                 Nothing ->
-                    Ui.elWithSize { size = Coord.xy messageIconSize 1, pad = Ui.noPadding, style = Ui.NoBorderOrFill } (\_ -> Ui.empty)
+                    Ui.elWithSize
+                        { size = Coord.xy messageIconSize 1, pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+                        (\_ -> Ui.empty)
     in
     Ui.rowTop 8 [ icon, content { context | width = context.width - messageIconSize - 8 } ]
 
@@ -7756,7 +8443,10 @@ and (if `number` is given) its reactions.
 messageBody :
     MessageContext
     -> Maybe Int
-    -> (AtChat.Id.Id messageId -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)))
+    ->
+        (AtChat.Id.Id messageId
+         -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+        )
     -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
     -> List (Ui.Element UiId)
 messageBody context number lookUp message =
@@ -7773,8 +8463,14 @@ messageBody context number lookUp message =
                     Ui.customText
                         Sprite.Small
                         (segment Color.textColor (Sprite.Sans Sprite.Bold) (userName local userId)
-                            :: segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  " ++ timeToString context.timeZone time)
-                            :: (if Maybe.map (\number2 -> List.member number2 context.editedByOthers) number == Just True then
+                            :: segment
+                                Color.dimTextColor
+                                (Sprite.Sans Sprite.Regular)
+                                ("  " ++ timeToString context.timeZone time)
+                            :: (if
+                                    Maybe.map (\number2 -> List.member number2 context.editedByOthers) number
+                                        == Just True
+                                then
                                     [ segment Color.dimTextColor (Sprite.Sans Sprite.Italic) "  (editing...)" ]
 
                                 else
@@ -7790,7 +8486,10 @@ messageBody context number lookUp message =
 
         note : String -> Ui.Element UiId
         note text =
-            Ui.customTextWrapped Sprite.Small (Units.ui context.width) [ segment Color.dimTextColor (Sprite.Sans Sprite.Italic) text ]
+            Ui.customTextWrapped
+                Sprite.Small
+                (Units.ui context.width)
+                [ segment Color.dimTextColor (Sprite.Sans Sprite.Italic) text ]
 
         reactionsRow : List (Ui.Element UiId)
         reactionsRow =
@@ -7811,11 +8510,17 @@ messageBody context number lookUp message =
                                             , inFront = []
                                             , style =
                                                 if mine then
-                                                    Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.gitSelectedRowColor }
+                                                    Ui.BorderAndFill
+                                                        { borderWidth = 1
+                                                        , borderColor = Color.highlightColor
+                                                        , fillColor = Color.gitSelectedRowColor
+                                                        }
 
                                                 else
                                                     Ui.BorderOnly { borderWidth = 1, borderColor = Color.outlineColor }
-                                            , borderAndFillFocus = Ui.BorderOnly { borderWidth = 1, borderColor = Color.highlightColor }
+                                            , borderAndFillFocus =
+                                                Ui.BorderOnly
+                                                    { borderWidth = 1, borderColor = Color.highlightColor }
                                             }
                                             (Ui.text (emojiToString emoji ++ " " ++ String.fromInt count))
                                     )
@@ -7894,13 +8599,20 @@ messageBody context number lookUp message =
                 ++ [ Ui.row
                         gap
                         [ Ui.colorText Color.dimTextColor "Enter to save, Escape to cancel"
-                        , Ui.button { id = UiId.AtChat AtChat.Types.CancelEditButton, pad = Ui.padXY 6 0 } (Ui.text "Cancel")
-                        , Ui.button { id = UiId.AtChat AtChat.Types.SaveEditButton, pad = Ui.padXY 6 0 } (Ui.text "Save")
+                        , Ui.button
+                            { id = UiId.AtChat AtChat.Types.CancelEditButton, pad = Ui.padXY 6 0 }
+                            (Ui.text "Cancel")
+                        , Ui.button
+                            { id = UiId.AtChat AtChat.Types.SaveEditButton, pad = Ui.padXY 6 0 }
+                            (Ui.text "Save")
                         , characterCounter edit.text
                         ]
                    ]
 
-        richText : Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)) -> Maybe Time.Posix -> Ui.Element UiId
+        richText :
+            Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+            -> Maybe Time.Posix
+            -> Ui.Element UiId
         richText content editedAt =
             let
                 style : TextStyle
@@ -7917,7 +8629,11 @@ messageBody context number lookUp message =
             Ui.customTextWrapped
                 Sprite.Small
                 (Units.ui context.width)
-                (richTextSegments context.timeZone { user = userName local, channel = channelName local } style (Nonempty.toList content)
+                (richTextSegments
+                    context.timeZone
+                    { user = userName local, channel = channelName local }
+                    style
+                    (Nonempty.toList content)
                     ++ (case editedAt of
                             Just _ ->
                                 [ segment Color.dimTextColor (Sprite.Sans Sprite.Regular) " (edited)" ]
@@ -7954,7 +8670,7 @@ messageBody context number lookUp message =
             note (userName local userId ++ " joined") :: reactionsRow
 
         AtChat.Message.DeletedMessage _ ->
-            [ note "A deleted message" ]
+            [ note "Message deleted" ]
 
         AtChat.Message.CallStarted data ->
             [ note (userName local data.startedBy ++ " started a call") ]
@@ -8130,7 +8846,10 @@ richTextSegments :
     -> List Sprite.Segment
 richTextSegments timeZone names style list =
     let
-        inner : TextStyle -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)) -> List Sprite.Segment
+        inner :
+            TextStyle
+            -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+            -> List Sprite.Segment
         inner style2 nonempty =
             richTextSegments timeZone names style2 (Nonempty.toList nonempty)
 
@@ -8153,7 +8872,10 @@ richTextSegments timeZone names style list =
                     [ styled { style | color = Color.linkColor, bold = True } ("@" ++ names.user userId) ]
 
                 AtChat.RichText.ChannelMention channelId _ ->
-                    [ link ("#" ++ names.channel channelId) ("at-chat:channel/" ++ String.fromInt (AtChat.Id.toInt channelId)) ]
+                    [ link
+                        ("#" ++ names.channel channelId)
+                        ("at-chat:channel/" ++ String.fromInt (AtChat.Id.toInt channelId))
+                    ]
 
                 AtChat.RichText.Bold a ->
                     inner { style | bold = True } a
@@ -8190,11 +8912,23 @@ richTextSegments timeZone names style list =
                     [ link (NonemptyString.toString label) (AtChat.Url.toString address) ]
 
                 AtChat.RichText.InlineCode char rest ->
-                    [ { text = String.cons char rest, color = style.color, font = Sprite.Mono, decorations = [], link = Nothing } ]
+                    [ { text = String.cons char rest
+                      , color = style.color
+                      , font = Sprite.Mono
+                      , decorations = []
+                      , link = Nothing
+                      }
+                    ]
 
                 AtChat.RichText.CodeBlock _ code ->
                     -- The code has the line breaks next to its ``` in it.
-                    [ { text = "\n" ++ withoutOuterLineBreaks code ++ "\n", color = style.color, font = Sprite.Mono, decorations = [], link = Nothing } ]
+                    [ { text = "\n" ++ withoutOuterLineBreaks code ++ "\n"
+                      , color = style.color
+                      , font = Sprite.Mono
+                      , decorations = []
+                      , link = Nothing
+                      }
+                    ]
 
                 AtChat.RichText.AttachedFile _ ->
                     -- The files are shown under the text.
@@ -8266,7 +9000,9 @@ inputSegments users channels text =
             AtChat.RichText.fromNonemptyString AtChat.Effect.Time.utc users channels nonempty
                 |> Nonempty.toList
                 |> richInputSegments
-                    { user = \userId -> SeqDict.get userId users |> Maybe.map (\user -> AtChat.PersonName.toString user.name)
+                    { user =
+                        \userId ->
+                            SeqDict.get userId users |> Maybe.map (\user -> AtChat.PersonName.toString user.name)
                     , channel = \channel -> SeqDict.get channel channels |> Maybe.map .name
                     }
                     plain
@@ -8284,7 +9020,13 @@ documentSegments text =
     let
         plainSegment : String -> TextInputMultiline.Segment
         plainSegment part =
-            { text = part, shown = Nothing, font = styleFont plain, color = plain.color, background = Nothing, decorations = [] }
+            { text = part
+            , shown = Nothing
+            , font = styleFont plain
+            , color = plain.color
+            , background = Nothing
+            , decorations = []
+            }
     in
     documentParts text
         |> List.map
@@ -8304,7 +9046,12 @@ noUsers =
     SeqDict.empty
 
 
-noChannels : SeqDict ( AtChat.Id.Id AtChat.Id.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) { name : String }
+noChannels :
+    SeqDict
+        ( AtChat.Id.Id AtChat.Id.ChannelId
+        , Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+        )
+        { name : String }
 noChannels =
     SeqDict.empty
 
@@ -8421,7 +9168,12 @@ richInputSegments names style background list =
             in
             { typedSegment | background = Just Color.inputMentionColor }
 
-        between : String -> TextStyle -> Maybe Color -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)) -> List TextInputMultiline.Segment
+        between :
+            String
+            -> TextStyle
+            -> Maybe Color
+            -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+            -> List TextInputMultiline.Segment
         between symbol style2 background2 nonempty =
             markup symbol :: richInputSegments names style2 background2 (Nonempty.toList nonempty) ++ [ markup symbol ]
 
@@ -8512,7 +9264,12 @@ richInputSegments names style background list =
                     ]
 
                 AtChat.RichText.AttachedFile fileId ->
-                    [ markup (AtChat.RichText.attachedFilePrefix ++ AtChat.Id.toString fileId ++ AtChat.RichText.attachedFileSuffix) ]
+                    [ markup
+                        (AtChat.RichText.attachedFilePrefix
+                            ++ AtChat.Id.toString fileId
+                            ++ AtChat.RichText.attachedFileSuffix
+                        )
+                    ]
 
                 AtChat.RichText.EscapedChar escaped ->
                     [ markup "\\", typed style (AtChat.RichText.escapedCharToString escaped) ]
@@ -8547,7 +9304,12 @@ richInputSegments names style background list =
 
 link : String -> String -> Sprite.Segment
 link label address =
-    { text = label, color = Color.linkColor, font = Sprite.Sans Sprite.Regular, decorations = [ Sprite.Underline ], link = Just address }
+    { text = label
+    , color = Color.linkColor
+    , font = Sprite.Sans Sprite.Regular
+    , decorations = [ Sprite.Underline ]
+    , link = Just address
+    }
 
 
 channelName : AtChat.LocalState.LocalState -> AtChat.Id.Id AtChat.Id.ChannelId -> String

@@ -331,10 +331,16 @@ stringToRequestId parts =
             String.toInt number |> Maybe.map PictureRequest
 
         [ "old", number, "received", pages ] ->
-            Maybe.map2 (\n after -> OldRequest n Reddit.Messages.ReceivedBox after) (String.toInt number) (String.toInt pages)
+            Maybe.map2
+                (\n after -> OldRequest n Reddit.Messages.ReceivedBox after)
+                (String.toInt number)
+                (String.toInt pages)
 
         [ "old", number, "sent", pages ] ->
-            Maybe.map2 (\n after -> OldRequest n Reddit.Messages.SentBox after) (String.toInt number) (String.toInt pages)
+            Maybe.map2
+                (\n after -> OldRequest n Reddit.Messages.SentBox after)
+                (String.toInt number)
+                (String.toInt pages)
 
         [ "token", number ] ->
             String.toInt number |> Maybe.map ChatTokenRequest
@@ -502,7 +508,9 @@ click event uiId model =
         Reddit.Types.RepliesButton index ->
             case ( Array.get index (Array.fromList model.visit.comments), model.visit.posts ) of
                 ( Just (Reddit.Api.MoreReplies more), post :: _ ) ->
-                    open (Reddit.Api.ThreadScreen (post.permalink ++ Reddit.CommentId.toString more.parent ++ "/")) model
+                    open
+                        (Reddit.Api.ThreadScreen (post.permalink ++ Reddit.CommentId.toString more.parent ++ "/"))
+                        model
 
                 _ ->
                     ( model, [] )
@@ -552,7 +560,14 @@ onKey event press model =
         enter =
             press.key == Keyboard.Enter && not event.ctrl
     in
-    if (event.alt && press.key == Keyboard.ArrowLeft) || (press.key == Keyboard.Escape && not (typing Reddit.Types.SubredditInput) && not (typing Reddit.Types.CookieInput)) then
+    if
+        (event.alt && press.key == Keyboard.ArrowLeft)
+            || (press.key
+                    == Keyboard.Escape
+                    && not (typing Reddit.Types.SubredditInput)
+                    && not (typing Reddit.Types.CookieInput)
+               )
+    then
         goBack model |> toOutMsg
 
     else if event.ctrl && press.key == Keyboard.Character "r" && not press.repeat then
@@ -936,7 +951,11 @@ loadOlder model =
                                 | older = Just { room = room, loading = Loading model.counter }
                                 , counter = model.counter + 1
                               }
-                            , [ Fetch (OlderRequest model.counter) (Reddit.Messages.historyUrl room before) (chatHeaders login) ]
+                            , [ Fetch
+                                    (OlderRequest model.counter)
+                                    (Reddit.Messages.historyUrl room before)
+                                    (chatHeaders login)
+                              ]
                             )
 
                         Nothing ->
@@ -1161,7 +1180,13 @@ failed error visit =
     { visit | waiting = NotWaiting, problem = Just (Problem error) }
 
 
-gotMail : Int -> Reddit.Messages.MailBox -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotMail :
+    Int
+    -> Reddit.Messages.MailBox
+    -> Int
+    -> Result Effect.HttpError Effect.HttpResponse
+    -> Model
+    -> ( Model, List Effect )
 gotMail number box pages result model =
     case model.cookie of
         Just cookie ->
@@ -1176,7 +1201,10 @@ gotMail number box pages result model =
                             got =
                                 { model
                                     | oldMessages =
-                                        List.foldl (\message -> SeqDict.insert message.id message) model.oldMessages page.messages
+                                        List.foldl
+                                            (\message -> SeqDict.insert message.id message)
+                                            model.oldMessages
+                                            page.messages
                                 }
 
                             next : Maybe Effect
@@ -1340,7 +1368,11 @@ gotOlder number result model =
                 case decodeBody Reddit.Messages.decodeHistory result of
                     Ok history ->
                         ( { model
-                            | chats = SeqDict.update older.room (Maybe.map (Reddit.Messages.mergeHistory history)) model.chats
+                            | chats =
+                                SeqDict.update
+                                    older.room
+                                    (Maybe.map (Reddit.Messages.mergeHistory history))
+                                    model.chats
                             , older = Nothing
                           }
                         , []
@@ -1388,7 +1420,10 @@ gotScreen : Int -> Result Effect.HttpError Effect.HttpResponse -> String -> Visi
 gotScreen next result cookie visit =
     case visit.screen of
         Reddit.Api.ListingScreen listing _ ->
-            case responseText result |> Result.andThen (\body -> Result.fromMaybe runOut (Reddit.Api.readListingPage body)) of
+            case
+                responseText result
+                    |> Result.andThen (\body -> Result.fromMaybe runOut (Reddit.Api.readListingPage body))
+            of
                 Ok page ->
                     ( addPosts page.posts page.next visit, [] )
 
@@ -1449,7 +1484,11 @@ gotAbout next result cookie visit =
 
                 ( Err error, Ok response ) ->
                     ( failed
-                        (case Reddit.Api.closedReason name (Effect.bodyToString response.body |> Maybe.withDefault "") of
+                        (case
+                            Reddit.Api.closedReason
+                                name
+                                (Effect.bodyToString response.body |> Maybe.withDefault "")
+                         of
                             Just reason ->
                                 reason
 
@@ -1592,11 +1631,19 @@ fetchPictures model =
 
             else
                 ( { model2
-                    | pictures = SeqDict.insert picture.url { number = model2.counter, state = PictureLoading } model2.pictures
+                    | pictures =
+                        SeqDict.insert
+                            picture.url
+                            { number = model2.counter, state = PictureLoading }
+                            model2.pictures
                     , counter = model2.counter + 1
                   }
                   -- Pictures need no login, so the cookie isn't sent to their server.
-                , Fetch (PictureRequest model2.counter) picture.url [ userAgent, ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ] :: fetches
+                , Fetch
+                    (PictureRequest model2.counter)
+                    picture.url
+                    [ userAgent, ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
+                    :: fetches
                 )
 
         ( added, reversed ) =
@@ -1700,7 +1747,12 @@ view savedPictures windowSize time utcOffsetMinutes model =
         header : Ui.TargetSize -> Ui.Element UiId
         header =
             Ui.customText2 Sprite.Small
-                [ { text = "Reddit", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
+                [ { text = "Reddit"
+                  , color = Color.textColor
+                  , font = Sprite.Sans Sprite.Bold
+                  , decorations = []
+                  , link = Nothing
+                  }
                 , { text =
                         case model.name of
                             Just name ->
@@ -1860,7 +1912,8 @@ readerView savedPictures time utcOffsetMinutes model =
     in
     [ Ui.rowFromLeft
         gap
-        [ Ui.fixed2 (Ui.textInput { id = UiId.Reddit Reddit.Types.SubredditInput, style = textInputStyle, isValid = True })
+        [ Ui.fixed2
+            (Ui.textInput { id = UiId.Reddit Reddit.Types.SubredditInput, style = textInputStyle, isValid = True })
         , \_ -> Ui.button { id = UiId.Reddit Reddit.Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go to subreddit")
         ]
     , Ui.rowFromLeft
@@ -2017,7 +2070,12 @@ chatRows time model =
                 in
                 case List.head (List.reverse room.messages) of
                     Just last ->
-                        conversationRow time index title last.sent (Reddit.Messages.userName room last.sender ++ ": " ++ last.text)
+                        conversationRow
+                            time
+                            index
+                            title
+                            last.sent
+                            (Reddit.Messages.userName room last.sender ++ ": " ++ last.text)
 
                     Nothing ->
                         conversationRow time
@@ -2041,7 +2099,9 @@ oldMessageRows time model =
 
     else
         List.indexedMap
-            (\index conversation -> conversationRow time index conversation.other conversation.latest conversation.subject)
+            (\index conversation ->
+                conversationRow time index conversation.other conversation.latest conversation.subject
+            )
             (Reddit.Messages.conversations model.name model.oldMessages)
 
 
@@ -2127,7 +2187,10 @@ messageView utcOffsetMinutes sender sent body =
         4
         (Ui.customText2 Sprite.Small
             [ segment Color.textColor (Sprite.Sans Sprite.Bold) sender
-            , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  " ++ day ++ ", " ++ Clock.timeOnly utcOffsetMinutes posix)
+            , segment
+                Color.dimTextColor
+                (Sprite.Sans Sprite.Regular)
+                ("  " ++ day ++ ", " ++ Clock.timeOnly utcOffsetMinutes posix)
             ]
             :: bodyView body
         )
@@ -2250,7 +2313,14 @@ fitImage ( width, height ) picture =
         }
 
 
-pictureView : SavedPictures.Model -> String -> SeqDict String PictureEntry -> ( Int, Int ) -> Reddit.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
+pictureView :
+    SavedPictures.Model
+    -> String
+    -> SeqDict String PictureEntry
+    -> ( Int, Int )
+    -> Reddit.Api.Picture
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 pictureView savedPictures title pictures ( boxWidth, boxHeight ) picture target =
     case SeqDict.get picture.url pictures |> Maybe.map .state of
         Just (PictureLoaded data) ->
@@ -2298,7 +2368,14 @@ plural number one many =
            )
 
 
-postView : SavedPictures.Model -> Maybe Time.Posix -> Model -> Int -> Reddit.Api.Post -> Ui.TargetSize -> Ui.Element UiId
+postView :
+    SavedPictures.Model
+    -> Maybe Time.Posix
+    -> Model
+    -> Int
+    -> Reddit.Api.Post
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 postView savedPictures time model index post =
     let
         inThread : Bool
@@ -2360,10 +2437,14 @@ postView savedPictures time model index post =
                 [ smallButton (Reddit.Types.RevealButton index) "Show picture" ]
 
             else if inThread then
-                List.map (pictureView savedPictures post.title model.pictures (pictureBox model.visit.screen)) post.pictures
+                List.map
+                    (pictureView savedPictures post.title model.pictures (pictureBox model.visit.screen))
+                    post.pictures
 
             else
-                List.map (pictureView savedPictures post.title model.pictures (pictureBox model.visit.screen)) (List.take 1 post.pictures)
+                List.map
+                    (pictureView savedPictures post.title model.pictures (pictureBox model.visit.screen))
+                    (List.take 1 post.pictures)
                     ++ (if List.length post.pictures > 1 then
                             [ dimText (plural (List.length post.pictures - 1) "more picture" "more pictures") ]
 
@@ -2376,14 +2457,26 @@ postView savedPictures time model index post =
         (List.concat
             [ [ Ui.rowFromLeft
                     gap
-                    [ \_ -> textButton (Reddit.Types.SubredditButton index) (Ui.fixed2 (Ui.colorText Color.linkColor ("r/" ++ post.subreddit))) { width = Nothing, height = Nothing }
+                    [ \_ ->
+                        textButton
+                            (Reddit.Types.SubredditButton index)
+                            (Ui.fixed2 (Ui.colorText Color.linkColor ("r/" ++ post.subreddit)))
+                            { width = Nothing, height = Nothing }
                     , dimText ("u/" ++ post.author ++ "  " ++ Clock.age time post.created)
                     ]
               , textButton (Reddit.Types.TitleButton index) title
               ]
             , case post.url of
                 Just url ->
-                    [ linkView [ { text = post.domain, color = Color.linkColor, font = Sprite.Sans Sprite.Regular, decorations = [ Sprite.Underline ], link = Just url } ] ]
+                    [ linkView
+                        [ { text = post.domain
+                          , color = Color.linkColor
+                          , font = Sprite.Sans Sprite.Regular
+                          , decorations = [ Sprite.Underline ]
+                          , link = Just url
+                          }
+                        ]
+                    ]
 
                 Nothing ->
                     []
@@ -2409,7 +2502,10 @@ postView savedPictures time model index post =
                             , borderAndFillFocus = Ui.BorderOnly { borderWidth = 1, borderColor = Color.highlightColor }
                             }
                             (Ui.colorText Color.dimTextColor
-                                (plural post.score "point" "points" ++ "   " ++ plural post.comments "comment" "comments")
+                                (plural post.score "point" "points"
+                                    ++ "   "
+                                    ++ plural post.comments "comment" "comments"
+                                )
                             )
                         )
                     , Ui.fixed2 Ui.empty
