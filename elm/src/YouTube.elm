@@ -779,7 +779,11 @@ fetchNames model =
             List.indexedMap (\index channelId -> ( model.counter + index, channelId )) unnamed
     in
     ( { model
-        | nameRequests = List.foldl (\( number, channelId ) -> SeqDict.insert number channelId) model.nameRequests requests
+        | nameRequests =
+            List.foldl
+                (\( number, channelId ) -> SeqDict.insert number channelId)
+                model.nameRequests
+                requests
         , counter = model.counter + List.length requests
       }
     , List.map (\( number, channelId ) -> Fetch (NameRequest number) (feedRequest channelId)) requests
@@ -1643,7 +1647,9 @@ gotName channelId result model =
             { model
                 | hiddenChannels =
                     SeqDict.update channelId
-                        (Maybe.map (\_ -> Effect.bodyToString body |> Maybe.withDefault "" |> YouTube.Api.inside "name"))
+                        (Maybe.map
+                            (\_ -> Effect.bodyToString body |> Maybe.withDefault "" |> YouTube.Api.inside "name")
+                        )
                         model.hiddenChannels
             }
 
@@ -1860,7 +1866,14 @@ view windowSize time mouseStill volume model =
 
 {-| Only the video, and its controls in front of it while the mouse moves.
 -}
-filledView : Coord Units.UiPixels -> Maybe Time.Posix -> Duration -> SoundVolume.Model -> Model -> YouTube.Player.Player -> Ui.Element UiId
+filledView :
+    Coord Units.UiPixels
+    -> Maybe Time.Posix
+    -> Duration
+    -> SoundVolume.Model
+    -> Model
+    -> YouTube.Player.Player
+    -> Ui.Element UiId
 filledView size time mouseStill volume model player =
     let
         controls : Ui.Element UiId
@@ -1905,7 +1918,10 @@ windowView windowSize time volume model =
                 if model.showsOptions then
                     Ui.viewport2
                         (UiId.YouTube YouTube.Types.OptionsViewport)
-                        (Ui.el2 { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill } (optionsView model))
+                        (Ui.el2
+                            { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill }
+                            (optionsView model)
+                        )
                         (exactly (Coord.xy (Coord.xRaw inside) (Maybe.withDefault 0 target.height)))
 
                 else
@@ -1964,7 +1980,9 @@ headerView model =
                 ]
                 |> Ui.fixed2
             , button YouTube.Types.RefreshButton "Refresh" True
-            , Ui.checkbox { id = UiId.YouTube YouTube.Types.OptionsButton, pad = Ui.padXY 6 0, isChecked = model.showsOptions } (Ui.text "Options")
+            , Ui.checkbox
+                { id = UiId.YouTube YouTube.Types.OptionsButton, pad = Ui.padXY 6 0, isChecked = model.showsOptions }
+                (Ui.text "Options")
                 |> Ui.fixed2
             , statusView model
             ]

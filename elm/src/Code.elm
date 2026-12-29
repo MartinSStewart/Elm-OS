@@ -636,7 +636,12 @@ organizeImports text model =
                             moduleText other model
                                 |> Maybe.map (\otherText -> Code.Index.imports otherText |> List.map .module_)
                                 |> Maybe.withDefault []
-                , isModule = \module_ -> Set.member module_ packageModules || isWrittenForBuild module_ || moduleText module_ model /= Nothing
+                , isModule =
+                    \module_ ->
+                        Set.member module_ packageModules
+                            || isWrittenForBuild module_
+                            || moduleText module_ model
+                            /= Nothing
                 }
                 name
                 text
@@ -779,7 +784,11 @@ onKey typeCheck event press model =
                 ( closeActions model, FindCalls function )
 
             _ ->
-                case oneOf (undoKey boxStyle event press.key model) (\() -> actionsKey boxStyle typeCheck press.key (uiModel event) model) of
+                case
+                    oneOf
+                        (undoKey boxStyle event press.key model)
+                        (\() -> actionsKey boxStyle typeCheck press.key (uiModel event) model)
+                of
                     Just ( code, uiState ) ->
                         ( code, Changed uiState [] )
 
@@ -817,7 +826,11 @@ callsAskedFor index event model =
         Just actions ->
             case actions.step of
                 Code.Types.ChoosingAction selected ->
-                    case actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) (uiModel event)) actions |> List.drop (Maybe.withDefault selected index) |> List.head of
+                    case
+                        actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) (uiModel event)) actions
+                            |> List.drop (Maybe.withDefault selected index)
+                            |> List.head
+                    of
                         Just FindRecentCalls ->
                             Just (actions.module_ ++ "." ++ actions.declaration)
 
@@ -902,7 +915,12 @@ undoShared boxStyle open id shared uiState model =
             Code.Undo.describe shared.change
     in
     case
-        Code.Undo.undo { losing = confirmed } id shared (allTexts open editor model) (\name -> editorIn open editor name model)
+        Code.Undo.undo
+            { losing = confirmed }
+            id
+            shared
+            (allTexts open editor model)
+            (\name -> editorIn open editor name model)
     of
         Code.Undo.Undone editors ->
             { model | shared = SeqDict.insert id { shared | undone = True } model.shared, confirmUndo = Nothing }
@@ -942,7 +960,11 @@ redoShared boxStyle open id shared uiState model =
     case changeTexts shared.change (allTexts open editor model) of
         Ok changed ->
             { model
-                | shared = SeqDict.insert id { shared | modules = List.map Tuple.first changed, undone = False } model.shared
+                | shared =
+                    SeqDict.insert
+                        id
+                        { shared | modules = List.map Tuple.first changed, undone = False }
+                        model.shared
                 , confirmUndo = Nothing
             }
                 |> withEditors boxStyle open (changedEditors open editor id changed model) uiState
@@ -990,7 +1012,13 @@ editorIn open editor name model =
 
 {-| The changed modules with their new texts, each a step of the change `id` to undo.
 -}
-changedEditors : String -> CodeEditor.Model -> Int -> List ( String, String ) -> Model -> SeqDict String CodeEditor.Model
+changedEditors :
+    String
+    -> CodeEditor.Model
+    -> Int
+    -> List ( String, String )
+    -> Model
+    -> SeqDict String CodeEditor.Model
 changedEditors open editor id changed model =
     List.map
         (\( name, text ) ->
@@ -1015,7 +1043,13 @@ changedEditors open editor id changed model =
 {-| Saves the modules as these editors have them, and shows the open one's. One without text is a
 module made by a change that is undone: it goes, and if it is the open one, so does its box.
 -}
-withEditors : CodeEditor.Style -> String -> SeqDict String CodeEditor.Model -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+withEditors :
+    CodeEditor.Style
+    -> String
+    -> SeqDict String CodeEditor.Model
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId )
 withEditors boxStyle open editors uiState model =
     SeqDict.foldl
         (\name editor ( code, ui ) ->
@@ -1047,7 +1081,12 @@ withEditors boxStyle open editors uiState model =
                 )
 
             else
-                ( saveModule name text { code | histories = SeqDict.insert name (CodeEditor.history editor) code.histories }, ui )
+                ( saveModule
+                    name
+                    text
+                    { code | histories = SeqDict.insert name (CodeEditor.history editor) code.histories }
+                , ui
+                )
         )
         ( model, uiState )
         editors
@@ -1058,7 +1097,13 @@ withEditors boxStyle open editors uiState model =
 say : String -> Bool -> String -> Model -> Model
 say open succeeded message model =
     { model
-        | actions = Just { module_ = open, declaration = "", unannotated = False, step = Code.Types.ActionMessage succeeded message }
+        | actions =
+            Just
+                { module_ = open
+                , declaration = ""
+                , unannotated = False
+                , step = Code.Types.ActionMessage succeeded message
+                }
     }
 
 
@@ -1871,7 +1916,11 @@ syncChanges model uiState =
 
                 key : String
                 key =
-                    name ++ ":" ++ Git.CommitHash.toString model.head.commit ++ ":" ++ String.fromInt (String.length baseline)
+                    name
+                        ++ ":"
+                        ++ Git.CommitHash.toString model.head.commit
+                        ++ ":"
+                        ++ String.fromInt (String.length baseline)
 
                 editor : CodeEditor.Model
                 editor =
@@ -2259,7 +2308,10 @@ onlyAddsPictures model =
     let
         entriesIn : SeqDict String Code.Module.Module -> List Drawing.Entry
         entriesIn modules =
-            SeqDict.get drawingsModuleName modules |> Maybe.map Code.Module.text |> Maybe.withDefault "" |> Drawing.entriesOf
+            SeqDict.get drawingsModuleName modules
+                |> Maybe.map Code.Module.text
+                |> Maybe.withDefault ""
+                |> Drawing.entriesOf
 
         saved : List Drawing.Entry
         saved =
@@ -2369,7 +2421,12 @@ awaitedCommit model =
 {-| GitHub's answer to the request with this number (Code.GitHub.requestId). Once the commit
 is pushed, its message is cleared from the message box (not one typed there meanwhile).
 -}
-httpResponse : Int -> Result String { status : Int, body : String } -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
+httpResponse :
+    Int
+    -> Result String { status : Int, body : String }
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId, List Effect )
 httpResponse n result uiState model =
     case Code.GitHub.respond n result model.git of
         Code.GitHub.Next git request ->
@@ -2423,7 +2480,9 @@ committed work commit branch model =
         | head = { commit = commit, branch = branch, files = files }
         , saved =
             SeqDict.filter
-                (\name module_ -> Maybe.map Code.Module.text (SeqDict.get name files) /= Just (Code.Module.text module_))
+                (\name module_ ->
+                    Maybe.map Code.Module.text (SeqDict.get name files) /= Just (Code.Module.text module_)
+                )
                 model.saved
         , removed = List.filter (\name -> SeqDict.member name files) model.removed
     }
@@ -2491,7 +2550,9 @@ localTypes modules model =
     { model
         | saved =
             List.foldl
-                (\( path, text ) -> SeqDict.insert (String.replace "/" "." (String.dropRight 4 path)) (Code.Module.fromText text))
+                (\( path, text ) ->
+                    SeqDict.insert (String.replace "/" "." (String.dropRight 4 path)) (Code.Module.fromText text)
+                )
                 (SeqDict.filter (\name _ -> not (isLocalCopy name)) model.saved)
                 modules
     }
@@ -2723,7 +2784,11 @@ isNote step =
 restored : Model -> Model
 restored model =
     { model
-        | head = { commit = model.head.commit, branch = model.head.branch, files = Code.Module.restored shippedTexts model.head.files }
+        | head =
+            { commit = model.head.commit
+            , branch = model.head.branch
+            , files = Code.Module.restored shippedTexts model.head.files
+            }
         , saved = Code.Module.restored shippedTexts model.saved
         , stashes =
             List.map
@@ -2847,7 +2912,9 @@ readSome modules =
                     ( characters, acc )
 
                 else
-                    ( characters + String.length (Code.Module.text module_), SeqDict.insert name (Code.Module.read module_) acc )
+                    ( characters + String.length (Code.Module.text module_)
+                    , SeqDict.insert name (Code.Module.read module_) acc
+                    )
             )
             ( 0, modules )
         |> Tuple.second
@@ -3033,7 +3100,12 @@ made on, and the modules are that commit's exactly, the open one too. Build and 
 it; with other Model types than the running build's, the build first asks for a migration
 from them, as for any edit (Effect.Build).
 -}
-checkoutCommit : Git.CommitHash.CommitHash -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+checkoutCommit :
+    Git.CommitHash.CommitHash
+    -> SeqDict String String
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId )
 checkoutCommit sha files uiState model =
     let
         byName : SeqDict String String
@@ -3529,7 +3601,11 @@ keepHistory editor model =
 
                     else
                         { model
-                            | histories = SeqDict.insert name (CodeEditor.history (CodeEditor.replaceDifferences text editor)) model.histories
+                            | histories =
+                                SeqDict.insert
+                                    name
+                                    (CodeEditor.history (CodeEditor.replaceDifferences text editor))
+                                    model.histories
                         }
 
                 Nothing ->
@@ -4781,7 +4857,12 @@ versionHere uiState model name =
 {-| Opens what the running program has at this line, in the version there is here: the declaration of the
 same name, which may be on another line now.
 -}
-editRunning : Coord Units.UiPixels -> { module_ : String, line : Int } -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+editRunning :
+    Coord Units.UiPixels
+    -> { module_ : String, line : Int }
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId )
 editRunning windowSize place uiState model =
     let
         -- The declarations of a text, each with the line it starts on.
@@ -4793,7 +4874,13 @@ editRunning windowSize place uiState model =
         running : Maybe ( String, Int )
         running =
             SeqDict.get place.module_ runningSource
-                |> Maybe.andThen (\text -> declarationLines text |> List.filter (\( _, line ) -> line <= place.line) |> List.reverse |> List.head)
+                |> Maybe.andThen
+                    (\text ->
+                        declarationLines text
+                            |> List.filter (\( _, line ) -> line <= place.line)
+                            |> List.reverse
+                            |> List.head
+                    )
 
         lineHere : Maybe Int
         lineHere =
@@ -5109,7 +5196,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                         Color.dimTextColor
                         ("Line " ++ String.fromInt (line + 1) ++ ", column " ++ String.fromInt (column + 1) ++ "   ")
                     , if unsaved then
-                        segment Color.textColor "Not saved (Ctrl+S saves)"
+                        segment Color.textColor "Not saved"
 
                       else if Maybe.map Code.Merge.hasConflictMarkers (moduleText name model) == Just True then
                         segment Color.errorColor "Stash conflicts left"
@@ -5221,7 +5308,10 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
 
                 ( False, Just name ) ->
                     (if unsaved then
-                        [ button Code.Types.SaveButton "Save" ]
+                        [ Ui.button
+                            { id = UiId.Code Code.Types.SaveButton, pad = Ui.padXY 6 3 }
+                            (App.hotkeyLabel "" "S" "ave")
+                        ]
 
                      else
                         []
@@ -5562,7 +5652,9 @@ typeCheckFrame isOpen elapsed saved uiState model typeCheck =
         checked : () -> TypeCheck.TypeCheckCache
         checked () =
             if toBuild /= Nothing || (isOpen && problemsShown model) then
-                TypeCheck.restore { moduleText = \module_ -> moduleText module_ model, saved = saved, shipped = CheckedCode.modules } typeCheck
+                TypeCheck.restore
+                    { moduleText = \module_ -> moduleText module_ model, saved = saved, shipped = CheckedCode.modules }
+                    typeCheck
 
             else
                 typeCheck
@@ -5593,7 +5685,11 @@ shownFrame isOpen elapsed uiState model typeCheck =
                             { module_ = name
                             , revision = editor.revision
                             , text = \() -> CodeEditor.text editor
-                            , source = \() -> { header = CodeEditor.headerLines editor, declarations = CodeEditor.declarations editor }
+                            , source =
+                                \() ->
+                                    { header = CodeEditor.headerLines editor
+                                    , declarations = CodeEditor.declarations editor
+                                    }
                             }
                         )
                         typeCheck
@@ -6301,7 +6397,10 @@ commitView width model =
                     [ line Color.textColor "Committing and pushing..." ]
 
                 Code.Types.GitPushed commit branch ->
-                    [ line Color.successColor ("Pushed commit " ++ String.left 12 (Git.CommitHash.toString commit) ++ " to " ++ branch ++ ".") ]
+                    [ line
+                        Color.successColor
+                        ("Pushed commit " ++ String.left 12 (Git.CommitHash.toString commit) ++ " to " ++ branch ++ ".")
+                    ]
 
                 Code.Types.GitFailed step why ->
                     [ line Color.errorColor (step ++ " failed. " ++ why) ]
@@ -6351,7 +6450,13 @@ commitView width model =
 {-| What a commit would change, module by module: the saved modules against the head commit's.
 `drawings` is the module of pictures as it would be committed, without the ones left out.
 -}
-commitChanges : Int -> Maybe String -> SeqDict String Code.Module.Module -> List String -> SeqDict String Code.Module.Module -> Ui.Element UiId
+commitChanges :
+    Int
+    -> Maybe String
+    -> SeqDict String Code.Module.Module
+    -> List String
+    -> SeqDict String Code.Module.Module
+    -> Ui.Element UiId
 commitChanges width drawings saved removed headFiles =
     Ui.column2 2
         ((SeqDict.toList saved
@@ -6391,7 +6496,10 @@ commitChanges width drawings saved removed headFiles =
                         (\name ->
                             case SeqDict.get name headFiles of
                                 Just before ->
-                                    DiffView.file name "removed" (String.join "\n" (Git.Diff.diff (Code.Module.text before) ""))
+                                    DiffView.file
+                                        name
+                                        "removed"
+                                        (String.join "\n" (Git.Diff.diff (Code.Module.text before) ""))
 
                                 Nothing ->
                                     []
@@ -6431,7 +6539,11 @@ actionsFor editor actions =
      else
         [ Move, Rename ]
     )
-        ++ (if SeqDict.member actions.module_ runningSource && String.toLower (String.left 1 actions.declaration) == String.left 1 actions.declaration then
+        ++ (if
+                SeqDict.member actions.module_ runningSource
+                    && String.toLower (String.left 1 actions.declaration)
+                    == String.left 1 actions.declaration
+            then
                 [ FindRecentCalls ]
 
             else
@@ -6689,11 +6801,20 @@ doAction boxStyle typeCheck index uiState model =
             ( model, uiState )
 
 
-doDeclarationAction : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Int -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+doDeclarationAction :
+    CodeEditor.Style
+    -> TypeCheck.TypeCheckCache
+    -> Int
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId )
 doDeclarationAction boxStyle typeCheck index uiState model =
     case shownActions model of
         Just actions ->
-            case List.drop index (actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) actions) |> List.head of
+            case
+                List.drop index (actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) actions)
+                    |> List.head
+            of
                 Just Annotate ->
                     annotate boxStyle typeCheck actions uiState model
 
@@ -6957,7 +7078,14 @@ migrationTypeKey boxStyle key uiState model =
         Just actions ->
             case key of
                 Keyboard.Enter ->
-                    Just (runMigration boxStyle (String.words (inputText Code.Types.MigrationTypeInput uiState)) actions uiState model)
+                    Just
+                        (runMigration
+                            boxStyle
+                            (String.words (inputText Code.Types.MigrationTypeInput uiState))
+                            actions
+                            uiState
+                            model
+                        )
 
                 Keyboard.Escape ->
                     Just ( { model | actions = Nothing }, Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState )
@@ -6994,7 +7122,13 @@ migrationRename index actions =
 made here, as `make migration <type>` does (WireGen.Generate.migrationOf). When that can't be
 done the box stays, with why, to type another name in or pick one it could have been.
 -}
-runMigration : CodeEditor.Style -> List String -> Code.Types.Actions -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+runMigration :
+    CodeEditor.Style
+    -> List String
+    -> Code.Types.Actions
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId )
 runMigration boxStyle types actions uiState model =
     let
         editor : CodeEditor.Model
@@ -7329,7 +7463,11 @@ runShared boxStyle actions change message uiState model =
                 , confirmUndo = Nothing
                 , actions = Just { actions | step = Code.Types.ActionMessage True (message names) }
             }
-                |> withEditors boxStyle actions.module_ (changedEditors actions.module_ editor model.nextId changed model) focused
+                |> withEditors
+                    boxStyle
+                    actions.module_
+                    (changedEditors actions.module_ editor model.nextId changed model)
+                    focused
 
         Err problem ->
             ( { model | actions = Just { actions | step = Code.Types.ActionMessage False problem } }, focused )
@@ -7525,7 +7663,10 @@ actionsMenu editor typed actions model =
                         }
                     ]
                         ++ (if problem == "" then
-                                [ wrapped Color.dimTextColor "Such as Ui.ElementState. For a type that was renamed or moved, its old name and then its new one." ]
+                                [ wrapped
+                                    Color.dimTextColor
+                                    "Such as Ui.ElementState. For a type that was renamed or moved, its old name and then its new one."
+                                ]
 
                             else
                                 [ wrapped Color.errorColor problem ]
