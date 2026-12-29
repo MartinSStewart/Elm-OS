@@ -56,6 +56,7 @@ module Ui exposing
     , empty
     , fadeScrollbars
     , findInput
+    , fittedPicture
     , fixed2
     , frameAt
     , getCodeEditor
@@ -169,6 +170,7 @@ import Duration exposing (Duration)
 import Image exposing (Image)
 import Interned
 import Keyboard
+import LargeData exposing (LargeData)
 import NonemptyArray exposing (NonemptyArray)
 import Quantity exposing (Quantity)
 import Scroll
@@ -180,6 +182,7 @@ import TextInput
 import TextInputMultiline
 import Time
 import Units
+import WebViewer.Picture
 
 
 type alias RowColumn =
@@ -385,6 +388,8 @@ type Element id
     | Slider { id : id, size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
       -- An image (`image`): its triangles are made in `view`, only for the chunks in sight.
     | Picture { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
+      -- A saved picture (`fittedPicture`): it is only read once it is in sight.
+    | FittedPicture { size : Coord Units.UiPixels, picture : LargeData WebViewer.Picture.Picture }
     | Empty
     | Viewport (ViewportData id) (Element id)
       -- What `lazyKeyed` made: its key (which call it was, with the arguments), and
@@ -552,6 +557,16 @@ compact model element nodes =
 
         Picture data ->
             intern (CompactPicture data) nodes
+
+        FittedPicture data ->
+            let
+                ( position, shown ) =
+                    fitted data
+
+                ( id, nodes2 ) =
+                    intern (CompactPicture shown) nodes
+            in
+            intern (CompactInFront { cachedSize = data.size } [ ( position, id ) ]) nodes2
 
         Empty ->
             intern CompactEmpty nodes
@@ -1245,6 +1260,9 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
         Picture _ ->
             { model | focus = Nothing }
 
+        FittedPicture _ ->
+            { model | focus = Nothing }
+
         Empty ->
             { model | focus = Nothing }
 
@@ -1428,6 +1446,9 @@ onWheelHelper id scrollBy element model =
         Picture _ ->
             model
 
+        FittedPicture _ ->
+            model
+
         Empty ->
             model
 
@@ -1503,6 +1524,9 @@ scrolls element =
             False
 
         Picture _ ->
+            False
+
+        FittedPicture _ ->
             False
 
         Empty ->
@@ -2350,6 +2374,9 @@ lazyParts element found =
         Picture _ ->
             found
 
+        FittedPicture _ ->
+            found
+
         Empty ->
             found
 
@@ -2552,6 +2579,50 @@ stretchedImage data =
     Picture data
 
 
+{-| A saved picture, as big as fits in the middle of an area of this size. The area's size doesn't depend on the
+picture, so the picture is only read (from its file, if it isn't in memory) once some of it is in sight. A list can
+hold thousands of these.
+-}
+fittedPicture : { size : Coord Units.UiPixels, picture : LargeData WebViewer.Picture.Picture } -> Element id
+fittedPicture data =
+    FittedPicture data
+
+
+{-| What `stretchedImage` takes to draw a `fittedPicture`, and where in its area that goes. This reads the picture.
+-}
+fitted :
+    { size : Coord Units.UiPixels, picture : LargeData WebViewer.Picture.Picture }
+    -> ( Coord Units.UiPixels, { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling } )
+fitted data =
+    let
+        picture : WebViewer.Picture.Picture
+        picture =
+            LargeData.get data.picture
+
+        ( width, height ) =
+            ( toFloat (max 1 picture.width), toFloat (max 1 picture.height) )
+
+        scale : Float
+        scale =
+            min (toFloat (Coord.xRaw data.size) / width) (toFloat (Coord.yRaw data.size) / height)
+
+        ( shownWidth, shownHeight ) =
+            ( ceiling (width * scale), ceiling (height * scale) )
+    in
+    ( Coord.xy ((Coord.xRaw data.size - shownWidth) // 2) ((Coord.yRaw data.size - shownHeight) // 2)
+    , { size = Coord.xy shownWidth shownHeight
+      , scale = { across = scale, down = scale }
+      , image = picture.image
+      , sampling =
+            if scale >= 2 then
+                Sprite.Nearest
+
+            else
+                Sprite.Linear
+      }
+    )
+
+
 {-| Put a child somewhere in an area of the given size. `fx` and `fy` go from 0 (left, top) to 2 (right, bottom).
 -}
 align : Int -> Int -> Coord Units.UiPixels -> Element id -> Element id
@@ -2699,6 +2770,9 @@ sizeHelper element =
             data.size
 
         Picture data ->
+            data.size
+
+        FittedPicture data ->
             data.size
 
         Empty ->
@@ -3071,6 +3145,9 @@ withOutlineColor color element =
         Picture _ ->
             element
 
+        FittedPicture _ ->
+            element
+
         Empty ->
             element
 
@@ -3419,6 +3496,9 @@ sourcesAtHelper model point clip position element found =
             Picture _ ->
                 Just found
 
+            FittedPicture _ ->
+                Just found
+
             Empty ->
                 Nothing
 
@@ -3617,6 +3697,9 @@ buttonsHelper model clip position element found =
         Picture _ ->
             found
 
+        FittedPicture _ ->
+            found
+
         Empty ->
             found
 
@@ -3672,6 +3755,9 @@ textsIn element found =
             found
 
         Picture _ ->
+            found
+
+        FittedPicture _ ->
             found
 
         Empty ->
@@ -3777,6 +3863,9 @@ cursorAt uiState point element =
                 Picture _ ->
                     Cursor.Arrow
 
+                FittedPicture _ ->
+                    Cursor.Arrow
+
                 Empty ->
                     Cursor.Arrow
 
@@ -3803,6 +3892,49 @@ viewTriangles scale clipBounds position list =
     Sprite.move position list
         |> Sprite.clipTo (boundsToArea clipBounds)
         |> Sprite.toDevice scale
+
+
+{-| An image at `position`: the triangles of its chunks inside the bounds.
+-}
+viewPicture :
+    Units.UiScale
+    -> Bounds Units.UiPixels
+    -> Coord Units.UiPixels
+    -> { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
+    -> List (Sprite.Triangle Units.DevicePixels)
+viewPicture scale clipBounds position data =
+    let
+        area =
+            boundsToArea clipBounds
+
+        ( x, y ) =
+            Coord.toTuple position
+
+        shown =
+            { left = max (toFloat x) area.left
+            , top = max (toFloat y) area.top
+            , right = min (toFloat (x + Coord.xRaw data.size)) area.right
+            , bottom = min (toFloat (y + Coord.yRaw data.size)) area.bottom
+            }
+
+        inImage at origin pixelSize =
+            (at - toFloat origin) / max 1.0e-9 pixelSize
+    in
+    if shown.right <= shown.left || shown.bottom <= shown.top then
+        []
+
+    else
+        Sprite.imagePart
+            { left = inImage shown.left x data.scale.across
+            , top = inImage shown.top y data.scale.down
+            , right = inImage shown.right x data.scale.across
+            , bottom = inImage shown.bottom y data.scale.down
+            }
+            data.image
+            |> Sprite.stretchAndMove data.scale ( toFloat x, toFloat y )
+            |> Sprite.clipTo shown
+            |> Sprite.sampled data.sampling
+            |> Sprite.toDevice scale
 
 
 contains : Coord Units.UiPixels -> Coord Units.UiPixels -> Coord Units.UiPixels -> Bool
@@ -3883,6 +4015,9 @@ hoverHelper model hovers point position element =
                 ( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers
 
             Picture _ ->
+                ( Nothing, { relativePositionToUi = position, ui = element } ) :: hovers
+
+            FittedPicture _ ->
                 ( Nothing, { relativePositionToUi = position, ui = element } ) :: hovers
 
             Empty ->
@@ -4008,6 +4143,9 @@ findInputHelper model id position element =
                 Nothing
 
         Picture _ ->
+            Nothing
+
+        FittedPicture _ ->
             Nothing
 
         Empty ->
@@ -4159,6 +4297,9 @@ typeKey keys key element model =
                 Just (Picture _) ->
                     Nothing
 
+                Just (FittedPicture _) ->
+                    Nothing
+
                 Just Empty ->
                     Nothing
 
@@ -4272,6 +4413,9 @@ findElement id element =
             found data
 
         Picture _ ->
+            Nothing
+
+        FittedPicture _ ->
             Nothing
 
         Empty ->
@@ -4631,6 +4775,9 @@ walkTexts model within position element walk =
             Picture _ ->
                 ( element, walk )
 
+            FittedPicture _ ->
+                ( element, walk )
+
             Empty ->
                 ( element, walk )
 
@@ -4917,38 +5064,14 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                     viewTriangles scale viewport3 position data.triangles
 
                 Picture data ->
+                    viewPicture scale viewport3 position data
+
+                FittedPicture data ->
                     let
-                        area =
-                            boundsToArea viewport3
-
-                        ( x, y ) =
-                            Coord.toTuple position
-
-                        shown =
-                            { left = max (toFloat x) area.left
-                            , top = max (toFloat y) area.top
-                            , right = min (toFloat (x + Coord.xRaw data.size)) area.right
-                            , bottom = min (toFloat (y + Coord.yRaw data.size)) area.bottom
-                            }
-
-                        inImage at origin pixelSize =
-                            (at - toFloat origin) / max 1.0e-9 pixelSize
+                        ( offset, shown ) =
+                            fitted data
                     in
-                    if shown.right <= shown.left || shown.bottom <= shown.top then
-                        []
-
-                    else
-                        Sprite.imagePart
-                            { left = inImage shown.left x data.scale.across
-                            , top = inImage shown.top y data.scale.down
-                            , right = inImage shown.right x data.scale.across
-                            , bottom = inImage shown.bottom y data.scale.down
-                            }
-                            data.image
-                            |> Sprite.stretchAndMove data.scale ( toFloat x, toFloat y )
-                            |> Sprite.clipTo shown
-                            |> Sprite.sampled data.sampling
-                            |> Sprite.toDevice scale
+                    viewPicture scale viewport3 (Coord.plus offset position) shown
 
                 Empty ->
                     []

@@ -156,7 +156,22 @@ selectedPicture items model =
         Nothing
 
     else
-        Maybe.andThen (\index -> nth index (pictures items)) model.selected
+        case model.selected of
+            Just index ->
+                case nth index items of
+                    Just item ->
+                        Just (Item item)
+
+                    Nothing ->
+                        -- The atlas is after the last item.
+                        if index == List.length items then
+                            Just TextureAtlas
+
+                        else
+                            Nothing
+
+            Nothing ->
+                Nothing
 
 
 zoomLimits : PanZoom.Limits
@@ -1713,7 +1728,7 @@ preview lazyCache scale model index picture =
                 Ui.lazy2 lazyCache previewRecording scale recording
 
             Item (SavedPicture saved) ->
-                previewSaved scale saved
+                previewSaved saved
 
             Item (Video video) ->
                 previewVideo video
@@ -1729,16 +1744,12 @@ preview lazyCache scale model index picture =
 
 {-| A saved picture, small, saying so if it is known where it was taken.
 -}
-previewSaved : Units.UiScale -> SavedPictures.SavedPicture -> Ui.Element UiId
-previewSaved scale saved =
+previewSaved : SavedPictures.SavedPicture -> Ui.Element UiId
+previewSaved saved =
     let
-        picture : WebViewer.Picture.Picture
-        picture =
-            LargeData.get saved.preview
-
         small : Ui.Element UiId
         small =
-            previewPicture scale (savedSize picture) (savedTriangles picture)
+            Ui.fittedPicture { size = previewSize, picture = saved.preview }
     in
     case saved.info.location of
         Just _ ->

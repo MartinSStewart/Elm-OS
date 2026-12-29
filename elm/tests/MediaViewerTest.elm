@@ -1,15 +1,21 @@
 module MediaViewerTest exposing (suite)
 
 import App
+import Array
+import Bytes.Decode
+import Bytes.Encode
 import ClipMp4
 import Color
 import Coord
 import Expect
+import Image
+import ImageCache exposing (ImageCache)
 import Keyboard
-import LargeData
+import LargeData exposing (LargeData)
 import MediaViewer
 import MediaViewer.Types
 import MediaViewer.Videos
+import PictureInfo
 import Quantity
 import Sprite
 import Test exposing (Test)
@@ -18,6 +24,7 @@ import Time
 import Ui
 import Units
 import VideoFile
+import WebViewer.Picture
 
 
 {-| Screenshots of a word each, newest first. A function, so that each test makes its own: a test that
@@ -278,7 +285,143 @@ suite =
                         , [ False, True ]
                         ]
             )
+        , Test.test "only the pictures in sight are read from their files, however long the list is"
+            (\_ ->
+                let
+                    -- Reading this one crashes, as it is only for passing on (LargeData.migrate).
+                    unreadable : LargeData WebViewer.Picture.Picture
+                    unreadable =
+                        let
+                            number : LargeData Int
+                            number =
+                                LargeData.set 7
+
+                            key : String
+                            key =
+                                LargeData.store "MediaViewerTest" 0 (\byte -> Bytes.Encode.encode (Bytes.Encode.unsignedInt8 byte)) Bytes.Decode.unsignedInt8 number
+                        in
+                        if String.isEmpty key then
+                            LargeData.set (picture 1 64 32)
+
+                        else
+                            LargeData.migrate number
+
+                    viewer : MediaViewer.Model
+                    viewer =
+                        MediaViewer.init
+
+                    items : List MediaViewer.Item
+                    items =
+                        List.repeat 20 (saved (LargeData.set (picture 1 64 32))) ++ List.repeat 3 (saved unreadable)
+                in
+                MediaViewer.view Ui.noLazyCache Nothing scale Nothing (Coord.xy 900 600) items { viewer | selected = Just 0 }
+                    |> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing (Coord.xy 900 600)
+                    |> List.isEmpty
+                    |> Expect.equal False
+            )
+        , Test.test "a small picture fills the middle of its area, also in a screenshot"
+            (\_ ->
+                let
+                    shown : Ui.Element ()
+                    shown =
+                        Ui.fittedPicture { size = Coord.xy 160 100, picture = LargeData.set (picture 1 64 32) }
+
+                    drawn : Ui.Element () -> List (Sprite.Triangle Units.DevicePixels)
+                    drawn =
+                        Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing (Coord.xy 900 600)
+                in
+                Expect.all
+                    [ \_ -> Expect.equal (Coord.xy 160 100) (Ui.size shown)
+                    , \_ ->
+                        Ui.inFront
+                            [ ( Coord.xy 0 10
+                              , Ui.image { size = Coord.xy 160 80, scale = 2.5, image = (picture 1 64 32).image, sampling = Sprite.Nearest }
+                              )
+                            ]
+                            |> drawn
+                            |> Expect.equal (drawn shown)
+                    , \_ -> Ui.screenshotView (Ui.elementToScreenshot (Time.millisToPosix 0) scale Ui.init shown) |> Expect.equal (drawn shown)
+                    ]
+                    ()
+            )
+        , Test.test "with the texture atlas full, new pictures take the places of those shown longest ago"
+            (\_ ->
+                let
+                    -- 2048 chunks each: half of the places.
+                    half : Int -> List (Sprite.Triangle Units.DevicePixels)
+                    half seed =
+                        Sprite.image (picture seed 2048 1024).image
+
+                    -- How many triangles each frame leaves out, and how many chunks it writes.
+                    frame : List Int -> ( ImageCache, List ( Int, Int ) ) -> ( ImageCache, List ( Int, Int ) )
+                    frame seeds ( cache, done ) =
+                        let
+                            triangles : List (Sprite.Triangle Units.DevicePixels)
+                            triangles =
+                                List.concatMap half seeds
+
+                            ( next, placed, writes ) =
+                                ImageCache.place cache [ triangles ]
+                        in
+                        ( next, ( List.length triangles - List.length (List.concat placed), List.length writes ) :: done )
+                in
+                List.foldl frame ( ImageCache.empty, [] ) [ [ 1 ], [ 2 ], [ 3, 2 ], [ 2, 3 ], [ 1 ], [ 3 ], [ 1, 2, 3 ] ]
+                    |> Tuple.second
+                    |> List.reverse
+                    |> Expect.equal [ ( 0, 2048 ), ( 0, 2048 ), ( 0, 2048 ), ( 0, 0 ), ( 0, 2048 ), ( 0, 0 ), ( 4096, 2048 ) ]
+            )
         ]
+
+
+{-| A picture of this size, its chunks different from those of a picture with another `seed`.
+-}
+picture : Int -> Int -> Int -> WebViewer.Picture.Picture
+picture seed width height =
+    { width = width
+    , height = height
+    , image =
+        { across = width // Image.chunkSize
+        , chunks =
+            Array.initialize
+                (width // Image.chunkSize * height // Image.chunkSize)
+                (\index -> { hash = ( seed, index ), pixels = Bytes.Encode.encode (Bytes.Encode.unsignedInt8 0) })
+        }
+    }
+
+
+{-| A saved picture with this preview.
+-}
+saved : LargeData WebViewer.Picture.Picture -> MediaViewer.Item
+saved preview =
+    MediaViewer.SavedPicture
+        { shownAt = "https://a.example/tram.jpg"
+        , address = "https://a.example/tram.jpg"
+        , name = "tram.jpg"
+        , description = ""
+        , savedAt = Time.millisToPosix 0
+        , file = LargeData.set (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 0))
+        , fileSize = 1
+        , picture = LargeData.set (picture 2 64 32)
+        , preview = preview
+        , info =
+            { format = PictureInfo.Jpeg
+            , width = 64
+            , height = 32
+            , title = Nothing
+            , description = Nothing
+            , author = Nothing
+            , copyright = Nothing
+            , taken = Nothing
+            , camera = Nothing
+            , lens = Nothing
+            , software = Nothing
+            , exposure = Nothing
+            , fNumber = Nothing
+            , iso = Nothing
+            , focalLength = Nothing
+            , location = Nothing
+            }
+        }
 
 
 clipUrl : String
