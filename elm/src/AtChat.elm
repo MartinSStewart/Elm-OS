@@ -36,6 +36,7 @@ module AtChat exposing
     , gotUploadResponse
     , init
     , inputSegments
+    , isInCall
     , messagesScrolled
     , microphoneFailed
     , microphoneSound
@@ -1357,6 +1358,11 @@ tellWhatIsSent data model =
         )
         data
         model
+
+
+isInCall : Model -> Bool
+isInCall model =
+    model.call /= Nothing
 
 
 microphoneIsOn : Model -> Bool

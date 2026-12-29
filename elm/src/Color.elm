@@ -10,6 +10,7 @@ module Color exposing
     , atChatIconColor
     , atChatMentionColor
     , black
+    , chartBarColor
     , checkerColor
     , chessBlackPieceColor
     , chessCheckColor
@@ -193,6 +194,13 @@ checkerColor light =
 
 -- The palette. Everything outside this module picks its colours from here, so
 -- that the whole OS changes theme in one place. It is a dark theme.
+
+
+{-| A bar in a chart.
+-}
+chartBarColor : Color
+chartBarColor =
+    rgb255 100 150 230
 
 
 {-| Normal text.

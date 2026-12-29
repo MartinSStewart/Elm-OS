@@ -15,6 +15,7 @@ module YouTube exposing
     , gotPicture
     , init
     , isPlayingAt
+    , isShowingVideo
     , onAppClose
     , onAppOpen
     , onClick
@@ -1296,6 +1297,18 @@ onFrame now model =
 isPlayingAt : YouTube.Types.UiId -> Model -> Bool
 isPlayingAt id model =
     id == YouTube.Types.Picture && (Maybe.map YouTube.Player.isPlaying model.player |> Maybe.withDefault False)
+
+
+{-| Whether a video is playing now, rather than paused or waiting for its download.
+-}
+isShowingVideo : Model -> Bool
+isShowingVideo model =
+    case model.player of
+        Just player ->
+            YouTube.Player.isPlaying player && not (YouTube.Player.isWaiting player)
+
+        Nothing ->
+            False
 
 
 {-| For Main.videoFiles.

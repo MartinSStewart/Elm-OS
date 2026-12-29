@@ -15,6 +15,7 @@ list of effects (Effect.elm), such as the triangles to draw, which go back on on
 
 import About
 import About.Types
+import ActiveTime exposing (ActiveTime)
 import App exposing (App)
 import AppList
 import Array exposing (Array)
@@ -588,6 +589,9 @@ type alias Model =
 
     -- How the computer slept since boot (the System info app).
     , sleeps : SystemInfo.Types.Sleeps
+    , -- How long the user has been active in each app (the System info app's Time in apps tab).
+      activeTime : ActiveTime UiId.App
+    , systemInfo : SystemInfo.Model
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
     , volume : SoundVolume.Model
@@ -799,6 +803,8 @@ init =
     , weatherUrl = Weather.defaultWeatherUrl
     , system = Nothing
     , sleeps = SystemInfo.Types.noSleeps
+    , activeTime = ActiveTime.empty
+    , systemInfo = SystemInfo.init
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
     , volume = SoundVolume.init
@@ -1526,7 +1532,7 @@ updateModel msg model =
             fetchWorldMapTiles handled
 
         ( updated, pointerEffects ) =
-            capturePointer (showPaintSize (scrollToChessMove model withTiles))
+            capturePointer (showPaintSize (scrollToChessMove model (countActiveTime msg withTiles)))
 
         effects =
             handledEffects ++ mapEffects ++ pointerEffects
@@ -1544,6 +1550,250 @@ updateModel msg model =
         }
     , effects
     )
+
+
+{-| Keeps how long the user is active in each app (ActiveTime.elm): an input is noted, and at each second's Tick
+the app it was in is worked out, with the ones that play a video.
+-}
+countActiveTime : Msg -> Model -> Model
+countActiveTime msg model =
+    case msg of
+        GotInput (Ok input) ->
+            case activeTimeInput input of
+                Just used ->
+                    { model | activeTime = ActiveTime.noteInput used model.activeTime }
+
+                Nothing ->
+                    model
+
+        GotInput (Err _) ->
+            model
+
+        Tick time ->
+            { model
+                | activeTime =
+                    ActiveTime.tick
+                        { now = time
+                        , utcOffsetMinutes = model.utcOffsetMinutes
+                        , used = Maybe.map (usedApp model) (ActiveTime.pendingInput model.activeTime)
+                        , playing = appsPlaying model
+                        }
+                        model.activeTime
+            }
+
+        SnapshotWritten _ ->
+            model
+
+
+{-| The inputs that are the user doing something.
+-}
+activeTimeInput : Input -> Maybe ActiveTime.Input
+activeTimeInput input =
+    case input of
+        Mouse _ _ ->
+            Just ActiveTime.PointedAt
+
+        Wheel _ ->
+            Just ActiveTime.PointedAt
+
+        Scroll _ _ _ ->
+            Just ActiveTime.PointedAt
+
+        Button _ _ ->
+            Just ActiveTime.TypedOrClicked
+
+        Key _ _ _ ->
+            Just ActiveTime.TypedOrClicked
+
+        -- The mouse is captured, by the app with the focus.
+        MouseMotion _ _ ->
+            Just ActiveTime.TypedOrClicked
+
+        MidiInput _ _ _ ->
+            Just ActiveTime.PlayedPiano
+
+        ScrollMomentum _ ->
+            Nothing
+
+        Displays _ ->
+            Nothing
+
+        DisplaysChanged _ ->
+            Nothing
+
+        Frame _ _ ->
+            Nothing
+
+        HttpResponse _ _ ->
+            Nothing
+
+        Renderer _ ->
+            Nothing
+
+        Stats _ _ ->
+            Nothing
+
+        WifiDevice _ ->
+            Nothing
+
+        WifiScan _ ->
+            Nothing
+
+        WifiStatus _ ->
+            Nothing
+
+        WiredLinks _ ->
+            Nothing
+
+        NetConfig _ ->
+            Nothing
+
+        System _ ->
+            Nothing
+
+        BootInfo _ ->
+            Nothing
+
+        Brightness _ ->
+            Nothing
+
+        Switching _ ->
+            Nothing
+
+        ReflashNeeded _ ->
+            Nothing
+
+        WebSocketsOpen _ ->
+            Nothing
+
+        WebSocketOpened _ _ ->
+            Nothing
+
+        WebSocketMessage _ _ ->
+            Nothing
+
+        WebSocketClosed _ _ ->
+            Nothing
+
+        TlsOpened _ ->
+            Nothing
+
+        TlsData _ _ ->
+            Nothing
+
+        TlsClosed _ _ ->
+            Nothing
+
+        CertificateMade _ ->
+            Nothing
+
+        TlsPeerOpened _ _ ->
+            Nothing
+
+        PeerMessage _ _ ->
+            Nothing
+
+        PartsJoined _ _ ->
+            Nothing
+
+        UdpPacket _ ->
+            Nothing
+
+        MicrophoneSound _ ->
+            Nothing
+
+        MicrophoneFailed _ ->
+            Nothing
+
+        MicrophoneUsed _ ->
+            Nothing
+
+        BuildUpdate _ ->
+            Nothing
+
+        BuildMigrationNeeded _ ->
+            Nothing
+
+        BuildLocalTypes _ ->
+            Nothing
+
+        DisksListed _ ->
+            Nothing
+
+        InstallUpdate _ ->
+            Nothing
+
+        RandomBytes _ ->
+            Nothing
+
+        CommandLine _ ->
+            Nothing
+
+        Lid _ ->
+            Nothing
+
+        Sleeps _ ->
+            Nothing
+
+        MidiDevices _ ->
+            Nothing
+
+        UnaskedFile ->
+            Nothing
+
+        AsyncResponse _ _ ->
+            Nothing
+
+        AsyncOutOfMemory _ ->
+            Nothing
+
+        MemoryLow _ ->
+            Nothing
+
+        StorageChanged _ ->
+            Nothing
+
+
+{-| The app an input was in, if it was in one.
+-}
+usedApp : Model -> ActiveTime.Input -> Maybe UiId.App
+usedApp model input =
+    case input of
+        ActiveTime.PointedAt ->
+            windowUnderMouse model |> Maybe.map Tuple.first
+
+        ActiveTime.TypedOrClicked ->
+            keyTarget model
+
+        ActiveTime.PlayedPiano ->
+            if appIsOpen UiId.MidiViewerApp model then
+                Just UiId.MidiViewerApp
+
+            else
+                Nothing
+
+
+{-| The apps that show a video that is playing, or are in a call: the user is active in these without doing
+anything.
+-}
+appsPlaying : Model -> List UiId.App
+appsPlaying model =
+    if model.lidClosed then
+        []
+
+    else
+        List.filterMap
+            (\( app, playing ) ->
+                if playing && appIsOpen app model then
+                    Just app
+
+                else
+                    Nothing
+            )
+            [ ( UiId.MediaViewerApp, MediaViewer.isPlayingAt MediaViewer.Types.ImageArea model.mediaViewer )
+            , ( UiId.YouTubeApp, YouTube.isShowingVideo model.youTube )
+            , ( UiId.AtChatApp, AtChat.isInCall model.atChat )
+            ]
 
 
 {-| Paint's canvas size box says how big the canvas is, except while it is being typed in: the
@@ -9104,8 +9354,8 @@ aboutApp _ =
     }
 
 
-systemInfoApp : Model -> AppWiring () SystemInfo.Types.UiId SystemInfo.OutMsg
-systemInfoApp _ =
+systemInfoApp : Model -> AppWiring SystemInfo.Model SystemInfo.Types.UiId SystemInfo.OutMsg
+systemInfoApp current =
     { app = UiId.SystemInfoApp
     , ownId =
         \uiId ->
@@ -9115,8 +9365,8 @@ systemInfoApp _ =
 
                 _ ->
                     Nothing
-    , get = \_ -> ()
-    , set = \() model -> model
+    , get = .systemInfo
+    , set = \systemInfo model -> { model | systemInfo = systemInfo }
     , audio = SystemInfo.audio
     , noOutMsg = SystemInfo.NoOutMsg
     , perform =
@@ -9127,8 +9377,8 @@ systemInfoApp _ =
     , handlers =
         { onAppOpen = SystemInfo.onAppOpen
         , onAppClose = SystemInfo.onAppClose
-        , onClick = SystemInfo.onClick
-        , onKey = SystemInfo.onKey
+        , onClick = \event id -> SystemInfo.onClick (SystemInfo.days current) event id
+        , onKey = \event press -> SystemInfo.onKey (SystemInfo.days current) event press
         , onSlide = SystemInfo.onSlide
         , onTextInput = SystemInfo.onTextInput
         }
@@ -11403,7 +11653,7 @@ appConfig app model =
 
         UiId.SystemInfoApp ->
             { name = "System info"
-            , view = SystemInfo.view model
+            , view = SystemInfo.view (\other -> (appConfig other model).name) model
             , sizes = SystemInfo.windowSizes
             }
 
