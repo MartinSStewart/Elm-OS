@@ -1,9 +1,9 @@
-module ElmDoom.Wipe exposing (Melt, start, step)
+module ElmDoom.Wipe exposing (Melt, start, step, destination)
 
 {-| The screen melt between game states (f\_wipe.c's wipe\_Melt: wipe\_initMelt,
 wipe\_doMelt, wipe\_exitMelt).
 
-The screen is cut into 160 columns two pixels wide. Each column waits a few steps
+The screen is cut into columns two pixels wide (160, or more on a wider screen). Each column waits a few steps
 (how many is random, but close to its neighbour's), then slides down, faster and
 faster up to 8 rows a step, uncovering the new screen above it.
 
@@ -16,7 +16,7 @@ faster up to 8 rows a step, uncovering the new screen above it.
 D\_Display starts with the old screen on display and calls `step` once per frame;
 the first frame's step is 2 tics long, the others 1 (see `ElmDoom.Shell`).
 
-@docs Melt, start, step
+@docs Melt, start, step, destination
 
 -}
 
@@ -39,7 +39,8 @@ type Melt
 
 {-| wipe\_initMelt: the columns' starting heights, from M\_Random. The C source draws
 a number for each of the 320 pixel columns, though only the first 160 entries are
-used by the melt (it moves pairs of pixels), so `start` draws 320 numbers too.
+used by the melt (it moves pairs of pixels), so `start` draws 320 numbers too (one
+for each column of a wider screen). Both screens are as wide as each other.
 -}
 start : Rng -> Framebuffer -> Framebuffer -> ( Melt, Rng )
 start rng from to =
@@ -76,20 +77,22 @@ start rng from to =
                     ( clamped :: acc, r2 )
                 )
                 ( [ y0 ], rng1 )
-                (List.range 1 (Video.width - 1))
+                (List.range 1 (Video.screenWidth to - 1))
     in
     ( Melt
         { from = from
         , to = to
-        , ys = Array.fromList (List.reverse ysRev) |> Array.slice 0 columns
+        , ys = Array.fromList (List.reverse ysRev) |> Array.slice 0 (Video.screenWidth to // 2)
         }
     , rngN
     )
 
 
-columns : Int
-columns =
-    Video.width // 2
+{-| The screen the melt ends at.
+-}
+destination : Melt -> Framebuffer
+destination (Melt m) =
+    m.to
 
 
 {-| wipe\_doMelt for `ticks` tics, on the screen as it is now (whatever has been drawn

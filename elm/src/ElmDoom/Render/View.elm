@@ -1,4 +1,4 @@
-module ElmDoom.Render.View exposing (Options, render, window, drawBorder, backScreen, drawBorderFrom, skyTexture)
+module ElmDoom.Render.View exposing (Options, render, window, drawBorder, backScreen, drawBorderFrom, statusBarSides, skyTexture)
 
 {-| The 3D view (r\_main.c's R\_RenderPlayerView with r\_bsp.c, r\_segs.c, r\_plane.c,
 r\_things.c, r\_draw.c, r\_sky.c), drawn into the framebuffer exactly as the original
@@ -11,7 +11,7 @@ order the original writes it; the columns are then put together and the framebuf
 gets them in one go. Pixels the view doesn't cover keep what the framebuffer had,
 as they would in the original's `screens[0]` (the "hall of mirrors").
 
-@docs Options, render, window, drawBorder, backScreen, drawBorderFrom, skyTexture
+@docs Options, render, window, drawBorder, backScreen, drawBorderFrom, statusBarSides, skyTexture
 
 -}
 
@@ -33,13 +33,15 @@ import ElmDoom.World exposing (World)
 11: the whole screen), `detailshift` 0 (high) or 1 (low detail), and the player whose
 eyes it is, and `skytexture`, the sky G\_InitNew chose (`skyTexture`) when the
 game was started or loaded: the DOS v1.9 executables keep it for every level after
-(Doom II's sky "never changes").
+(Doom II's sky "never changes"). `screenWidth` is the framebuffer's: 320, or more to
+show more at the sides.
 -}
 type alias Options =
     { screenblocks : Int
     , detailshift : Int
     , player : Int
     , skytexture : Int
+    , screenWidth : Int
     }
 
 
@@ -87,21 +89,31 @@ render renderData env world options fb =
 
 
 {-| The view window for a screenblocks setting (R\_ExecuteSetViewSize and
-R\_InitBuffer): where it is on the screen and how big. Low detail doesn't change it.
+R\_InitBuffer) on a screen `screenWidth` wide: where it is and how big. x counts from
+the left edge of the 320 columns in the middle, as 2D drawing does, so it is under 0
+for a window that is wider than those. Low detail doesn't change it.
 -}
-window : Int -> { x : Int, y : Int, width : Int, height : Int }
-window blocks =
+window : Int -> Int -> { x : Int, y : Int, width : Int, height : Int }
+window screenWidth blocks =
     let
-        ( w, h ) =
+        ( originalWidth, h ) =
             if blocks >= 11 then
                 ( 320, 200 )
 
             else
                 ( blocks * 32, (blocks * 168 // 10) // 8 * 8 )
+
+        -- As `Internal.viewSize` has it.
+        w =
+            if originalWidth == 320 then
+                screenWidth
+
+            else
+                originalWidth
     in
     { x = (320 - w) // 2
     , y =
-        if w == 320 then
+        if originalWidth == 320 then
             0
 
         else
@@ -116,7 +128,7 @@ patches around the window (`drawBorderFrom` with `backScreen`).
 -}
 drawBorder : RenderData -> Int -> Framebuffer -> Framebuffer
 drawBorder renderData blocks fb =
-    case backScreen renderData blocks of
+    case backScreen renderData (Video.screenWidth fb) blocks of
         Just back ->
             drawBorderFrom blocks back fb
 
@@ -126,16 +138,18 @@ drawBorder renderData blocks fb =
 
 {-| R\_FillBackScreen: `screens[1]` for a view size, the flat (FLOOR7\_2, GRNROCK in
 Doom II) tiled over the 168 rows above the status bar with the bevel around the
-window; Nothing for a full-width view (which has no border). It only depends on the
-WAD and the view size, so a host of frames can keep it.
+window; Nothing for a full-width view (which has no border). On a screen wider than
+320 the flat covers all 200 rows, as it also shows beside the status bar
+(`statusBarSides`), and there is one for every view size. It only depends on the WAD,
+the view size and the screen's width, so a host of frames can keep it.
 -}
-backScreen : RenderData -> Int -> Maybe Framebuffer
-backScreen (RenderData static _) blocks =
+backScreen : RenderData -> Int -> Int -> Maybe Framebuffer
+backScreen (RenderData static _) screenWidth blocks =
     let
         win =
-            window blocks
+            window screenWidth blocks
     in
-    if win.width == 320 then
+    if win.width == screenWidth && screenWidth == 320 then
         Nothing
 
     else
@@ -154,13 +168,27 @@ backScreen (RenderData static _) blocks =
                 static.backFlat
                     |> Maybe.andThen (Internal.lumpBytes static)
 
+            black =
+                Video.resize screenWidth (Video.blank 0)
+
             back0 =
                 case flat of
                     Just f ->
-                        Video.tileFlat 0 0 320 168 f (Video.blank 0)
+                        Video.tileFlat
+                            ((320 - screenWidth) // 2)
+                            0
+                            screenWidth
+                            (if screenWidth == 320 then
+                                168
+
+                             else
+                                200
+                            )
+                            f
+                            black
 
                     Nothing ->
-                        Video.blank 0
+                        black
 
             draw name xs ys b =
                 case patch name of
@@ -172,17 +200,42 @@ backScreen (RenderData static _) blocks =
 
             steps from to =
                 List.range 0 ((to - from - 1) // 8) |> List.map (\i -> from + 8 * i)
+
+            bevel back =
+                back
+                    |> draw "BRDR_T" (steps 0 win.width |> List.map ((+) win.x)) [ win.y - 8 ]
+                    |> draw "BRDR_B" (steps 0 win.width |> List.map ((+) win.x)) [ win.y + win.height ]
+                    |> draw "BRDR_L" [ win.x - 8 ] (steps 0 win.height |> List.map ((+) win.y))
+                    |> draw "BRDR_R" [ win.x + win.width ] (steps 0 win.height |> List.map ((+) win.y))
+                    |> draw "BRDR_TL" [ win.x - 8 ] [ win.y - 8 ]
+                    |> draw "BRDR_TR" [ win.x + win.width ] [ win.y - 8 ]
+                    |> draw "BRDR_BL" [ win.x - 8 ] [ win.y + win.height ]
+                    |> draw "BRDR_BR" [ win.x + win.width ] [ win.y + win.height ]
         in
-        back0
-            |> draw "BRDR_T" (steps 0 win.width |> List.map ((+) win.x)) [ win.y - 8 ]
-            |> draw "BRDR_B" (steps 0 win.width |> List.map ((+) win.x)) [ win.y + win.height ]
-            |> draw "BRDR_L" [ win.x - 8 ] (steps 0 win.height |> List.map ((+) win.y))
-            |> draw "BRDR_R" [ win.x + win.width ] (steps 0 win.height |> List.map ((+) win.y))
-            |> draw "BRDR_TL" [ win.x - 8 ] [ win.y - 8 ]
-            |> draw "BRDR_TR" [ win.x + win.width ] [ win.y - 8 ]
-            |> draw "BRDR_BL" [ win.x - 8 ] [ win.y + win.height ]
-            |> draw "BRDR_BR" [ win.x + win.width ] [ win.y + win.height ]
-            |> Just
+        Just
+            (if win.width == screenWidth then
+                back0
+
+             else
+                bevel back0
+            )
+
+
+{-| The flat of `backScreen` beside the status bar, on a screen wider than it.
+-}
+statusBarSides : Framebuffer -> Framebuffer -> Framebuffer
+statusBarSides back fb =
+    let
+        side =
+            Video.margin fb
+    in
+    if side == 0 then
+        fb
+
+    else
+        fb
+            |> Video.copyRect -side 168 side 32 back -side 168
+            |> Video.copyRect 320 168 side 32 back 320 168
 
 
 {-| R\_DrawViewBorder: copy every pixel of the back screen (`backScreen`) in the 168
@@ -192,13 +245,20 @@ calls cover exactly those), a column at a time.
 drawBorderFrom : Int -> Framebuffer -> Framebuffer -> Framebuffer
 drawBorderFrom blocks (VI.Framebuffer backCols) (VI.Framebuffer cols) =
     let
+        screenWidth =
+            Array.length cols
+
         win =
-            window blocks
+            window screenWidth blocks
+
+        -- The window's columns of the screen.
+        left =
+            win.x + VI.margin cols
 
         below =
             win.y + win.height
     in
-    if win.width == 320 then
+    if win.width == screenWidth then
         VI.Framebuffer cols
 
     else
@@ -207,7 +267,7 @@ drawBorderFrom blocks (VI.Framebuffer backCols) (VI.Framebuffer cols) =
                 (\x col ->
                     case Array.get x backCols of
                         Just backCol ->
-                            if x < win.x || x >= win.x + win.width then
+                            if x < left || x >= left + win.width then
                                 VI.splice 0 168 (Array.slice 0 168 backCol) col
 
                             else

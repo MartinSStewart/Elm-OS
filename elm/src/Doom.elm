@@ -7,10 +7,12 @@ module Doom exposing
     , Notice(..)
     , OutMsg(..)
     , audio
+    , fullScreenView
     , gotDownload
     , gotWad
     , hasMouse
     , init
+    , isFullScreen
     , isRunning
     , onAppClose
     , onAppOpen
@@ -34,6 +36,9 @@ module Doom exposing
 
 The first page lists the games downloaded, and where to get more (Doom.Wads). The other page is the game being played,
 with a page over it to change the controls.
+
+The game can also cover the whole display (the Full screen button, or Alt+Enter), where it is as wide as the display:
+more of what is at the sides shows, and nothing is stretched. In the window it has the original's shape.
 
 Each game is kept as it was left (Doom.Machine), so it goes on from there, also after a restart.
 
@@ -62,6 +67,7 @@ import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
+import Quantity
 import Sprite
 import TextInput
 import Time
@@ -83,6 +89,10 @@ type alias Model =
       settings : ElmDoom.Config.Settings
     , bindings : ElmDoom.Config.Bindings
     , controls : Controls
+    , -- The game covers the whole display while it is played (`fullScreenView`), not just its window.
+      fullScreen : Bool
+    , -- For how much longer the way out of that is shown over the game.
+      fullScreenNotice : Duration
     , download : Maybe Download
     , -- Counts the downloads, so an answer to an older one is told apart.
       requestCount : Int
@@ -155,6 +165,8 @@ init =
     , settings = ElmDoom.Config.defaultSettings
     , bindings = Doom.Controls.modern
     , controls = ControlsClosed
+    , fullScreen = False
+    , fullScreenNotice = Quantity.zero
     , download = Nothing
     , requestCount = 0
     , notice = NoNotice
@@ -177,7 +189,7 @@ onAppOpen _ model =
 -}
 programStarted : Model -> Model
 programStarted model =
-    changeMachine Doom.Machine.wait model
+    changeMachine Doom.Machine.wait { model | fullScreenNotice = fullScreenNoticeTime }
 
 
 {-| For keeping the Model of a moment ago: the machine is big, and no two are alike.
@@ -187,11 +199,11 @@ withoutMachine model =
     { model | games = List.map (\game -> { game | machine = Doom.Machine.empty }) model.games }
 
 
-{-| The window closed: the game waits until it is opened again.
+{-| The window closed: the game waits until it is opened again, in its window.
 -}
 onAppClose : App.Event Doom.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose event model =
-    ( wait (now event) model, NoOutMsg )
+    ( wait (now event) { model | fullScreen = False }, NoOutMsg )
 
 
 now : App.Event id -> Time.Posix
@@ -261,7 +273,7 @@ onClick event id before =
                 left =
                     wait (now event) model |> changeMachine Doom.Machine.leave
             in
-            ( { left | playing = Nothing, controls = ControlsClosed }, NoOutMsg )
+            ( { left | playing = Nothing, controls = ControlsClosed, fullScreen = False }, NoOutMsg )
 
         Doom.Types.ControlsButton ->
             ( { model
@@ -287,6 +299,14 @@ onClick event id before =
 
         Doom.Types.Link ->
             ( model, NoOutMsg )
+
+        Doom.Types.FullScreenButton ->
+            if model.fullScreen then
+                ( toggleFullScreen model, TakeFocus )
+
+            else
+                -- A click that fills the screen is also one on the game: the mouse is its.
+                ( changeMachine Doom.Machine.takeMouse (toggleFullScreen model), TakeFocus )
 
 
 {-| A key was pressed. The game gets its keys from `onLinuxKey`, and Enter downloads the address typed.
@@ -325,9 +345,34 @@ onTextInput _ id text model =
 
 {-| A key went down (or repeats) or up, by Linux's number for it, as the game also has a use for Ctrl, Shift, Alt and
 the F keys. Those that go down come only while the window has the focus, and all that go up, so no key stays pressed.
+
+Alt+Enter fills the screen and leaves it again, as in ports of Doom to today's computers. The game doesn't get that
+Enter.
+
 -}
-onLinuxKey : { code : Int, isDown : Bool } -> Model -> Model
-onLinuxKey { code, isDown } model =
+onLinuxKey : { code : Int, isDown : Bool, isRepeat : Bool, alt : Bool } -> Model -> Model
+onLinuxKey press model =
+    if
+        press.alt
+            && press.isDown
+            && (model.playing /= Nothing)
+            && (model.controls == ControlsClosed)
+            && (Keyboard.fromCode { shift = False, capsLock = False } press.code == Keyboard.Enter)
+    then
+        if press.isRepeat then
+            model
+
+        else
+            toggleFullScreen model
+
+    else
+        gameKey press.code press.isDown model
+
+
+{-| A key for the game, or for the Controls page.
+-}
+gameKey : Int -> Bool -> Model -> Model
+gameKey code isDown model =
     case Doom.Controls.keyCode code of
         Just key ->
             case model.controls of
@@ -425,6 +470,29 @@ setBindings bindings model =
 -- PLAYING
 
 
+{-| How long the way out of full screen is shown after it was entered.
+-}
+fullScreenNoticeTime : Duration
+fullScreenNoticeTime =
+    Duration.seconds 4
+
+
+toggleFullScreen : Model -> Model
+toggleFullScreen model =
+    if model.fullScreen then
+        { model | fullScreen = False }
+
+    else
+        { model | fullScreen = True, fullScreenNotice = fullScreenNoticeTime }
+
+
+{-| Whether the game is to cover the whole display, not just its window.
+-}
+isFullScreen : Model -> Bool
+isFullScreen model =
+    model.fullScreen && model.playing /= Nothing && model.controls == ControlsClosed
+
+
 playedGame : Model -> Maybe Game
 playedGame model =
     List.filter (\game -> Just game.address == model.playing) model.games |> List.head
@@ -474,16 +542,33 @@ isRunning model =
     Doom.Machine.isRunning (machineOf model) && model.controls == ControlsClosed
 
 
-{-| Each frame, while the window is open. The game waits while the window doesn't have the focus.
+{-| Each frame, while the window is open. The game waits while the window doesn't have the focus. `fullScreen` is the
+size of the display, if the game covers it.
 -}
-onFrame : { elapsed : Duration, now : Time.Posix, isFocused : Bool } -> Model -> Model
-onFrame frame model =
+onFrame : { elapsed : Duration, now : Time.Posix, isFocused : Bool, fullScreen : Maybe (Coord Units.UiPixels) } -> Model -> Model
+onFrame frame before =
+    let
+        model : Model
+        model =
+            if frame.isFocused && before.fullScreenNotice /= Quantity.zero then
+                { before | fullScreenNotice = Quantity.max Quantity.zero (Quantity.minus frame.elapsed before.fullScreenNotice) }
+
+            else
+                before
+    in
     case playedGame model of
         Just game ->
             if frame.isFocused && isRunning model then
                 let
                     { machine, sounds, settings, news } =
-                        Doom.Machine.frame { elapsed = frame.elapsed, now = frame.now, wad = game.wad } game.machine game.sounds
+                        Doom.Machine.frame
+                            { elapsed = frame.elapsed
+                            , now = frame.now
+                            , wad = game.wad
+                            , columns = Maybe.map columnsFor frame.fullScreen |> Maybe.withDefault Doom.Screen.width
+                            }
+                            game.machine
+                            game.sounds
 
                     updated : Model
                     updated =
@@ -517,7 +602,7 @@ gotNews news model =
                 updated =
                     updatePlayed (\game -> { game | machine = Doom.Machine.empty, sounds = Doom.Sounds.none }) model
             in
-            { updated | playing = Nothing }
+            { updated | playing = Nothing, fullScreen = False }
 
 
 updatePlayed : (Game -> Game) -> Model -> Model
@@ -700,21 +785,27 @@ textButton id label =
 playingView : Model -> Game -> Coord Units.UiPixels -> Ui.Element UiId
 playingView model game size =
     let
+        -- 320, but for a picture left from full screen.
+        columns : Int
+        columns =
+            Doom.Machine.pictureColumns game.machine
+
         -- Whole numbers of UI pixels across. The screen was 4 by 3, so its pixels were higher than wide.
         scale : Int
         scale =
-            min (Coord.xRaw size // Doom.Screen.width) ((Coord.yRaw size - 60) // 240)
+            min (Coord.xRaw size // columns) ((Coord.yRaw size - 60) // 240)
                 |> max 1
 
         screenSize : Coord Units.UiPixels
         screenSize =
-            Coord.xy (scale * Doom.Screen.width) (scale * 240)
+            Coord.xy (scale * columns) (scale * 240)
     in
     Ui.columnFromTop
         gap
         [ Ui.rowFromRight
             gap
             [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } game.name
+            , textButton Doom.Types.FullScreenButton "Full screen (Alt+Enter)"
             , Ui.selectableButton2
                 { id = UiId.Doom Doom.Types.ControlsButton, pad = Ui.padXY 6 0 }
                 (model.controls /= ControlsClosed)
@@ -729,7 +820,7 @@ playingView model game size =
                         Ui.center { size = screenSize } (controlsView changing model)
 
                     ControlsClosed ->
-                        screenView scale screenSize model
+                        screenButton screenSize (pictureView screenSize model)
                 )
             )
         , dimText (hint model)
@@ -737,8 +828,65 @@ playingView model game size =
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
-screenView : Int -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-screenView scale size model =
+{-| The game over a whole display of this size (`isFullScreen`), with nothing round it. All of it is the game's, so a
+click anywhere on it gives the app the focus.
+-}
+fullScreenView : Coord Units.UiPixels -> Model -> Ui.Element UiId
+fullScreenView size model =
+    let
+        picture : Coord Units.UiPixels
+        picture =
+            fittedPicture (Doom.Machine.pictureColumns (machineOf model)) size
+
+        wayOut : Ui.Element UiId
+        wayOut =
+            Ui.el
+                { pad = Ui.padXY 4 4, style = Ui.FillOnly Color.fillColor }
+                (Ui.button { id = UiId.Doom Doom.Types.FullScreenButton, pad = Ui.padXY 6 0 } (Ui.text "Leave full screen (Alt+Enter)"))
+    in
+    Ui.inFront
+        [ ( Coord.origin, screenButton size (pictureView picture model) )
+        , -- Shown at first, and whenever the game doesn't need the whole screen: a menu, the pause sign, the title.
+          if model.fullScreenNotice /= Quantity.zero || not (Doom.Machine.isInPlay (machineOf model)) then
+            ( Coord.xy ((Coord.xRaw size - Coord.xRaw (Ui.size wayOut)) // 2) 4, wayOut )
+
+          else
+            ( Coord.origin, Ui.empty )
+        ]
+
+
+{-| How wide a screen of Doom's has a display's shape, its pixels being 1.2 times taller than wide: 428 for 16:9.
+-}
+columnsFor : Coord Units.UiPixels -> Int
+columnsFor size =
+    clamp Doom.Screen.width 640 ((240 * Coord.xRaw size // max 1 (Coord.yRaw size) + 2) // 4 * 4)
+
+
+{-| The biggest size on a display for a picture this many of Doom's pixels across. A display that is only a little off
+the picture's shape is filled, rather than have thin black strips.
+-}
+fittedPicture : Int -> Coord Units.UiPixels -> Coord Units.UiPixels
+fittedPicture columns size =
+    let
+        width : Int
+        width =
+            min (Coord.xRaw size) (Coord.yRaw size * columns // 240)
+
+        height : Int
+        height =
+            min (Coord.yRaw size) (Coord.xRaw size * 240 // columns)
+    in
+    if (Coord.xRaw size - width) * 100 <= Coord.xRaw size && (Coord.yRaw size - height) * 100 <= Coord.yRaw size then
+        size
+
+    else
+        Coord.xy width height
+
+
+{-| What can be clicked to give the game the focus and the mouse, black where the picture doesn't reach.
+-}
+screenButton : Coord Units.UiPixels -> Ui.Element UiId -> Ui.Element UiId
+screenButton size content =
     Ui.customButton
         { id = UiId.Doom Doom.Types.Screen
         , pad = Ui.noPadding
@@ -746,19 +894,28 @@ screenView scale size model =
         , style = Ui.FillOnly Color.black
         , borderAndFillFocus = Ui.FillOnly Color.black
         }
-        (case Doom.Machine.picture (machineOf model) of
-            Just picture ->
-                Ui.stretchedImage
-                    { size = size
-                    , scale = { across = toFloat scale, down = toFloat scale * 240 / toFloat Doom.Screen.height }
-                    , image = picture
-                    , sampling = Sprite.Nearest
-                    }
+        (Ui.center { size = size } content)
 
-            Nothing ->
-                -- Not while a game is played.
-                Ui.colorText Color.white ""
-        )
+
+{-| The game's picture, at this size.
+-}
+pictureView : Coord Units.UiPixels -> Model -> Ui.Element UiId
+pictureView size model =
+    case Doom.Machine.picture (machineOf model) of
+        Just picture ->
+            Ui.stretchedImage
+                { size = size
+                , scale =
+                    { across = toFloat (Coord.xRaw size) / toFloat (Doom.Machine.pictureColumns (machineOf model))
+                    , down = toFloat (Coord.yRaw size) / toFloat Doom.Screen.height
+                    }
+                , image = picture
+                , sampling = Sprite.Nearest
+                }
+
+        Nothing ->
+            -- Not while a game is played.
+            Ui.colorText Color.white ""
 
 
 hint : Model -> String

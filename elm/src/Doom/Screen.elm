@@ -1,7 +1,7 @@
 module Doom.Screen exposing (Colors, colors, height, toImage, width)
 
 {-| Doom's screen as an Image (Image.elm) for the window to draw. A pixel of it is a number, which the WAD's
-palettes give a colour.
+palettes give a colour. It is `width` wide in the window, and wider over the whole display (Doom.fullScreenView).
 -}
 
 import Array exposing (Array)
@@ -71,7 +71,8 @@ colors wad { palette, gamma } =
     }
 
 
-{-| The chunks of the last row reach under the screen: those pixels are transparent.
+{-| The chunks of the last row reach under the screen, and those of the last column of a wide screen may reach right
+of it: those pixels are transparent.
 -}
 toImage : { a | table : Array Int } -> ElmDoom.Video.Framebuffer -> Image
 toImage { table } screen =
@@ -82,7 +83,7 @@ toImage { table } screen =
 
         across : Int
         across =
-            width // Image.chunkSize
+            (Array.length columns + Image.chunkSize - 1) // Image.chunkSize
 
         down : Int
         down =

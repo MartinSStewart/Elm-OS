@@ -25,7 +25,7 @@ type Op
     | Fuzz Int Int Int
 
 
-{-| For each of the 320 screen columns, its writes, the latest first: those before
+{-| For each of the screen's columns, its writes, the latest first: those before
 R\_DrawMasked (walls, planes) and those after (sprites, masked walls, the weapon).
 -}
 type alias Columns =
@@ -34,11 +34,11 @@ type alias Columns =
     }
 
 
-{-| No writes.
+{-| No writes, on a screen this wide.
 -}
-emptyColumns : Columns
-emptyColumns =
-    { solid = Array.repeat VI.columnCount [], masked = Array.repeat VI.columnCount [] }
+emptyColumns : Int -> Columns
+emptyColumns width =
+    { solid = Array.repeat width [], masked = Array.repeat width [] }
 
 
 {-| Add a write to a column's list.

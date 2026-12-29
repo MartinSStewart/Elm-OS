@@ -247,6 +247,8 @@ maxLightZ =
 type alias ViewSize =
     { blocks : Int
     , detailshift : Int
+    , -- How wide the screen is: 320, or more for a wider picture.
+      screenWidth : Int
     , scaledviewwidth : Int
     , viewwidth : Int
     , viewheight : Int
@@ -268,20 +270,35 @@ type alias ViewSize =
     }
 
 
-{-| R\_ExecuteSetViewSize for screenblocks 3 to 11 and detail 0 (high) or 1 (low).
+{-| R\_ExecuteSetViewSize for screenblocks 3 to 11 and detail 0 (high) or 1 (low), on a screen `screenWidth` wide.
+
+On a screen wider than 320 a view of the full width is as much wider and shows more at the sides ("Hor+"): everything
+keeps the size it has on a 320 wide one, which is what `normalwidth` and `projection` are for. A smaller view stays as
+it is, in the middle. With `screenWidth` 320 it is the original's.
+
 -}
-viewSize : Int -> Int -> ViewSize
-viewSize blocks detailshift =
+viewSize : Int -> Int -> Int -> ViewSize
+viewSize blocks detailshift screenWidth =
     let
-        ( scaledviewwidth, viewheight ) =
+        ( originalWidth, viewheight ) =
             if blocks == 11 then
                 ( 320, 200 )
 
             else
                 ( blocks * 32, (blocks * 168 // 10) // 8 * 8 )
 
+        scaledviewwidth =
+            if originalWidth == 320 then
+                screenWidth
+
+            else
+                originalWidth
+
         viewwidth =
             Int32.shiftRight detailshift scaledviewwidth
+
+        normalwidth =
+            Int32.shiftRight detailshift originalWidth
 
         centerx =
             viewwidth // 2
@@ -292,9 +309,12 @@ viewSize blocks detailshift =
         centerxfrac =
             centerx * Fixed.fracunit
 
+        normalcenterxfrac =
+            (normalwidth // 2) * Fixed.fracunit
+
         -- R_InitTextureMapping
         focallength =
-            Fixed.div centerxfrac (Tables.finetangent (2048 + 1024))
+            Fixed.div normalcenterxfrac (Tables.finetangent (2048 + 1024))
 
         rawAngleToX =
             Array.initialize 4096
@@ -364,6 +384,7 @@ viewSize blocks detailshift =
     in
     { blocks = blocks
     , detailshift = detailshift
+    , screenWidth = screenWidth
     , scaledviewwidth = scaledviewwidth
     , viewwidth = viewwidth
     , viewheight = viewheight
@@ -371,10 +392,11 @@ viewSize blocks detailshift =
     , centery = centery
     , centerxfrac = centerxfrac
     , centeryfrac = centery * Fixed.fracunit
-    , projection = centerxfrac
-    , viewwindowx = (320 - scaledviewwidth) // 2
+    , projection = normalcenterxfrac
+    , -- The column of the screen, from its left edge.
+      viewwindowx = (screenWidth - scaledviewwidth) // 2
     , viewwindowy =
-        if scaledviewwidth == 320 then
+        if originalWidth == 320 then
             0
 
         else
@@ -382,12 +404,12 @@ viewSize blocks detailshift =
     , viewangletox = viewangletox
     , xtoviewangle = xtoviewangle
     , clipangle = Array.get 0 xtoviewangle |> Maybe.withDefault 0
-    , pspritescale = Fixed.fracunit * viewwidth // 320
-    , pspriteiscale = Fixed.fracunit * 320 // viewwidth
+    , pspritescale = Fixed.fracunit * normalwidth // 320
+    , pspriteiscale = Fixed.fracunit * 320 // normalwidth
     , yslope =
         Array.initialize viewheight
             (\i ->
-                Fixed.div (Int32.shiftLeft detailshift viewwidth // 2 * Fixed.fracunit)
+                Fixed.div (Int32.shiftLeft detailshift normalwidth // 2 * Fixed.fracunit)
                     (abs ((i - viewheight // 2) * Fixed.fracunit + Fixed.fracunit // 2))
             )
     , distscale =
@@ -403,7 +425,7 @@ viewSize blocks detailshift =
         Array.initialize lightLevels
             (\i ->
                 Array.initialize maxLightScale
-                    (\j -> clampLevel (startmap i - j * 320 // Int32.shiftLeft detailshift viewwidth // 2))
+                    (\j -> clampLevel (startmap i - j * 320 // Int32.shiftLeft detailshift normalwidth // 2))
             )
     }
 

@@ -1590,6 +1590,39 @@ capturePointer model =
         ( { model | pointerCaptured = isWanted }, [ Effect.CapturePointer isWanted ] )
 
 
+{-| The display Doom covers as a whole, if it is full screen. It goes back into its window while the app list is shown,
+or another app on that display has the focus, so that those can be seen.
+-}
+doomFullScreen : Model -> Maybe Display
+doomFullScreen model =
+    if appIsOpen UiId.DoomApp model && Doom.isFullScreen model.doom && not model.showAppList then
+        let
+            display : Display
+            display =
+                displayOf UiId.DoomApp model
+        in
+        case Maybe.andThen appOf model.uiState.focus of
+            Just app ->
+                if app == UiId.DoomApp || (displayOf app model).id /= display.id then
+                    Just display
+
+                else
+                    Nothing
+
+            Nothing ->
+                Just display
+
+    else
+        Nothing
+
+
+{-| Whether Doom covers this display (`doomFullScreen`).
+-}
+isUnderDoom : Display -> Model -> Bool
+isUnderDoom display model =
+    Maybe.map .id (doomFullScreen model) == Just display.id
+
+
 {-| The Doom app's window has the focus, so keys and the mouse are its.
 -}
 doomIsPlayed : Model -> Bool
@@ -2513,7 +2546,13 @@ newFrame time posix model =
                         model.gameBoy
                 , doom =
                     if appIsOpen UiId.DoomApp model then
-                        Doom.onFrame { elapsed = elapsedTime, now = posix, isFocused = doomIsPlayed model } model.doom
+                        Doom.onFrame
+                            { elapsed = elapsedTime
+                            , now = posix
+                            , isFocused = doomIsPlayed model
+                            , fullScreen = Maybe.map Display.uiSize (doomFullScreen model)
+                            }
+                            model.doom
 
                     else
                         model.doom
@@ -2868,7 +2907,7 @@ keyPressed code down repeat model =
         model2 : Model
         model2 =
             if doomIsPlayed model || (not down && appIsOpen UiId.DoomApp model) then
-                { typed | doom = Doom.onLinuxKey { code = code, isDown = down } typed.doom }
+                { typed | doom = Doom.onLinuxKey { code = code, isDown = down, isRepeat = repeat, alt = typed.alt } typed.doom }
 
             else
                 typed
@@ -7019,6 +7058,10 @@ windowUnderMouse model =
         -- The list of apps is over the windows.
         Nothing
 
+    else if isUnderDoom (mouseDisplay model) model then
+        -- Doom is over all of the display.
+        Just ( UiId.DoomApp, uiMouse model )
+
     else
         let
             mouse : Coord Units.UiPixels
@@ -8188,20 +8231,26 @@ displayUi model display =
                 Nothing ->
                     ( Coord.origin, Ui.empty )
     in
-    List.map
-        (\( app, bounds ) ->
-            ( bounds.topLeft
-            , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
-                |> (if hasFocus app model then
-                        Ui.withOutlineColor Color.focusedWindowColor
+    (if isUnderDoom display model then
+        -- Nothing of the windows would show.
+        [ ( Coord.origin, Doom.fullScreenView displaySize model.doom ) ]
 
-                    else
-                        identity
-                   )
-                |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+     else
+        List.map
+            (\( app, bounds ) ->
+                ( bounds.topLeft
+                , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
+                    |> (if hasFocus app model then
+                            Ui.withOutlineColor Color.focusedWindowColor
+
+                        else
+                            identity
+                       )
+                    |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+                )
             )
-        )
-        (windows model display)
+            (windows model display)
+    )
         ++ [ if model.showAppList then
                 ( Coord.origin, appList model display panel )
 

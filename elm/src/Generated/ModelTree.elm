@@ -6990,7 +6990,7 @@ field_Doom_Game put value i =
 
 
 tree_Doom_Model put value =
-    ModelTree.record [ "address", "games", "playing", "settings", "bindings", "controls", "download", "requestCount", "notice", "removing" ] (field_Doom_Model put value)
+    ModelTree.record [ "address", "games", "playing", "settings", "bindings", "controls", "fullScreen", "fullScreenNotice", "download", "requestCount", "notice", "removing" ] (field_Doom_Model put value)
 
 
 field_Doom_Model put value i =
@@ -7014,12 +7014,18 @@ field_Doom_Model put value i =
             tree_Doom_Controls (ModelTree.Put (\x -> ModelTree.apply put { value | controls = x })) value.controls
 
         6 ->
-            ModelTree.maybe tree_Doom_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fullScreen = x })) value.fullScreen
 
         7 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | fullScreenNotice = x })) value.fullScreenNotice
 
         8 ->
+            ModelTree.maybe tree_Doom_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+
+        9 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+
+        10 ->
             tree_Doom_Notice (ModelTree.Put (\x -> ModelTree.apply put { value | notice = x })) value.notice
 
         _ ->
@@ -7253,6 +7259,9 @@ tree_Doom_Types_UiId put value =
         Doom.Types.Screen ->
             ModelTree.variant "Screen" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
 
+        Doom.Types.FullScreenButton ->
+            ModelTree.variant "FullScreenButton" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
+
         Doom.Types.GamesButton ->
             ModelTree.variant "GamesButton" 0 (args_Doom_Types_UiId put value) names_Doom_Types_UiId (choose_Doom_Types_UiId put)
 
@@ -7295,6 +7304,9 @@ args_Doom_Types_UiId put value i =
         Doom.Types.Screen ->
             ModelTree.noChild i
 
+        Doom.Types.FullScreenButton ->
+            ModelTree.noChild i
+
         Doom.Types.GamesButton ->
             ModelTree.noChild i
 
@@ -7319,6 +7331,7 @@ names_Doom_Types_UiId =
     , "AddressInput"
     , "DownloadAddressButton"
     , "Screen"
+    , "FullScreenButton"
     , "GamesButton"
     , "ControlsButton"
     , "ClassicButton"
@@ -7342,15 +7355,18 @@ choose_Doom_Types_UiId put i =
             ModelTree.apply put Doom.Types.Screen
 
         4 ->
-            ModelTree.apply put Doom.Types.GamesButton
+            ModelTree.apply put Doom.Types.FullScreenButton
 
         5 ->
-            ModelTree.apply put Doom.Types.ControlsButton
+            ModelTree.apply put Doom.Types.GamesButton
 
         6 ->
-            ModelTree.apply put Doom.Types.ClassicButton
+            ModelTree.apply put Doom.Types.ControlsButton
 
         7 ->
+            ModelTree.apply put Doom.Types.ClassicButton
+
+        8 ->
             ModelTree.apply put Doom.Types.ModernButton
 
         _ ->

@@ -263,8 +263,12 @@ erase automap view back (Model st) fb0 =
         lineHeight =
             st.fontHeight + 1
 
+        -- how many columns a wide screen has left of the 320 in the middle
+        side =
+            Video.margin fb0
+
         eraseLine line fb =
-            if not automap && view.x /= 0 && line.needsupdate /= 0 then
+            if not automap && view.x + side /= 0 && line.needsupdate /= 0 then
                 let
                     -- the line's rows: those above and below the view window
                     -- whole, those beside it on either side (in one rectangle each,
@@ -277,7 +281,7 @@ erase automap view back (Model st) fb0 =
 
                     whole from to acc =
                         if from < to then
-                            Video.copyRect 0 from Video.width (to - from) back 0 from acc
+                            Video.copyRect -side from (Video.width + 2 * side) (to - from) back -side from acc
 
                         else
                             acc
@@ -285,8 +289,8 @@ erase automap view back (Model st) fb0 =
                     beside from to acc =
                         if from < to then
                             acc
-                                |> Video.copyRect 0 from view.x (to - from) back 0 from
-                                |> Video.copyRect (view.x + view.width) from view.x (to - from) back (view.x + view.width) from
+                                |> Video.copyRect -side from (view.x + side) (to - from) back -side from
+                                |> Video.copyRect (view.x + view.width) from (view.x + side) (to - from) back (view.x + view.width) from
 
                         else
                             acc
@@ -354,10 +358,14 @@ drawer _ automapActive (Model st) fb =
 
 {-| HUlib\_drawTextLine without the cursor: each character in upper case from the font,
 a space (or anything the font hasn't got) 4 pixels wide, stopping at the right edge.
+On a wide screen the line starts at its left edge.
 -}
 drawLine : Array (Maybe Patch) -> Line -> Framebuffer -> Framebuffer
 drawLine font line fb0 =
     let
+        side =
+            Video.margin fb0
+
         go chars x fb =
             case chars of
                 [] ->
@@ -375,7 +383,7 @@ drawLine font line fb0 =
                                     w =
                                         (Video.patchSize p).width
                                 in
-                                if x + w > Video.width then
+                                if x + w > Video.width + side then
                                     fb
 
                                 else
@@ -384,13 +392,13 @@ drawLine font line fb0 =
                             Nothing ->
                                 fb
 
-                    else if x + 4 >= Video.width then
+                    else if x + 4 >= Video.width + side then
                         fb
 
                     else
                         go rest (x + 4) fb
     in
-    go line.text line.x fb0
+    go line.text (line.x - side) fb0
 
 
 {-| C's toupper: only a to z.
