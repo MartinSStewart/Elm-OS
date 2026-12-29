@@ -11,6 +11,7 @@ module YouTube.Api exposing
     , Video
     , channelRequest
     , decodeChannel
+    , decodeChannelAvatar
     , decodeInfo
     , decodePage
     , decodeRelated
@@ -90,6 +91,8 @@ type alias Channel =
     , name : String
     , -- How many subscribers it has, or a description.
       about : String
+    , -- The address of its picture; empty if that isn't known, as for Vimeo's channels.
+      avatar : String
     }
 
 
@@ -527,13 +530,52 @@ decodeChannel =
     Json.Decode.map2
         (\channel page -> ( channel, { page | items = List.map (videoFrom channel) page.items } ))
         (Json.Decode.at [ "metadata", "channelMetadataRenderer" ]
-            (Json.Decode.map3 Channel
+            (Json.Decode.map4 Channel
                 youTubeChannelId
                 (Json.Decode.field "title" Json.Decode.string)
                 (optional (Json.Decode.field "description" Json.Decode.string) "")
+                (optional (Json.Decode.field "avatar" decodeAvatar) "")
             )
         )
         decodePage
+
+
+{-| Only the picture of a channel, from its page.
+-}
+decodeChannelAvatar : Json.Decode.Decoder String
+decodeChannelAvatar =
+    Json.Decode.at [ "metadata", "channelMetadataRenderer", "avatar" ] decodeAvatar
+
+
+{-| The address of a channel's picture, from the sizes of it that an answer lists: any size can be asked for, so which one
+doesn't matter.
+-}
+decodeAvatar : Json.Decode.Decoder String
+decodeAvatar =
+    Json.Decode.field "thumbnails" (Json.Decode.index 0 (Json.Decode.field "url" Json.Decode.string))
+        |> Json.Decode.map avatarAddress
+
+
+{-| YouTube's channel pictures say in their address how big they are to be ("=s176-c-k..."): this asks for the size the app
+draws. Some addresses come without "https:".
+-}
+avatarAddress : String -> String
+avatarAddress address =
+    let
+        whole : String
+        whole =
+            if String.startsWith "//" address then
+                "https:" ++ address
+
+            else
+                address
+    in
+    case String.split "=s" whole of
+        [ start, options ] ->
+            start ++ "=" ++ String.join "-" ("s88" :: List.drop 1 (String.split "-" options))
+
+        _ ->
+            whole
 
 
 videoFrom : Channel -> Item -> Item
@@ -551,9 +593,30 @@ youTubeChannelId =
     Json.Decode.field "externalId" Json.Decode.string |> Json.Decode.map YouTube.Types.YouTubeChannel
 
 
-decodeRelated : Json.Decode.Decoder Page
+{-| The videos beside a video, and the channel it is by, if the answer says.
+-}
+decodeRelated : Json.Decode.Decoder ( Maybe Channel, Page )
 decodeRelated =
-    Json.Decode.at [ "contents", "twoColumnWatchNextResults", "secondaryResults" ] decodePage
+    Json.Decode.map2 Tuple.pair
+        (optional
+            (Json.Decode.at [ "contents", "twoColumnWatchNextResults", "results", "results", "contents" ]
+                (Json.Decode.list (Json.Decode.maybe (Json.Decode.at [ "videoSecondaryInfoRenderer", "owner", "videoOwnerRenderer" ] decodeOwner)))
+                |> Json.Decode.map (\owners -> List.filterMap identity owners |> List.head)
+            )
+            Nothing
+        )
+        (Json.Decode.at [ "contents", "twoColumnWatchNextResults", "secondaryResults" ] decodePage)
+
+
+{-| The channel under a video.
+-}
+decodeOwner : Json.Decode.Decoder Channel
+decodeOwner =
+    Json.Decode.map4 Channel
+        (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string |> Json.Decode.map YouTube.Types.YouTubeChannel)
+        (Json.Decode.field "title" decodeText)
+        (optional (Json.Decode.field "subscriberCountText" decodeText) "")
+        (optional (Json.Decode.field "thumbnail" decodeAvatar) "")
 
 
 type Part
@@ -854,11 +917,12 @@ lockupLength =
 
 decodeFoundChannel : Json.Decode.Decoder Channel
 decodeFoundChannel =
-    Json.Decode.map3 Channel
+    Json.Decode.map4 Channel
         (Json.Decode.field "channelId" Json.Decode.string |> Json.Decode.map YouTube.Types.YouTubeChannel)
         (Json.Decode.field "title" decodeText)
         -- For a channel with a handle this is its subscribers.
         (optional (Json.Decode.field "videoCountText" decodeText) "")
+        (optional (Json.Decode.field "thumbnail" decodeAvatar) "")
 
 
 {-| The ways YouTube writes a text.

@@ -19772,7 +19772,7 @@ choose_WorldMap_Types_UiId put i =
 
 
 tree_YouTube_Model put value =
-    ModelTree.record [ "visit", "back", "forward", "player", "subscriptions", "feeds", "feedRequests", "history", "filter", "hiddenChannels", "nameRequests", "quality", "fillsWindow", "showsSubtitles", "subtitles", "pictures", "counter" ] (field_YouTube_Model put value)
+    ModelTree.record [ "visit", "back", "forward", "player", "subscriptions", "feeds", "feedRequests", "history", "filter", "hiddenChannels", "nameRequests", "quality", "fillsWindow", "showsSubtitles", "subtitles", "pictures", "avatarRequests", "counter" ] (field_YouTube_Model put value)
 
 
 field_YouTube_Model put value i =
@@ -19823,7 +19823,10 @@ field_YouTube_Model put value i =
             tree_YouTube_Subtitles (ModelTree.Put (\x -> ModelTree.apply put { value | subtitles = x })) value.subtitles
 
         15 ->
-            ModelTree.seqDict tree_YouTube_Types_VideoId tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+            ModelTree.seqDict tree_YouTube_PictureAddress tree_YouTube_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        16 ->
+            ModelTree.seqDict ModelTree.int tree_YouTube_Types_ChannelId (ModelTree.Put (\x -> ModelTree.apply put { value | avatarRequests = x })) value.avatarRequests
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
@@ -19904,6 +19907,18 @@ choose_YouTube_Page put i =
 
         _ ->
             ModelTree.apply put YouTube.OptionsPage
+
+
+tree_YouTube_PictureAddress put value =
+    case value of
+        YouTube.PictureAddress _ ->
+            ModelTree.variant "PictureAddress" 1 (args_YouTube_PictureAddress put value) [] (ModelTree.unchanged put value)
+
+
+args_YouTube_PictureAddress put value i =
+    case value of
+        YouTube.PictureAddress a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (YouTube.PictureAddress new))) a0
 
 
 tree_YouTube_PictureEntry put value =
@@ -20018,7 +20033,7 @@ args_YouTube_Api_Age put value i =
 
 
 tree_YouTube_Api_Channel put value =
-    ModelTree.record [ "id", "name", "about" ] (field_YouTube_Api_Channel put value)
+    ModelTree.record [ "id", "name", "about", "avatar" ] (field_YouTube_Api_Channel put value)
 
 
 field_YouTube_Api_Channel put value i =
@@ -20029,8 +20044,11 @@ field_YouTube_Api_Channel put value i =
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
-        _ ->
+        2 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | about = x })) value.about
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | avatar = x })) value.avatar
 
 
 tree_YouTube_Api_Item put value =

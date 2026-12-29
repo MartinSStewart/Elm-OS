@@ -3,6 +3,7 @@ module YouTube exposing
     , Model
     , OutMsg(..)
     , Page(..)
+    , PictureAddress(..)
     , PictureEntry
     , PictureState
     , RequestId(..)
@@ -107,8 +108,10 @@ type alias Model =
     , showsSubtitles : Bool
     , -- Those of the player's video.
       subtitles : Subtitles
-    , -- The videos' pictures, by the videos' ids.
-      pictures : SeqDict YouTube.Types.VideoId PictureEntry
+    , -- The videos' and channels' pictures, by their addresses.
+      pictures : SeqDict PictureAddress PictureEntry
+    , -- The channels subscribed to whose pages were asked for to get their pictures, by the numbers of the requests.
+      avatarRequests : SeqDict Int YouTube.Types.ChannelId
     , -- Counts the pages, requests and pictures, which tells them apart.
       counter : Int
     }
@@ -164,6 +167,10 @@ type alias Watched =
     { video : YouTube.Api.Video, position : Int }
 
 
+type PictureAddress
+    = PictureAddress String
+
+
 type alias PictureEntry =
     { number : Int, state : PictureState }
 
@@ -181,6 +188,7 @@ type RequestId
     | PlayerRequest Int
     | SubtitlesRequest Int
     | NameRequest Int
+    | AvatarRequest Int
 
 
 {-| What Main does for the app: ask a server for something, or decode a picture in a worker.
@@ -216,6 +224,7 @@ init =
     , showsSubtitles = False
     , subtitles = NotAsked
     , pictures = SeqDict.empty
+    , avatarRequests = SeqDict.empty
     , counter = 1
     }
 
@@ -274,6 +283,9 @@ requestIdToString requestId =
         NameRequest number ->
             "name_" ++ String.fromInt number
 
+        AvatarRequest number ->
+            "avatar_" ++ String.fromInt number
+
 
 stringToRequestId : List String -> Maybe RequestId
 stringToRequestId parts =
@@ -295,6 +307,9 @@ stringToRequestId parts =
 
         [ "name", number ] ->
             String.toInt number |> Maybe.map NameRequest
+
+        [ "avatar", number ] ->
+            String.toInt number |> Maybe.map AvatarRequest
 
         _ ->
             Nothing
@@ -865,12 +880,22 @@ channelShown : Model -> Maybe YouTube.Api.Channel
 channelShown model =
     case model.visit.page of
         WatchPage video ->
-            -- A Short from the search results has no channel name until its streams' answer comes.
-            if String.isEmpty video.channel then
-                Nothing
+            case video.channelId of
+                Just id ->
+                    -- What is beside the video says more of its channel, once that has come.
+                    case model.visit.channel of
+                        Just channel ->
+                            if channel.id == id then
+                                Just channel
 
-            else
-                Maybe.map (\id -> { id = id, name = video.channel, about = "" }) video.channelId
+                            else
+                                channelOfVideo id video model
+
+                        Nothing ->
+                            channelOfVideo id video model
+
+                Nothing ->
+                    Nothing
 
         ChannelPage _ ->
             model.visit.channel
@@ -892,6 +917,35 @@ channelShown model =
 
         OptionsPage ->
             Nothing
+
+
+{-| A video's channel, from what the video says. A Short from the search results has no channel name until its streams'
+answer comes.
+-}
+channelOfVideo : YouTube.Types.ChannelId -> YouTube.Api.Video -> Model -> Maybe YouTube.Api.Channel
+channelOfVideo id video model =
+    if String.isEmpty video.channel then
+        Nothing
+
+    else
+        Just { id = id, name = video.channel, about = "", avatar = avatarOf id model }
+
+
+{-| The address of a channel's picture, from the page shown or the subscriptions; empty if neither has it.
+-}
+avatarOf : YouTube.Types.ChannelId -> Model -> String
+avatarOf channelId model =
+    (case model.visit.channel of
+        Just shown ->
+            shown :: model.subscriptions
+
+        Nothing ->
+            model.subscriptions
+    )
+        |> List.filter (\channel -> channel.id == channelId && not (String.isEmpty channel.avatar))
+        |> List.head
+        |> Maybe.map .avatar
+        |> Maybe.withDefault ""
 
 
 isSubscribed : YouTube.Types.ChannelId -> Model -> Bool
@@ -1071,6 +1125,9 @@ show model =
     if List.isEmpty (allItemsOf model model.visit) && model.visit.waiting == NotWaiting then
         load model
 
+    else if model.visit.page == SubscriptionsPage then
+        withPictures (fetchAvatars model)
+
     else
         fetchPictures model
 
@@ -1090,16 +1147,21 @@ load model =
                 requests : List ( Int, YouTube.Types.ChannelId )
                 requests =
                     List.indexedMap (\index channel -> ( model.counter + index, channel.id )) model.subscriptions
+
+                ( withAvatars, avatarEffects ) =
+                    fetchAvatars
+                        { model
+                            | feedRequests = SeqDict.fromList requests
+                            , counter = model.counter + List.length requests
+                            , visit = withoutError model.visit
+                        }
             in
             withPictures
-                ( { model
-                    | feedRequests = SeqDict.fromList requests
-                    , counter = model.counter + List.length requests
-                    , visit = withoutError model.visit
-                  }
+                ( withAvatars
                 , List.map
                     (\( number, channelId ) -> Fetch (FeedRequest number) (feedRequest channelId))
                     requests
+                    ++ avatarEffects
                 )
 
         HistoryPage ->
@@ -1134,6 +1196,80 @@ load model =
                 YouTube.Types.VimeoVideo _ ->
                     -- Vimeo doesn't say what is like it.
                     fetchPictures model
+
+
+{-| Asks for the pages of the YouTube channels subscribed to that have no picture: those subscribed to before the app
+showed channels' pictures, or from a video before what is beside it came. Their feeds don't have them.
+-}
+fetchAvatars : Model -> ( Model, List Effect )
+fetchAvatars model =
+    let
+        asked : List YouTube.Types.ChannelId
+        asked =
+            SeqDict.values model.avatarRequests
+
+        missing : List ( YouTube.Types.ChannelId, String )
+        missing =
+            List.filterMap
+                (\channel ->
+                    case channel.id of
+                        YouTube.Types.YouTubeChannel id ->
+                            if String.isEmpty channel.avatar && not (List.member channel.id asked) then
+                                Just ( channel.id, id )
+
+                            else
+                                Nothing
+
+                        YouTube.Types.VimeoChannel _ ->
+                            Nothing
+                )
+                model.subscriptions
+
+        requests : List ( Int, ( YouTube.Types.ChannelId, String ) )
+        requests =
+            List.indexedMap (\index channel -> ( model.counter + index, channel )) missing
+    in
+    ( { model
+        | avatarRequests =
+            List.foldl (\( number, ( channelId, _ ) ) -> SeqDict.insert number channelId) model.avatarRequests requests
+        , counter = model.counter + List.length requests
+      }
+    , List.map (\( number, ( _, id ) ) -> Fetch (AvatarRequest number) (YouTube.Api.channelRequest id)) requests
+    )
+
+
+{-| The picture of a channel subscribed to is at this address.
+-}
+setAvatar : YouTube.Types.ChannelId -> String -> Model -> Model
+setAvatar channelId avatar model =
+    { model
+        | subscriptions =
+            List.map
+                (\channel ->
+                    if channel.id == channelId then
+                        { channel | avatar = avatar }
+
+                    else
+                        channel
+                )
+                model.subscriptions
+    }
+
+
+{-| A channel's page, and what is beside a video, say what the channel's picture is now.
+-}
+learnAvatar : Model -> Model
+learnAvatar model =
+    case model.visit.channel of
+        Just channel ->
+            if String.isEmpty channel.avatar then
+                model
+
+            else
+                setAvatar channel.id channel.avatar model
+
+        Nothing ->
+            model
 
 
 feedRequest : YouTube.Types.ChannelId -> YouTube.Api.Request
@@ -1412,7 +1548,7 @@ gotHttpRequest :
 gotHttpRequest now requestId result model =
     case requestId of
         ListRequest number ->
-            fetchPictures (updateVisits (gotList number result) model)
+            fetchPictures (learnAvatar (updateVisits (gotList number result) model))
 
         FeedRequest number ->
             case SeqDict.get number model.feedRequests of
@@ -1458,6 +1594,25 @@ gotHttpRequest now requestId result model =
             case SeqDict.get number model.nameRequests of
                 Just channelId ->
                     ( gotName channelId result { model | nameRequests = SeqDict.remove number model.nameRequests }, [] )
+
+                Nothing ->
+                    ( model, [] )
+
+        AvatarRequest number ->
+            case SeqDict.get number model.avatarRequests of
+                Just channelId ->
+                    let
+                        answered : Model
+                        answered =
+                            { model | avatarRequests = SeqDict.remove number model.avatarRequests }
+                    in
+                    case decodeAnswer YouTube.Api.decodeChannelAvatar result of
+                        Ok avatar ->
+                            fetchPictures (setAvatar channelId avatar answered)
+
+                        -- Opening the subscriptions asks again.
+                        Err _ ->
+                            ( answered, [] )
 
                 Nothing ->
                     ( model, [] )
@@ -1604,14 +1759,14 @@ listAnswer isFirst visit result =
         WatchPage video ->
             case video.id of
                 YouTube.Types.YouTubeVideo _ ->
-                    youTube YouTube.Api.decodeRelated
+                    decodeAnswer YouTube.Api.decodeRelated result
 
                 YouTube.Types.BilibiliVideo _ ->
                     bilibili YouTube.Bilibili.decodeRelated
 
                 -- Nothing is asked for.
                 YouTube.Types.VimeoVideo _ ->
-                    youTube YouTube.Api.decodeRelated
+                    youTube YouTube.Api.decodePage
 
 
 type ItemId
@@ -1732,49 +1887,65 @@ gotPicture requestId result model =
         NameRequest _ ->
             model
 
+        AvatarRequest _ ->
+            model
+
 
 withPictures : ( Model, List Effect ) -> ( Model, List Effect )
 withPictures ( model, effects ) =
     fetchPictures model |> Tuple.mapSecond (\pictureEffects -> effects ++ pictureEffects)
 
 
-{-| Asks for the pictures of the page shown that aren't there, and drops those no page shows any more.
+{-| Asks for the pictures of the page shown that aren't there, and drops those no page shows any more. The pictures of the
+channels subscribed to are always kept.
 -}
 fetchPictures : Model -> ( Model, List Effect )
 fetchPictures model =
     let
-        picturesOf : List YouTube.Api.Item -> List ( YouTube.Types.VideoId, String )
-        picturesOf items =
-            List.filterMap
-                (\item ->
-                    case item of
-                        YouTube.Api.VideoItem video ->
-                            if String.isEmpty video.thumbnail then
-                                Nothing
+        pictureOfItem : YouTube.Api.Item -> String
+        pictureOfItem item =
+            case item of
+                YouTube.Api.VideoItem video ->
+                    video.thumbnail
 
-                            else
-                                Just ( video.id, video.thumbnail )
+                YouTube.Api.ChannelItem channel ->
+                    channel.avatar
 
-                        YouTube.Api.ChannelItem _ ->
-                            Nothing
-                )
-                items
+        picturesOf : Visit -> List YouTube.Api.Item -> List String
+        picturesOf visit items =
+            case visit.channel of
+                Just channel ->
+                    channel.avatar :: List.map pictureOfItem items
+
+                Nothing ->
+                    List.map pictureOfItem items
+
+        addresses : List String -> List PictureAddress
+        addresses found =
+            List.filter (\address -> not (String.isEmpty address)) found
+                |> List.map PictureAddress
+
+        subscribed : List String
+        subscribed =
+            List.map .avatar model.subscriptions
 
         -- Those the filter hides are kept, but only asked for once they show.
-        allWanted : SeqSet YouTube.Types.VideoId
+        allWanted : SeqSet PictureAddress
         allWanted =
-            List.concatMap (\visit -> picturesOf (allItemsOf model visit)) (model.visit :: model.back ++ model.forward)
-                |> List.map Tuple.first
+            List.concatMap (\visit -> picturesOf visit (allItemsOf model visit)) (model.visit :: model.back ++ model.forward)
+                ++ subscribed
+                |> addresses
                 |> SeqSet.fromList
 
-        add : ( YouTube.Types.VideoId, String ) -> ( Model, List Effect ) -> ( Model, List Effect )
-        add ( id, url ) ( model2, fetches ) =
-            if SeqDict.member id model2.pictures then
+        add : PictureAddress -> ( Model, List Effect ) -> ( Model, List Effect )
+        add (PictureAddress url) ( model2, fetches ) =
+            if SeqDict.member (PictureAddress url) model2.pictures then
                 ( model2, fetches )
 
             else
                 ( { model2
-                    | pictures = SeqDict.insert id { number = model2.counter, state = PictureLoading } model2.pictures
+                    | pictures =
+                        SeqDict.insert (PictureAddress url) { number = model2.counter, state = PictureLoading } model2.pictures
                     , counter = model2.counter + 1
                   }
                 , Fetch
@@ -1784,12 +1955,12 @@ fetchPictures model =
                 )
     in
     List.foldl add
-        ( { model | pictures = SeqDict.filter (\id _ -> SeqSet.member id allWanted) model.pictures }, [] )
-        (picturesOf (itemsOf model model.visit))
+        ( { model | pictures = SeqDict.filter (\address _ -> SeqSet.member address allWanted) model.pictures }, [] )
+        (addresses (picturesOf model.visit (itemsOf model model.visit) ++ subscribed))
         |> Tuple.mapSecond List.reverse
 
 
-pictureAt : Int -> Model -> Maybe YouTube.Types.VideoId
+pictureAt : Int -> Model -> Maybe PictureAddress
 pictureAt number model =
     SeqDict.toList model.pictures
         |> List.filter (\( _, picture ) -> picture.number == number)
@@ -1842,6 +2013,19 @@ scrolledPadding =
 cardGap : Int
 cardGap =
     16
+
+
+{-| How big a channel's picture is in the list of videos and on its page; `smallAvatar` is what it is beside its name.
+The pictures that are asked for are this big (YouTube.Api).
+-}
+bigAvatar : Int
+bigAvatar =
+    88
+
+
+smallAvatar : Int
+smallAvatar =
+    44
 
 
 {-| How big a video's picture is in a list. YouTube's are 320 x 180.
@@ -2116,7 +2300,7 @@ listView size time model =
                         ]
 
                     else
-                        [ Ui.fixed2 (channelButtons (Coord.xRaw size) model.subscriptions), filterRow ]
+                        [ Ui.fixed2 (channelButtons (Coord.xRaw size) model), filterRow ]
                             ++ (if List.isEmpty items && SeqDict.isEmpty model.feedRequests then
                                     case model.filter of
                                         YouTube.Types.AllVideos ->
@@ -2151,12 +2335,13 @@ listView size time model =
                 ChannelPage _ ->
                     case model.visit.channel of
                         Just channel ->
-                            [ Ui.rowFromLeft
-                                gap
-                                [ Ui.fixed2 (App.heading channel.name)
-                                , Ui.fixed2 (subscribeButton channel.id model)
-                                , Ui.fixed2 Ui.empty
-                                ]
+                            [ Ui.fixed2
+                                (Ui.row
+                                    gap
+                                    (avatarView model bigAvatar channel.avatar
+                                        ++ [ App.heading channel.name, subscribeButton channel.id model ]
+                                    )
+                                )
                             , describedText channel.about
                             ]
 
@@ -2190,10 +2375,10 @@ moreView model =
 
 {-| Buttons for channels, as many side by side as fit in this width.
 -}
-channelButtons : Int -> List YouTube.Api.Channel -> Ui.Element UiId
-channelButtons width channels =
-    channels
-        |> List.map (\channel -> textButton (YouTube.Types.ChannelButton channel.id) channel.name)
+channelButtons : Int -> Model -> Ui.Element UiId
+channelButtons width model =
+    model.subscriptions
+        |> List.map (\channel -> channelButton model channel.id channel.name channel.avatar)
         |> List.foldl
             (\button ( rowWidth, row, rows ) ->
                 let
@@ -2286,21 +2471,14 @@ itemView time model index item =
             (clickable (YouTube.Types.ItemButton index)
                 (Ui.column
                     4
-                    [ Ui.triangles
-                        { size = pictureSize
-                        , triangles =
-                            Sprite.rectangle
-                                Color.fillColor2
-                                { topLeft = Coord.origin, bottomRight = pictureSize }
-                                Coord.origin
-                                pictureSize
-                        }
-                        |> (\box ->
-                                Ui.inFrontClipped pictureSize
-                                    [ ( Coord.origin, box )
-                                    , ( Coord.origin, Ui.center { size = pictureSize } (Ui.text "Channel") )
-                                    ]
-                           )
+                    [ Ui.inFrontClipped pictureSize
+                        [ ( Coord.origin, greyBox pictureSize )
+                        , ( Coord.origin
+                          , Ui.center
+                                { size = pictureSize }
+                                (pictureAtAddress model bigAvatar channel.avatar |> Maybe.withDefault (Ui.text "Channel"))
+                          )
+                        ]
                     , Ui.customText2
                         Sprite.Small
                         [ segment Color.textColor (Sprite.Sans Sprite.Bold) (shortened 90 channel.name) ]
@@ -2318,35 +2496,6 @@ itemView time model index item =
 pictureView : Model -> YouTube.Api.Video -> Ui.Element UiId
 pictureView model video =
     let
-        picture : Ui.Element UiId
-        picture =
-            case SeqDict.get video.id model.pictures |> Maybe.map .state of
-                Just (PictureLoaded data) ->
-                    let
-                        loaded : WebViewer.Picture.Picture
-                        loaded =
-                            LargeData.get data
-
-                        scale : Float
-                        scale =
-                            toFloat (Coord.xRaw pictureSize) / toFloat (max 1 loaded.width)
-                    in
-                    Ui.image
-                        { size = Coord.xy (Coord.xRaw pictureSize) (round (toFloat loaded.height * scale))
-                        , scale = scale
-                        , image = loaded.image
-                        , sampling = Sprite.Linear
-                        }
-
-                Just PictureLoading ->
-                    Ui.empty
-
-                Just PictureFailed ->
-                    Ui.empty
-
-                Nothing ->
-                    Ui.empty
-
         length : Ui.Element UiId
         length =
             if String.isEmpty video.length then
@@ -2356,20 +2505,62 @@ pictureView model video =
                 Ui.el { pad = Ui.padXY 4 0, style = Ui.FillOnly Color.black } (Ui.colorText Color.white video.length)
     in
     Ui.inFrontClipped pictureSize
-        [ ( Coord.origin
-          , Ui.triangles
-                { size = pictureSize
-                , triangles =
-                    Sprite.rectangle
-                        Color.fillColor2
-                        { topLeft = Coord.origin, bottomRight = pictureSize }
-                        Coord.origin
-                        pictureSize
-                }
-          )
-        , ( Coord.origin, picture )
+        [ ( Coord.origin, greyBox pictureSize )
+        , ( Coord.origin, pictureAtAddress model (Coord.xRaw pictureSize) video.thumbnail |> Maybe.withDefault Ui.empty )
         , ( Coord.origin, Ui.bottomRight { size = pictureSize } length )
         ]
+
+
+greyBox : Coord Units.UiPixels -> Ui.Element UiId
+greyBox size =
+    Ui.triangles
+        { size = size
+        , triangles = Sprite.rectangle Color.fillColor2 { topLeft = Coord.origin, bottomRight = size } Coord.origin size
+        }
+
+
+{-| The picture from this address this many UI pixels wide, if it has come.
+-}
+pictureAtAddress : Model -> Int -> String -> Maybe (Ui.Element UiId)
+pictureAtAddress model width address =
+    case SeqDict.get (PictureAddress address) model.pictures |> Maybe.map .state of
+        Just (PictureLoaded data) ->
+            let
+                loaded : WebViewer.Picture.Picture
+                loaded =
+                    LargeData.get data
+
+                scale : Float
+                scale =
+                    toFloat width / toFloat (max 1 loaded.width)
+            in
+            Ui.image
+                { size = Coord.xy width (round (toFloat loaded.height * scale))
+                , scale = scale
+                , image = loaded.image
+                , sampling = Sprite.Linear
+                }
+                |> Just
+
+        Just PictureLoading ->
+            Nothing
+
+        Just PictureFailed ->
+            Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| A channel's picture as big as beside its name; grey until it has come, and nothing for one whose picture isn't known.
+-}
+avatarView : Model -> Int -> String -> List (Ui.Element UiId)
+avatarView model size address =
+    if String.isEmpty address then
+        []
+
+    else
+        [ pictureAtAddress model size address |> Maybe.withDefault (greyBox (Coord.xy size size)) ]
 
 
 ageText : Maybe Time.Posix -> YouTube.Api.Age -> String
@@ -2411,6 +2602,15 @@ dimText =
 textButton : YouTube.Types.UiId -> String -> Ui.Element UiId
 textButton id label =
     Ui.button { id = UiId.YouTube id, pad = Ui.padXY 6 1 } (Ui.text label)
+
+
+{-| Goes to a channel's page: its picture, if it has one, and its name.
+-}
+channelButton : Model -> YouTube.Types.ChannelId -> String -> String -> Ui.Element UiId
+channelButton model channelId name avatar =
+    Ui.button
+        { id = UiId.YouTube (YouTube.Types.ChannelButton channelId), pad = Ui.padXY 6 1 }
+        (Ui.row gap (avatarView model smallAvatar avatar ++ [ Ui.text name ]))
 
 
 subscribeButton : YouTube.Types.ChannelId -> Model -> Ui.Element UiId
@@ -2546,22 +2746,21 @@ aboutView time model video player =
     Ui.column2
         gap
         [ Ui.customText2 App.headingSize [ segment Color.textColor App.sans video.title ]
-        , Ui.rowFromLeft
-            gap
-            [ case video.channelId of
-                Just channelId ->
-                    Ui.fixed2 (textButton (YouTube.Types.ChannelButton channelId) video.channel)
+        , Ui.fixed2
+            (Ui.row
+                gap
+                ((case video.channelId of
+                    Just channelId ->
+                        [ channelButton model channelId video.channel (avatarOf channelId model)
+                        , subscribeButton channelId model
+                        ]
 
-                Nothing ->
-                    Ui.fixed2 (Ui.text video.channel)
-            , case video.channelId of
-                Just channelId ->
-                    Ui.fixed2 (subscribeButton channelId model)
-
-                Nothing ->
-                    Ui.fixed2 Ui.empty
-            , dimText (joined [ video.views, ageText time video.age ])
-            ]
+                    Nothing ->
+                        [ Ui.text video.channel ]
+                 )
+                    ++ [ Ui.colorText Color.dimTextColor (joined [ video.views, ageText time video.age ]) ]
+                )
+            )
         , case YouTube.Player.info player of
             Just info ->
                 describedText info.description
