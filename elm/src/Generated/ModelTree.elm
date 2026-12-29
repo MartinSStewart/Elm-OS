@@ -13076,13 +13076,16 @@ field_Opus_Decoder put value i =
 
 
 tree_Paint_Canvas put value =
-    ModelTree.record [ "across", "chunks" ] (field_Paint_Canvas put value)
+    ModelTree.record [ "width", "height", "chunks" ] (field_Paint_Canvas put value)
 
 
 field_Paint_Canvas put value i =
     case i of
         0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | across = x })) value.across
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | height = x })) value.height
 
         _ ->
             ModelTree.array (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
@@ -13260,8 +13263,11 @@ tree_Paint_Types_UiId put value =
         Paint.Types.ToolButton _ ->
             ModelTree.variant "ToolButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
-        Paint.Types.SizeButton _ _ ->
-            ModelTree.variant "SizeButton" 2 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+        Paint.Types.SizeInput ->
+            ModelTree.variant "SizeInput" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.ResizeButton ->
+            ModelTree.variant "ResizeButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.SaveButton ->
             ModelTree.variant "SaveButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
@@ -13341,13 +13347,11 @@ args_Paint_Types_UiId put value i =
         Paint.Types.ToolButton a0 ->
             tree_Paint_Types_Tool (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.ToolButton new))) a0
 
-        Paint.Types.SizeButton a0 a1 ->
-            case i of
-                0 ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SizeButton new a1))) a0
+        Paint.Types.SizeInput ->
+            ModelTree.noChild i
 
-                _ ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SizeButton a0 new))) a1
+        Paint.Types.ResizeButton ->
+            ModelTree.noChild i
 
         Paint.Types.SaveButton ->
             ModelTree.noChild i
@@ -13412,6 +13416,8 @@ names_Paint_Types_UiId =
     , "RedoButton"
     , "Canvas"
     , "TransparentButton"
+    , "SizeInput"
+    , "ResizeButton"
     , "SaveButton"
     , "NameInput"
     , "LoadButton"
@@ -13443,30 +13449,36 @@ choose_Paint_Types_UiId put i =
             ModelTree.apply put Paint.Types.TransparentButton
 
         5 ->
-            ModelTree.apply put Paint.Types.SaveButton
+            ModelTree.apply put Paint.Types.SizeInput
 
         6 ->
-            ModelTree.apply put Paint.Types.NameInput
+            ModelTree.apply put Paint.Types.ResizeButton
 
         7 ->
-            ModelTree.apply put Paint.Types.LoadButton
+            ModelTree.apply put Paint.Types.SaveButton
 
         8 ->
-            ModelTree.apply put Paint.Types.PicturesViewport
+            ModelTree.apply put Paint.Types.NameInput
 
         9 ->
-            ModelTree.apply put Paint.Types.UsagesViewport
+            ModelTree.apply put Paint.Types.LoadButton
 
         10 ->
-            ModelTree.apply put Paint.Types.PickButton
+            ModelTree.apply put Paint.Types.PicturesViewport
 
         11 ->
-            ModelTree.apply put Paint.Types.ZoomOutButton
+            ModelTree.apply put Paint.Types.UsagesViewport
 
         12 ->
-            ModelTree.apply put Paint.Types.ZoomInButton
+            ModelTree.apply put Paint.Types.PickButton
 
         13 ->
+            ModelTree.apply put Paint.Types.ZoomOutButton
+
+        14 ->
+            ModelTree.apply put Paint.Types.ZoomInButton
+
+        15 ->
             ModelTree.apply put Paint.Types.ActualSizeButton
 
         _ ->

@@ -1526,7 +1526,7 @@ updateModel msg model =
             fetchWorldMapTiles handled
 
         ( updated, pointerEffects ) =
-            capturePointer (scrollToChessMove model withTiles)
+            capturePointer (showPaintSize (scrollToChessMove model withTiles))
 
         effects =
             handledEffects ++ mapEffects ++ pointerEffects
@@ -1544,6 +1544,33 @@ updateModel msg model =
         }
     , effects
     )
+
+
+{-| Paint's canvas size box says how big the canvas is, except while it is being typed in: the
+size changes without it (undo, opening a picture), and what was typed and not applied goes.
+-}
+showPaintSize : Model -> Model
+showPaintSize model =
+    let
+        id : UiId
+        id =
+            UiId.Paint Paint.Types.SizeInput
+
+        text : String
+        text =
+            Paint.sizeText model.paint
+    in
+    if
+        not (appIsOpen UiId.PaintApp model)
+            || model.uiState.focus
+            == Just id
+            || (Ui.getTextInput id model.uiState).current.text
+            == text
+    then
+        model
+
+    else
+        { model | uiState = Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) model.uiState }
 
 
 {-| Hides the mouse cursor, and has only how far the mouse moves come from then on, or lets it go, when an app
@@ -6301,6 +6328,9 @@ dragSelect focus mouse position model =
         UiId.Paint Paint.Types.NameInput ->
             dragSelectSingleLine Paint.nameStyle focus mouse position model
 
+        UiId.Paint Paint.Types.SizeInput ->
+            dragSelectSingleLine Paint.sizeStyle focus mouse position model
+
         UiId.Paint _ ->
             model
 
@@ -7682,16 +7712,8 @@ pressHovered cursor model =
             ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
 
         ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
-            let
-                press =
-                    if model.shift then
-                        Paint.lineTo
-
-                    else
-                        Paint.startStroke
-            in
             ( { model
-                | paint = press (Coord.minus relativePositionToUi cursor) model.paint
+                | paint = Paint.press { ctrl = model.ctrl, shift = model.shift } (Coord.minus relativePositionToUi cursor) model.paint
                 , uiState = Ui.setFocus Nothing model.uiState
               }
             , []
@@ -9530,7 +9552,7 @@ paintApp _ =
                 Paint.ShowName name ->
                     showText (UiId.Paint Paint.Types.NameInput) name model
 
-                Paint.LeaveName ->
+                Paint.LeaveBox ->
                     focusOn Nothing model
     , handlers =
         { onAppOpen = Paint.onAppOpen
@@ -11271,14 +11293,16 @@ appConfig app model =
                     Paint.view
                         model.lazyCache
                         size
-                        (if model.selectingText then
-                            -- It is dragging something, so it doesn't show the brush.
+                        (if model.selectingText || model.ctrl then
+                            -- It is dragging something, or a click would pick up a colour, so it
+                            -- doesn't show the brush.
                             Nothing
 
                          else
                             mouseInWindow UiId.PaintApp model
                         )
                         (shownUsages Drawing.Painted model)
+                        (Ui.getTextInput (UiId.Paint Paint.Types.SizeInput) model.uiState).current.text
                         (editorPictures Drawing.Painted model.paint.deleting model)
                         model.paint
             , sizes = Paint.windowSizes

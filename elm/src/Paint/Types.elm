@@ -37,8 +37,9 @@ type UiId
     | BrushButton Int
       -- A tool, by which one.
     | ToolButton Tool
-      -- A canvas size, by its chunks across and down.
-    | SizeButton Int Int
+      -- The canvas size, typed as width x height in pixels: Enter (or ResizeButton) applies it.
+    | SizeInput
+    | ResizeButton
       -- Keeps the canvas as a picture under the name typed in NameInput, and shows the pictures.
     | SaveButton
     | NameInput

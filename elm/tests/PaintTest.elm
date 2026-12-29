@@ -13,6 +13,9 @@ import Paint.Types
 import Sprites
 import Test exposing (Test)
 import TestEvent
+import TextInput
+import Ui
+import UiId
 import Units
 import Wire
 
@@ -56,7 +59,7 @@ suite =
             (\_ ->
                 let
                     zoomedToFit =
-                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init)
+                        Paint.resize window 1920 1152 Paint.init
 
                     biggest =
                         { zoomedToFit | zoom = 1, offset = ( 0, 0 ) }
@@ -131,7 +134,7 @@ suite =
             (\_ ->
                 let
                     big =
-                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init)
+                        Paint.resize window 1920 1152 Paint.init
 
                     sprite =
                         Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SpriteButton Sprites.CursorArrow 2) big)
@@ -140,11 +143,11 @@ suite =
                         Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> Bitwise.and pixel 0xFF)
                 in
                 Expect.equal
-                    { corner = Just 255, transparent = Just 0, outside = Just (Color.toInt Color.white), size = 60, undone = Just (Color.toInt Color.white) }
+                    { corner = Just 255, transparent = Just 0, outside = Just (Color.toInt Color.white), size = 1920, undone = Just (Color.toInt Color.white) }
                     { corner = alpha 0 0 sprite
                     , transparent = alpha 20 0 sprite
                     , outside = Paint.pixelAt ( 100, 100 ) sprite
-                    , size = sprite.canvas.across
+                    , size = sprite.canvas.width
                     , undone = Paint.pixelAt ( 0, 0 ) (Paint.undo sprite)
                     }
             )
@@ -170,17 +173,119 @@ suite =
                             |> Paint.startStroke (Coord.xy 100 100)
                             |> Paint.endStroke
 
-                    size across down =
-                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton across down) drawn)
+                    size width height =
+                        Paint.resize window width height drawn
 
                     black model x y =
                         Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)
                 in
                 Expect.equal [ True, True, False ]
-                    [ black (size 40 24) 100 100
-                    , black (size 10 6) 100 100
-                    , black (size 5 3) 100 100
+                    [ black (size 1280 768) 100 100
+                    , black (size 110 105) 100 100
+                    , black (size 90 90) 100 100
                     ]
+            )
+        , Test.test "a canvas can be any size, and what a smaller one cuts off doesn't come back"
+            (\_ ->
+                let
+                    drawn =
+                        Paint.init
+                            |> Paint.startStroke (Coord.xy 100 100)
+                            |> Paint.endStroke
+
+                    -- 101 wide: the dab (radius 3) is cut through.
+                    cut =
+                        Paint.resize window 101 105 drawn
+
+                    wide =
+                        Paint.resize window 640 384 cut
+
+                    -- A dab at the edge of a narrow canvas stops at the edge.
+                    narrow =
+                        Paint.resize window 50 50 Paint.init
+
+                    edge =
+                        { narrow | zoom = 1, offset = ( 0, 0 ) }
+                            |> Paint.startStroke (Coord.xy 49 10)
+                            |> Paint.endStroke
+
+                    black model x =
+                        Paint.pixelAt ( x, 100 ) model == Just (Color.toInt Color.black)
+                in
+                Expect.equal
+                    { size = ( 101, 105 ), outside = Nothing, cut = ( True, False ), undone = True, edge = ( Just (Color.toInt Color.black), white ) }
+                    { size = ( cut.canvas.width, cut.canvas.height )
+                    , outside = Paint.pixelAt ( 101, 100 ) cut
+                    , cut = ( black wide 100, black wide 102 )
+                    , undone = black (Paint.undo cut) 102
+                    , edge = ( Paint.pixelAt ( 49, 10 ) edge, Paint.pixelAt ( 51, 10 ) (Paint.resize window 640 384 edge) )
+                    }
+            )
+        , Test.test "undoing a resize shows the whole canvas again"
+            (\_ ->
+                let
+                    small =
+                        Paint.resize window 50 40 Paint.init
+
+                    undone =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.UndoButton small)
+                in
+                Expect.equal { width = 640, zoomedOut = True } { width = undone.canvas.width, zoomedOut = undone.zoom <= 2 }
+            )
+        , Test.test "the size box takes width x height, and Enter resizes the canvas to it"
+            (\_ ->
+                let
+                    typed text =
+                        let
+                            event =
+                                TestEvent.sized window
+                        in
+                        Paint.onKey
+                            { event
+                                | focus = Just Paint.Types.SizeInput
+                                , uiState = (Ui.insertElement (UiId.Paint Paint.Types.SizeInput) (Ui.TextInputState (TextInput.withText text)) Ui.init).uiState
+                            }
+                            { key = Keyboard.Enter, repeat = False }
+                            Paint.init
+                            |> Tuple.mapFirst (\model -> ( model.canvas.width, model.canvas.height ))
+                in
+                Expect.equal
+                    { parsed = [ Just ( 100, 50 ), Just ( 100, 50 ), Just ( 1920, 1152 ), Nothing, Nothing, Nothing, Nothing ]
+                    , applied = ( ( 300, 200 ), Paint.LeaveBox )
+                    , refused = ( ( 640, 384 ), Paint.NoOutMsg )
+                    , text = "640 × 384"
+                    }
+                    { parsed = List.map Paint.parseSize [ "100x50", "100 × 50", "1920, 1152", "1921 x 10", "10 x 0", "100", "ten x 10" ]
+                    , applied = typed "300x200"
+                    , refused = typed "300x"
+                    , text = Paint.sizeText Paint.init
+                    }
+            )
+        , Test.test "Ctrl+click picks up the colour under the mouse, and doesn't paint"
+            (\_ ->
+                let
+                    pen =
+                        { init | zoom = 1, offset = ( 0, 0 ) }
+
+                    drawn =
+                        { pen | color = red }
+                            |> Paint.press { ctrl = False, shift = False } (Coord.xy 100 100)
+                            |> Paint.endStroke
+
+                    picked =
+                        { drawn | color = Color.black }
+                            |> Paint.press { ctrl = True, shift = False } (Coord.xy 100 100)
+
+                    outside =
+                        Paint.press { ctrl = True, shift = False } (Coord.xy 700 100) drawn
+                in
+                Expect.equal
+                    { picked = red, stroke = Nothing, undo = 1, outside = red }
+                    { picked = picked.color
+                    , stroke = picked.stroke
+                    , undo = List.length picked.undoable
+                    , outside = outside.color
+                    }
             )
         , Test.test "a small canvas is saved and opened at its own size, zoomed by a whole number to show all of it"
             (\_ ->
@@ -189,17 +294,17 @@ suite =
                         Tuple.first (Paint.onClick (TestEvent.sized window) id model)
 
                     small =
-                        click (Paint.Types.SizeButton 2 2) Paint.init
+                        Paint.resize window 50 40 Paint.init
 
                     reopened =
-                        Paint.save "Cat" small |> click (Paint.Types.SizeButton 20 12) |> click (Paint.Types.SavedButton "Cat")
+                        Paint.save "Cat" small |> Paint.resize window 640 384 |> click (Paint.Types.SavedButton "Cat")
                 in
                 Expect.equal
-                    { small = ( 2, 4 ), whole = True, big = True, reopened = ( 2, 4 ), saved = [ ( 64, 64 ) ] }
-                    { small = ( small.canvas.across, Array.length small.canvas.chunks )
+                    { small = ( 50, 40, 4 ), whole = True, big = True, reopened = ( 50, 40, 4 ), saved = [ ( 50, 40 ) ] }
+                    { small = ( small.canvas.width, small.canvas.height, Array.length small.canvas.chunks )
                     , whole = small.zoom == toFloat (round small.zoom)
                     , big = small.zoom > 8
-                    , reopened = ( reopened.canvas.across, Array.length reopened.canvas.chunks )
+                    , reopened = ( reopened.canvas.width, reopened.canvas.height, Array.length reopened.canvas.chunks )
                     , saved = List.map (\saved -> ( saved.width, saved.height )) reopened.saved
                     }
             )
