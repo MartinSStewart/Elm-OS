@@ -10,6 +10,8 @@ import Expect
 import HostMessage
 import Main
 import SeqDict
+import SystemInfo
+import SystemInfo.Types
 import Test exposing (Test)
 import Time
 import UiId
@@ -181,6 +183,38 @@ suite =
                     |> send (HostMessage.Mouse 300 500 :: HostMessage.Key 2 True False :: ticks 11 5)
                     |> appSeconds
                     |> Expect.equal ( 15, [ ( UiId.CalculatorApp, 15 ) ] )
+            )
+        , Test.test "the left arrow in System info goes back a day, and no further than the first"
+            (\_ ->
+                let
+                    -- Three days after something was first counted.
+                    later : Main.Model
+                    later =
+                        twoApps
+                            |> send (ticks 0 1)
+                            |> send (HostMessage.Mouse 1400 500 :: ticks 1 5)
+                            |> send (ticks (3 * 86400) 1)
+
+                    systemInfo : SystemInfo.Model
+                    systemInfo =
+                        later.systemInfo
+
+                    left : List HostMessage.ToElm
+                    left =
+                        [ HostMessage.Mouse 300 500, HostMessage.Key 105 True False, HostMessage.Key 105 False False ]
+
+                    onTab : Main.Model
+                    onTab =
+                        { later | systemInfo = { systemInfo | tab = SystemInfo.Types.ActiveTimeTab } }
+
+                    day : Int -> ActiveTime.Day
+                    day after =
+                        ActiveTime.dayAt Nothing (Time.millisToPosix (start + after * 86400000))
+                in
+                ( (send left onTab).systemInfo.lastDay
+                , (send (left ++ left ++ left ++ left) onTab).systemInfo.lastDay
+                )
+                    |> Expect.equal ( Just (day 2), Just (day 0) )
             )
         , Test.test "a host's messages with nobody there count nothing"
             (\_ ->
