@@ -1749,7 +1749,7 @@ previewSaved saved =
     let
         small : Ui.Element UiId
         small =
-            Ui.fittedPicture { size = previewSize, picture = saved.preview }
+            Ui.picture { size = previewSize, picture = saved.preview }
     in
     case saved.info.location of
         Just _ ->

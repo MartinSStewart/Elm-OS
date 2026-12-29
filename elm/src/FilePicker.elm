@@ -38,7 +38,6 @@ import Music
 import Music.SongId
 import Paint
 import PictureInfo
-import Sprite
 import Syncthing
 import Ui
 import UiId exposing (UiId)
@@ -557,7 +556,7 @@ fileView lazyCache file =
                     nameAndDetail
 
                 SavedPreview picture ->
-                    withPreview (Ui.lazy2 lazyCache savedThumbnail thumbnailSize picture)
+                    withPreview (Ui.picture { size = thumbnailSize, picture = picture })
 
                 PaintPreview bytes ->
                     withPreview (Ui.lazy2 lazyCache paintThumbnail thumbnailSize bytes)
@@ -573,30 +572,6 @@ fileView lazyCache file =
 thumbnailSize : Coord Units.UiPixels
 thumbnailSize =
     Coord.xy 96 60
-
-
-savedThumbnail : Coord Units.UiPixels -> LargeData WebViewer.Picture.Picture -> Ui.Element UiId
-savedThumbnail box file =
-    let
-        picture : WebViewer.Picture.Picture
-        picture =
-            LargeData.get file
-
-        ( maxWidth, maxHeight ) =
-            Coord.toTuple box
-
-        scale : Float
-        scale =
-            min (toFloat maxWidth / toFloat (max 1 picture.width)) (toFloat maxHeight / toFloat (max 1 picture.height))
-    in
-    Ui.center { size = box }
-        (Ui.image
-            { size = Coord.xy (round (toFloat picture.width * scale)) (round (toFloat picture.height * scale))
-            , scale = scale
-            , image = picture.image
-            , sampling = Sprite.Linear
-            }
-        )
 
 
 paintThumbnail : Coord Units.UiPixels -> LargeData Bytes -> Ui.Element UiId

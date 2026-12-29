@@ -135,7 +135,7 @@ type alias PageImage =
 
 type ImageState
     = ImageLoading
-    | ImageLoaded (LargeData Picture)
+    | ImageLoaded WebViewer.Picture.Stored
     | ImageFailed String
 
 
@@ -660,7 +660,7 @@ gotPicture requestId result model =
                 count
                 (case result of
                     Ok picture ->
-                        setImage index (ImageLoaded (LargeData.set picture))
+                        setImage index (ImageLoaded (WebViewer.Picture.store picture))
 
                     Err error ->
                         \page ->
@@ -1361,28 +1361,5 @@ viewImage savedPictures width image =
             placeholder
 
         ImageLoaded data ->
-            let
-                picture : Picture
-                picture =
-                    LargeData.get data
-
-                scale =
-                    min 1 (toFloat width / toFloat (max 1 picture.width))
-
-                size =
-                    Coord.xy
-                        (max 1 (floor (toFloat picture.width * scale)))
-                        (max 1 (floor (toFloat picture.height * scale)))
-            in
-            Ui.image
-                { size = size
-                , scale = scale
-                , image = picture.image
-                , sampling =
-                    if scale < 1 then
-                        Sprite.Linear
-
-                    else
-                        Sprite.Nearest
-                }
+            Ui.shrunkPicture ( width, data.height ) data
                 |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt }

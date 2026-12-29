@@ -1167,7 +1167,7 @@ args_AtChat_PictureState put value i =
             ModelTree.noChild i
 
         AtChat.PictureLoaded a0 ->
-            ModelTree.largeData tree_WebViewer_Picture_Picture (ModelTree.Put (\new -> ModelTree.apply put (AtChat.PictureLoaded new))) a0
+            tree_WebViewer_Picture_Stored (ModelTree.Put (\new -> ModelTree.apply put (AtChat.PictureLoaded new))) a0
 
         AtChat.PictureFailed ->
             ModelTree.noChild i
@@ -18727,7 +18727,7 @@ args_WebViewer_ImageState put value i =
             ModelTree.noChild i
 
         WebViewer.ImageLoaded a0 ->
-            ModelTree.largeData tree_WebViewer_Picture (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageLoaded new))) a0
+            tree_WebViewer_Picture_Stored (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageLoaded new))) a0
 
         WebViewer.ImageFailed a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageFailed new))) a0
@@ -18865,10 +18865,6 @@ field_WebViewer_PageImage put value i =
             tree_WebViewer_ImageState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
 
-tree_WebViewer_Picture put value =
-    tree_WebViewer_Picture_Picture put value
-
-
 tree_WebViewer_Sound put value =
     ModelTree.record [ "url", "file", "position", "playingSince" ] (field_WebViewer_Sound put value)
 
@@ -18915,6 +18911,22 @@ field_WebViewer_Picture_Picture put value i =
 
         _ ->
             tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | image = x })) value.image
+
+
+tree_WebViewer_Picture_Stored put value =
+    ModelTree.record [ "width", "height", "picture" ] (field_WebViewer_Picture_Stored put value)
+
+
+field_WebViewer_Picture_Stored put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | height = x })) value.height
+
+        _ ->
+            ModelTree.largeData tree_WebViewer_Picture_Picture (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x })) value.picture
 
 
 tree_WebViewer_Types_Block put value =

@@ -116,7 +116,7 @@ type alias PictureEntry =
 
 type PictureState
     = PictureLoading
-    | PictureLoaded (LargeData WebViewer.Picture.Picture)
+    | PictureLoaded WebViewer.Picture.Stored
     | PictureFailed
 
 
@@ -638,7 +638,7 @@ gotPicture requestId result model =
             setPicture number
                 (case result of
                     Ok picture ->
-                        PictureLoaded (LargeData.set picture)
+                        PictureLoaded (WebViewer.Picture.store picture)
 
                     Err _ ->
                         PictureFailed
@@ -1126,7 +1126,7 @@ avatarView pictures url =
         picture =
             case Maybe.andThen (\address -> SeqDict.get address pictures) url |> Maybe.map .state of
                 Just (PictureLoaded data) ->
-                    fitImage ( avatarSize, avatarSize ) (LargeData.get data)
+                    Ui.shrunkPicture ( avatarSize, avatarSize ) data
 
                 Just PictureLoading ->
                     Ui.empty
@@ -1138,29 +1138,6 @@ avatarView pictures url =
                     Ui.empty
     in
     Ui.fixed2 (Ui.left (Units.ui avatarSize) picture)
-
-
-{-| A picture shrunk or grown to fit in a box this size (UI pixels), keeping its shape.
--}
-fitImage : ( Int, Int ) -> WebViewer.Picture.Picture -> Ui.Element UiId
-fitImage ( width, height ) picture =
-    let
-        scale : Float
-        scale =
-            min
-                (toFloat width / toFloat (max 1 picture.width))
-                (toFloat height / toFloat (max 1 picture.height))
-                |> min 1
-    in
-    Ui.image
-        { size =
-            Coord.xy
-                (max 1 (floor (toFloat picture.width * scale)))
-                (max 1 (floor (toFloat picture.height * scale)))
-        , scale = scale
-        , image = picture.image
-        , sampling = Sprite.Linear
-        }
 
 
 pictureView : SavedPictures.Model -> SeqDict String PictureEntry -> ( Int, Int ) -> Bluesky.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
@@ -1181,7 +1158,7 @@ pictureView savedPictures pictures ( boxWidth, boxHeight ) picture target =
     case SeqDict.get picture.url pictures |> Maybe.map .state of
         Just (PictureLoaded data) ->
             Ui.fixed2
-                (fitImage ( width, boxHeight ) (LargeData.get data)
+                (Ui.shrunkPicture ( width, boxHeight ) data
                     |> SavedPictures.saveable savedPictures { address = picture.url, description = picture.alt }
                 )
                 target

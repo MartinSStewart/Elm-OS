@@ -1285,7 +1285,7 @@ gotPicture requestId result model =
                                 index
                                 (case result of
                                     Ok picture ->
-                                        WebViewer.ImageLoaded (LargeData.set picture)
+                                        WebViewer.ImageLoaded (WebViewer.Picture.store picture)
 
                                     Err error ->
                                         WebViewer.ImageFailed error

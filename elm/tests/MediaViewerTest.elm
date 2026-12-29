@@ -288,31 +288,13 @@ suite =
         , Test.test "only the pictures in sight are read from their files, however long the list is"
             (\_ ->
                 let
-                    -- Reading this one crashes, as it is only for passing on (LargeData.migrate).
-                    unreadable : LargeData WebViewer.Picture.Picture
-                    unreadable =
-                        let
-                            number : LargeData Int
-                            number =
-                                LargeData.set 7
-
-                            key : String
-                            key =
-                                LargeData.store "MediaViewerTest" 0 (\byte -> Bytes.Encode.encode (Bytes.Encode.unsignedInt8 byte)) Bytes.Decode.unsignedInt8 number
-                        in
-                        if String.isEmpty key then
-                            LargeData.set (picture 1 64 32)
-
-                        else
-                            LargeData.migrate number
-
                     viewer : MediaViewer.Model
                     viewer =
                         MediaViewer.init
 
                     items : List MediaViewer.Item
                     items =
-                        List.repeat 20 (saved (LargeData.set (picture 1 64 32))) ++ List.repeat 3 (saved unreadable)
+                        List.repeat 20 (saved (LargeData.set (picture 1 64 32))) ++ List.repeat 3 (saved (unreadable ()))
                 in
                 MediaViewer.view Ui.noLazyCache Nothing scale Nothing (Coord.xy 900 600) items { viewer | selected = Just 0 }
                     |> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing (Coord.xy 900 600)
@@ -324,7 +306,7 @@ suite =
                 let
                     shown : Ui.Element ()
                     shown =
-                        Ui.fittedPicture { size = Coord.xy 160 100, picture = LargeData.set (picture 1 64 32) }
+                        Ui.picture { size = Coord.xy 160 100, picture = LargeData.set (picture 1 64 32) }
 
                     drawn : Ui.Element () -> List (Sprite.Triangle Units.DevicePixels)
                     drawn =
@@ -343,6 +325,13 @@ suite =
                     , \_ -> Ui.screenshotView (Ui.elementToScreenshot (Time.millisToPosix 0) scale Ui.init shown) |> Expect.equal (drawn shown)
                     ]
                     ()
+            )
+        , Test.test "a picture is laid out by the size kept beside it, without being read, and only ever shrunk"
+            (\_ ->
+                List.map
+                    (\box -> Ui.size (Ui.shrunkPicture box { width = 64, height = 32, picture = unreadable () }))
+                    [ ( 200, 200 ), ( 32, 200 ), ( 200, 8 ) ]
+                    |> Expect.equal [ Coord.xy 64 32, Coord.xy 32 16, Coord.xy 16 8 ]
             )
         , Test.test "with the texture atlas full, new pictures take the places of those shown longest ago"
             (\_ ->
@@ -371,6 +360,26 @@ suite =
                     |> Expect.equal [ ( 0, 2048 ), ( 0, 2048 ), ( 0, 2048 ), ( 0, 0 ), ( 0, 2048 ), ( 0, 0 ), ( 4096, 2048 ) ]
             )
         ]
+
+
+{-| Reading this one crashes, as it is only for passing on (LargeData.migrate).
+-}
+unreadable : () -> LargeData WebViewer.Picture.Picture
+unreadable () =
+    let
+        number : LargeData Int
+        number =
+            LargeData.set 7
+
+        key : String
+        key =
+            LargeData.store "MediaViewerTest" 0 (\byte -> Bytes.Encode.encode (Bytes.Encode.unsignedInt8 byte)) Bytes.Decode.unsignedInt8 number
+    in
+    if String.isEmpty key then
+        LargeData.set (picture 1 64 32)
+
+    else
+        LargeData.migrate number
 
 
 {-| A picture of this size, its chunks different from those of a picture with another `seed`.

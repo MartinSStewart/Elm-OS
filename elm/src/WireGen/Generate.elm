@@ -770,7 +770,7 @@ withLazyKeys options written next =
 
         -- LargeData's kernel drops the values that a snapshot didn't reach (Persist,
         -- LargeData.afterSnapshot), so none may be kept where snapshots don't look: in
-        -- the caches that are never saved. A Ui.Element (`fittedPicture`) in Ui.LazyCache may: the
+        -- the caches that are never saved. A Ui.Element (`picture`) in Ui.LazyCache may: the
         -- cache holds only what the last frame drew, and an element in it is only used again for a `Ui.lazy`
         -- call with an equal key. Its arguments come from the Model and hold the same LargeData.
         unsavedLargeData =

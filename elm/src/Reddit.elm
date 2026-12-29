@@ -169,7 +169,7 @@ type alias PictureEntry =
 
 type PictureState
     = PictureLoading
-    | PictureLoaded (LargeData WebViewer.Picture.Picture)
+    | PictureLoaded WebViewer.Picture.Stored
     | PictureFailed
 
 
@@ -1065,7 +1065,7 @@ gotPicture requestId result model =
             setPicture number
                 (case result of
                     Ok picture ->
-                        PictureLoaded (LargeData.set picture)
+                        PictureLoaded (WebViewer.Picture.store picture)
 
                     Err _ ->
                         PictureFailed
@@ -2227,35 +2227,12 @@ textButton id child =
         child
 
 
-{-| A picture shrunk or grown to fit in a box this size (UI pixels), keeping its shape.
--}
-fitImage : ( Int, Int ) -> WebViewer.Picture.Picture -> Ui.Element UiId
-fitImage ( width, height ) picture =
-    let
-        scale : Float
-        scale =
-            min
-                (toFloat width / toFloat (max 1 picture.width))
-                (toFloat height / toFloat (max 1 picture.height))
-                |> min 1
-    in
-    Ui.image
-        { size =
-            Coord.xy
-                (max 1 (floor (toFloat picture.width * scale)))
-                (max 1 (floor (toFloat picture.height * scale)))
-        , scale = scale
-        , image = picture.image
-        , sampling = Sprite.Linear
-        }
-
-
 pictureView : SavedPictures.Model -> String -> SeqDict String PictureEntry -> ( Int, Int ) -> Reddit.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
 pictureView savedPictures title pictures ( boxWidth, boxHeight ) picture target =
     case SeqDict.get picture.url pictures |> Maybe.map .state of
         Just (PictureLoaded data) ->
             Ui.fixed2
-                (fitImage ( min boxWidth (Maybe.withDefault boxWidth target.width), boxHeight ) (LargeData.get data)
+                (Ui.shrunkPicture ( min boxWidth (Maybe.withDefault boxWidth target.width), boxHeight ) data
                     |> SavedPictures.saveable savedPictures { address = picture.url, description = title }
                 )
                 target

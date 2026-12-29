@@ -179,7 +179,7 @@ type alias PictureEntry =
 
 type PictureState
     = PictureLoading
-    | PictureLoaded (LargeData WebViewer.Picture.Picture)
+    | PictureLoaded WebViewer.Picture.Stored
     | PictureFailed
 
 
@@ -1928,7 +1928,7 @@ gotPicture requestId result model =
             setPicture number
                 (case result of
                     Ok picture ->
-                        PictureLoaded (LargeData.set picture)
+                        PictureLoaded (WebViewer.Picture.store picture)
 
                     Err _ ->
                         PictureFailed
@@ -2689,20 +2689,9 @@ pictureAtAddress : Model -> Int -> String -> Maybe (Ui.Element UiId)
 pictureAtAddress model width address =
     case SeqDict.get (PictureAddress address) model.pictures |> Maybe.map .state of
         Just (PictureLoaded data) ->
-            let
-                loaded : WebViewer.Picture.Picture
-                loaded =
-                    LargeData.get data
-
-                scale : Float
-                scale =
-                    toFloat width / toFloat (max 1 loaded.width)
-            in
-            Ui.image
-                { size = Coord.xy width (round (toFloat loaded.height * scale))
-                , scale = scale
-                , image = loaded.image
-                , sampling = Sprite.Linear
+            Ui.picture
+                { size = Coord.xy width (round (toFloat (data.height * width) / toFloat (max 1 data.width)))
+                , picture = data.picture
                 }
                 |> Just
 

@@ -235,7 +235,7 @@ type MicrophoneState
 
 type PictureState
     = PictureLoading
-    | PictureLoaded (LargeData WebViewer.Picture.Picture)
+    | PictureLoaded WebViewer.Picture.Stored
     | PictureFailed
 
 
@@ -3799,7 +3799,7 @@ gotPicture number result model =
         number
         (case result of
             Ok picture ->
-                PictureLoaded (LargeData.set picture)
+                PictureLoaded (WebViewer.Picture.store picture)
 
             Err _ ->
                 PictureFailed
@@ -6375,7 +6375,7 @@ iconView pictures size icon name =
         Just { state } ->
             case state of
                 PictureLoaded picture ->
-                    fitPicture ( size, size ) (LargeData.get picture) |> Ui.center { size = Coord.xy size size }
+                    Ui.shrunkPicture ( size, size ) picture |> Ui.center { size = Coord.xy size size }
 
                 PictureLoading ->
                     initials
@@ -8020,7 +8020,7 @@ fileView context number file =
                     (\entry ->
                         case entry.state of
                             PictureLoaded data ->
-                                Just (fitPicture ( min context.width 400, 300 ) (LargeData.get data))
+                                Just (Ui.shrunkPicture ( min context.width 400, 300 ) data)
 
                             PictureLoading ->
                                 Just (Ui.colorText Color.dimTextColor "Loading a picture...")
@@ -8057,27 +8057,6 @@ sizeToString bytes =
 
     else
         String.fromInt (bytes // (1024 * 1024)) ++ " MB"
-
-
-fitPicture : ( Int, Int ) -> WebViewer.Picture.Picture -> Ui.Element id
-fitPicture ( width, height ) picture =
-    let
-        scale : Float
-        scale =
-            min
-                (toFloat width / toFloat (max 1 picture.width))
-                (toFloat height / toFloat (max 1 picture.height))
-                |> min 1
-    in
-    Ui.image
-        { size =
-            Coord.xy
-                (max 1 (floor (toFloat picture.width * scale)))
-                (max 1 (floor (toFloat picture.height * scale)))
-        , scale = scale
-        , image = picture.image
-        , sampling = Sprite.Linear
-        }
 
 
 timeToString : AtChat.Effect.Time.Zone -> Time.Posix -> String
