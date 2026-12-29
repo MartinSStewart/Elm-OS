@@ -1941,26 +1941,7 @@ thumbnail pictures game =
             Just entry ->
                 case entry.state of
                     PictureLoaded data ->
-                        let
-                            loaded : WebViewer.Picture.Picture
-                            loaded =
-                                LargeData.get data
-
-                            scale : Float
-                            scale =
-                                min
-                                    (toFloat (Coord.xRaw thumbnailSize) / toFloat (max 1 loaded.width))
-                                    (toFloat (Coord.yRaw thumbnailSize) / toFloat (max 1 loaded.height))
-                        in
-                        Ui.image
-                            { size =
-                                Coord.xy
-                                    (max 1 (floor (toFloat loaded.width * scale)))
-                                    (max 1 (floor (toFloat loaded.height * scale)))
-                            , scale = scale
-                            , image = loaded.image
-                            , sampling = Sprite.Linear
-                            }
+                        Ui.picture { size = thumbnailSize, picture = data }
 
                     PictureLoading ->
                         Ui.empty

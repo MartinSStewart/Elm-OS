@@ -15,6 +15,7 @@ list of effects (Effect.elm), such as the triangles to draw, which go back on on
 
 import About
 import About.Types
+import ActiveTime exposing (ActiveTime)
 import App exposing (App)
 import AppList
 import Array exposing (Array)
@@ -588,6 +589,9 @@ type alias Model =
 
     -- How the computer slept since boot (the System info app).
     , sleeps : SystemInfo.Types.Sleeps
+    , -- How long the user has been active in each app (the System info app's Time in apps tab).
+      activeTime : ActiveTime UiId.App
+    , systemInfo : SystemInfo.Model
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
     , volume : SoundVolume.Model
@@ -799,6 +803,8 @@ init =
     , weatherUrl = Weather.defaultWeatherUrl
     , system = Nothing
     , sleeps = SystemInfo.Types.noSleeps
+    , activeTime = ActiveTime.empty
+    , systemInfo = SystemInfo.init
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
     , volume = SoundVolume.init
@@ -1526,7 +1532,7 @@ updateModel msg model =
             fetchWorldMapTiles handled
 
         ( updated, pointerEffects ) =
-            capturePointer (scrollToChessMove model withTiles)
+            capturePointer (showPaintSize (scrollToChessMove model (countActiveTime msg withTiles)))
 
         effects =
             handledEffects ++ mapEffects ++ pointerEffects
@@ -1546,6 +1552,277 @@ updateModel msg model =
     )
 
 
+{-| Keeps how long the user is active in each app (ActiveTime.elm): an input is noted, and at each second's Tick
+the app it was in is worked out, with the ones that play a video.
+-}
+countActiveTime : Msg -> Model -> Model
+countActiveTime msg model =
+    case msg of
+        GotInput (Ok input) ->
+            case activeTimeInput input of
+                Just used ->
+                    { model | activeTime = ActiveTime.noteInput used model.activeTime }
+
+                Nothing ->
+                    model
+
+        GotInput (Err _) ->
+            model
+
+        Tick time ->
+            { model
+                | activeTime =
+                    ActiveTime.tick
+                        { now = time
+                        , utcOffsetMinutes = model.utcOffsetMinutes
+                        , used = Maybe.map (usedApp model) (ActiveTime.pendingInput model.activeTime)
+                        , playing = appsPlaying model
+                        }
+                        model.activeTime
+            }
+
+        SnapshotWritten _ ->
+            model
+
+
+{-| The inputs that are the user doing something.
+-}
+activeTimeInput : Input -> Maybe ActiveTime.Input
+activeTimeInput input =
+    case input of
+        Mouse _ _ ->
+            Just ActiveTime.PointedAt
+
+        Wheel _ ->
+            Just ActiveTime.PointedAt
+
+        Scroll _ _ _ ->
+            Just ActiveTime.PointedAt
+
+        Button _ _ ->
+            Just ActiveTime.TypedOrClicked
+
+        Key _ _ _ ->
+            Just ActiveTime.TypedOrClicked
+
+        -- The mouse is captured, by the app with the focus.
+        MouseMotion _ _ ->
+            Just ActiveTime.TypedOrClicked
+
+        MidiInput _ _ _ ->
+            Just ActiveTime.PlayedPiano
+
+        ScrollMomentum _ ->
+            Nothing
+
+        Displays _ ->
+            Nothing
+
+        DisplaysChanged _ ->
+            Nothing
+
+        Frame _ _ ->
+            Nothing
+
+        HttpResponse _ _ ->
+            Nothing
+
+        Renderer _ ->
+            Nothing
+
+        Stats _ _ ->
+            Nothing
+
+        WifiDevice _ ->
+            Nothing
+
+        WifiScan _ ->
+            Nothing
+
+        WifiStatus _ ->
+            Nothing
+
+        WiredLinks _ ->
+            Nothing
+
+        NetConfig _ ->
+            Nothing
+
+        System _ ->
+            Nothing
+
+        BootInfo _ ->
+            Nothing
+
+        Brightness _ ->
+            Nothing
+
+        Switching _ ->
+            Nothing
+
+        ReflashNeeded _ ->
+            Nothing
+
+        WebSocketsOpen _ ->
+            Nothing
+
+        WebSocketOpened _ _ ->
+            Nothing
+
+        WebSocketMessage _ _ ->
+            Nothing
+
+        WebSocketClosed _ _ ->
+            Nothing
+
+        TlsOpened _ ->
+            Nothing
+
+        TlsData _ _ ->
+            Nothing
+
+        TlsClosed _ _ ->
+            Nothing
+
+        CertificateMade _ ->
+            Nothing
+
+        TlsPeerOpened _ _ ->
+            Nothing
+
+        PeerMessage _ _ ->
+            Nothing
+
+        PartsJoined _ _ ->
+            Nothing
+
+        UdpPacket _ ->
+            Nothing
+
+        MicrophoneSound _ ->
+            Nothing
+
+        MicrophoneFailed _ ->
+            Nothing
+
+        MicrophoneUsed _ ->
+            Nothing
+
+        BuildUpdate _ ->
+            Nothing
+
+        BuildMigrationNeeded _ ->
+            Nothing
+
+        BuildLocalTypes _ ->
+            Nothing
+
+        DisksListed _ ->
+            Nothing
+
+        InstallUpdate _ ->
+            Nothing
+
+        RandomBytes _ ->
+            Nothing
+
+        CommandLine _ ->
+            Nothing
+
+        Lid _ ->
+            Nothing
+
+        Sleeps _ ->
+            Nothing
+
+        MidiDevices _ ->
+            Nothing
+
+        UnaskedFile ->
+            Nothing
+
+        AsyncResponse _ _ ->
+            Nothing
+
+        AsyncOutOfMemory _ ->
+            Nothing
+
+        MemoryLow _ ->
+            Nothing
+
+        StorageChanged _ ->
+            Nothing
+
+
+{-| The app an input was in, if it was in one.
+-}
+usedApp : Model -> ActiveTime.Input -> Maybe UiId.App
+usedApp model input =
+    case input of
+        ActiveTime.PointedAt ->
+            windowUnderMouse model |> Maybe.map Tuple.first
+
+        ActiveTime.TypedOrClicked ->
+            keyTarget model
+
+        ActiveTime.PlayedPiano ->
+            if appIsOpen UiId.MidiViewerApp model then
+                Just UiId.MidiViewerApp
+
+            else
+                Nothing
+
+
+{-| The apps that show a video that is playing, or are in a call: the user is active in these without doing
+anything.
+-}
+appsPlaying : Model -> List UiId.App
+appsPlaying model =
+    if model.lidClosed then
+        []
+
+    else
+        List.filterMap
+            (\( app, playing ) ->
+                if playing && appIsOpen app model then
+                    Just app
+
+                else
+                    Nothing
+            )
+            [ ( UiId.MediaViewerApp, MediaViewer.isPlayingAt MediaViewer.Types.ImageArea model.mediaViewer )
+            , ( UiId.YouTubeApp, YouTube.isShowingVideo model.youTube )
+            , ( UiId.AtChatApp, AtChat.isInCall model.atChat )
+            ]
+
+
+{-| Paint's canvas size box says how big the canvas is, except while it is being typed in: the
+size changes without it (undo, opening a picture), and what was typed and not applied goes.
+-}
+showPaintSize : Model -> Model
+showPaintSize model =
+    let
+        id : UiId
+        id =
+            UiId.Paint Paint.Types.SizeInput
+
+        text : String
+        text =
+            Paint.sizeText model.paint
+    in
+    if
+        not (appIsOpen UiId.PaintApp model)
+            || model.uiState.focus
+            == Just id
+            || (Ui.getTextInput id model.uiState).current.text
+            == text
+    then
+        model
+
+    else
+        { model | uiState = Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) model.uiState }
+
+
 {-| Hides the mouse cursor, and has only how far the mouse moves come from then on, or lets it go, when an app
 wants the other.
 -}
@@ -1561,6 +1838,39 @@ capturePointer model =
 
     else
         ( { model | pointerCaptured = isWanted }, [ Effect.CapturePointer isWanted ] )
+
+
+{-| The display Doom covers as a whole, if it is full screen. It goes back into its window while the app list is shown,
+or another app on that display has the focus, so that those can be seen.
+-}
+doomFullScreen : Model -> Maybe Display
+doomFullScreen model =
+    if appIsOpen UiId.DoomApp model && Doom.isFullScreen model.doom && not model.showAppList then
+        let
+            display : Display
+            display =
+                displayOf UiId.DoomApp model
+        in
+        case Maybe.andThen appOf model.uiState.focus of
+            Just app ->
+                if app == UiId.DoomApp || (displayOf app model).id /= display.id then
+                    Just display
+
+                else
+                    Nothing
+
+            Nothing ->
+                Just display
+
+    else
+        Nothing
+
+
+{-| Whether Doom covers this display (`doomFullScreen`).
+-}
+isUnderDoom : Display -> Model -> Bool
+isUnderDoom display model =
+    Maybe.map .id (doomFullScreen model) == Just display.id
 
 
 {-| The Doom app's window has the focus, so keys and the mouse are its.
@@ -2486,7 +2796,13 @@ newFrame time posix model =
                         model.gameBoy
                 , doom =
                     if appIsOpen UiId.DoomApp model then
-                        Doom.onFrame { elapsed = elapsedTime, now = posix, isFocused = doomIsPlayed model } model.doom
+                        Doom.onFrame
+                            { elapsed = elapsedTime
+                            , now = posix
+                            , isFocused = doomIsPlayed model
+                            , fullScreen = Maybe.map Display.uiSize (doomFullScreen model)
+                            }
+                            model.doom
 
                     else
                         model.doom
@@ -2841,7 +3157,7 @@ keyPressed code down repeat model =
         model2 : Model
         model2 =
             if doomIsPlayed model || (not down && appIsOpen UiId.DoomApp model) then
-                { typed | doom = Doom.onLinuxKey { code = code, isDown = down } typed.doom }
+                { typed | doom = Doom.onLinuxKey { code = code, isDown = down, isRepeat = repeat, alt = typed.alt } typed.doom }
 
             else
                 typed
@@ -6301,6 +6617,9 @@ dragSelect focus mouse position model =
         UiId.Paint Paint.Types.NameInput ->
             dragSelectSingleLine Paint.nameStyle focus mouse position model
 
+        UiId.Paint Paint.Types.SizeInput ->
+            dragSelectSingleLine Paint.sizeStyle focus mouse position model
+
         UiId.Paint _ ->
             model
 
@@ -6988,6 +7307,10 @@ windowUnderMouse model =
     if model.showAppList then
         -- The list of apps is over the windows.
         Nothing
+
+    else if isUnderDoom (mouseDisplay model) model then
+        -- Doom is over all of the display.
+        Just ( UiId.DoomApp, uiMouse model )
 
     else
         let
@@ -7682,16 +8005,8 @@ pressHovered cursor model =
             ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
 
         ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
-            let
-                press =
-                    if model.shift then
-                        Paint.lineTo
-
-                    else
-                        Paint.startStroke
-            in
             ( { model
-                | paint = press (Coord.minus relativePositionToUi cursor) model.paint
+                | paint = Paint.press { ctrl = model.ctrl, shift = model.shift } (Coord.minus relativePositionToUi cursor) model.paint
                 , uiState = Ui.setFocus Nothing model.uiState
               }
             , []
@@ -8166,20 +8481,26 @@ displayUi model display =
                 Nothing ->
                     ( Coord.origin, Ui.empty )
     in
-    List.map
-        (\( app, bounds ) ->
-            ( bounds.topLeft
-            , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
-                |> (if hasFocus app model then
-                        Ui.withOutlineColor Color.focusedWindowColor
+    (if isUnderDoom display model then
+        -- Nothing of the windows would show.
+        [ ( Coord.origin, Doom.fullScreenView displaySize model.doom ) ]
 
-                    else
-                        identity
-                   )
-                |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+     else
+        List.map
+            (\( app, bounds ) ->
+                ( bounds.topLeft
+                , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
+                    |> (if hasFocus app model then
+                            Ui.withOutlineColor Color.focusedWindowColor
+
+                        else
+                            identity
+                       )
+                    |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+                )
             )
-        )
-        (windows model display)
+            (windows model display)
+    )
         ++ [ if model.showAppList then
                 ( Coord.origin, appList model display panel )
 
@@ -9033,8 +9354,8 @@ aboutApp _ =
     }
 
 
-systemInfoApp : Model -> AppWiring () SystemInfo.Types.UiId SystemInfo.OutMsg
-systemInfoApp _ =
+systemInfoApp : Model -> AppWiring SystemInfo.Model SystemInfo.Types.UiId SystemInfo.OutMsg
+systemInfoApp current =
     { app = UiId.SystemInfoApp
     , ownId =
         \uiId ->
@@ -9044,8 +9365,8 @@ systemInfoApp _ =
 
                 _ ->
                     Nothing
-    , get = \_ -> ()
-    , set = \() model -> model
+    , get = .systemInfo
+    , set = \systemInfo model -> { model | systemInfo = systemInfo }
     , audio = SystemInfo.audio
     , noOutMsg = SystemInfo.NoOutMsg
     , perform =
@@ -9056,8 +9377,8 @@ systemInfoApp _ =
     , handlers =
         { onAppOpen = SystemInfo.onAppOpen
         , onAppClose = SystemInfo.onAppClose
-        , onClick = SystemInfo.onClick
-        , onKey = SystemInfo.onKey
+        , onClick = \event id -> SystemInfo.onClick (SystemInfo.days current) event id
+        , onKey = \event press -> SystemInfo.onKey (SystemInfo.days current) event press
         , onSlide = SystemInfo.onSlide
         , onTextInput = SystemInfo.onTextInput
         }
@@ -9530,7 +9851,7 @@ paintApp _ =
                 Paint.ShowName name ->
                     showText (UiId.Paint Paint.Types.NameInput) name model
 
-                Paint.LeaveName ->
+                Paint.LeaveBox ->
                     focusOn Nothing model
     , handlers =
         { onAppOpen = Paint.onAppOpen
@@ -11271,14 +11592,16 @@ appConfig app model =
                     Paint.view
                         model.lazyCache
                         size
-                        (if model.selectingText then
-                            -- It is dragging something, so it doesn't show the brush.
+                        (if model.selectingText || model.ctrl then
+                            -- It is dragging something, or a click would pick up a colour, so it
+                            -- doesn't show the brush.
                             Nothing
 
                          else
                             mouseInWindow UiId.PaintApp model
                         )
                         (shownUsages Drawing.Painted model)
+                        (Ui.getTextInput (UiId.Paint Paint.Types.SizeInput) model.uiState).current.text
                         (editorPictures Drawing.Painted model.paint.deleting model)
                         model.paint
             , sizes = Paint.windowSizes
@@ -11330,7 +11653,7 @@ appConfig app model =
 
         UiId.SystemInfoApp ->
             { name = "System info"
-            , view = SystemInfo.view model
+            , view = SystemInfo.view (\other -> (appConfig other model).name) model
             , sizes = SystemInfo.windowSizes
             }
 

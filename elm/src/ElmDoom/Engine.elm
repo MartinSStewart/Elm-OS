@@ -1,7 +1,7 @@
 module ElmDoom.Engine exposing
     ( Model, init, Options, defaultOptions, start
     , Msg(..), update, msPerTic, maxCatchUp
-    , view, frames, settings, savedGames, saveCount, finished
+    , view, setScreenWidth, frames, settings, savedGames, saveCount, finished
     , inGame, paused, wad, error
     , menuActive, bindings, setBindings
     , withoutWad, needsWad, restore
@@ -60,7 +60,7 @@ False makes it end the game (`finished`) as I\_Quit does.
 
 # Showing it
 
-@docs view, frames, settings, savedGames, saveCount, finished
+@docs view, setScreenWidth, frames, settings, savedGames, saveCount, finished
 
 
 # Reading the game
@@ -420,6 +420,16 @@ menuActive (Model m) =
 bindings : Model -> Bindings
 bindings (Model m) =
     Shell.bindings m.shell
+
+
+{-| Show a screen this wide from the next frame on: 320 (the original's, which is 4:3 once stretched to the
+original's pixels) or more, up to 640, to show more of the view at the sides. Menus, the status bar and the other
+things drawn flat stay 320 wide, in the middle. A wider screen has the view at its full width, whatever the menu's
+screen size. The width is rounded down to a multiple of 4. The same width changes nothing.
+-}
+setScreenWidth : Int -> Model -> Model
+setScreenWidth width (Model m) =
+    Model { m | shell = Shell.setScreenWidth width m.shell }
 
 
 {-| Change the bindings, from the next tic on, as DOS's setup program did between

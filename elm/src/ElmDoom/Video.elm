@@ -1,5 +1,6 @@
 module ElmDoom.Video exposing
     ( Framebuffer, Patch, width, height
+    , screenWidth, margin, resize, blankMargins
     , blank, patch, patchSize
     , drawPatch, drawPatchFlipped, drawPatchTranslated, tileFlat, fill, plot, copyRect
     , pixel, toBytes, fromBytes, columns
@@ -13,7 +14,12 @@ same framebuffer by `ElmDoom.Render.View`.
 Drawing clips to the screen where the original would stop with "Bad V\_DrawPatch"
 (it never does in the game itself).
 
+A screen can be wider than the original's, to show more of the 3D view at the sides
+(`resize`). The drawing here still counts x from the left edge of the 320 columns in
+the middle, so menus, the status bar and the like stay where they were, in the middle.
+
 @docs Framebuffer, Patch, width, height
+@docs screenWidth, margin, resize, blankMargins
 @docs blank, patch, patchSize
 @docs drawPatch, drawPatchFlipped, drawPatchTranslated, tileFlat, fill, plot, copyRect
 @docs pixel, toBytes, fromBytes, columns
@@ -27,8 +33,8 @@ import Bytes.Encode as E
 import ElmDoom.Video.Internal as Internal
 
 
-{-| A 320 × 200 screen of palette indices. (It is kept as columns, the way the
-original draws most things; `toBytes` gives it row by row.)
+{-| A screen of palette indices, 200 rows of 320 or more. (It is kept as columns, the
+way the original draws most things; `toBytes` gives it row by row.)
 -}
 type alias Framebuffer =
     Internal.Framebuffer
@@ -68,11 +74,63 @@ height =
     200
 
 
-{-| A screen filled with one palette index.
+{-| A screen filled with one palette index, as wide as the original's.
 -}
 blank : Int -> Framebuffer
 blank color =
     Internal.Framebuffer (Array.repeat width (Array.repeat height color))
+
+
+{-| How many columns the screen has.
+-}
+screenWidth : Framebuffer -> Int
+screenWidth (Internal.Framebuffer cols) =
+    Array.length cols
+
+
+{-| How many of them are left of the 320 in the middle (and as many right of them).
+-}
+margin : Framebuffer -> Int
+margin (Internal.Framebuffer cols) =
+    Internal.margin cols
+
+
+{-| The screen with another width (320 or more, an even number), with what was in the middle still there: columns
+are cut off at both sides, or black ones added.
+-}
+resize : Int -> Framebuffer -> Framebuffer
+resize newWidth (Internal.Framebuffer cols) =
+    let
+        add =
+            (newWidth - Array.length cols) // 2
+    in
+    if Array.length cols == newWidth then
+        Internal.Framebuffer cols
+
+    else if add < 0 then
+        Internal.Framebuffer (Array.slice -add (newWidth - add) cols)
+
+    else
+        let
+            black =
+                Array.repeat add (Array.repeat height 0)
+        in
+        Internal.Framebuffer (Array.append (Array.append black cols) black)
+
+
+{-| Makes the columns left and right of the 320 in the middle black.
+-}
+blankMargins : Framebuffer -> Framebuffer
+blankMargins fb =
+    let
+        side =
+            margin fb
+    in
+    if side == 0 then
+        fb
+
+    else
+        fb |> fill -side 0 side height 0 |> fill width 0 side height 0
 
 
 
@@ -208,6 +266,9 @@ drawPatchTranslated x y translate p fb =
 drawPatchWith : Bool -> Int -> Int -> Maybe (Int -> Int) -> Patch -> Framebuffer -> Framebuffer
 drawPatchWith flipped x0 y0 translate (Patch p) (Internal.Framebuffer cols) =
     let
+        side =
+            Internal.margin cols
+
         left =
             x0 - p.leftoffset
 
@@ -238,13 +299,13 @@ drawPatchWith flipped x0 y0 translate (Patch p) (Internal.Framebuffer cols) =
                         else
                             col
                 in
-                if sx < 0 || sx >= width then
+                if sx < -side || sx >= width + side then
                     drawColumn (col + 1) acc
 
                 else
-                    case ( Array.get source p.columns, Array.get sx acc ) of
+                    case ( Array.get source p.columns, Array.get (sx + side) acc ) of
                         ( Just colPosts, Just screenCol ) ->
-                            drawColumn (col + 1) (Array.set sx (List.foldl drawPost screenCol colPosts) acc)
+                            drawColumn (col + 1) (Array.set (sx + side) (List.foldl drawPost screenCol colPosts) acc)
 
                         _ ->
                             drawColumn (col + 1) acc
@@ -355,22 +416,25 @@ fill x y w h color fb =
 mapColumns : Int -> Int -> (Int -> Array Int -> Array Int) -> Framebuffer -> Framebuffer
 mapColumns x w f (Internal.Framebuffer cols) =
     let
+        side =
+            Internal.margin cols
+
         from =
-            max 0 x
+            max -side x
 
         to =
-            min width (x + w) - 1
+            min (width + side) (x + w) - 1
     in
-    if from == 0 && to == width - 1 then
-        Internal.Framebuffer (Array.indexedMap f cols)
+    if from == -side && to == width + side - 1 then
+        Internal.Framebuffer (Array.indexedMap (\index col -> f (index - side) col) cols)
 
     else
         Internal.Framebuffer
             (List.foldl
                 (\sx acc ->
-                    case Array.get sx acc of
+                    case Array.get (sx + side) acc of
                         Just col ->
-                            Array.set sx (f sx col) acc
+                            Array.set (sx + side) (f sx col) acc
 
                         Nothing ->
                             acc
@@ -385,8 +449,11 @@ mapColumns x w f (Internal.Framebuffer cols) =
 plot : List ( Int, Int, Int ) -> Framebuffer -> Framebuffer
 plot points (Internal.Framebuffer cols) =
     let
+        side =
+            Internal.margin cols
+
         onScreen =
-            List.filter (\( x, y, _ ) -> x >= 0 && x < width && y >= 0 && y < height) points
+            List.filter (\( x, y, _ ) -> x >= -side && x < width + side && y >= 0 && y < height) points
 
         -- the points column by column, each column's in their original order (the
         -- sort is stable), so a later point still covers an earlier one
@@ -408,13 +475,13 @@ plot points (Internal.Framebuffer cols) =
         go pts acc =
             case pts of
                 ( x, _, _ ) :: _ ->
-                    case Array.get x acc of
+                    case Array.get (x + side) acc of
                         Just col ->
                             let
                                 ( newCol, rest ) =
                                     setColumn x col pts
                             in
-                            go rest (Array.set x newCol acc)
+                            go rest (Array.set (x + side) newCol acc)
 
                         Nothing ->
                             acc
@@ -439,15 +506,18 @@ copyRect sx sy w h src dx dy dest =
     if w <= 0 || h <= 0 || bottom <= top then
         dest
 
-    else if sx >= 0 && sy >= 0 && sx + w <= width && sy + h <= height then
+    else if sx >= -(margin src) && sy >= 0 && sx + w <= width + margin src && sy + h <= height then
         let
             (Internal.Framebuffer srcCols) =
                 src
+
+            side =
+                margin src
         in
         mapColumns dx
             w
             (\x col ->
-                case Array.get (sx + x - dx) srcCols of
+                case Array.get (sx + x - dx + side) srcCols of
                     Just srcCol ->
                         Internal.splice top bottom (Array.slice (sy + top - dy) (sy + bottom - dy) srcCol) col
 
@@ -474,14 +544,18 @@ copyRect sx sy w h src dx dy dest =
 -}
 pixel : Int -> Int -> Framebuffer -> Int
 pixel x y (Internal.Framebuffer cols) =
-    if x < 0 || x >= width || y < 0 || y >= height then
+    let
+        side =
+            Internal.margin cols
+    in
+    if x < -side || x >= width + side || y < 0 || y >= height then
         0
 
     else
-        Array.get x cols |> Maybe.andThen (Array.get y) |> Maybe.withDefault 0
+        Array.get (x + side) cols |> Maybe.andThen (Array.get y) |> Maybe.withDefault 0
 
 
-{-| The screen as 64000 bytes, row by row from the top left.
+{-| The screen as 64000 bytes (for one 320 wide), row by row from the top left.
 -}
 toBytes : Framebuffer -> Bytes
 toBytes (Internal.Framebuffer cols) =
@@ -503,7 +577,7 @@ toBytes (Internal.Framebuffer cols) =
     E.encode (E.sequence (List.foldr pack [] rows))
 
 
-{-| The screen as it is kept: 320 columns, left to right, of 200 palette indices
+{-| The screen as it is kept: its columns, left to right, of 200 palette indices
 each, from the top. The quickest way to hand a frame to a host (a browser's port
 encodes arrays straight into JavaScript arrays, with no `Bytes` in between).
 -}

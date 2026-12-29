@@ -220,11 +220,21 @@ pub struct Videos {
     videos: Vec<Video>,
     /// What each video of the newest `Effect::ShowVideos` shows, in its order.
     shown: Vec<Shown>,
+    /// Count the pictures (`Shown::stamp`) and the videos started (`Shown::memory`) since boot, for
+    /// every Elm program: elmos-gpu keeps a video's memory open for as long as its number is shown.
     stamp: u32,
     started: u32,
 }
 
 impl Videos {
+    /// Another Elm program has started, which numbers its videos from the start again. The counts go
+    /// on: when they began again too, elmos-gpu took the new program's first video for the last
+    /// one's if it skipped the frame between them, and showed its last pictures over and over.
+    pub fn program_started(&mut self) {
+        self.videos.clear();
+        self.shown.clear();
+    }
+
     /// Effect::VideoData.
     pub fn data(&mut self, id: u32, restart: bool, pictures: Vec<VideoPicture>) {
         if restart && self.videos.iter_mut().any(|v| v.id == id && v.ended()) {
@@ -298,5 +308,20 @@ impl Videos {
                 })
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A video of the next Elm program isn't taken for one of the last program's by elmos-gpu.
+    #[test]
+    fn numbers_go_on_in_the_next_program() {
+        let mut videos = Videos { stamp: 70, started: 1, ..Videos::default() };
+        videos.shown.push(Shown { memory: 1, stamp: 70, ..Shown::default() });
+        videos.program_started();
+        assert!(videos.shown().is_empty());
+        assert_eq!((videos.stamp, videos.started), (70, 1));
     }
 }

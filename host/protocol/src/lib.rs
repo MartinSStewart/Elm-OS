@@ -457,7 +457,8 @@ pub struct AudioSource {
 pub enum InstallTarget {
     /// The free space (a `Region` without a partition) that starts at this byte.
     Free { start: u64 },
-    /// In place of this partition (`PartitionInfo::number`), erasing it.
+    /// In place of this partition (`PartitionInfo::number`), erasing it. The EFI
+    /// partition of an installed Elm OS stands for all three of its partitions.
     Partition { number: u32 },
     /// The whole disk, erasing everything on it.
     WholeDisk,

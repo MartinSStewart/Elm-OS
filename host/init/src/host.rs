@@ -502,7 +502,7 @@ impl Host {
                 FromElm::Connected(program) => {
                     self.program = program;
                     // It sends the videos it shows from their start (VideoStream.elm).
-                    self.videos = Videos::default();
+                    self.videos.program_started();
                     // It hasn't captured the pointer.
                     self.inputs.captured = false;
                     if self.elm_started_at.is_none() && program == 1 {

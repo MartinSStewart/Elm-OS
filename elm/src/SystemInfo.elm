@@ -1,27 +1,32 @@
-module SystemInfo exposing (Info, OutMsg(..), Running, audio, buildLines, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
+module SystemInfo exposing (Days, Info, Model, OutMsg(..), Running, audio, buildLines, days, init, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
 
 {-| The System info app: the build, the displays, the mouse, frame times and the boot's timings,
-and the screen's brightness and the sound's volume.
+and the screen's brightness and the sound's volume. Its other tab is how long the user has been
+active in each app (ActiveTime.elm).
 -}
 
 import About.Types
+import ActiveTime exposing (ActiveTime)
 import App
 import BootInfo
 import Brightness
 import BuildInfo
 import Clock
 import Code
-import Color
+import Color exposing (Color)
 import Coord exposing (Coord)
+import Date
 import Display exposing (Display)
+import Duration exposing (Duration)
 import Git
 import Git.CommitHash
 import Git.Types
 import HostMessage
+import Keyboard
 import Layout
 import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
-import SeqDict
+import SeqDict exposing (SeqDict)
 import SoundVolume
 import Sprite
 import SystemInfo.Types
@@ -59,7 +64,30 @@ type alias Info a =
         , system : Maybe About.Types.SystemInfo
         , code : Code.Model
         , git : Git.Types.Model
+        , activeTime : ActiveTime UiId.App
+        , systemInfo : Model
     }
+
+
+{-| Which tab is shown, and what of the time in apps.
+-}
+type alias Model =
+    { tab : SystemInfo.Types.Tab
+    , period : SystemInfo.Types.Period
+    , -- The last day shown. Nothing: today, whichever that is.
+      lastDay : Maybe ActiveTime.Day
+    }
+
+
+init : Model
+init =
+    { tab = SystemInfo.Types.ComputerTab, period = SystemInfo.Types.OneDay, lastDay = Nothing }
+
+
+{-| The days there are to look at: today, and the first with anything counted.
+-}
+type alias Days =
+    { today : ActiveTime.Day, first : ActiveTime.Day }
 
 
 {-| Which Elm code runs, for `buildLines`.
@@ -282,81 +310,15 @@ line label value size2 =
         ]
 
 
-{-| The System info app: the build, the displays, the mouse, frame times and the boot's timings.
+{-| The System info app, with the tabs on top.
 -}
-view : Info a -> Coord Units.UiPixels -> Ui.Element UiId
-view model size =
+view : (UiId.App -> String) -> Info a -> Coord Units.UiPixels -> Ui.Element UiId
+view appName model size =
     App.smallWindow
         { title = "System info", size = size }
         (\size2 ->
             let
-                rendererLine =
-                    case model.renderer of
-                        Just { gpu, name } ->
-                            Ui.row
-                                4
-                                [ Ui.monoText (String.padRight 10 ' ' "Renderer")
-                                , badge Sprite.Small gpu
-                                , Ui.monoText
-                                    ((if gpu then
-                                        "GPU, "
-
-                                      else
-                                        "CPU, "
-                                     )
-                                        ++ Sprite.ellipsis Sprite.Small Sprite.Mono (Units.ui (40 * 10)) name
-                                    )
-                                ]
-
-                        Nothing ->
-                            line "Renderer" "?" size2
-
-                cursorLine =
-                    line "Cursor"
-                        (case Maybe.map .hardwareCursor model.renderer of
-                            Just True ->
-                                "cursor plane, moved by the host (orange: Elm's)"
-
-                            _ ->
-                                "drawn by Elm"
-                        )
-                        size2
-
-                onGpu =
-                    Maybe.map .gpu model.renderer |> Maybe.withDefault False
-
-                statsLines =
-                    case model.stats of
-                        Just stats ->
-                            [ line "CPU"
-                                (Weather.fixed 0 stats.cpu
-                                    ++ "% of "
-                                    ++ String.fromInt stats.cores
-                                    ++ " cores"
-                                )
-                                size2
-                            , line "1 core"
-                                ("Elm "
-                                    ++ Weather.fixed 0 stats.cpuElm
-                                    ++ "%, host "
-                                    ++ Weather.fixed 0 stats.cpuHost
-                                    ++ "%, elmos-gpu "
-                                    ++ Weather.fixed 0 stats.cpuGpu
-                                    ++ "%"
-                                )
-                                size2
-                            , line
-                                "Memory"
-                                (String.fromInt stats.memUsed ++ " / " ++ String.fromInt stats.memTotal ++ " MB")
-                                size2
-                            ]
-
-                        Nothing ->
-                            []
-
-                seconds ms =
-                    Weather.fixed 2 (ms / 1000) ++ " s"
-
+                notice : String -> Ui.Element UiId
                 notice text =
                     Ui.customTextWrapped
                         Sprite.Small
@@ -369,6 +331,7 @@ view model size =
                           }
                         ]
 
+                outOfMemoryLine : String -> Ui.Element UiId
                 outOfMemoryLine id =
                     Ui.row
                         8
@@ -376,74 +339,174 @@ view model size =
                         , Ui.button { id = UiId.RetryJobButton id, pad = Ui.padXY 6 0 } (Ui.text "Retry")
                         , Ui.button { id = UiId.StopJobButton id, pad = Ui.padXY 6 0 } (Ui.text "Stop")
                         ]
-            in
-            -- Scrolls when the rows are taller than the window.
-            Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.RowsViewport, viewportHeight = Coord.y size2 }
-                (Ui.column
-                    3
-                    (List.map notice (notices model)
-                        ++ List.map (\id -> outOfMemoryLine id) model.outOfMemory
-                        ++ buildRows model size2
-                        ++ imageLine model size2
-                        :: List.indexedMap
-                            (\i display ->
-                                line
-                                    (if i == 0 then
-                                        "Screen"
 
-                                     else
-                                        ""
-                                    )
-                                    (display.name
-                                        ++ " "
-                                        ++ String.fromInt (Coord.xRaw display.size)
-                                        ++ " x "
-                                        ++ String.fromInt (Coord.yRaw display.size)
-                                        ++ ", UI scale "
-                                        ++ String.fromInt (Units.scaleInt (Display.uiScale display))
-                                        ++ "x"
-                                    )
-                                    size2
+                -- On both tabs.
+                alerts : List (Ui.Element UiId)
+                alerts =
+                    List.map notice (notices model) ++ List.map outOfMemoryLine model.outOfMemory
+
+                tabs : Ui.Element UiId
+                tabs =
+                    Ui.radioRow (Ui.padXY 10 2)
+                        (List.map
+                            (\( tab, label ) ->
+                                { id = UiId.SystemInfo (SystemInfo.Types.TabButton tab)
+                                , isSelected = model.systemInfo.tab == tab
+                                , label = Ui.text label
+                                }
                             )
-                            model.displays
-                        ++ [ line
-                                "Mouse"
-                                (String.fromInt (Coord.xRaw model.mouse)
-                                    ++ ", "
-                                    ++ String.fromInt (Coord.yRaw model.mouse)
-                                )
-                                size2
-                           , rendererLine
-                           , cursorLine
-                           , line "Frame" (frameText model.frameIntervals) size2
-                           , line "Snapshot" (snapshotText model) size2
-                           , line "Keys" (String.join ", " (List.map String.fromInt model.lastPressedKeys)) size2
-                           , line "Battery" (Maybe.withDefault "none" (BootInfo.batteryText model.bootInfo)) size2
-                           ]
-                        ++ restartLines model size2
-                        ++ sleepLines model size2
-                        ++ timingLines onGpu model.frameTimings size2
-                        ++ statsLines
-                        ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
-                                :: brightnessLine model.brightness
-                                :: volumeLine model.volume
-                                :: Ui.row
-                                    8
-                                    [ Ui.monoText (String.padRight 10 ' ' "Sound")
-                                    , Ui.button
-                                        { id = UiId.TestSoundButton, pad = Ui.padXY 6 0 }
-                                        (Ui.monoText "Play a test sound")
-                                    , Ui.checkbox
-                                        { id = UiId.OlderSoundDriverButton, pad = Ui.padXY 6 0, isChecked = model.olderSoundDriver }
-                                        (Ui.monoText "Older driver (no built-in microphones)")
-                                    ]
-                                :: List.map
-                                    (\( label, text ) -> line label text size2)
-                                    (BootInfo.bootRows seconds model.bootInfo)
-                           )
-                    )
-                )
+                            [ ( SystemInfo.Types.ComputerTab, "Computer" ), ( SystemInfo.Types.ActiveTimeTab, "Time in apps" ) ]
+                        )
+
+                below : Quantity Int Units.UiPixels
+                below =
+                    Coord.y size2 |> Quantity.minus (Coord.y (Ui.size tabs)) |> Quantity.minus (Units.ui 6)
+            in
+            Ui.column 6
+                [ tabs
+                , -- Each scrolls when its rows are taller than the window.
+                  case model.systemInfo.tab of
+                    SystemInfo.Types.ComputerTab ->
+                        Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.RowsViewport, viewportHeight = below }
+                            (Ui.column 3 (alerts ++ computerRows model size2))
+
+                    SystemInfo.Types.ActiveTimeTab ->
+                        Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.ActiveTimeViewport, viewportHeight = below }
+                            (Ui.column 8 (alerts ++ activeTimeRows appName model (Coord.x size2)))
+                ]
         )
+
+
+{-| The Computer tab: the build, the displays, the mouse, frame times and the boot's timings.
+-}
+computerRows : Info a -> Coord Units.UiPixels -> List (Ui.Element UiId)
+computerRows model size2 =
+    let
+        rendererLine =
+            case model.renderer of
+                Just { gpu, name } ->
+                    Ui.row
+                        4
+                        [ Ui.monoText (String.padRight 10 ' ' "Renderer")
+                        , badge Sprite.Small gpu
+                        , Ui.monoText
+                            ((if gpu then
+                                "GPU, "
+
+                              else
+                                "CPU, "
+                             )
+                                ++ Sprite.ellipsis Sprite.Small Sprite.Mono (Units.ui (40 * 10)) name
+                            )
+                        ]
+
+                Nothing ->
+                    line "Renderer" "?" size2
+
+        cursorLine =
+            line "Cursor"
+                (case Maybe.map .hardwareCursor model.renderer of
+                    Just True ->
+                        "cursor plane, moved by the host (orange: Elm's)"
+
+                    _ ->
+                        "drawn by Elm"
+                )
+                size2
+
+        onGpu =
+            Maybe.map .gpu model.renderer |> Maybe.withDefault False
+
+        statsLines =
+            case model.stats of
+                Just stats ->
+                    [ line "CPU"
+                        (Weather.fixed 0 stats.cpu
+                            ++ "% of "
+                            ++ String.fromInt stats.cores
+                            ++ " cores"
+                        )
+                        size2
+                    , line "1 core"
+                        ("Elm "
+                            ++ Weather.fixed 0 stats.cpuElm
+                            ++ "%, host "
+                            ++ Weather.fixed 0 stats.cpuHost
+                            ++ "%, elmos-gpu "
+                            ++ Weather.fixed 0 stats.cpuGpu
+                            ++ "%"
+                        )
+                        size2
+                    , line
+                        "Memory"
+                        (String.fromInt stats.memUsed ++ " / " ++ String.fromInt stats.memTotal ++ " MB")
+                        size2
+                    ]
+
+                Nothing ->
+                    []
+
+        seconds ms =
+            Weather.fixed 2 (ms / 1000) ++ " s"
+    in
+    buildRows model size2
+        ++ imageLine model size2
+        :: List.indexedMap
+            (\i display ->
+                line
+                    (if i == 0 then
+                        "Screen"
+
+                     else
+                        ""
+                    )
+                    (display.name
+                        ++ " "
+                        ++ String.fromInt (Coord.xRaw display.size)
+                        ++ " x "
+                        ++ String.fromInt (Coord.yRaw display.size)
+                        ++ ", UI scale "
+                        ++ String.fromInt (Units.scaleInt (Display.uiScale display))
+                        ++ "x"
+                    )
+                    size2
+            )
+            model.displays
+        ++ [ line
+                "Mouse"
+                (String.fromInt (Coord.xRaw model.mouse)
+                    ++ ", "
+                    ++ String.fromInt (Coord.yRaw model.mouse)
+                )
+                size2
+           , rendererLine
+           , cursorLine
+           , line "Frame" (frameText model.frameIntervals) size2
+           , line "Snapshot" (snapshotText model) size2
+           , line "Keys" (String.join ", " (List.map String.fromInt model.lastPressedKeys)) size2
+           , line "Battery" (Maybe.withDefault "none" (BootInfo.batteryText model.bootInfo)) size2
+           ]
+        ++ restartLines model size2
+        ++ sleepLines model size2
+        ++ timingLines onGpu model.frameTimings size2
+        ++ statsLines
+        ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
+                :: brightnessLine model.brightness
+                :: volumeLine model.volume
+                :: Ui.row
+                    8
+                    [ Ui.monoText (String.padRight 10 ' ' "Sound")
+                    , Ui.button
+                        { id = UiId.TestSoundButton, pad = Ui.padXY 6 0 }
+                        (Ui.monoText "Play a test sound")
+                    , Ui.checkbox
+                        { id = UiId.OlderSoundDriverButton, pad = Ui.padXY 6 0, isChecked = model.olderSoundDriver }
+                        (Ui.monoText "Older driver (no built-in microphones)")
+                    ]
+                :: List.map
+                    (\( label, text ) -> line label text size2)
+                    (BootInfo.bootRows seconds model.bootInfo)
+           )
 
 
 {-| What needs attention, at the top of the System info app: an upgrade going on, a newer build that
@@ -804,46 +867,555 @@ snapshotText model =
                     kilobytes
 
 
-{-| The app keeps nothing of its own, so its Model is `()`, and asks nothing of the OS.
+{-| The app asks nothing of the OS.
 -}
 type OutMsg
     = NoOutMsg
 
 
-onAppOpen : App.Event SystemInfo.Types.UiId -> () -> ( (), OutMsg )
+onAppOpen : App.Event SystemInfo.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
-    ( model, NoOutMsg )
+    ( { model | lastDay = Nothing }, NoOutMsg )
 
 
-onAppClose : App.Event SystemInfo.Types.UiId -> () -> ( (), OutMsg )
+onAppClose : App.Event SystemInfo.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
     ( model, NoOutMsg )
 
 
 {-| It makes no sound.
 -}
-audio : App.AppAudio ()
+audio : App.AppAudio Model
 audio =
     App.NoAppAudio
 
 
-onClick : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> () -> ( (), OutMsg )
-onClick _ _ model =
-    ( model, NoOutMsg )
+onClick : Days -> App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> Model -> ( Model, OutMsg )
+onClick range _ id model =
+    ( case id of
+        SystemInfo.Types.RowsViewport ->
+            model
+
+        SystemInfo.Types.ActiveTimeViewport ->
+            model
+
+        SystemInfo.Types.TabButton tab ->
+            { model | tab = tab }
+
+        SystemInfo.Types.PeriodButton period ->
+            { model | period = period }
+
+        SystemInfo.Types.EarlierButton ->
+            shift -1 range model
+
+        SystemInfo.Types.LaterButton ->
+            shift 1 range model
+
+        SystemInfo.Types.DayBar day ->
+            { model | period = SystemInfo.Types.OneDay, lastDay = unlessToday range day }
+    , NoOutMsg
+    )
 
 
-onKey : App.Event SystemInfo.Types.UiId -> App.KeyPress -> () -> ( (), OutMsg )
-onKey _ _ model =
-    ( model, NoOutMsg )
+{-| Left and right go back and forth in the time in apps.
+-}
+onKey : Days -> App.Event SystemInfo.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey range _ press model =
+    ( case model.tab of
+        SystemInfo.Types.ComputerTab ->
+            model
+
+        SystemInfo.Types.ActiveTimeTab ->
+            case press.key of
+                Keyboard.ArrowLeft ->
+                    shift -1 range model
+
+                Keyboard.ArrowRight ->
+                    shift 1 range model
+
+                _ ->
+                    model
+    , NoOutMsg
+    )
 
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> Float -> Model -> ( Model, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
+
+
+
+-- TIME IN APPS
+
+
+days : { a | time : Maybe Time.Posix, utcOffsetMinutes : Maybe Int, activeTime : ActiveTime UiId.App } -> Days
+days model =
+    let
+        today : ActiveTime.Day
+        today =
+            ActiveTime.dayAt model.utcOffsetMinutes (Maybe.withDefault (Time.millisToPosix 0) model.time)
+    in
+    { today = today, first = Maybe.withDefault today (ActiveTime.firstDay model.activeTime) }
+
+
+{-| How many days a period has. All of them: Nothing.
+-}
+periodLength : SystemInfo.Types.Period -> Maybe Int
+periodLength period =
+    case period of
+        SystemInfo.Types.OneDay ->
+            Just 1
+
+        SystemInfo.Types.SevenDays ->
+            Just 7
+
+        SystemInfo.Types.ThirtyDays ->
+            Just 30
+
+        SystemInfo.Types.AllTime ->
+            Nothing
+
+
+{-| Goes this many periods later (or earlier), no further than the days there are.
+-}
+shift : Int -> Days -> Model -> Model
+shift by range model =
+    case periodLength model.period of
+        Just length ->
+            let
+                (ActiveTime.Day last) =
+                    Maybe.withDefault range.today model.lastDay
+
+                (ActiveTime.Day first) =
+                    range.first
+
+                (ActiveTime.Day today) =
+                    range.today
+            in
+            { model | lastDay = unlessToday range (ActiveTime.Day (clamp first today (last + by * length))) }
+
+        Nothing ->
+            model
+
+
+unlessToday : Days -> ActiveTime.Day -> Maybe ActiveTime.Day
+unlessToday range day =
+    if day == range.today then
+        Nothing
+
+    else
+        Just day
+
+
+{-| The Time in apps tab: a period to choose, how long the user was active in it, a chart of when,
+and each app's time.
+-}
+activeTimeRows : (UiId.App -> String) -> Info a -> Quantity Int Units.UiPixels -> List (Ui.Element UiId)
+activeTimeRows appName model width =
+    let
+        range : Days
+        range =
+            days model
+
+        state : Model
+        state =
+            model.systemInfo
+
+        (ActiveTime.Day today) =
+            range.today
+
+        (ActiveTime.Day first) =
+            range.first
+
+        ( start, last ) =
+            case periodLength state.period of
+                Just length ->
+                    let
+                        (ActiveTime.Day end) =
+                            Maybe.withDefault range.today state.lastDay
+                    in
+                    ( end - length + 1, end )
+
+                Nothing ->
+                    ( first, today )
+
+        shownDays : List ( Int, ActiveTime.HourUse UiId.App )
+        shownDays =
+            List.map
+                (\day ->
+                    ( day
+                    , ActiveTime.sum (List.map Tuple.second (ActiveTime.hoursOf (ActiveTime.Day day) model.activeTime))
+                    )
+                )
+                (List.range start last)
+
+        all : ActiveTime.HourUse UiId.App
+        all =
+            ActiveTime.sum (List.map Tuple.second shownDays)
+
+        -- The days of the period since counting began, which the average is over.
+        counted : Int
+        counted =
+            List.length (List.filter (\( day, _ ) -> day >= first && day <= today) shownDays)
+
+        apps : List ( UiId.App, Duration )
+        apps =
+            List.sortBy (\( _, time ) -> negate (Duration.inSeconds time)) (SeqDict.toList all.apps)
+
+        arrow : SystemInfo.Types.UiId -> String -> Bool -> Ui.Element UiId
+        arrow id label canGo =
+            Ui.button { id = UiId.SystemInfo id, pad = Ui.padXY 8 0 }
+                (Ui.monoColorText
+                    (if canGo then
+                        Color.textColor
+
+                     else
+                        Color.dimTextColor
+                    )
+                    label
+                )
+
+        periodRow : Ui.Element UiId
+        periodRow =
+            Ui.row
+                8
+                (Ui.radioRow (Ui.padXY 8 2)
+                    (List.map
+                        (\( period, label ) ->
+                            { id = UiId.SystemInfo (SystemInfo.Types.PeriodButton period)
+                            , isSelected = state.period == period
+                            , label = Ui.text label
+                            }
+                        )
+                        [ ( SystemInfo.Types.OneDay, "Day" )
+                        , ( SystemInfo.Types.SevenDays, "7 days" )
+                        , ( SystemInfo.Types.ThirtyDays, "30 days" )
+                        , ( SystemInfo.Types.AllTime, "All" )
+                        ]
+                    )
+                    :: (case periodLength state.period of
+                            Just _ ->
+                                [ arrow SystemInfo.Types.EarlierButton "<" (start > first)
+                                , arrow SystemInfo.Types.LaterButton ">" (last < today)
+                                ]
+
+                            Nothing ->
+                                []
+                       )
+                    ++ [ Ui.text (periodText state.period { today = today, start = start, last = last }) ]
+                )
+
+        summary : Ui.Element UiId
+        summary =
+            Ui.row
+                12
+                [ Ui.bigText (spent all.total)
+                , case periodLength state.period of
+                    Just 1 ->
+                        Ui.empty
+
+                    _ ->
+                        Ui.colorText Color.dimTextColor (spent (Quantity.divideBy (toFloat (max 1 counted)) all.total) ++ " a day on average")
+                ]
+
+        hourChart : List (Ui.Element UiId)
+        hourChart =
+            let
+                hours : SeqDict ActiveTime.HourOfDay (ActiveTime.HourUse UiId.App)
+                hours =
+                    SeqDict.fromList (ActiveTime.hoursOf (ActiveTime.Day last) model.activeTime)
+            in
+            [ Ui.colorText Color.dimTextColor "By hour (a full bar is the whole hour)"
+            , chart width
+                (Duration.hours 1)
+                (List.map
+                    (\hour ->
+                        { value =
+                            SeqDict.get (ActiveTime.HourOfDay hour) hours
+                                |> Maybe.map .total
+                                |> Maybe.withDefault Quantity.zero
+                        , above = ""
+                        , below =
+                            if modBy 3 hour == 0 then
+                                String.padLeft 2 '0' (String.fromInt hour)
+
+                            else
+                                ""
+                        , id = Nothing
+                        }
+                    )
+                    (List.range 0 23)
+                )
+            ]
+
+        dayChart : Int -> List (Ui.Element UiId)
+        dayChart length =
+            let
+                values : List ( Int, Duration )
+                values =
+                    List.map (\( day, use ) -> ( day, use.total )) shownDays
+
+                tallest : Duration
+                tallest =
+                    List.foldl (\( _, value ) highest -> Quantity.max value highest) Quantity.zero values
+            in
+            [ Ui.colorText Color.dimTextColor ("By day (the tallest is " ++ spent tallest ++ "). Click a day to see its hours.")
+            , chart width
+                (Quantity.max (Duration.minutes 1) tallest)
+                (List.map
+                    (\( day, value ) ->
+                        { value = value
+                        , above =
+                            if length <= 7 then
+                                spentShort value
+
+                            else
+                                ""
+                        , below =
+                            Date.format
+                                (if length <= 7 then
+                                    "EEE d"
+
+                                 else
+                                    "d"
+                                )
+                                (Date.fromRataDie day)
+                        , id = Just (UiId.SystemInfo (SystemInfo.Types.DayBar (ActiveTime.Day day)))
+                        }
+                    )
+                    values
+                )
+            ]
+
+        chartRows : List (Ui.Element UiId)
+        chartRows =
+            case periodLength state.period of
+                Just length ->
+                    if length == 1 then
+                        hourChart
+
+                    else
+                        dayChart length
+
+                Nothing ->
+                    []
+
+        nameWidth : Int
+        nameWidth =
+            180
+
+        timeWidth : Int
+        timeWidth =
+            110
+
+        barRoom : Int
+        barRoom =
+            max 10 (Quantity.unwrap width - nameWidth - timeWidth - 50)
+
+        longest : Duration
+        longest =
+            Maybe.withDefault Quantity.zero (Maybe.map Tuple.second (List.head apps))
+
+        appRow : ( UiId.App, Duration ) -> Ui.Element UiId
+        appRow ( app, time ) =
+            Ui.row
+                8
+                [ Ui.left (Units.ui nameWidth) (Ui.monoText (appName app))
+                , bar
+                    { width = barRoom, height = 10 }
+                    { left = 0, top = 0, width = max 2 (round (toFloat barRoom * Quantity.ratio time longest)), height = 10 }
+                , Ui.right { width = Units.ui timeWidth } (Ui.monoText (spent time))
+                ]
+    in
+    periodRow
+        :: summary
+        :: chartRows
+        ++ (if List.isEmpty apps then
+                [ Ui.colorText Color.dimTextColor "No app was used then." ]
+
+            else
+                [ Ui.column 3 (List.map appRow apps) ]
+           )
+        ++ [ Ui.customTextWrapped
+                Sprite.Small
+                width
+                [ { text = "An app counts for 2 minutes after you last did something in it, and while it plays a video or is in a call."
+                  , color = Color.dimTextColor
+                  , font = Sprite.Sans Sprite.Regular
+                  , decorations = []
+                  , link = Nothing
+                  }
+                ]
+           ]
+
+
+{-| What a period is called, from its days (Date.toRataDie's).
+-}
+periodText : SystemInfo.Types.Period -> { today : Int, start : Int, last : Int } -> String
+periodText period { today, start, last } =
+    let
+        short : Int -> String
+        short day =
+            if day == today then
+                "today"
+
+            else
+                Date.format "d MMM" (Date.fromRataDie day)
+
+        range : String
+        range =
+            short start ++ " to " ++ short last
+    in
+    case period of
+        SystemInfo.Types.OneDay ->
+            if last == today then
+                "Today"
+
+            else if last == today - 1 then
+                "Yesterday"
+
+            else
+                Date.format "EEEE d MMMM" (Date.fromRataDie last)
+
+        SystemInfo.Types.SevenDays ->
+            range
+
+        SystemInfo.Types.ThirtyDays ->
+            range
+
+        SystemInfo.Types.AllTime ->
+            "Since " ++ Date.format "d MMMM y" (Date.fromRataDie start)
+
+
+type alias Bar =
+    { value : Duration
+    , above : String
+    , below : String
+    , -- Of the button it is, if clicking it does something.
+      id : Maybe UiId
+    }
+
+
+{-| Bars side by side across `width`, as tall as their value is of `full`.
+-}
+chart : Quantity Int Units.UiPixels -> Duration -> List Bar -> Ui.Element UiId
+chart width full bars =
+    let
+        slot : Int
+        slot =
+            (Quantity.unwrap width - 10) // max 1 (List.length bars)
+
+        barWidth : Int
+        barWidth =
+            clamp 1 48 (slot - 4)
+
+        height : Int
+        height =
+            100
+
+        label : Color -> String -> Ui.Element UiId
+        label color text =
+            Ui.center { size = Coord.xy slot (Coord.yRaw (Ui.size (Ui.monoText "0"))) } (Ui.monoColorText color text)
+
+        column : Bar -> Ui.Element UiId
+        column shown =
+            let
+                filled : Int
+                filled =
+                    if Quantity.greaterThan Quantity.zero shown.value then
+                        clamp 2 height (round (toFloat height * Quantity.ratio shown.value full))
+
+                    else
+                        0
+
+                picture : Ui.Element UiId
+                picture =
+                    bar
+                        { width = slot, height = height }
+                        { left = (slot - barWidth) // 2, top = height - filled, width = barWidth, height = filled }
+            in
+            Ui.column 2
+                [ label Color.textColor shown.above
+                , case shown.id of
+                    Just id ->
+                        Ui.customButton
+                            { id = id
+                            , pad = Ui.noPadding
+                            , inFront = []
+                            , style = Ui.NoBorderOrFill
+                            , borderAndFillFocus = Ui.NoBorderOrFill
+                            }
+                            picture
+
+                    Nothing ->
+                        picture
+                , label Color.dimTextColor shown.below
+                ]
+    in
+    Ui.rowTop 0 (List.map column bars)
+
+
+{-| A space of this size with a bar in it, and a faint line along its bottom.
+-}
+bar : { width : Int, height : Int } -> { left : Int, top : Int, width : Int, height : Int } -> Ui.Element UiId
+bar space filled =
+    let
+        everything : { topLeft : Coord Units.UiPixels, bottomRight : Coord Units.UiPixels }
+        everything =
+            { topLeft = Coord.origin, bottomRight = Coord.xy 99999 99999 }
+
+        rectangle : Color -> Int -> Int -> Int -> Int -> List (Sprite.Triangle Units.UiPixels)
+        rectangle color left top width2 height2 =
+            Sprite.rectangle color everything (Coord.xy left top) (Coord.xy width2 height2)
+    in
+    Ui.triangles
+        { size = Coord.xy space.width space.height
+        , triangles =
+            rectangle Color.outlineColor 0 (space.height - 1) space.width 1
+                ++ rectangle Color.chartBarColor filled.left filled.top filled.width filled.height
+        }
+
+
+{-| "3 h 12 min"
+-}
+spent : Duration -> String
+spent time =
+    let
+        minutes : Int
+        minutes =
+            floor (Duration.inSeconds time / 60)
+    in
+    if minutes >= 60 then
+        String.fromInt (minutes // 60) ++ " h " ++ String.fromInt (modBy 60 minutes) ++ " min"
+
+    else if minutes == 0 && Quantity.greaterThan Quantity.zero time then
+        "< 1 min"
+
+    else
+        String.fromInt minutes ++ " min"
+
+
+{-| "3h12", for above a bar.
+-}
+spentShort : Duration -> String
+spentShort time =
+    let
+        minutes : Int
+        minutes =
+            floor (Duration.inSeconds time / 60)
+    in
+    if minutes >= 60 then
+        String.fromInt (minutes // 60) ++ "h" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 minutes))
+
+    else if minutes >= 1 then
+        String.fromInt minutes ++ "m"
+
+    else
+        ""

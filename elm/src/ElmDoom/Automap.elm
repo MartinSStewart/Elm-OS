@@ -106,6 +106,8 @@ type alias State =
     , marknums : Array (Maybe Patch)
     , markpoints : Array Point
     , markpointnum : Int
+    , -- How wide the window drawn into is: f_w, or more on a wide screen (only while drawing).
+      frameWidth : Int
     }
 
 
@@ -116,6 +118,7 @@ init : Wad -> Model
 init wad =
     Model
         { automapactive = False
+        , frameWidth = fW
         , stopped = True
         , cheating = 0
         , grid = False
@@ -930,8 +933,8 @@ codeTop =
 
 {-| DOOUTCODE: where a frame-buffer point is outside the window.
 -}
-outcode : Int -> Int -> Int
-outcode x y =
+outcode : Int -> Int -> Int -> Int
+outcode frameWidth x y =
     (if y < 0 then
         codeTop
 
@@ -944,7 +947,7 @@ outcode x y =
         + (if x < 0 then
             codeLeft
 
-           else if x >= fW then
+           else if x >= frameWidth then
             codeRight
 
            else
@@ -999,11 +1002,11 @@ clipMline s ml =
             fl =
                 { ax = cxmtof s ml.ax, ay = cymtof s ml.ay, bx = cxmtof s ml.bx, by = cymtof s ml.by }
         in
-        clipLoop fl (outcode fl.ax fl.ay) (outcode fl.bx fl.by)
+        clipLoop s.frameWidth fl (outcode s.frameWidth fl.ax fl.ay) (outcode s.frameWidth fl.bx fl.by)
 
 
-clipLoop : Fline -> Int -> Int -> Maybe Fline
-clipLoop fl oc1 oc2 =
+clipLoop : Int -> Fline -> Int -> Int -> Maybe Fline
+clipLoop frameWidth fl oc1 oc2 =
     if Bitwise.and oc1 oc2 /= 0 then
         Nothing
 
@@ -1048,7 +1051,7 @@ clipLoop fl oc1 oc2 =
                         dx =
                             Int32.sub fl.bx fl.ax
                     in
-                    ( fW - 1, Int32.add fl.ay (cdiv (Int32.mul dy (Int32.sub (fW - 1) fl.ax)) dx) )
+                    ( frameWidth - 1, Int32.add fl.ay (cdiv (Int32.mul dy (Int32.sub (frameWidth - 1) fl.ax)) dx) )
 
                 else
                     let
@@ -1061,10 +1064,10 @@ clipLoop fl oc1 oc2 =
                     ( 0, Int32.add fl.ay (cdiv (Int32.mul dy (Int32.neg fl.ax)) dx) )
         in
         if outside == oc1 then
-            clipLoop { fl | ax = tx, ay = ty } (outcode tx ty) oc2
+            clipLoop frameWidth { fl | ax = tx, ay = ty } (outcode frameWidth tx ty) oc2
 
         else
-            clipLoop { fl | bx = tx, by = ty } oc1 (outcode tx ty)
+            clipLoop frameWidth { fl | bx = tx, by = ty } oc1 (outcode frameWidth tx ty)
 
 
 type alias Dot =
@@ -1074,13 +1077,13 @@ type alias Dot =
 {-| AM\_drawFline: Bresenham, onto a list of dots (newest first). A line with an end
 off the window draws nothing.
 -}
-drawFline : Fline -> Int -> List Dot -> List Dot
-drawFline fl color acc =
+drawFline : Int -> Fline -> Int -> List Dot -> List Dot
+drawFline frameWidth fl color acc =
     if
         fl.ax
             < 0
             || fl.ax
-            >= fW
+            >= frameWidth
             || fl.ay
             < 0
             || fl.ay
@@ -1088,7 +1091,7 @@ drawFline fl color acc =
             || fl.bx
             < 0
             || fl.bx
-            >= fW
+            >= frameWidth
             || fl.by
             < 0
             || fl.by
@@ -1169,7 +1172,7 @@ drawMline : State -> Int -> Mline -> List Dot -> List Dot
 drawMline s color ml acc =
     case clipMline s ml of
         Just fl ->
-            drawFline fl color acc
+            drawFline s.frameWidth fl color acc
 
         Nothing ->
             acc
@@ -1516,6 +1519,10 @@ drawThing s colors t acc =
 -}
 drawMarks : State -> Framebuffer -> Framebuffer
 drawMarks s fb0 =
+    let
+        side =
+            Video.margin fb0
+    in
     Array.foldl
         (\p ( i, fb ) ->
             if p.x /= -1 then
@@ -1526,10 +1533,10 @@ drawMarks s fb0 =
                     fy =
                         cymtof s p.y
                 in
-                if fx >= fX && fx <= fW - 5 && fy >= fY && fy <= fH - 6 then
+                if fx >= fX && fx <= s.frameWidth - 5 && fy >= fY && fy <= fH - 6 then
                     case Array.get i s.marknums |> Maybe.andThen identity of
                         Just patch ->
-                            ( i + 1, Video.drawPatch fx fy patch fb )
+                            ( i + 1, Video.drawPatch (fx - side) fy patch fb )
 
                         Nothing ->
                             ( i + 1, fb )
@@ -1547,25 +1554,41 @@ drawMarks s fb0 =
 
 {-| AM\_drawCrosshair: one dot at `fb[(f_w * (f_h + 1)) / 2]`, the window's middle.
 -}
-drawCrosshair : Int -> List Dot -> List Dot
-drawCrosshair color acc =
+drawCrosshair : Int -> Int -> List Dot -> List Dot
+drawCrosshair frameWidth color acc =
     let
         i =
-            fW * (fH + 1) // 2
+            frameWidth * (fH + 1) // 2
     in
-    ( modBy fW i, i // fW, color ) :: acc
+    ( modBy frameWidth i, i // frameWidth, color ) :: acc
 
 
 {-| AM\_Drawer: clear the window to black, then the grid, walls, players, things
 (iddt twice), the crosshair and the marks.
 -}
 drawer : Env -> World -> Int -> Model -> Framebuffer -> Framebuffer
-drawer env world _ (Model s) fb =
-    if not s.automapactive then
+drawer env world _ (Model state) fb =
+    if not state.automapactive then
         fb
 
     else
         let
+            -- the columns a wide screen has at each side of the 320 in the middle
+            side =
+                Video.margin fb
+
+            -- The same map at the same scale, with as much more of it at each side.
+            s =
+                if side == 0 then
+                    state
+
+                else
+                    let
+                        more =
+                            ftom state side
+                    in
+                    { state | mx = state.mx - more, mx2 = state.mx2 + more, mw = state.mw + 2 * more, frameWidth = fW + 2 * side }
+
             dots =
                 []
                     |> (if s.grid then
@@ -1582,9 +1605,15 @@ drawer env world _ (Model s) fb =
                         else
                             identity
                        )
-                    |> drawCrosshair grays
+                    |> drawCrosshair s.frameWidth grays
         in
         fb
-            |> Video.fill fX fY fW fH 0
-            |> Video.plot (List.reverse dots)
+            |> Video.fill (fX - side) fY s.frameWidth fH 0
+            |> Video.plot
+                (if side == 0 then
+                    List.reverse dots
+
+                 else
+                    List.foldl (\( x, y, color ) acc -> ( x - side, y, color ) :: acc) [] dots
+                )
             |> drawMarks s

@@ -5,14 +5,14 @@
 //!   Effect::UpdateInstall    -> the same, for a disk Elm OS is already installed on
 //!
 //! An install puts three new partitions in the space the person picked (free space, a
-//! partition they chose to erase, or a whole disk), and changes nothing else on the
-//! disk: no other partition is moved, resized or written to.
+//! partition they chose to erase, an Elm OS already there, or a whole disk), and changes
+//! nothing else on the disk: no other partition is moved, resized or written to.
 //!
-//!   "Elm OS"        EFI system partition, FAT32, 1 GiB: EFI/BOOT/BOOTX64.EFI, the
+//!   "Elm OS"        EFI system partition, FAT32, 1 GiB (256 MiB where that is tight): EFI/BOOT/BOOTX64.EFI, the
 //!                   kernel with the initramfs, copied from the one Elm OS booted from.
 //!                   It is Elm OS's own, so another system's EFI partition (Windows',
 //!                   Mint's GRUB) is never touched. Fixed size, room for a bigger kernel.
-//!   "Elm OS tools"  a copy of the boot disk's tools partition (build.rs), at least 1.5 GiB
+//!   "Elm OS tools"  a copy of the boot disk's tools partition (build.rs), 1.5 GiB if there is room
 //!   "Elm OS data"   a copy of the boot disk's data partition (persist.rs), emptied
 //!                   unless the person keeps their data, then grown to fill the rest
 //!                   (the kernel grows a mounted ext4 itself: EXT4_IOC_RESIZE_FS)
@@ -34,7 +34,7 @@
 //! disk is opened O_EXCL, which the kernel refuses while any partition on it is in use);
 //! Elm sends back the `layout` fingerprint of the listing the person chose from, and
 //! nothing is written if the disk's partition table has changed since; EFI system
-//! partitions can't be chosen.
+//! partitions can't be chosen, except Elm OS's own, together with its other two.
 
 use protocol::{Contents, DiskInfo, DiskTable, InstallStatus, InstallTarget, PartitionInfo, Region, ToElm};
 use std::fs::{File, OpenOptions};
@@ -51,7 +51,10 @@ const MIB: u64 = 1 << 20;
 /// Room for two kernels, each with the Elm program in it: an update writes the new one beside the
 /// old one. (256 MiB before 2026-12-29: see write_kernel_into.)
 const ESP_BYTES: u64 = 1024 * MIB;
-const TOOLS_MIN_BYTES: u64 = 1536 * MIB;
+/// Where there is no room for that, such as in place of an Elm OS from before then: one kernel.
+const SMALL_ESP_BYTES: u64 = 256 * MIB;
+/// Room for the tools to grow, where there is room for that.
+const TOOLS_BYTES: u64 = 1536 * MIB;
 pub const ESP_NAME: &str = "Elm OS";
 const BOOT_FILE: &str = "\\EFI\\BOOT\\BOOTX64.EFI";
 
@@ -262,8 +265,8 @@ fn align_down(x: u64, a: u64) -> u64 {
 pub struct Plan {
     /// A new partition table rather than the disk's own (whole disk, MBR, empty).
     pub fresh: bool,
-    /// The partition that goes, if any.
-    pub replaces: Option<u32>,
+    /// The partitions that go, if any.
+    pub replaces: Vec<u32>,
     pub esp: (u64, u64),
     pub tools: (u64, u64),
     pub data: (u64, u64),
@@ -272,15 +275,28 @@ pub struct Plan {
 /// The bytes a target needs at least, for a tools partition of `tools_bytes` and a data partition
 /// that starts as a copy of one of `data_bytes`.
 pub fn needed_bytes(tools_bytes: u64, data_bytes: u64) -> u64 {
-    ESP_BYTES + align_up(tools_bytes, MIB).max(TOOLS_MIN_BYTES) + align_up(data_bytes, MIB)
+    SMALL_ESP_BYTES + align_up(tools_bytes, MIB) + align_up(data_bytes, MIB)
+}
+
+/// The three partitions of the Elm OS whose EFI partition has this number: that one and
+/// the tools and data partitions right after it, in either order. None if anything is
+/// between them (Install.elm shows them as one item by the same rule).
+fn elm_os_regions(regions: &[Region], number: u32) -> Option<&[Region]> {
+    let first = regions.iter().position(|r| r.partition.as_ref().is_some_and(|p| p.number == number))?;
+    let run = regions.get(first..first + 3)?;
+    let is = |r: &Region, contents: Contents| r.partition.as_ref().is_some_and(|p| p.contents == contents);
+    let boots = is(&run[0], Contents::EfiSystem) && run[0].partition.as_ref().is_some_and(|p| p.name == ESP_NAME);
+    let rest = (is(&run[1], Contents::ElmOsTools) && is(&run[2], Contents::ElmOsData))
+        || (is(&run[1], Contents::ElmOsData) && is(&run[2], Contents::ElmOsTools));
+    (boots && rest).then_some(run)
 }
 
 /// Plans an install from what the disk looks like (as `describe` lists it).
 pub fn plan(info: &DiskInfo, target: &InstallTarget, tools_bytes: u64, data_bytes: u64) -> Result<Plan, String> {
     let (fresh, replaces, start, end) = match (target, info.table) {
-        (InstallTarget::WholeDisk, _) => (true, None, MIB, align_down(info.bytes - MIB, MIB)),
+        (InstallTarget::WholeDisk, _) => (true, vec![], MIB, align_down(info.bytes - MIB, MIB)),
         (InstallTarget::Free { start }, DiskTable::Empty) if *start == MIB => {
-            (true, None, MIB, align_down(info.bytes - MIB, MIB))
+            (true, vec![], MIB, align_down(info.bytes - MIB, MIB))
         }
         (InstallTarget::Free { start }, DiskTable::Gpt) => {
             let r = info
@@ -288,22 +304,25 @@ pub fn plan(info: &DiskInfo, target: &InstallTarget, tools_bytes: u64, data_byte
                 .iter()
                 .find(|r| r.partition.is_none() && r.start == *start)
                 .ok_or("That free space isn't there any more.")?;
-            (false, None, r.start, r.start + r.bytes)
+            (false, vec![], r.start, r.start + r.bytes)
         }
         (InstallTarget::Partition { number }, DiskTable::Gpt) => {
+            let elm_os = elm_os_regions(&info.regions, *number);
             let r = info
                 .regions
                 .iter()
                 .find(|r| r.partition.as_ref().is_some_and(|p| p.number == *number))
                 .ok_or("That partition isn't there any more.")?;
-            if r.partition.as_ref().is_some_and(|p| p.contents == Contents::EfiSystem) {
+            if elm_os.is_none() && r.partition.as_ref().is_some_and(|p| p.contents == Contents::EfiSystem) {
                 return Err("That is an EFI system partition, which other systems need to start. Pick another.".into());
             }
-            (false, Some(*number), align_up(r.start, MIB), align_down(r.start + r.bytes, MIB))
+            let gone = elm_os.unwrap_or(std::slice::from_ref(r));
+            let numbers = gone.iter().filter_map(|r| r.partition.as_ref()).map(|p| p.number).collect();
+            let last = &gone[gone.len() - 1];
+            (false, numbers, align_up(r.start, MIB), align_down(last.start + last.bytes, MIB))
         }
         _ => return Err("On a disk with an old (MBR) partition table, Elm OS can only go on the whole disk.".into()),
     };
-    let tools = align_up(tools_bytes, MIB).max(TOOLS_MIN_BYTES);
     let room = end.saturating_sub(start);
     if room < needed_bytes(tools_bytes, data_bytes) {
         return Err(format!(
@@ -312,8 +331,12 @@ pub fn plan(info: &DiskInfo, target: &InstallTarget, tools_bytes: u64, data_byte
             size_text(needed_bytes(tools_bytes, data_bytes))
         ));
     }
-    let esp = (start, ESP_BYTES);
-    let tools = (start + ESP_BYTES, tools);
+    // The tools and the EFI partition get their full sizes from what the data doesn't need.
+    let tools_bytes = align_up(tools_bytes, MIB);
+    let spare = room - align_up(data_bytes, MIB);
+    let tools = tools_bytes.max(TOOLS_BYTES.min(spare - SMALL_ESP_BYTES));
+    let esp = (start, if spare >= ESP_BYTES + tools { ESP_BYTES } else { SMALL_ESP_BYTES });
+    let tools = (esp.0 + esp.1, tools);
     let data = (tools.0 + tools.1, end - (tools.0 + tools.1));
     Ok(Plan { fresh, replaces, esp, tools, data })
 }
@@ -349,13 +372,13 @@ fn guid_from_text(t: &str) -> Guid {
     g
 }
 
-/// The partition entries after the install: the old ones (unless `fresh`) minus the one
+/// The partition entries after the install: the old ones (unless `fresh`) minus the ones
 /// replaced, plus the three new ones in free slots. Returns them by slot (None empty).
 pub fn new_entries(old: Option<&Gpt>, slots: usize, plan: &Plan, sector: u64) -> Result<(Vec<Option<GptPartition>>, [u32; 3]), String> {
     let mut table: Vec<Option<GptPartition>> = vec![None; slots];
     if let (Some(gpt), false) = (old, plan.fresh) {
         for p in &gpt.partitions {
-            if Some(p.number) != plan.replaces {
+            if !plan.replaces.contains(&p.number) {
                 table[p.number as usize - 1] = Some(p.clone());
             }
         }
@@ -839,7 +862,7 @@ fn do_install(p: &mut Progress, disk: &str, layout_was: &str, target: &InstallTa
     let (table, numbers) = new_entries(old_gpt.as_ref(), slots, &plan, sector)?;
     p.step("Reading Elm OS", 0.02);
     let kernel = read_kernel(&src)?;
-    if kernel.len() as u64 > ESP_BYTES - 16 * MIB {
+    if kernel.len() as u64 > plan.esp.1 - 16 * MIB {
         return Err("This Elm OS's kernel is too big for its EFI partition.".into());
     }
 
@@ -1271,24 +1294,65 @@ mod tests {
         let plan = plan(&d, &InstallTarget::Free { start: 513 * MIB + 50 * GIB }, 600 * MIB, 2 * GIB).unwrap();
         let s = 513 * MIB + 50 * GIB;
         assert_eq!(plan.esp, (s, ESP_BYTES));
-        assert_eq!(plan.tools, (s + ESP_BYTES, TOOLS_MIN_BYTES));
+        assert_eq!(plan.tools, (s + ESP_BYTES, TOOLS_BYTES));
         assert_eq!(plan.data.0 + plan.data.1, s + 10 * GIB);
         assert!(!plan.fresh);
         // The EFI partition can't be chosen, nor too small a space, nor free space that moved.
         // Nor one that the data partition's copy wouldn't fit in.
-        assert!(super::plan(&d, &InstallTarget::Free { start: s }, 600 * MIB, 8 * GIB).unwrap_err().contains("needs at least 10.5 GiB"));
+        assert!(super::plan(&d, &InstallTarget::Free { start: s }, 600 * MIB, 10 * GIB).unwrap_err().contains("needs at least 10.8 GiB"));
         assert!(super::plan(&d, &InstallTarget::Partition { number: 1 }, 0, 0).is_err());
         assert!(super::plan(&d, &InstallTarget::Free { start: MIB }, 0, 0).is_err());
         let small = info(DiskTable::Gpt, vec![region(MIB, 2 * GIB, None)]);
-        assert!(super::plan(&small, &InstallTarget::Free { start: MIB }, 0, 0).unwrap_err().contains("needs at least"));
+        assert!(super::plan(&small, &InstallTarget::Free { start: MIB }, 600 * MIB, 8 * GIB).unwrap_err().contains("needs at least"));
         // A partition instead.
         let plan = super::plan(&d, &InstallTarget::Partition { number: 2 }, 0, 0).unwrap();
-        assert_eq!(plan.replaces, Some(2));
+        assert_eq!(plan.replaces, [2]);
         assert_eq!(plan.data.0 + plan.data.1, 513 * MIB + 50 * GIB);
         // MBR: whole disk only.
         let mbr = info(DiskTable::Mbr, vec![region(MIB, 50 * GIB, Some((1, Contents::Ntfs)))]);
         assert!(super::plan(&mbr, &InstallTarget::Partition { number: 1 }, 0, 0).is_err());
         assert!(super::plan(&mbr, &InstallTarget::WholeDisk, 0, 0).unwrap().fresh);
+    }
+
+    #[test]
+    fn replaces_all_of_an_elm_os() {
+        let named = |start, bytes, number, name: &str, contents| Region {
+            start,
+            bytes,
+            partition: Some(PartitionInfo { number, name: name.into(), contents }),
+        };
+        // Like Martin's laptop, 2026-12-28: an Elm OS from when its EFI partition was 256 MiB.
+        let (esp, tools, data) = (60 * GIB, 60 * GIB + 256 * MIB, 60 * GIB + 1792 * MIB);
+        let end = data + 8200 * MIB;
+        let mut regions = vec![
+            region(MIB, 512 * MIB, Some((1, Contents::EfiSystem))),
+            region(513 * MIB, 50 * GIB, Some((2, Contents::Ext4))),
+            named(esp, tools - esp, 3, ESP_NAME, Contents::EfiSystem),
+            named(tools, data - tools, 4, disks::TOOLS, Contents::ElmOsTools),
+            named(data, end - data, 5, disks::DATA, Contents::ElmOsData),
+        ];
+        let d = info(DiskTable::Gpt, regions.clone());
+        let elm_os = InstallTarget::Partition { number: 3 };
+        // The USB stick's data partition has 8 GiB, so there is no room for a 1 GiB EFI partition.
+        let tight = plan(&d, &elm_os, 600 * MIB, 8 * GIB).unwrap();
+        assert_eq!(tight.replaces, [3, 4, 5]);
+        assert_eq!(tight.esp, (esp, SMALL_ESP_BYTES));
+        assert_eq!(tight.tools, (tools, TOOLS_BYTES));
+        assert_eq!(tight.data, (data, end - data));
+        assert!(!tight.fresh);
+        // Room for it, with less data.
+        let roomy = plan(&d, &elm_os, 600 * MIB, 4 * GIB).unwrap();
+        assert_eq!((roomy.esp, roomy.tools.1, roomy.data.0 + roomy.data.1), ((esp, ESP_BYTES), TOOLS_BYTES, end));
+        // Hardly room for more than the tools themselves.
+        let tightest = plan(&d, &elm_os, 600 * MIB, end - esp - 900 * MIB).unwrap();
+        assert_eq!((tightest.esp.1, tightest.tools.1, tightest.data.1), (SMALL_ESP_BYTES, 644 * MIB, end - esp - 900 * MIB));
+        // Another system's EFI partition isn't an Elm OS; the Mint partition goes alone.
+        assert!(plan(&d, &InstallTarget::Partition { number: 1 }, 0, 0).is_err());
+        assert_eq!(plan(&d, &InstallTarget::Partition { number: 2 }, 0, 0).unwrap().replaces, [2]);
+        // Something between its partitions: they aren't one space.
+        regions.insert(4, region(data - GIB, GIB, Some((6, Contents::Ext4))));
+        let d = info(DiskTable::Gpt, regions);
+        assert!(plan(&d, &elm_os, 0, 0).is_err());
     }
 
     #[test]
@@ -1336,7 +1400,7 @@ mod tests {
                 GptPartition { number: 4, type_guid: guid_from_text(LINUX_TYPE), guid: [4; 16], first_lba: 10000, last_lba: 19999, name: "old".into() },
             ],
         };
-        let plan = Plan { fresh: false, replaces: Some(4), esp: (100 * MIB, MIB), tools: (101 * MIB, MIB), data: (102 * MIB, MIB) };
+        let plan = Plan { fresh: false, replaces: vec![4], esp: (100 * MIB, MIB), tools: (101 * MIB, MIB), data: (102 * MIB, MIB) };
         let (table, numbers) = new_entries(Some(&old), 128, &plan, sector).unwrap();
         assert_eq!(numbers, [3, 4, 5]);
         assert_eq!(table[0].as_ref(), Some(&old.partitions[0]));

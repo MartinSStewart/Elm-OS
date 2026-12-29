@@ -193,7 +193,7 @@ silTop =
 
 {-| R\_RenderPlayerView for the options' player.
 -}
-walk : RenderData -> Env -> World -> { screenblocks : Int, detailshift : Int, player : Int, skytexture : Int } -> Maybe Frame
+walk : RenderData -> Env -> World -> { screenblocks : Int, detailshift : Int, player : Int, skytexture : Int, screenWidth : Int } -> Maybe Frame
 walk (RenderData static cache0) env world options =
     case ( World.player options.player world, World.playerMobj options.player world ) of
         ( Just player, Just mo ) ->
@@ -207,14 +207,14 @@ walk (RenderData static cache0) env world options =
                 vs =
                     case cache0.view of
                         Just v ->
-                            if v.blocks == blocks && v.detailshift == detail then
+                            if v.blocks == blocks && v.detailshift == detail && v.screenWidth == options.screenWidth then
                                 v
 
                             else
-                                Internal.viewSize blocks detail
+                                Internal.viewSize blocks detail options.screenWidth
 
                         Nothing ->
-                            Internal.viewSize blocks detail
+                            Internal.viewSize blocks detail options.screenWidth
 
                 cache1 =
                     { cache0 | view = Just vs }
@@ -248,8 +248,8 @@ walk (RenderData static cache0) env world options =
                     , low = detail == 1
                     , wx = vs.viewwindowx
                     , wy = vs.viewwindowy
-                    , basexscale = Fixed.div (Tables.finecosine fine) vs.centerxfrac
-                    , baseyscale = Int32.neg (Fixed.div (Tables.finesine fine) vs.centerxfrac)
+                    , basexscale = Fixed.div (Tables.finecosine fine) vs.projection
+                    , baseyscale = Int32.neg (Fixed.div (Tables.finesine fine) vs.projection)
                     }
 
                 st0 =
@@ -265,7 +265,7 @@ walk (RenderData static cache0) env world options =
                     , vissprites = []
                     , numVissprites = 0
                     , seen = Set.empty
-                    , ops = Compose.emptyColumns.solid
+                    , ops = (Compose.emptyColumns vs.screenWidth).solid
                     , mapped = []
                     , cache = cache1
                     , pixhigh = 0
@@ -848,21 +848,23 @@ findPlane ctx height0 picnum lightlevel0 st =
             in
             ( i
             , { st
-                | planes = Array.push (newPlane height picnum lightlevel 320 -1) st.planes
+                | planes = Array.push (newPlane ctx.vs.screenWidth height picnum lightlevel ctx.vs.screenWidth -1) st.planes
                 , planeIndex = Dict.insert key i st.planeIndex
               }
             )
 
 
-newPlane : Int -> Int -> Int -> Int -> Int -> Plane
-newPlane height picnum lightlevel minx maxx =
+{-| `columns` is how many the screen has. An empty plane has `minx` there, past the last one.
+-}
+newPlane : Int -> Int -> Int -> Int -> Int -> Int -> Plane
+newPlane columns height picnum lightlevel minx maxx =
     { height = height
     , picnum = picnum
     , lightlevel = lightlevel
     , minx = minx
     , maxx = maxx
-    , top = Array.repeat 320 0xFF
-    , bottom = Array.repeat 320 0
+    , top = Array.repeat columns 0xFF
+    , bottom = Array.repeat columns 0
     }
 
 
@@ -898,7 +900,7 @@ checkPlane index start stop planes =
                 ( index, Array.set index { pl | minx = unionl, maxx = unionh } planes )
 
             else
-                ( Array.length planes, Array.push (newPlane pl.height pl.picnum pl.lightlevel start stop) planes )
+                ( Array.length planes, Array.push (newPlane (Array.length pl.top) pl.height pl.picnum pl.lightlevel start stop) planes )
 
 
 setPlaneColumn : Int -> Int -> Int -> Int -> Array Plane -> Array Plane
@@ -969,7 +971,8 @@ type alias Wall =
 -}
 storeWallRange : Ctx -> WallSeg -> Int -> Int -> St -> St
 storeWallRange ctx wall start stop st =
-    if st.numDrawsegs == 256 then
+    -- The original's limit, and as many more as a wider screen needs.
+    if st.numDrawsegs == 256 * ctx.vs.screenWidth // 320 then
         st
 
     else
@@ -2281,7 +2284,7 @@ projectSprite ctx spritelights thing st =
                     if x1 > vs.viewwidth || x2 < 0 then
                         st
 
-                    else if st.numVissprites >= 128 then
+                    else if st.numVissprites >= 128 * vs.screenWidth // 320 then
                         -- R_NewVisSprite hands out overflowsprite, which is never drawn
                         st
 
@@ -2369,7 +2372,7 @@ drawMasked ctx player mo st cache =
                 |> List.map Tuple.second
 
         phase0 =
-            { ops = Compose.emptyColumns.masked
+            { ops = (Compose.emptyColumns ctx.vs.screenWidth).masked
             , fuzzpos = cache.fuzzpos
             , drawsegs = Array.fromList (List.reverse st.drawsegs)
             , cache = cache

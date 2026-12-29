@@ -27,7 +27,9 @@ the USB stick (host/init/src/install.rs does the writing).
 The app lists the disks with their partitions and free space. You pick free space, a
 partition to erase, or a whole disk; the host makes Elm OS's own partitions there and
 leaves the rest of the disk as it is. A disk Elm OS is already installed on can be
-updated instead, which keeps its data. Nothing is written until you confirm.
+updated instead, which keeps its data: that comes first, and far from the button for the
+whole disk. The partitions of an installed Elm OS are one item (`Item`), erased together.
+Nothing is written until you confirm.
 
 -}
 
@@ -76,13 +78,13 @@ uiId =
     UiId.Install
 
 
-{-| The space Elm OS needs at least: 1 GiB to start from, 1.5 for the tools, and the data,
-which starts as a copy of the USB stick's 8 GiB. The host checks exactly (its tools partition
-can be bigger); this only greys out what is clearly too small.
+{-| The space Elm OS needs at least: a copy of the USB stick's data partition, which has
+8 GiB, and about 1 GiB to start from and for the tools. The host checks exactly; this only
+greys out what is clearly too small.
 -}
 minimumBytes : Int
 minimumBytes =
-    10752 * 1024 * 1024
+    9 * 1024 * 1024 * 1024
 
 
 {-| What the Install app asks of the OS.
@@ -204,16 +206,105 @@ choose disk choice model =
 regionTarget : String -> Int -> Model -> Maybe Choice
 regionTarget diskName start model =
     findDisk diskName model
-        |> Maybe.andThen (\disk -> List.filter (\r -> r.start == start) disk.regions |> List.head)
-        |> Maybe.map
-            (\region ->
-                case region.partition of
-                    Just partition ->
-                        InstallOn diskName (Install.Types.InPartition partition.number)
+        |> Maybe.andThen (\disk -> List.filter (\item -> itemStart item == start) (items disk.regions) |> List.head)
+        |> Maybe.map (\item -> InstallOn diskName (itemTarget item))
 
-                    Nothing ->
-                        InstallOn diskName (Install.Types.FreeSpace region.start)
-            )
+
+{-| What a disk's list shows on one line and picks as one: a region, or the three
+partitions of an installed Elm OS.
+-}
+type Item
+    = OneRegion Install.Types.Region
+    | ElmOs { number : Int, start : Int, bytes : Int, partitions : List Int }
+
+
+{-| An Elm OS is its EFI partition with its tools and data partitions right after it, in
+either order (install.rs's `elm_os_regions` checks the same). With anything between them,
+they are listed one by one.
+-}
+items : List Install.Types.Region -> List Item
+items regions =
+    case regions of
+        first :: others ->
+            case others of
+                second :: third :: rest ->
+                    case elmOs first second third of
+                        Just item ->
+                            item :: items rest
+
+                        Nothing ->
+                            OneRegion first :: items others
+
+                _ ->
+                    List.map OneRegion regions
+
+        [] ->
+            []
+
+
+elmOs : Install.Types.Region -> Install.Types.Region -> Install.Types.Region -> Maybe Item
+elmOs first second third =
+    case List.filterMap .partition [ first, second, third ] of
+        [ efi, a, b ] ->
+            if
+                (efi.name == "Elm OS")
+                    && (efi.contents == Install.Types.EfiSystem)
+                    && List.member
+                        [ a.contents, b.contents ]
+                        [ [ Install.Types.ElmOsTools, Install.Types.ElmOsData ], [ Install.Types.ElmOsData, Install.Types.ElmOsTools ] ]
+            then
+                Just
+                    (ElmOs
+                        { number = efi.number
+                        , start = first.start
+                        , bytes = third.start + third.bytes - first.start
+                        , partitions = [ efi.number, a.number, b.number ]
+                        }
+                    )
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+itemStart : Item -> Int
+itemStart item =
+    case item of
+        OneRegion region ->
+            region.start
+
+        ElmOs { start } ->
+            start
+
+
+{-| The (first) partition of an item. Free space has none.
+-}
+itemPartition : Item -> Maybe Int
+itemPartition item =
+    case item of
+        OneRegion region ->
+            Maybe.map .number region.partition
+
+        ElmOs { number } ->
+            Just number
+
+
+itemTarget : Item -> Install.Types.Target
+itemTarget item =
+    case item of
+        OneRegion region ->
+            case region.partition of
+                Just partition ->
+                    Install.Types.InPartition partition.number
+
+                Nothing ->
+                    Install.Types.FreeSpace region.start
+
+        ElmOs { number } ->
+            -- Its EFI partition stands for all three (install.rs).
+            Install.Types.InPartition number
 
 
 findDisk : String -> Model -> Maybe Install.Types.Disk
@@ -308,21 +399,83 @@ statusUpdate status model =
     { model | status = Just status }
 
 
-{-| Whether the person may pick this region.
+{-| Whether the person may pick this item.
 -}
-canPick : Install.Types.Disk -> Install.Types.Region -> Bool
-canPick disk region =
+canPick : Install.Types.Disk -> Item -> Bool
+canPick disk item =
     not disk.busy
         && (disk.table == Install.Types.Gpt || disk.table == Install.Types.NoTable)
-        && region.bytes
-        >= minimumBytes
-        && (case region.partition of
-                Just partition ->
-                    partition.contents /= Install.Types.EfiSystem
+        && (case item of
+                OneRegion region ->
+                    (region.bytes >= minimumBytes)
+                        && (Maybe.map .contents region.partition /= Just Install.Types.EfiSystem)
 
-                Nothing ->
-                    True
+                ElmOs { bytes } ->
+                    bytes >= minimumBytes
            )
+
+
+{-| The partitions that hold someone's files and not Elm OS: what erasing the whole disk
+would lose for good.
+-}
+othersFiles : Install.Types.Disk -> List Install.Types.Region
+othersFiles disk =
+    List.filter
+        (\region ->
+            case Maybe.map .contents region.partition of
+                Nothing ->
+                    False
+
+                Just contents ->
+                    holdsFiles contents
+        )
+        disk.regions
+
+
+holdsFiles : Install.Types.Contents -> Bool
+holdsFiles contents =
+    case contents of
+        Install.Types.EfiSystem ->
+            False
+
+        Install.Types.Ntfs ->
+            True
+
+        Install.Types.BitLocker ->
+            True
+
+        Install.Types.Ext4 ->
+            True
+
+        Install.Types.Btrfs ->
+            True
+
+        Install.Types.Fat ->
+            True
+
+        Install.Types.Swap ->
+            False
+
+        Install.Types.Luks ->
+            True
+
+        Install.Types.MicrosoftReserved ->
+            False
+
+        Install.Types.WindowsRecovery ->
+            False
+
+        Install.Types.ElmOsData ->
+            False
+
+        Install.Types.ElmOsTools ->
+            False
+
+        Install.Types.Empty ->
+            False
+
+        Install.Types.Other ->
+            True
 
 
 
@@ -512,54 +665,89 @@ diskView model disk =
                 Install.Types.NoTable ->
                     []
 
-        actions : List (Ui.TargetSize -> Ui.Element UiId)
-        actions =
+        -- What an Elm OS already there is mostly wanted for, so it comes first.
+        update : List (Ui.TargetSize -> Ui.Element UiId)
+        update =
+            if disk.installed && not disk.busy then
+                [ Ui.row2 8
+                    [ Ui.selectableButton2
+                        { id = uiId (Install.Types.UpdateButton disk.name), pad = small }
+                        (model.chosen == Just (UpdateOn disk.name))
+                        (Ui.text2 "Update the Elm OS on it, keeping its data")
+                    ]
+                , wrappedColor Color.dimTextColor "Or install it anew in place of one of these, erasing what is there:"
+                ]
+
+            else
+                []
+
+        -- Last, with the partitions between it and the update.
+        wholeDisk : List (Ui.TargetSize -> Ui.Element UiId)
+        wholeDisk =
             if disk.busy then
                 []
 
             else
                 [ Ui.row2 8
-                    (Ui.selectableButton2
+                    [ Ui.selectableButton2
                         { id = uiId (Install.Types.WholeDiskButton disk.name), pad = small }
                         (model.chosen == Just (InstallOn disk.name Install.Types.WholeDisk))
-                        (Ui.text2 "The whole disk")
-                        :: (if disk.installed then
-                                [ Ui.selectableButton2
-                                    { id = uiId (Install.Types.UpdateButton disk.name), pad = small }
-                                    (model.chosen == Just (UpdateOn disk.name))
-                                    (Ui.text2 "Update the Elm OS on it")
-                                ]
-
-                            else
-                                []
-                           )
-                    )
+                        (Ui.text2 "Erase the whole disk")
+                    ]
                 ]
     in
-    Ui.column2 4
-        (Ui.fixed2 (App.heading title)
-            :: note
-            ++ List.map (\region -> regionView model disk region) disk.regions
-            ++ actions
+    Ui.column2 16
+        (Ui.column2 4
+            (Ui.fixed2 (App.heading title)
+                :: note
+                ++ update
+                ++ List.map (\item -> itemView model disk item) (items disk.regions)
+            )
+            :: wholeDisk
         )
 
 
-regionView : Model -> Install.Types.Disk -> Install.Types.Region -> Ui.TargetSize -> Ui.Element UiId
-regionView model disk region =
+itemView : Model -> Install.Types.Disk -> Item -> Ui.TargetSize -> Ui.Element UiId
+itemView model disk item =
     let
         label : String
         label =
-            regionText region
+            itemText item
 
         selected : Bool
         selected =
-            regionTarget disk.name region.start model == model.chosen && model.chosen /= Nothing
+            model.chosen == Just (InstallOn disk.name (itemTarget item))
     in
-    if canPick disk region then
-        Ui.selectableButton2 { id = uiId (Install.Types.RegionButton disk.name region.start), pad = small } selected (Ui.text2 label)
+    if canPick disk item then
+        Ui.selectableButton2 { id = uiId (Install.Types.RegionButton disk.name (itemStart item)), pad = small } selected (Ui.text2 label)
 
     else
         Ui.el2 { pad = small, style = Ui.NoBorderOrFill } (Ui.colorText2 Color.dimTextColor label)
+
+
+itemText : Item -> String
+itemText item =
+    case item of
+        OneRegion region ->
+            regionText region
+
+        ElmOs { partitions, bytes } ->
+            "Elm OS (" ++ partitionsText partitions ++ ") · " ++ sizeText bytes
+
+
+{-| Such as "partitions 3, 4 and 5".
+-}
+partitionsText : List Int -> String
+partitionsText numbers =
+    case List.reverse (List.map String.fromInt numbers) of
+        [] ->
+            "no partitions"
+
+        [ only ] ->
+            "partition " ++ only
+
+        last :: before ->
+            "partitions " ++ String.join ", " (List.reverse before) ++ " and " ++ last
 
 
 regionText : Install.Types.Region -> String
@@ -656,32 +844,108 @@ erases model choice =
         ( InstallOn _ (Install.Types.FreeSpace _), _ ) ->
             "Nothing is erased: Elm OS goes in the free space."
 
-        ( InstallOn _ (Install.Types.InPartition number), Just disk ) ->
-            "This ERASES partition "
-                ++ String.fromInt number
-                ++ (case List.filter (\r -> Maybe.map .number r.partition == Just number) disk.regions of
-                        region :: _ ->
-                            " (" ++ regionText region ++ ")"
+        ( InstallOn _ ((Install.Types.InPartition number) as target), Just disk ) ->
+            case List.filter (\item -> itemTarget item == target) (items disk.regions) of
+                (ElmOs { partitions }) :: _ ->
+                    "This ERASES the Elm OS on "
+                        ++ disk.name
+                        ++ " ("
+                        ++ partitionsText partitions
+                        ++ "), with all its data, and installs this one there. Everything else on the disk stays. To keep its data, update it instead."
 
-                        [] ->
-                            ""
-                   )
-                ++ " on "
-                ++ disk.name
-                ++ ". Everything else stays."
+                (OneRegion region) :: _ ->
+                    "This ERASES partition " ++ String.fromInt number ++ " (" ++ regionText region ++ ") on " ++ disk.name ++ ". Everything else stays."
+
+                [] ->
+                    ""
 
         ( InstallOn _ Install.Types.WholeDisk, Just disk ) ->
             "This ERASES EVERYTHING on "
                 ++ disk.name
-                ++ " ("
-                ++ String.join ", " (List.filterMap (\r -> Maybe.map (\_ -> regionText r) r.partition) disk.regions)
-                ++ ")."
+                ++ (case List.filterMap (\item -> Maybe.map (\_ -> itemText item) (itemPartition item)) (items disk.regions) of
+                        [] ->
+                            "."
+
+                        there ->
+                            " (" ++ String.join ", " there ++ ")."
+                   )
 
         ( UpdateOn _, Just disk ) ->
             "This replaces the Elm OS on " ++ disk.name ++ " with this one, keeping its data."
 
         ( _, Nothing ) ->
             ""
+
+
+{-| `erases`, and in red what of another system's the choice destroys.
+-}
+erasesView : Model -> Choice -> Ui.TargetSize -> Ui.Element UiId
+erasesView model choice =
+    Ui.column2 6
+        (wrappedColor
+            (if erasesOthersPartition model choice then
+                Color.errorColor
+
+             else
+                Color.textColor
+            )
+            (erases model choice)
+            :: (case otherSystemWarning model choice of
+                    Just warning ->
+                        [ wrappedColor Color.errorColor warning ]
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+{-| Whether it goes in place of a partition with another system's files.
+-}
+erasesOthersPartition : Model -> Choice -> Bool
+erasesOthersPartition model choice =
+    case choice of
+        InstallOn name (Install.Types.InPartition number) ->
+            findDisk name model
+                |> Maybe.map othersFiles
+                |> Maybe.withDefault []
+                |> List.any (\region -> Maybe.map .number region.partition == Just number)
+
+        InstallOn _ _ ->
+            False
+
+        UpdateOn _ ->
+            False
+
+
+{-| Said when erasing the whole disk would take more with it than an Elm OS.
+-}
+otherSystemWarning : Model -> Choice -> Maybe String
+otherSystemWarning model choice =
+    case choice of
+        InstallOn name Install.Types.WholeDisk ->
+            case Maybe.map (\disk -> ( disk, othersFiles disk )) (findDisk name model) of
+                Just ( disk, first :: rest ) ->
+                    Just
+                        ("Another system or its files are on this disk, and will be gone for good: "
+                            ++ String.join ", " (List.map regionText (first :: rest))
+                            ++ "."
+                            ++ (if disk.installed then
+                                    " To only get a newer Elm OS, pick \"Update the Elm OS on it\" instead."
+
+                                else
+                                    ""
+                               )
+                        )
+
+                _ ->
+                    Nothing
+
+        InstallOn _ _ ->
+            Nothing
+
+        UpdateOn _ ->
+            Nothing
 
 
 choiceView : Model -> Ui.TargetSize -> Ui.Element UiId
@@ -692,11 +956,11 @@ choiceView model =
 
         Just choice ->
             Ui.column2 6
-                [ wrapped (erases model choice)
+                [ erasesView model choice
                 , Ui.row2 8
                     ((case choice of
                         InstallOn _ _ ->
-                            [ Ui.checkbox { id = uiId Install.Types.KeepDataButton, pad = small, isChecked = model.keepData } (Ui.text "Take my data along")
+                            [ Ui.checkbox { id = uiId Install.Types.KeepDataButton, pad = small, isChecked = model.keepData } (Ui.text "Copy this USB stick's data to it")
                                 |> Ui.fixed2
                             ]
 
@@ -722,15 +986,15 @@ confirmView model =
         Just choice ->
             Ui.column2 8
                 [ Ui.fixed2 (App.heading "Are you sure?")
-                , wrapped (erases model choice)
+                , erasesView model choice
                 , case choice of
                     InstallOn _ _ ->
                         wrapped
                             (if model.keepData then
-                                "Your data (apps' state, builds) is copied along. What you do after this stays on the USB stick."
+                                "The USB stick's data (apps' state, builds) is copied to it. What you do after this stays on the USB stick."
 
                              else
-                                "Elm OS starts fresh there, without your data."
+                                "Elm OS starts fresh there, without any data."
                             )
 
                     UpdateOn _ ->
@@ -739,6 +1003,9 @@ confirmView model =
                     [ case choice of
                         InstallOn _ (Install.Types.FreeSpace _) ->
                             button Install.Types.ConfirmButton "Yes, install"
+
+                        InstallOn _ Install.Types.WholeDisk ->
+                            dangerButton Install.Types.ConfirmButton "Yes, erase the whole disk"
 
                         InstallOn _ _ ->
                             dangerButton Install.Types.ConfirmButton "Yes, erase and install"

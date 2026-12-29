@@ -16,6 +16,8 @@ type UiId
     | DownloadAddressButton
       -- What the game shows.
     | Screen
+      -- Over the whole display, and back to the window.
+    | FullScreenButton
     | GamesButton
     | ControlsButton
     | ActionButton Action

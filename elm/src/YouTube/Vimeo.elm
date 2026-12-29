@@ -340,12 +340,13 @@ decodeFeed name xml =
                         title ->
                             String.replace "Vimeo / " "" title
               , about = ""
+              , avatar = ""
               }
             , List.filterMap feedVideo items
             )
 
         [] ->
-            ( { id = YouTube.Types.VimeoChannel name, name = name, about = "" }, [] )
+            ( { id = YouTube.Types.VimeoChannel name, name = name, about = "", avatar = "" }, [] )
 
 
 {-| The value of the attribute that this text comes before, as `url="` does.

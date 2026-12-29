@@ -4,12 +4,14 @@ module Doom.Machine exposing
     , empty
     , frame
     , hasMouse
+    , isInPlay
     , isRunning
     , key
     , leave
     , mouseButton
     , mouseMoved
     , picture
+    , pictureColumns
     , setBindings
     , start
     , takeMouse
@@ -25,6 +27,7 @@ All of it is saved but for what is made from the WAD, which is most of it and ne
 
 -}
 
+import Array
 import Bitwise
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
@@ -35,6 +38,7 @@ import ElmDoom.Audio
 import ElmDoom.Config
 import ElmDoom.Engine
 import ElmDoom.Event
+import ElmDoom.Video
 import Image exposing (Image)
 import LargeData exposing (LargeData)
 import Time
@@ -50,6 +54,8 @@ type alias Running =
       shown : Int
     , colors : Doom.Screen.Colors
     , picture : Image
+    , -- How wide the screen it was made of is.
+      columns : Int
     , -- The mouse is the game's, and which of its buttons are held (as ElmDoom.Event.Mouse has them).
       hasMouse : Bool
     , buttons : Int
@@ -103,6 +109,7 @@ start { wad, settings, bindings, saves, now } =
                             , shown = 0
                             , colors = colors
                             , picture = Doom.Screen.toImage colors (ElmDoom.Engine.view doom).pixels
+                            , columns = Doom.Screen.width
                             , hasMouse = False
                             , buttons = 0
                             , isWaiting = False
@@ -134,19 +141,27 @@ picture (Machine machine) =
     Maybe.map .picture machine
 
 
+{-| How many of Doom's pixels across the picture is.
+-}
+pictureColumns : Machine -> Int
+pictureColumns (Machine machine) =
+    Maybe.map .columns machine |> Maybe.withDefault Doom.Screen.width
+
+
 update : (Running -> Running) -> Machine -> Machine
 update change (Machine machine) =
     Machine (Maybe.map change machine)
 
 
-{-| `wad` is the one it was started with.
+{-| `wad` is the one it was started with. `columns` is how wide the screen is to be: `Doom.Screen.width`, or more to
+show more at the sides.
 -}
 frame :
-    { elapsed : Duration, now : Time.Posix, wad : LargeData Bytes }
+    { elapsed : Duration, now : Time.Posix, wad : LargeData Bytes, columns : Int }
     -> Machine
     -> Doom.Sounds.Sounds
     -> { machine : Machine, sounds : Doom.Sounds.Sounds, settings : Maybe ElmDoom.Config.Settings, news : List News }
-frame { elapsed, now, wad } (Machine machine) before =
+frame { elapsed, now, wad, columns } (Machine machine) before =
     case machine of
         Just running ->
             let
@@ -159,7 +174,9 @@ frame { elapsed, now, wad } (Machine machine) before =
                         running.doom
 
                 ( doom, commands ) =
-                    ElmDoom.Engine.update (ElmDoom.Engine.Tick (Duration.inMilliseconds elapsed)) whole
+                    ElmDoom.Engine.update
+                        (ElmDoom.Engine.Tick (Duration.inMilliseconds elapsed))
+                        (ElmDoom.Engine.setScreenWidth columns whole)
 
                 sounds : Doom.Sounds.Sounds
                 sounds =
@@ -227,6 +244,7 @@ draw running =
             | shown = ElmDoom.Engine.frames running.doom
             , colors = colors
             , picture = Doom.Screen.toImage colors screen.pixels
+            , columns = Array.length (ElmDoom.Video.columns screen.pixels)
         }
 
 
@@ -276,6 +294,18 @@ key { code, isDown } =
 takesMouse : ElmDoom.Engine.Model -> Bool
 takesMouse doom =
     ElmDoom.Engine.inGame doom && not (ElmDoom.Engine.menuActive doom) && not (ElmDoom.Engine.paused doom)
+
+
+{-| Whether the player is in the middle of a game, without a menu or a message in front of it.
+-}
+isInPlay : Machine -> Bool
+isInPlay (Machine machine) =
+    case machine of
+        Just running ->
+            takesMouse running.doom
+
+        Nothing ->
+            False
 
 
 {-| Whether it has a use for the mouse, which it doesn't have.

@@ -3,6 +3,7 @@ module ElmDoom.Shell exposing
     , Output, iteration, wiping, wipeStep
     , screen, game, menuSettings, savedGames, saveCount, setSavedGames, finished
     , menuActive, bindings, setBindings
+    , setScreenWidth
     , withoutWad, restore
     )
 
@@ -30,6 +31,7 @@ D\_Display's wipe loop does (the first step moves the melt by 2 tics, the others
 @docs Output, iteration, wiping, wipeStep
 @docs screen, game, menuSettings, savedGames, saveCount, setSavedGames, finished
 @docs menuActive, bindings, setBindings
+@docs setScreenWidth
 @docs withoutWad, restore
 
 -}
@@ -257,7 +259,7 @@ init options wad data =
             , gfx = Gfx.load wad
             , -- R_Init's tables and the view size's, made now rather than when the
               -- first level loads (a frame that has enough to do)
-              renderData = Just (RenderData.load wad data |> RenderData.prepareView settings.screenblocks settings.detailLevel)
+              renderData = Just (RenderData.load wad data |> RenderData.prepareView settings.screenblocks settings.detailLevel Video.width)
             , game = startGame
             , menu = Menu.init mode settings
             , sound = sound
@@ -369,6 +371,39 @@ startTitle m =
             m.game
     in
     { m | game = { g | action = NoAction }, loadgame = Nothing, savegame = Nothing, demosequence = -1, advancedemo = True }
+
+
+{-| How wide the screen is to be from the next frame on: 320 as the original's, or more, to show more of the view at
+the sides (with everything else in the middle). A wider one has no view smaller than the full width, whatever the
+menu's screen size. A melt under way ends at once.
+-}
+setScreenWidth : Int -> Shell -> Shell
+setScreenWidth wanted (Shell m) =
+    let
+        width =
+            clamp Video.width 640 (wanted // 4 * 4)
+    in
+    if width == Video.screenWidth m.screen then
+        Shell m
+
+    else
+        Shell
+            { m
+                | screen =
+                    Video.resize width
+                        (case m.melt of
+                            Just melt ->
+                                Wipe.destination melt
+
+                            Nothing ->
+                                m.screen
+                        )
+                , melt = Nothing
+                , backScreen = Nothing
+
+                -- for the view's size, which depends on the width
+                , setsizeneeded = True
+            }
 
 
 {-| The screen as the last frame left it, with its palette and gamma.
@@ -1485,7 +1520,13 @@ display m0 =
                 in
                 { m0
                     | setsizeneeded = False
-                    , viewBlocks = st.screenblocks
+                    , viewBlocks =
+                        -- A wide screen is for filling: a smaller view would leave it mostly border.
+                        if Video.screenWidth m0.screen > Video.width then
+                            max 10 st.screenblocks
+
+                        else
+                            st.screenblocks
                     , viewDetail = st.detailLevel
                     , oldgamestate = Nothing
                     , borderdrawcount = 3
@@ -1505,6 +1546,10 @@ display m0 =
 
         startScreen =
             m.screen
+
+        -- what this frame's screen is to be as wide as (`setScreenWidth`)
+        screenWidth =
+            Video.screenWidth m.screen
 
         gametic =
             g.world.gametic
@@ -1526,10 +1571,10 @@ display m0 =
                         cached
 
                     else
-                        Maybe.andThen (\rd -> View.backScreen rd m.viewBlocks) m.renderData
+                        Maybe.andThen (\rd -> View.backScreen rd screenWidth m.viewBlocks) m.renderData
 
                 ( Nothing, Just rd ) ->
-                    View.backScreen rd m.viewBlocks
+                    View.backScreen rd screenWidth m.viewBlocks
 
                 ( Nothing, Nothing ) ->
                     Nothing
@@ -1584,6 +1629,19 @@ display m0 =
                                     m.statusBar
                                     withMap
 
+                            -- beside the status bar, on a wide screen
+                            besideBar =
+                                case back of
+                                    Just backFb ->
+                                        if win.height /= 200 then
+                                            View.statusBarSides backFb withBar
+
+                                        else
+                                            withBar
+
+                                    Nothing ->
+                                        withBar
+
                             barPalette =
                                 StatusBar.palette g.world m.hudPlayer
                         in
@@ -1592,7 +1650,7 @@ display m0 =
 
                           else
                             { m | statusBar = statusBar, fullscreen = win.height == 200 }
-                        , withBar
+                        , besideBar
                         )
 
                 ( Intermission wi, _ ) ->
@@ -1618,7 +1676,7 @@ display m0 =
                                     View.render rd
                                         env
                                         g.world
-                                        { screenblocks = m2.viewBlocks, detailshift = m2.viewDetail, player = m2.displayplayer, skytexture = g.skytexture }
+                                        { screenblocks = m2.viewBlocks, detailshift = m2.viewDetail, player = m2.displayplayer, skytexture = g.skytexture, screenWidth = screenWidth }
                                         screen2
 
                                 else
@@ -1655,7 +1713,7 @@ display m0 =
         ( borderdrawcount, screen4 ) =
             case back of
                 Just backFb ->
-                    if gs == GsLevel && not automapActive && win.width /= 320 then
+                    if gs == GsLevel && not automapActive && win.width /= screenWidth then
                         let
                             count =
                                 if Menu.active m3.menu || m3.menuactivestate || not viewactivestate then
@@ -1697,6 +1755,15 @@ display m0 =
         ( menu, screen6 ) =
             Menu.drawer m3.gfx m3.menu screen5
 
+        -- what isn't a level is 320 wide (the title, the intermission, the finale), with
+        -- black beside it on a wider screen
+        shown =
+            if gs == GsLevel then
+                Video.resize screenWidth screen6
+
+            else
+                Video.resize screenWidth screen6 |> Video.blankMargins
+
         m4 =
             { m3
                 | messages = messages1
@@ -1715,7 +1782,7 @@ display m0 =
                 , oldgamestate = Just gs
                 , wipegamestate = Just gs
                 , menu = menu
-                , screen = screen6
+                , screen = shown
             }
     in
     if not wipe then
@@ -1728,7 +1795,7 @@ display m0 =
                 m4.game.world
 
             ( melt, rng ) =
-                Wipe.start world.rng startScreen screen6
+                Wipe.start world.rng startScreen shown
 
             g4 =
                 m4.game
@@ -1789,7 +1856,7 @@ precacheStep m =
 -}
 viewWindow : Model -> Window
 viewWindow m =
-    View.window m.viewBlocks
+    View.window (Video.screenWidth m.screen) m.viewBlocks
 
 
 markMapped : List Int -> World -> World

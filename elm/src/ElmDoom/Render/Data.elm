@@ -108,12 +108,12 @@ load wad data =
 
 
 {-| R\_ExecuteSetViewSize ahead of time: the view-size tables for a screen size (3
-to 11) and detail (0 high, 1 low), which the first frame drawn at that size would
+to 11), detail (0 high, 1 low) and width of the screen, which the first frame drawn at that size would
 otherwise have to make.
 -}
-prepareView : Int -> Int -> RenderData -> RenderData
-prepareView blocks detail (Internal.RenderData static cache) =
-    Internal.RenderData static { cache | view = Just (Internal.viewSize (clamp 3 11 blocks) (clamp 0 1 detail)) }
+prepareView : Int -> Int -> Int -> RenderData -> RenderData
+prepareView blocks detail screenWidth (Internal.RenderData static cache) =
+    Internal.RenderData static { cache | view = Just (Internal.viewSize (clamp 3 11 blocks) (clamp 0 1 detail) screenWidth) }
 
 
 {-| After it was saved, which leaves out what is made from the WAD.

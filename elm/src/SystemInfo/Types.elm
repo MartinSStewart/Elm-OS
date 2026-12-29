@@ -1,8 +1,10 @@
-module SystemInfo.Types exposing (FrameTiming, RendererInfo, SleepReport, Sleeps, SystemStats, UiId(..), noSleeps)
+module SystemInfo.Types exposing (FrameTiming, Period(..), RendererInfo, SleepReport, Sleeps, SystemStats, Tab(..), UiId(..), noSleeps)
 
 {-| The System info app's ids, and what the host says about drawing and the machine's load: here
 rather than in SystemInfo.elm, as UiId.elm imports them and can't import a module that imports it.
 -}
+
+import ActiveTime
 
 
 type alias RendererInfo =
@@ -75,5 +77,28 @@ noSleeps =
     { reports = [], noDriver = [] }
 
 
+{-| The two halves of the app: what the computer is doing, and how long the user has been active in each app.
+-}
+type Tab
+    = ComputerTab
+    | ActiveTimeTab
+
+
+{-| How long the Active time tab covers.
+-}
+type Period
+    = OneDay
+    | SevenDays
+    | ThirtyDays
+    | AllTime
+
+
 type UiId
     = RowsViewport
+    | TabButton Tab
+    | ActiveTimeViewport
+    | PeriodButton Period
+    | EarlierButton
+    | LaterButton
+      -- A day's bar in the chart: it shows that day.
+    | DayBar ActiveTime.Day

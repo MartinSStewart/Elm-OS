@@ -770,7 +770,9 @@ withLazyKeys options written next =
 
         -- LargeData's kernel drops the values that a snapshot didn't reach (Persist,
         -- LargeData.afterSnapshot), so none may be kept where snapshots don't look: in
-        -- the caches that are never saved.
+        -- the caches that are never saved. A Ui.Element (`picture`) in Ui.LazyCache may: the
+        -- cache holds only what the last frame drew, and an element in it is only used again for a `Ui.lazy`
+        -- call with an equal key. Its arguments come from the Model and hold the same LargeData.
         unsavedLargeData =
             let
                 defs =
@@ -790,6 +792,7 @@ withLazyKeys options written next =
                     reach defs (usedParams defs) [ ( key, path ) ] Set.empty []
                         |> Tuple.first
                         |> Set.toList
+                        |> List.filter (\reached -> not (Tuple.mapFirst unfreezeAny key == ( "Ui", "LazyCache" ) && Tuple.mapFirst unfreezeAny reached == ( "Ui", "Element" )))
                         |> List.filter (\reached -> Dict.get reached defs |> Maybe.map (.body >> bodyMentionsLargeData) |> Maybe.withDefault False)
                         |> List.map (\reached -> path ++ " is never saved, but " ++ keyName reached ++ " in it holds a LargeData, which only stays in memory while a snapshot reaches it: keep it in the Model instead")
                 )

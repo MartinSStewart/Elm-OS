@@ -156,7 +156,7 @@ placeAll (ImageCache cache) scenes =
                     in
                     ( state2, List.reverse kept :: done )
                 )
-                ( { places = cache.places, unused = cache.unused, writes = [], seen = False, glyphs = cache.glyphs, full = False }, [] )
+                ( { places = cache.places, unused = cache.unused, oldest = Nothing, writes = [], seen = False, glyphs = cache.glyphs, full = False }, [] )
                 scenes
     in
     ( final.full
@@ -174,10 +174,10 @@ placeAll (ImageCache cache) scenes =
 
 
 {-| `place` on its way through a frame: `seen` is whether it has shown any image, `full` whether a glyph
-didn't fit.
+didn't fit. `oldest` is the chunks that weren't shown yet when a place was first needed, shown longest ago first.
 -}
 type alias State =
-    { places : Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int, writes : List Effect, seen : Bool, glyphs : Glyphs, full : Bool }
+    { places : Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int, oldest : Maybe (List ( Int, Int )), writes : List Effect, seen : Bool, glyphs : Glyphs, full : Bool }
 
 
 {-| How far apart the heights of shelves are.
@@ -275,39 +275,52 @@ writeChunk frame ( key, pixels ) state =
                 }
 
             Nothing ->
-                state
+                -- Every place is taken by this frame.
+                { state | oldest = Just [] }
 
 
 {-| An unused place, or else the place of the chunk shown longest ago, if that wasn't
 in this frame.
 -}
-freePlace : Int -> { a | places : Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int } -> Maybe ( Int, { a | places : Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int } )
+freePlace : Int -> State -> Maybe ( Int, State )
 freePlace frame state =
     case state.unused of
         first :: rest ->
             Just ( first, { state | unused = rest } )
 
         [] ->
-            Dict.foldl
-                (\hash found oldest ->
-                    case oldest of
-                        Just ( _, best ) ->
-                            if found.shown < best.shown then
-                                Just ( hash, found )
+            case state.oldest of
+                Just oldest ->
+                    oldestPlace frame oldest state
 
-                            else
-                                oldest
+                Nothing ->
+                    -- Sorted once a frame: a big picture takes the places of thousands of chunks.
+                    oldestPlace
+                        frame
+                        (Dict.toList state.places
+                            |> List.filter (\( _, found ) -> found.shown /= frame)
+                            |> List.sortBy (\( _, found ) -> found.shown)
+                            |> List.map Tuple.first
+                        )
+                        state
 
-                        Nothing ->
-                            Just ( hash, found )
-                )
-                Nothing
-                state.places
-                |> Maybe.andThen
-                    (\( hash, found ) ->
-                        if found.shown == frame then
-                            Nothing
 
-                        else
-                            Just ( found.place, { state | places = Dict.remove hash state.places } )
-                    )
+{-| Takes the place of the first of these chunks that hasn't been shown in this frame since they were sorted.
+-}
+oldestPlace : Int -> List ( Int, Int ) -> State -> Maybe ( Int, State )
+oldestPlace frame oldest state =
+    case oldest of
+        hash :: rest ->
+            case Dict.get hash state.places of
+                Just found ->
+                    if found.shown == frame then
+                        oldestPlace frame rest state
+
+                    else
+                        Just ( found.place, { state | places = Dict.remove hash state.places, oldest = Just rest } )
+
+                Nothing ->
+                    oldestPlace frame rest state
+
+        [] ->
+            Nothing

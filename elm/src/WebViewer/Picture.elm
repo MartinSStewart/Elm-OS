@@ -1,4 +1,4 @@
-module WebViewer.Picture exposing (Picture, Studied, decode, isPicture, maxSize, study)
+module WebViewer.Picture exposing (Picture, Stored, Studied, decode, isPicture, maxSize, store, study)
 
 {-| The web viewer's pictures (and the other apps', and the ones saved from them), decoded in a worker process (Workers.elm). Here rather
 than in WebViewer.elm because Workers can't import a module that imports Effect or Ui.
@@ -21,6 +21,21 @@ type alias Picture =
     , height : Int
     , image : Image
     }
+
+
+{-| A picture whose pixels are only read when it is shown (`Ui.picture`), so its size is here too, for laying out what is
+around it.
+-}
+type alias Stored =
+    { width : Int
+    , height : Int
+    , picture : LargeData Picture
+    }
+
+
+store : Picture -> Stored
+store picture =
+    { width = picture.width, height = picture.height, picture = LargeData.set picture }
 
 
 {-| A picture's biggest width and height, in pixels: a bigger one is shrunk to fit, so

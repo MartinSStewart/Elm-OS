@@ -14,6 +14,7 @@ import LargeData
 import SeqDict
 import SoundVolume
 import Test exposing (Test)
+import TestEvent
 import Time
 import Ui
 import UiId
@@ -69,7 +70,7 @@ suite =
                                     , age = YouTube.Api.Ago "12 years ago"
                                     , isShort = False
                                     }
-                                , YouTube.Api.ChannelItem { id = uc1, name = "Bunnies", about = "5 subscribers" }
+                                , YouTube.Api.ChannelItem { id = uc1, name = "Bunnies", about = "5 subscribers", avatar = "https://yt3.ggpht.com/bunnies=s88-c-k-c0x00ffffff-no-rj-mo" }
                                 ]
                             , more = Just "next page"
                             }
@@ -80,7 +81,7 @@ suite =
                 Json.Decode.decodeString YouTube.Api.decodeChannel channelAnswer
                     |> Expect.equal
                         (Ok
-                            ( { id = uc1, name = "Blender", about = "Films" }
+                            ( { id = uc1, name = "Blender", about = "Films", avatar = blenderAvatar }
                             , { items =
                                     [ YouTube.Api.VideoItem
                                         { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ"
@@ -98,6 +99,78 @@ suite =
                               }
                             )
                         )
+            )
+        , Test.test "the answer about what is beside a video says whose it is, with the channel's picture"
+            (\_ ->
+                Json.Decode.decodeString YouTube.Api.decodeRelated relatedAnswer
+                    |> Expect.equal
+                        (Ok
+                            ( Just { id = uc1, name = "Blender", about = "5 subscribers", avatar = blenderAvatar }
+                            , { items = [], more = Nothing }
+                            )
+                        )
+            )
+        , Test.test "a subscription without a picture gets one from its channel's page"
+            (\_ ->
+                let
+                    model : YouTube.Model
+                    model =
+                        YouTube.init
+                            |> (\init -> { init | subscriptions = [ { id = uc1, name = "Blender", about = "", avatar = "" } ] })
+
+                    ( opened, openedOutMsg ) =
+                        YouTube.onAppOpen TestEvent.event model
+
+                    pageRequests : List YouTube.RequestId
+                    pageRequests =
+                        case openedOutMsg of
+                            YouTube.Requests effects ->
+                                List.filterMap
+                                    (\effect ->
+                                        case effect of
+                                            YouTube.Fetch (YouTube.AvatarRequest number) request ->
+                                                if request == YouTube.Api.channelRequest "UC1" then
+                                                    Just (YouTube.AvatarRequest number)
+
+                                                else
+                                                    Nothing
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    effects
+
+                            _ ->
+                                []
+
+                    answered : ( YouTube.Model, List YouTube.Effect )
+                    answered =
+                        List.foldl
+                            (\requestId ( model2, _ ) ->
+                                YouTube.gotHttpRequest
+                                    Nothing
+                                    requestId
+                                    (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string channelAnswer)) })
+                                    model2
+                            )
+                            ( opened, [] )
+                            pageRequests
+
+                    pictureAddresses : List String
+                    pictureAddresses =
+                        List.filterMap
+                            (\effect ->
+                                case effect of
+                                    YouTube.Fetch (YouTube.PictureRequest _) request ->
+                                        Just request.url
+
+                                    _ ->
+                                        Nothing
+                            )
+                            (Tuple.second answered)
+                in
+                ( List.length pageRequests, List.map .avatar (Tuple.first answered).subscriptions, pictureAddresses )
+                    |> Expect.equal ( 1, [ blenderAvatar ], [ blenderAvatar ] )
             )
         , Test.test "a feed has the times of its videos"
             (\_ ->
@@ -323,7 +396,7 @@ suite =
                         YouTube.init
                             |> (\init ->
                                     { init
-                                        | subscriptions = [ { id = uc1, name = "Blender", about = "" } ]
+                                        | subscriptions = [ { id = uc1, name = "Blender", about = "", avatar = "" } ]
                                         , feeds =
                                             SeqDict.singleton uc1
                                                 (YouTube.Api.parseFeed feedAnswer
@@ -384,6 +457,51 @@ suite =
                 )
                     |> Expect.equal ( [ True, True ], [ True, False ] )
             )
+        , Test.test "a subscribed channel's results can have their pictures hidden instead, with the buttons level"
+            (\_ ->
+                let
+                    visit : YouTube.Visit
+                    visit =
+                        YouTube.init.visit
+
+                    model : YouTube.Model
+                    model =
+                        YouTube.init
+                            |> (\init ->
+                                    { init
+                                        | subscriptions = [ { id = uc1, name = "Bunnies", about = "", avatar = "" } ]
+                                        , visit =
+                                            { visit
+                                                | page = YouTube.ResultsPage "bunny"
+                                                , items =
+                                                    Json.Decode.decodeString YouTube.Api.decodePage searchAnswer
+                                                        |> Result.map .items
+                                                        |> Result.withDefault []
+                                            }
+                                    }
+                               )
+
+                    bottom : YouTube.Types.UiId -> Maybe Int
+                    bottom id =
+                        case
+                            YouTube.view (Coord.xy 1920 1080) Nothing (Duration.seconds 0) SoundVolume.init model
+                                |> Ui.findInput Ui.init (UiId.YouTube id)
+                        of
+                            Just (Ui.ButtonType button) ->
+                                Just (Coord.yRaw button.position + Coord.yRaw button.size)
+
+                            _ ->
+                                Nothing
+                in
+                ( bottom (YouTube.Types.HideThumbnailsButton 0)
+                , bottom (YouTube.Types.HideChannelButton 1)
+                , bottom (YouTube.Types.HideChannelButton 0)
+                    /= Nothing
+                    && bottom (YouTube.Types.HideChannelButton 0)
+                    == bottom (YouTube.Types.HideThumbnailsButton 1)
+                )
+                    |> Expect.equal ( Nothing, Nothing, True )
+            )
         , Test.test "a Vimeo video plays: its page, its list of streams, then pieces at their own addresses"
             (\_ ->
                 let
@@ -407,7 +525,7 @@ suite =
             (\_ ->
                 YouTube.Vimeo.decodeFeed "channels/staffpicks" vimeoFeed
                     |> Expect.equal
-                        ( { id = YouTube.Types.VimeoChannel "channels/staffpicks", name = "Vimeo Staff Picks", about = "" }
+                        ( { id = YouTube.Types.VimeoChannel "channels/staffpicks", name = "Vimeo Staff Picks", about = "", avatar = "" }
                         , [ { id = YouTube.Types.VimeoVideo "1231490967/057e5e1679"
                             , title = "Round & Round"
                             , channel = "Christopher"
@@ -470,6 +588,20 @@ suite =
 uc1 : YouTube.Types.ChannelId
 uc1 =
     YouTube.Types.YouTubeChannel "UC1"
+
+
+blenderAvatar : String
+blenderAvatar =
+    "https://yt3.googleusercontent.com/blender=s88-c-k-c0x00ffffff-no-rj"
+
+
+relatedAnswer : String
+relatedAnswer =
+    """{"contents":{"twoColumnWatchNextResults":{"results":{"results":{"contents":[{"videoPrimaryInfoRenderer":{}},
+{"videoSecondaryInfoRenderer":{"owner":{"videoOwnerRenderer":{
+"thumbnail":{"thumbnails":[{"url":"https://yt3.googleusercontent.com/blender=s48-c-k-c0x00ffffff-no-rj","width":48,"height":48}]},
+"title":{"runs":[{"text":"Blender"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"UC1"}},
+"subscriberCountText":{"simpleText":"5 subscribers"}}}}}]}},"secondaryResults":{}}}}"""
 
 
 thumbnail : String
@@ -713,7 +845,8 @@ searchAnswer =
 "ownerText":{"runs":[{"text":"Blender","navigationEndpoint":{"browseEndpoint":{"browseId":"UCSMOQeBJ2RAnuFungnQOxLg"}}}]},
 "lengthText":{"simpleText":"10:35"},"viewCountText":{"simpleText":"23 views"},"publishedTimeText":{"simpleText":"12 years ago"}}},
 {"videoRenderer":{"videoId":"no title"}},
-{"channelRenderer":{"channelId":"UC1","title":{"simpleText":"Bunnies"},"videoCountText":{"simpleText":"5 subscribers"}}}]}},
+{"channelRenderer":{"channelId":"UC1","title":{"simpleText":"Bunnies"},"videoCountText":{"simpleText":"5 subscribers"},
+"thumbnail":{"thumbnails":[{"url":"//yt3.ggpht.com/bunnies=s88-c-k-c0x00ffffff-no-rj-mo","width":88,"height":88}]}}}]}},
 {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"next page"}}}}]}}}}}"""
 
 
@@ -726,7 +859,8 @@ shortsAnswer =
 
 channelAnswer : String
 channelAnswer =
-    """{"metadata":{"channelMetadataRenderer":{"title":"Blender","description":"Films","externalId":"UC1"}},
+    """{"metadata":{"channelMetadataRenderer":{"title":"Blender","description":"Films","externalId":"UC1",
+"avatar":{"thumbnails":[{"url":"https://yt3.googleusercontent.com/blender=s900-c-k-c0x00ffffff-no-rj","width":900,"height":900}]}}},
 "contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"title":"Home"}},{"tabRenderer":{"content":{"richGridRenderer":{"contents":[
 {"richItemRenderer":{"content":{"lockupViewModel":{"contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST","contentId":"PL1"}}}},
 {"richItemRenderer":{"content":{"lockupViewModel":{"contentType":"LOCKUP_CONTENT_TYPE_VIDEO","contentId":"aqz-KE-bpKQ",

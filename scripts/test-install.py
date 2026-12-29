@@ -14,9 +14,11 @@ checks:
   - UEFI has an "Elm OS" boot entry (the firmware's variables are kept in a file)
   - with the stick gone, the firmware starts Elm OS from the disk, which uses the disk's
     data partition and says it booted from the disk's EFI partition
-  - from the stick again, "Update the Elm OS on it" rewrites the disk's kernel and tools
+  - from the stick again, "Update the Elm OS on it, keeping its data" rewrites the disk's kernel and tools
     (the test spoils both first), keeps its data, and drops its own builds of the Elm
     program; the disk then starts without the stick again
+  - from the stick, picking that Elm OS in the list replaces its three partitions, in the
+    same place and with none of its data; the disk starts without the stick once more
 
     usage: scripts/test-install.py USB-IMAGE   (a USB image whose kernel command line
            has ELMOS_TEST=1 and console=ttyS0 last, which make test-install builds)
@@ -322,7 +324,7 @@ print("spoiled the disk's kernel and tools, and marked its data")
 cmd, facts = boot(True, "update")
 click = clicker(cmd, facts)
 facts.wait("install", lambda v: "nvme0n1" in v["disks"], "the Install app to list the NVMe disk", timeout=60)
-click("Update the Elm OS on it")
+click("Update the Elm OS on it, keeping its data")
 time.sleep(2)
 click("Update…")
 time.sleep(2)
@@ -359,6 +361,45 @@ booted = [ln for ln in log().splitlines() if "[disks] booted from" in ln]
 if not booted or "booted from partition" not in booted[0] or "using nvme0n1" not in booted[0]:
     fail(f"the updated disk didn't start Elm OS: {booted}")
 print("started from the updated disk")
+power_off(cmd)
+
+# ---- 5: from the stick, replace that Elm OS, all three partitions as one
+
+old_start = min(partition(n)[0] for n in ["Elm OS", "Elm OS tools", "Elm OS data"])
+old_end = sum(partition("Elm OS data"))
+cmd, facts = boot(True, "replace")
+click = clicker(cmd, facts)
+facts.wait("install", lambda v: "nvme0n1" in v["disks"], "the Install app to list the NVMe disk", timeout=60)
+click("Elm OS (partitions 3, 4 and 5)...")
+time.sleep(2)
+click("Install…")
+time.sleep(2)
+shot(cmd, "install-replace-confirm")
+click("Yes, erase and install")
+facts.wait("install", lambda v: v["status"] != "running" and v["status"] != "none", "the install to finish", timeout=1200)
+result = facts.get("install")["status"]
+if result != "installed":
+    fail(f"replacing the Elm OS didn't work: {result}")
+power_off(cmd)
+
+for name, where in [("EFI", ESP), ("Mint", MINT)]:
+    if before[name] != digest(*where):
+        fail(f"replacing the Elm OS changed the {name} partition")
+names = [p.get("name") for p in json.loads(run("sfdisk", "--json", disk))["partitiontable"]["partitions"]]
+if sorted(names) != sorted(["EFI System Partition", "Mint", "Elm OS", "Elm OS tools", "Elm OS data"]):
+    fail(f"the partitions after replacing the Elm OS: {names}")
+if (partition("Elm OS")[0], sum(partition("Elm OS data"))) != (old_start, old_end):
+    fail("the new Elm OS isn't where the old one was")
+data_img, _ = extract("Elm OS data")
+if re.search(r"\smarker\s*$", run("debugfs", "-R", "ls -l /", data_img), re.M):
+    fail("the old Elm OS's data is still there")
+run("e2fsck", "-fn", data_img)
+os.remove(data_img)
+print("replaced the Elm OS on the disk, leaving the EFI and Mint partitions")
+
+cmd, facts = boot(False, "disk-replaced")
+facts.wait("install", lambda v: True, "Elm OS to start from the replaced disk", timeout=600)
+print("started from the replaced disk")
 power_off(cmd)
 shutil.rmtree(tmp)
 print("PASS")
