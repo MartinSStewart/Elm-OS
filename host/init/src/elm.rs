@@ -70,13 +70,14 @@ use crate::programs::{self, Build};
 const MAX_QUEUE: usize = 10_000;
 /// A program that ran this long before exiting counts as having worked.
 const RAN_WELL: Duration = Duration::from_secs(30);
-/// How long a new build has to draw its first frame.
-const FIRST_FRAME_WITHIN: Duration = Duration::from_secs(30);
-/// The same for a JavaScript build (build.rs's quick build): Node compiles it first, and
-/// its first frame is slower.
-const FIRST_FRAME_WITHIN_JS: Duration = Duration::from_secs(90);
-/// How long a program has to answer "switching".
-const SWITCH_READY_WITHIN: Duration = Duration::from_secs(10);
+/// How long a new build has to draw its first frame: it may be hundreds of MB, read from a
+/// USB stick, and replays the log. Node also compiles a JavaScript build (build.rs's quick
+/// build) first. One that exits goes back to the old build at once.
+const FIRST_FRAME_WITHIN: Duration = Duration::from_secs(90);
+/// How long a program has to answer "switching". The watchdog is off meanwhile, so this is
+/// also when a hung one is stopped; one that is only busy (drawing slow frames, say) must
+/// get to answer, as stopping it leaves what it was last sent out of the replay.
+const SWITCH_READY_WITHIN: Duration = Duration::from_secs(30);
 /// The most messages kept as suspects for a hang or crash (see `SentSince`): if frames
 /// stopped being answered one for one, the oldest are forgotten rather than skipped.
 const MAX_SUSPECTS: usize = 200;
@@ -877,7 +878,7 @@ pub fn switch_from(running: &Build, name: String) -> bool {
 }
 
 fn switch(expected: Option<&Build>, name: String) -> bool {
-    let from = {
+    let (from, asked) = {
         let mut s = state();
         if expected.is_some_and(|build| *build != s.build) {
             log!("host", "not switching to build {name}: another build runs now");
@@ -892,14 +893,25 @@ fn switch(expected: Option<&Build>, name: String) -> bool {
             return false;
         }
         s.switch = Some(Switch { from: s.build.clone(), to: name.clone(), ready: None, started: false });
-        s.build.clone()
+        (s.build.clone(), s.program)
     };
     log!("host", "switching from {} to build {name}", programs::describe(&from));
     send(&ToElm::Switching { to: name.clone() });
 
     // 1. The snapshot, then one more frame for the notice.
-    let old = wait_until(SWITCH_READY_WITHIN, |s| s.switch.as_ref().and_then(|w| w.ready));
-    let Some(old) = old else {
+    let old = wait_until(SWITCH_READY_WITHIN, |s| {
+        if s.program != asked || s.to_elm.is_none() {
+            Some(None) // it exited by itself; the supervisor starts it again
+        } else {
+            s.switch.as_ref().and_then(|w| w.ready).map(Some)
+        }
+    });
+    if old == Some(None) {
+        log!("host", "the program exited before it answered \"switching\"; not switching");
+        state().switch = None;
+        return false;
+    }
+    let Some(old) = old.flatten() else {
         log!("host", "the program didn't answer \"switching\"; starting it again instead");
         let mut s = state();
         s.switch = None;
@@ -934,8 +946,7 @@ fn switch(expected: Option<&Build>, name: String) -> bool {
 
     // 3. Its first frame, or back to the old build (after_switch).
     let new = wait_until(Duration::from_secs(10), |s| (s.program != old && s.to_elm.is_some()).then_some(s.program));
-    let within = if programs::is_js(&Some(name.clone())) { FIRST_FRAME_WITHIN_JS } else { FIRST_FRAME_WITHIN };
-    let drawn = wait_until(within, |s| {
+    let drawn = wait_until(FIRST_FRAME_WITHIN, |s| {
         if s.switch.is_none() {
             Some(false) // rolled back
         } else if new.is_some_and(|n| s.program == n) && s.drawn {
@@ -976,7 +987,7 @@ fn switch(expected: Option<&Build>, name: String) -> bool {
         }
         Some(false) => false,
         None => {
-            log!("host", "build {name} drew nothing for {} s; stopping it", within.as_secs());
+            log!("host", "build {name} drew nothing for {} s; stopping it", FIRST_FRAME_WITHIN.as_secs());
             stop(&state()); // after_switch rolls back
             false
         }

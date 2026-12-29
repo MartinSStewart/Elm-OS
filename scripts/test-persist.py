@@ -244,12 +244,14 @@ def scribble():
 
 
 def click_editor():
-    """Clicks in the text editor (the only text box on screen here), and waits for it to
-    have the keyboard focus: the keyboard and the mouse are separate devices, so keys
-    sent after a click can reach Elm before it."""
+    """Clicks in the text editor's text (its toolbar has a text box too, for the file's
+    name, which is empty here), and waits for it to have the keyboard focus: the keyboard
+    and the mouse are separate devices, so keys sent after a click can reach Elm before it."""
     app_list(False)  # still open from before a Restart: the Model keeps it
-    click(*facts.button("...", text_box=True))
-    facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")
+    text = facts.get("editor")
+    click(*facts.button(text, text_box=True))
+    facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] and b["label"] == text for b in bs),
+               "the editor to have the focus")
     cmd("send-key", keys=[{"type": "qcode", "data": "end"}])
 
 
@@ -471,7 +473,7 @@ w, h = screen_size()
 
 # ---- 1. type, then a power cut
 
-# Close the apps open from the start, so the text editor is the only text box on screen.
+# Close the apps open from the start, so the text editor's text boxes are the only ones on screen.
 app_list(True)
 for name in sum(facts.wait("windows", lambda _: True, "the open windows"), []):
     press(name)

@@ -258,7 +258,7 @@ program with another build, without restarting the computer:
 2. It stops the program, keeps a copy of the snapshot, and starts the new build, which migrates
    the snapshot if its Model is a newer version. Wifi, the data disk and HTTP requests carry on.
 3. Once the new build draws a frame it becomes `current`. If it exits first, or draws nothing for
-   30 s, the host puts the snapshot copy back and starts the old build again. A build on the
+   90 s, the host puts the snapshot copy back and starts the old build again. A build on the
    disk that fails to draw three times running is given up on, for the built-in one, until the
    next boot.
 
