@@ -8624,30 +8624,41 @@ displayUi model display =
                 Nothing ->
                     ( Coord.origin, Ui.empty )
 
+        wallpaper : Drawing.Painting
         wallpaper =
             LargeData.get Assets.Drawings.sprite_treehouse
+
+        wallpaperScale : Float
+        wallpaperScale =
+            toFloat (Coord.yRaw displaySize) / toFloat wallpaper.height
+
+        wallpaperX : Float
+        wallpaperX =
+            (wallpaperScale * toFloat -wallpaper.width + toFloat (Coord.xRaw displaySize)) / 2
     in
     (if isUnderDoom display model then
         -- Nothing of the windows would show.
         [ ( Coord.origin, Doom.fullScreenView displaySize model.doom ) ]
-        else
-    ( Coord.origin
-    , Drawing.painting (toFloat (Coord.yRaw display.size) / toFloat wallpaper.height) Assets.Drawings.sprite_treehouse
-    )
-        :: List.map
-            (\( app, bounds ) ->
-                ( bounds.topLeft
-                , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
-                    |> (if hasFocus app model then
-                            Ui.withOutlineColor Color.focusedWindowColor
 
-                        else
-                            identity
-                       )
-                    |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+     else
+        ( Coord.xy (round wallpaperX) 0
+        , Drawing.painting wallpaperScale Assets.Drawings.sprite_treehouse
+        )
+            :: List.map
+                (\( app, bounds ) ->
+                    ( bounds.topLeft
+                    , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
+                        |> (if hasFocus app model then
+                                Ui.withOutlineColor Color.focusedWindowColor
+
+                            else
+                                identity
+                           )
+                        |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+                    )
                 )
-            )
-            (windows model display)
+                (windows model display)
+    )
         ++ [ if model.showAppList then
                 ( Coord.origin, appList model display panel )
 
