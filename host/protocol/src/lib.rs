@@ -868,6 +868,10 @@ pub enum ToElm {
     /// While the pointer is captured (`Effect::CapturePointer`): how far the mouse moved, right
     /// and down, in its own counts (neither accelerated nor scaled).
     MouseMotion { dx: i32, dy: i32 },
+    /// A newer build is deployed, but this computer can't use it (update.rs), and `why`, for the
+    /// user. Sent once for each such build, until it is asked for again or the computer
+    /// restarts. One made for another host is `ReflashNeeded` instead.
+    UpdateRefused { build: String, why: String },
 }
 
 /// A piece the sound card was given (`ToElm::MicrophoneHeard`): left and right, 16-bit
@@ -1336,9 +1340,10 @@ mod tests {
             ToElm::PeerMessage { .. } => "peerMessage",
             ToElm::PartsJoined { .. } => "partsJoined",
             ToElm::MouseMotion { .. } => "mouseMotion",
+            ToElm::UpdateRefused { .. } => "updateRefused",
         }
     }
-    const TO_ELM_TAGS: usize = 64;
+    const TO_ELM_TAGS: usize = 65;
 
     #[test]
     fn reads_the_render_example() {

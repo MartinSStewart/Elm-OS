@@ -4,6 +4,8 @@ build/data-empty.img, with wired networking (QEMU's) and no simulated wifi:
 
   1. `deployed` is on a commit whose build changes the host (its manifest has another
      hostVersion): the host must say the USB stick needs flashing, and not switch.
+     Then on one whose program is over the host's limit: it must say that too, and not
+     download it.
   2. `deployed` moves to a commit whose build this host can run (build/elm, with
      this build's host and Model versions): the host must download it, check it, and
      switch to it, and programs/current must name it afterwards.
@@ -45,7 +47,7 @@ assets_gz = gzip.compress(b"".join(
 host_version = open(f"{ROOT}/build/host-version").read().strip()
 model_version = int(open(f"{ROOT}/build/model-version").read().strip())
 model_structure = open(f"{ROOT}/build/wire/src/model-structure").read()
-BAD, GOOD, OTHER = "a" * 40, "b" * 40, "c" * 40
+BAD, GOOD, OTHER, BIG = "a" * 40, "b" * 40, "c" * 40, "d" * 40
 builds = {
     BAD[:12]: {"commit": BAD, "hostVersion": "0" * 64, "modelVersion": model_version,
                "elmSha256": hashlib.sha256(program).hexdigest()},
@@ -59,6 +61,8 @@ builds = {
                  "modelStructure": f"{model_version}\nstructure;other\n",
                  "versionStructures": "1 structure;older\n"},
 }
+# A program over the host's limit (update.rs, MAX_PROGRAM), as far as its manifest says.
+builds[BIG[:12]] = {**builds[GOOD[:12]], "commit": BIG, "elmBytes": (2 << 30) + 1}
 deployed = [BAD]
 downloads = []
 
@@ -157,6 +161,15 @@ if downloads or "switching from" in serial():
     fail("the host downloaded or switched to a build for another host")
 facts.wait("notice", lambda text: "flash" in text, "a notice that the USB stick needs flashing")
 print("a build for another host: not downloaded, the host says (and shows) the USB stick needs flashing")
+
+# ---- 1b. a build whose program is too big
+
+deployed[0] = BIG
+wait_for(f"build {BIG[:12]} is deployed, but its program is 2049 MiB")
+if downloads or "switching from" in serial():
+    fail("the host downloaded or switched to a build that is too big")
+facts.wait("cornerNotices", lambda texts: any(BIG[:12] in t and "2049 MiB" in t for t in texts), "a notice that the build is too big")
+print("a build that is too big: not downloaded, and the screen says why")
 
 # ---- 2. a build it can run
 

@@ -9,10 +9,10 @@
 #   assets.gz      the program's assets (build/assets/assets, see elm/assets), when it
 #                  has any: gzipped, each file as its name's length (4 bytes, big-endian),
 #                  its name, its length (8 bytes) and its bytes
-#   manifest.json  {"commit", "hostVersion", "modelVersion", "elmSha256", "elmGz",
-#                  "modelShape", "modelStructure", "assets"}: elmSha256 is the unzipped
-#                  program's; "assets" is how many files assets.gz holds (0: there is none);
-#                  a computer
+#   manifest.json  {"commit", "hostVersion", "modelVersion", "elmSha256", "elmBytes", "elmGz",
+#                  "modelShape", "modelStructure", "assets"}: elmSha256 and elmBytes (its
+#                  size) are the unzipped program's; "assets" is how many files
+#                  assets.gz holds (0: there is none); a computer
 #                  can only switch to it if its own host has that hostVersion
 #                  (tools/host-version.sh, /etc/elmos/host-version); otherwise the
 #                  USB stick needs flashing again
@@ -44,7 +44,7 @@ print(len(names))' build/assets/assets build/release/assets.gz)
 # modelShape and modelStructure: build/wire/src/model-shape and model-structure
 # (tools/wire), so a computer that switched to this build can still tell whether a
 # build it compiles itself keeps the Model's types (host/init/src/build.rs).
-python3 -I -c 'import json, sys; print(json.dumps({"commit": sys.argv[1], "hostVersion": sys.argv[2], "modelVersion": int(sys.argv[3]), "elmSha256": sys.argv[4], "elmGz": True, "modelShape": open(sys.argv[5]).read(), "modelStructure": open(sys.argv[6]).read(), "assets": int(sys.argv[7])}))' \
-  "$commit" "$(tools/host-version.sh)" "${model:-0}" "$elm_sha" build/wire/src/model-shape build/wire/src/model-structure "$assets" > build/release/manifest.json
+python3 -I -c 'import json, sys; print(json.dumps({"commit": sys.argv[1], "hostVersion": sys.argv[2], "modelVersion": int(sys.argv[3]), "elmSha256": sys.argv[4], "elmBytes": int(sys.argv[8]), "elmGz": True, "modelShape": open(sys.argv[5]).read(), "modelStructure": open(sys.argv[6]).read(), "assets": int(sys.argv[7])}))' \
+  "$commit" "$(tools/host-version.sh)" "${model:-0}" "$elm_sha" build/wire/src/model-shape build/wire/src/model-structure "$assets" "$(wc -c < build/release/elm)" > build/release/manifest.json
 gzip -9 -n -c build/wire/src/version-structures > build/release/version-structures.gz
 cat build/release/manifest.json

@@ -200,6 +200,7 @@ type Input
     | Switching String
       -- The newest deployed build needs the USB stick flashed again (host/init/src/update.rs).
     | ReflashNeeded String
+    | UpdateRefused { build : String, why : String }
       -- WebSockets (Effect.WebSocketOpen): the ids of the ones open now, after a
       -- restart (Persist.elm); one has opened, with the server's headers; a message
       -- on one; one has closed, and why.
@@ -409,6 +410,9 @@ toInput message =
 
         HostMessage.ReflashNeeded build ->
             Ok (ReflashNeeded build)
+
+        HostMessage.UpdateRefused refused ->
+            Ok (UpdateRefused refused)
 
         HostMessage.Tick _ ->
             Err "Tick is a Msg of its own (fromHost)"
@@ -1159,6 +1163,9 @@ auditInput input model =
         ReflashNeeded _ ->
             itself
 
+        UpdateRefused _ ->
+            itself
+
         WebSocketsOpen ids ->
             if List.isEmpty ids then
                 Nothing
@@ -1661,6 +1668,9 @@ activeTimeInput input =
             Nothing
 
         ReflashNeeded _ ->
+            Nothing
+
+        UpdateRefused _ ->
             Nothing
 
         WebSocketsOpen _ ->
@@ -2585,6 +2595,13 @@ step event unnoted =
                   }
                 , []
                 )
+
+        UpdateRefused refused ->
+            ( { model
+                | notifications = Notifications.notify (SystemInfo.updateRefusedNotice refused) (dismissBuildNotices model)
+              }
+            , []
+            )
 
         WebSocketsOpen ids ->
             webSocketInput (WebSocketsOpen ids) model
@@ -8616,7 +8633,7 @@ dismissBuildNotices : Model -> Notifications.Model
 dismissBuildNotices model =
     List.foldl
         Notifications.dismiss
-        model.notifications
+        (List.filter (\notification -> not (SystemInfo.isUpdateRefusedNotice notification.text)) model.notifications)
         (List.filterMap identity
             [ Maybe.map SystemInfo.upgradingNotice model.upgradingTo
             , Maybe.map SystemInfo.reflashNotice model.reflashNeeded
@@ -12239,6 +12256,7 @@ testFacts model uis =
             )
         )
     , json "notice" (Json.Encode.string (String.join "; " (SystemInfo.notices model)))
+    , json "cornerNotices" (Json.Encode.list (\notification -> Json.Encode.string notification.text) model.notifications)
     ]
 
 

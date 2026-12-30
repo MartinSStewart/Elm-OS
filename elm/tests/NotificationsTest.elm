@@ -76,6 +76,18 @@ suite =
                     |> (\model -> ( List.length (texts model), SeqDict.member UiId.SystemInfoApp model.appDisplays ))
                     |> Expect.equal ( 1, False )
             )
+        , Test.test "why an update was refused is said, the newest reason only, until another build starts"
+            (\_ ->
+                let
+                    refused : List HostMessage.ToElm
+                    refused =
+                        [ HostMessage.UpdateRefused { build = "b2", why = "it didn't start" }
+                        , HostMessage.UpdateRefused { build = "b3", why = "the disk is full" }
+                        ]
+                in
+                ( texts (run refused), texts (run (refused ++ [ displaysAgain ])) )
+                    |> Expect.equal ( [ "Not updating to build b3: the disk is full" ], [] )
+            )
         , Test.test "low memory is said until there is enough again"
             (\_ ->
                 ( List.length (texts (run [ HostMessage.Memory True ]))
