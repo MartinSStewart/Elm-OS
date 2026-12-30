@@ -9,7 +9,8 @@ Changed for Elm OS in December 2026: elmboy's modules are merged into this one (
 below; a name that two of them had got its section's name in front), what only its web page used
 is left out, the RAM's first contents don't come from elm/random, a cartridge has as much RAM as
 its header says, cartridges that rumble work (without rumbling), the window layer is drawn from
-its own first column, with every line as long as the screen is wide, and the timer and the sound
+its own first column, with every line as long as the screen is wide, a sprite 16 pixels high takes
+both its tiles from the pair its tile number is in, and the timer and the sound
 channels follow the hardware more closely (the timer's restart value, the divider, the wave
 channel's pitch and sample order, noise that gets louder, short noise, volume changes during a note).
 
@@ -5312,6 +5313,11 @@ viewportBackgroundLine screenY scrollY scrollX windowX windowY lcdc vram =
 
 {-| Adds pixel data of an spite into the line's sprite pixels. This function will not validate if the sprite is actually visible in the given line and might
 read garbage data from unrelated memory or other tiles and render it! This is useful for 8x16 sprites as, in that we case, we want to read into the next tile.
+
+A sprite 16 pixels high is a pair of tiles, an even one and the one after it. The hardware
+ignores its tile number's lowest bit, and games count on it (Link's Awakening marks Link's
+room on the dungeon map with tile 0x3F, to get the dot in tile 0x3E).
+
 -}
 addSprite : Int -> RAM -> Int -> Int -> Int -> Array Int -> Sprite -> SpriteLayer -> SpriteLayer
 addSprite screenY videoRam spriteHeight objectPalette0 objectPalette1 background sprite layer =
@@ -5345,8 +5351,15 @@ addSprite screenY videoRam spriteHeight objectPalette0 objectPalette1 background
             else
                 screenY - normalizedY
 
+        firstTile =
+            if spriteHeight == 16 then
+                Bitwise.and 0xFE sprite.tileId
+
+            else
+                sprite.tileId
+
         row =
-            tileRow (sprite.tileId * 16) line videoRam
+            tileRow (firstTile * 16) line videoRam
 
         -- The word its leftmost pixel is in (-1 when it sticks out to the left), and where.
         word =

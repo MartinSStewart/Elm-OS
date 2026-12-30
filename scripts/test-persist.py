@@ -219,15 +219,33 @@ def snapshots_written():
     return [(int(a), int(b)) for a, b in re.findall(r"wrote /data/snapshot \((\d+) bytes, (\d+) of them now", serial())]
 
 
+def resize_canvas(size):
+    """Types the canvas size (as Paint writes it, "320 × 192") in Paint's size box, the only text
+    box with a size in it, unless it has it already. Returns the box's x on the screen."""
+    def size_box(buttons):
+        return next((b for b in buttons if b["textBox"] and re.fullmatch(r"\d+ × \d+", b["label"])), None)
+
+    box = size_box(facts.wait("buttons", lambda bs: size_box(bs) is not None, "Paint's canvas size box"))
+    if box["label"] != size:
+        click(box["x"], box["y"])
+        facts.wait("buttons", lambda bs: (size_box(bs) or {"focused": False})["focused"], "the canvas size box to have the focus")
+        cmd("send-key", keys=[{"type": "qcode", "data": "ctrl"}, {"type": "qcode", "data": "a"}])
+        type_text(size.replace(" × ", "x"))
+        cmd("send-key", keys=[{"type": "qcode", "data": "ret"}])
+        # Once it is typed in, the box says the size the way Paint does.
+        facts.wait("buttons", lambda bs: (size_box(bs) or {"label": ""})["label"] == size, f"the canvas to be {size}")
+    return box["x"]
+
+
 def scribble():
     """Opens the Paint app, drags the mouse all over its canvas, and closes it. That puts tens of
     KB of pixels in the Model: enough for its snapshot to have pieces in files of their own. The
     canvas is a small one, and Paint is only open meanwhile, as drawing a big one takes QEMU's
     emulated CPU seconds a frame."""
     open_app("Paint")
-    press("320 × 192")
-    # The canvas is as wide as fits to the right of the buttons, and in the middle.
-    left, right = facts.button("1920 × 1152")[0] + 160, w - 40
+    size_box_x = resize_canvas("320 × 192")
+    # The canvas is as wide as fits to the right of the sidebar, which the size box is in, and in the middle.
+    left, right = size_box_x + 160, w - 40
     middle, across = (facts.button("Clear")[1] + h) / 2, (right - left) * 0.25
 
     def somewhere():

@@ -145,6 +145,89 @@ windowRom windowX =
         )
 
 
+{-| A game that shows one sprite 16 pixels high, its top left in the screen's, with this tile
+number. Tiles 2, 3 and 4 have their leftmost 2, 4 and 6 pixels black.
+-}
+tallSpriteRom : Int -> Bytes
+tallSpriteRom tileNumber =
+    let
+        -- ld a,value; ld (address),a
+        write : ( Int, Int ) -> List Int
+        write ( address, value ) =
+            [ 0x3E, value, 0xEA, modBy 256 address, address // 256 ]
+
+        tile : Int -> Int -> List ( Int, Int )
+        tile number pixels =
+            List.map (\offset -> ( 0x8000 + number * 16 + offset, pixels )) (List.range 0 15)
+    in
+    romWith
+        (List.indexedMap
+            (\i byte -> ( 0x0150 + i, byte ))
+            (List.concatMap write
+                (List.concat
+                    [ tile 2 0xC0
+                    , tile 3 0xF0
+                    , tile 4 0xFC
+
+                    -- The sprite, copied from work RAM into OAM, as games do.
+                    , [ ( 0xC100, 16 ), ( 0xC101, 8 ), ( 0xC102, tileNumber ), ( 0xC103, 0 ), ( 0xFF46, 0xC1 ) ]
+
+                    -- BGP, OBP0, then LCDC: sprites on, 16 high
+                    , [ ( 0xFF47, 0xE4 ), ( 0xFF48, 0xE4 ), ( 0xFF40, 0x97 ) ]
+                    ]
+                )
+                -- jr -2
+                ++ [ 0x18, 0xFE ]
+            )
+        )
+
+
+{-| The screen after a few frames of a game, 16 pixels to an Int.
+-}
+screenOfGame : Bytes -> List Int
+screenOfGame game =
+    case Elmboy.cartridgeFromBytes (toArray game) of
+        Just cartridge ->
+            -- elmboy draws every other frame.
+            List.foldl
+                (\_ ( machine, before ) ->
+                    let
+                        ( next, _, screen ) =
+                            Elmboy.emulateCycles 70224 machine |> Elmboy.drainBuffers
+                    in
+                    ( next
+                    , if screen == Nothing then
+                        before
+
+                      else
+                        screen
+                    )
+                )
+                ( Elmboy.gameBoyInit cartridge False, Nothing )
+                (List.range 1 6)
+                |> Tuple.second
+                |> Maybe.map Elmboy.serializePixelBatches
+                |> Maybe.withDefault []
+
+        Nothing ->
+            []
+
+
+{-| Where a line of the screen is black.
+-}
+blackIn : List Int -> Int -> List Int
+blackIn batches y =
+    List.drop (y * 10) batches
+        |> List.take 10
+        |> List.indexedMap
+            (\i batch ->
+                List.range 0 15
+                    |> List.filter (\x -> Bitwise.and 3 (Bitwise.shiftRightZfBy (30 - 2 * x) batch) == 3)
+                    |> List.map (\x -> 16 * i + x)
+            )
+        |> List.concat
+
+
 toArray : Bytes -> Array Int
 toArray bytes =
     Bytes.Decode.decode
@@ -217,50 +300,13 @@ drawsWindow name windowX expected =
     Test.test name
         (\() ->
             let
-                -- 16 pixels each.
                 batches : List Int
                 batches =
-                    case Elmboy.cartridgeFromBytes (toArray (windowRom windowX)) of
-                        Just cartridge ->
-                            -- elmboy draws every other frame.
-                            List.foldl
-                                (\_ ( machine, before ) ->
-                                    let
-                                        ( next, _, screen ) =
-                                            Elmboy.emulateCycles 70224 machine |> Elmboy.drainBuffers
-                                    in
-                                    ( next
-                                    , if screen == Nothing then
-                                        before
-
-                                      else
-                                        screen
-                                    )
-                                )
-                                ( Elmboy.gameBoyInit cartridge False, Nothing )
-                                (List.range 1 6)
-                                |> Tuple.second
-                                |> Maybe.map Elmboy.serializePixelBatches
-                                |> Maybe.withDefault []
-
-                        Nothing ->
-                            []
-
-                blackIn : Int -> List Int
-                blackIn y =
-                    List.drop (y * 10) batches
-                        |> List.take 10
-                        |> List.indexedMap
-                            (\i batch ->
-                                List.range 0 15
-                                    |> List.filter (\x -> Bitwise.and 3 (Bitwise.shiftRightZfBy (30 - 2 * x) batch) == 3)
-                                    |> List.map (\x -> 16 * i + x)
-                            )
-                        |> List.concat
+                    screenOfGame (windowRom windowX)
             in
             Expect.equal
                 ( 1440, [ expected, expected, [], [] ] )
-                ( List.length batches, List.map blackIn [ 0, 7, 8, 143 ] )
+                ( List.length batches, List.map (blackIn batches) [ 0, 7, 8, 143 ] )
         )
 
 
@@ -403,6 +449,20 @@ suite =
         , drawsWindow "the window layer starts with its own first column" 107 (List.range 100 107)
         , drawsWindow "a window left of the screen's edge is cut off there" 3 (List.range 0 3)
         , drawsWindow "a window right of the screen is out of sight" 200 []
+        , Test.test "a tall sprite ignores the lowest bit of its tile number"
+            (\() ->
+                let
+                    linesOf : Int -> List (List Int)
+                    linesOf tileNumber =
+                        List.map (blackIn (screenOfGame (tallSpriteRom tileNumber))) [ 0, 7, 8, 15, 16 ]
+
+                    -- Tile 2's pixels on the top half, tile 3's on the bottom one.
+                    tiles2And3 : List (List Int)
+                    tiles2And3 =
+                        [ [ 0, 1 ], [ 0, 1 ], [ 0, 1, 2, 3 ], [ 0, 1, 2, 3 ], [] ]
+                in
+                Expect.equal ( tiles2And3, tiles2And3 ) ( linesOf 2, linesOf 3 )
+            )
         , Test.test "a cartridge ignores the bank bits it has no banks or RAM for"
             (\() ->
                 let
