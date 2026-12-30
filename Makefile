@@ -126,8 +126,10 @@ endif
 # lib/eco-runtime next to the real eco binary (following symlinks). If this picks a
 # different bundle from the one that compiled elm.o, the link fails with undefined eco_* symbols.
 ECO_BIN    := $(realpath $(shell command -v $(ECO)))
-# Runs the Elm tests in the folder it is started in, with elm-test-rs.
-ELM_TEST   := $(abspath tools/elm-test.sh) $(ECO_BIN)
+# Runs the Elm tests in the folder it is started in, with elm-test-rs. One worker: its workers are
+# threads of one process, and eco's LargeData names the temporary file it writes a value to by the
+# process, so two workers storing the same value at once failed now and then (ENOENT, rename).
+ELM_TEST   := $(abspath tools/elm-test.sh) $(ECO_BIN) --workers 1
 RT         ?= $(or $(ECO_RUNTIME_DIR),$(abspath $(dir $(ECO_BIN))/../lib/eco-runtime))
 KERNEL_SRC ?= linux
 # Linux's stable releases (6.12.1 onwards) are only in the stable tree, not Linus's.
