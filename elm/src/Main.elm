@@ -8684,7 +8684,7 @@ shownOn display app model =
 -}
 windowGap : Int
 windowGap =
-    8
+    0
 
 
 
@@ -8879,6 +8879,7 @@ appsFound model =
 {-| SkipHaltCheck: an app that opens can open another, but only one that isn't open yet, and closing one opens none.
 
 Lets an app know about an event.
+
 -}
 signalApp : AppSignal -> UiId.App -> Model -> ( Model, List Effect )
 signalApp signal app model =
@@ -11529,6 +11530,7 @@ atChatRequest request =
 
 What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
 size of its App.
+
 -}
 appConfig : UiId.App -> Model -> App
 appConfig app model =
