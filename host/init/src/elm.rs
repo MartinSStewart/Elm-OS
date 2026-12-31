@@ -172,7 +172,8 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::MicrophoneHeard { .. }
         | ToElm::PeerMessage { .. }
         | ToElm::PartsJoined { .. }
-        | ToElm::MouseMotion { .. } => return None,
+        | ToElm::MouseMotion { .. }
+        | ToElm::UpdateRefused { .. } => return None,
     })
 }
 

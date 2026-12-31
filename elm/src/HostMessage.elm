@@ -90,6 +90,9 @@ type ToElm
     | Switching String
       -- The newest deployed build, which needs the USB stick flashed again (Main.elm).
     | ReflashNeeded String
+      -- A newer build is deployed that this computer can't use, and why
+      -- (Main.elm).
+    | UpdateRefused { build : String, why : String }
       -- Once a second, with the wall clock (the host's CLOCK_REALTIME, set from the
       -- network: host/init/src/net/ntp.rs).
     | Tick Time.Posix
@@ -515,6 +518,11 @@ decoder =
 
                     63 ->
                         Bytes.Decode.map2 MouseMotion Postcard.decodeInt Postcard.decodeInt
+
+                    64 ->
+                        Bytes.Decode.map2 (\build why -> UpdateRefused { build = build, why = why })
+                            Postcard.decodeString
+                            Postcard.decodeString
 
                     _ ->
                         Bytes.Decode.fail

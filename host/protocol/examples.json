@@ -147,6 +147,7 @@
     {"microphoneFailed": {"reason": "none is plugged in"}},
     {"microphoneUsed": {"name": "Blue Yeti"}},
     {"microphoneHeard": {"sampleRate": 48000, "startMs": 1796342400010.5, "samples": [1, 0, 255, 255], "played": [{"sampleRate": 48000, "startMs": 1796342400000.5, "samples": [0, 0, 1, 0]}]}},
-    {"mouseMotion": {"dx": -3, "dy": 5}}
+    {"mouseMotion": {"dx": -3, "dy": 5}},
+    {"updateRefused": {"build": "eca6a3aa4c51", "why": "it couldn't be saved: the disk is full"}}
   ]
 }

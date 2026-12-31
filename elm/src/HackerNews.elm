@@ -521,7 +521,13 @@ click uiId model =
                                 (\entry ->
                                     case entry.state of
                                         CommentsLoaded comments ->
-                                            { entry | state = CommentsLoaded { comments | comments = List.map (toggle index) comments.comments } }
+                                            { entry
+                                                | state =
+                                                    CommentsLoaded
+                                                        { comments
+                                                            | comments = List.map (toggle index) comments.comments
+                                                        }
+                                            }
 
                                         CommentsLoading ->
                                             entry
@@ -540,7 +546,9 @@ click uiId model =
 
 {-| Drops the comments opened longest ago while more than `maxKeptComments` are kept.
 -}
-dropOldest : SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState } -> SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
+dropOldest :
+    SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
+    -> SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
 dropOldest comments =
     SeqDict.toList comments
         |> List.sortBy (\( _, entry ) -> entry.opened)
@@ -603,7 +611,10 @@ isn't on news.ycombinator.com.
 isExternalLink : String -> Bool
 isExternalLink url =
     (String.startsWith "http://" url || String.startsWith "https://" url)
-        && not (String.startsWith "https://news.ycombinator.com/" url || String.startsWith "http://news.ycombinator.com/" url)
+        && not
+            (String.startsWith "https://news.ycombinator.com/" url
+                || String.startsWith "http://news.ycombinator.com/" url
+            )
 
 
 
@@ -975,7 +986,12 @@ trimLast spans =
 children being the deeper ones that follow it, numbering them in order from `index`.
 Also gives the index after the last.
 -}
-buildTree : Int -> Int -> Int -> List { indent : Int, author : String, date : Maybe String, grey : Int, content : List HackerNews.Types.Span } -> ( List HackerNews.Types.Comment, Int )
+buildTree :
+    Int
+    -> Int
+    -> Int
+    -> List { indent : Int, author : String, date : Maybe String, grey : Int, content : List HackerNews.Types.Span }
+    -> ( List HackerNews.Types.Comment, Int )
 buildTree stepsLeft indentation index rows =
     if stepsLeft <= 0 then
         ( [], index )
@@ -1120,13 +1136,23 @@ postsView lazyCache model =
                     Ui.fixed2 Ui.empty
 
                 LoadFailed error _ ->
-                    Ui.ellipsisText2 { color = Color.errorColor, font = Sprite.Sans Sprite.Regular } (Effect.httpErrorToString error)
+                    Ui.ellipsisText2
+                        { color = Color.errorColor, font = Sprite.Sans Sprite.Regular }
+                        (Effect.httpErrorToString error)
     in
     Ui.columnFromTop
         titleSpacing
         [ Ui.rowFromLeft
             8
-            [ Ui.customText2 Sprite.Small [ { text = "Hacker News", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+            [ Ui.customText2
+                Sprite.Small
+                [ { text = "Hacker News"
+                  , color = Color.textColor
+                  , font = Sprite.Sans Sprite.Bold
+                  , decorations = []
+                  , link = Nothing
+                  }
+                ]
             , refreshButton
             , status
             ]
@@ -1197,10 +1223,6 @@ postView index post target =
         numberWidth =
             sansText "00."
 
-        pointsWidth : Int
-        pointsWidth =
-            sansText "0000 points"
-
         commentsWidth : Int
         commentsWidth =
             sansText "0000 comments"
@@ -1224,7 +1246,7 @@ postView index post target =
             Sprite.ellipsis
                 Sprite.Small
                 (Sprite.Sans Sprite.Regular)
-                (Units.ui (width - numberWidth - pointsWidth - commentsWidth - sansText site - 4 * spacing))
+                (Units.ui (width - numberWidth - commentsWidth - sansText site - 4 * spacing))
                 post.title
 
         rightText : Int -> String -> Ui.TargetSize -> Ui.Element UiId
@@ -1245,7 +1267,6 @@ postView index post target =
                     [ rightText numberWidth (String.fromInt (index + 1) ++ ".")
                     , Ui.rowFromRight spacing
                         [ Ui.fixed2 (Ui.text title)
-                        , rightText pointsWidth (post.points |> Maybe.map (\points -> plural points "point") |> Maybe.withDefault "")
                         , rightText commentsWidth (plural post.comments "comment")
                         ]
                     ]
@@ -1287,7 +1308,14 @@ plural count thing =
            )
 
 
-commentsView : Ui.LazyCache UiId -> Maybe HackerNews.Types.Post -> HackerNews.Types.PostId -> String -> CommentsState -> Ui.TargetSize -> Ui.Element UiId
+commentsView :
+    Ui.LazyCache UiId
+    -> Maybe HackerNews.Types.Post
+    -> HackerNews.Types.PostId
+    -> String
+    -> CommentsState
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 commentsView lazyCache listedPost postId title comments =
     let
         -- The page's own is newer than the list's, and a post opened from a link isn't
@@ -1372,7 +1400,12 @@ aboutPost post target =
     let
         segment : String -> Sprite.Segment
         segment text =
-            { text = text, color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing }
+            { text = text
+            , color = Color.dimTextColor
+            , font = Sprite.Sans Sprite.Regular
+            , decorations = []
+            , link = Nothing
+            }
 
         about : String
         about =
@@ -1388,7 +1421,12 @@ aboutPost post target =
         Sprite.Small
         (case post.url of
             Just url ->
-                [ { text = url, color = Color.linkColor, font = Sprite.Sans Sprite.Regular, decorations = [ Sprite.Underline ], link = Just url }
+                [ { text = url
+                  , color = Color.linkColor
+                  , font = Sprite.Sans Sprite.Regular
+                  , decorations = [ Sprite.Underline ]
+                  , link = Just url
+                  }
                 , segment ("\n" ++ about)
                 ]
 
@@ -1488,7 +1526,13 @@ commentHeader author date =
     { text = author ++ "  ", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
         :: (case date of
                 Just text ->
-                    [ { text = text ++ "  ", color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+                    [ { text = text ++ "  "
+                      , color = Color.dimTextColor
+                      , font = Sprite.Sans Sprite.Regular
+                      , decorations = []
+                      , link = Nothing
+                      }
+                    ]
 
                 Nothing ->
                     []

@@ -134,6 +134,9 @@ run job =
                     Syncthing.Types.Picture ->
                         Err "pictures are read by StudyPicture"
 
+                    Syncthing.Types.Midi ->
+                        Err "MIDI is read when opened"
+
                     Syncthing.Types.Text ->
                         Err "text isn't read before it is opened"
                 )

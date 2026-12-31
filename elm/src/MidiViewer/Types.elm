@@ -31,3 +31,6 @@ type UiId
     | DelayInput
       -- Where the song is, along its length: the mouse moves it.
     | SeekBar
+    | SearchBox
+    | SearchButton
+    | SyncButton

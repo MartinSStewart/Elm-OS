@@ -21,6 +21,7 @@ import AppList
 import Array exposing (Array)
 import AsciiCollab
 import AsciiCollab.Types
+import Assets.Drawings
 import Async
 import AtChat
 import AtChat.Types
@@ -200,6 +201,7 @@ type Input
     | Switching String
       -- The newest deployed build needs the USB stick flashed again (host/init/src/update.rs).
     | ReflashNeeded String
+    | UpdateRefused { build : String, why : String }
       -- WebSockets (Effect.WebSocketOpen): the ids of the ones open now, after a
       -- restart (Persist.elm); one has opened, with the server's headers; a message
       -- on one; one has closed, and why.
@@ -409,6 +411,9 @@ toInput message =
 
         HostMessage.ReflashNeeded build ->
             Ok (ReflashNeeded build)
+
+        HostMessage.UpdateRefused refused ->
+            Ok (UpdateRefused refused)
 
         HostMessage.Tick _ ->
             Err "Tick is a Msg of its own (fromHost)"
@@ -911,7 +916,12 @@ remember msg before after =
         let
             kept : Model -> Model
             kept model =
-                { model | msgHistory = MsgHistory.empty, lazyCache = Ui.noLazyCache, replay = Replay.init, doom = Doom.withoutMachine model.doom }
+                { model
+                    | msgHistory = MsgHistory.empty
+                    , lazyCache = Ui.noLazyCache
+                    , replay = Replay.init
+                    , doom = Doom.withoutMachine model.doom
+                }
 
             keptBefore : Model
             keptBefore =
@@ -1157,6 +1167,9 @@ auditInput input model =
             host ("Switching to the build " ++ build)
 
         ReflashNeeded _ ->
+            itself
+
+        UpdateRefused _ ->
             itself
 
         WebSocketsOpen ids ->
@@ -1663,6 +1676,9 @@ activeTimeInput input =
         ReflashNeeded _ ->
             Nothing
 
+        UpdateRefused _ ->
+            Nothing
+
         WebSocketsOpen _ ->
             Nothing
 
@@ -2084,7 +2100,12 @@ printScreenDown model =
                     Just
                         (PrintScreenHeld
                             { display = display
-                            , screenshot = Ui.elementToScreenshot time (Display.uiScale display) model.uiState (capturedUi model display)
+                            , screenshot =
+                                Ui.elementToScreenshot
+                                    time
+                                    (Display.uiScale display)
+                                    model.uiState
+                                    (capturedUi model display)
                             , since = time
                             }
                         )
@@ -2126,7 +2147,11 @@ captureFrame model =
                             (Recording
                                 { display = held.display
                                 , recording =
-                                    Ui.startRecording time (Display.uiScale held.display) model.uiState (capturedUi model held.display)
+                                    Ui.startRecording
+                                        time
+                                        (Display.uiScale held.display)
+                                        model.uiState
+                                        (capturedUi model held.display)
                                 }
                             )
                 }
@@ -2140,7 +2165,13 @@ captureFrame model =
                     Just
                         (Recording
                             { display = display
-                            , recording = Ui.addFrame time (Display.uiScale display) model.uiState (capturedUi model display) recording
+                            , recording =
+                                Ui.addFrame
+                                    time
+                                    (Display.uiScale display)
+                                    model.uiState
+                                    (capturedUi model display)
+                                    recording
                             }
                         )
             }
@@ -2385,7 +2416,9 @@ step event unnoted =
                             ( dragSelect focus (uiMouseOn display model2.mouse) position model2, asciiEffects )
 
                         Just ( display, Ui.TextInputMultilineType { position, style } ) ->
-                            ( dragSelectMultiline focus style (uiMouseOn display model2.mouse) position model2, asciiEffects )
+                            ( dragSelectMultiline focus style (uiMouseOn display model2.mouse) position model2
+                            , asciiEffects
+                            )
 
                         Just ( _, Ui.ButtonType _ ) ->
                             ( model2, asciiEffects )
@@ -2439,7 +2472,11 @@ step event unnoted =
         Scroll across pixels pinch ->
             case zoomUnderMouse model of
                 Just { window, mouse } ->
-                    ( { model | pictureZoom = PictureZoom.scrolledBy window mouse ( across, pixels ) pinch model.pictureZoom }, [] )
+                    ( { model
+                        | pictureZoom = PictureZoom.scrolledBy window mouse ( across, pixels ) pinch model.pictureZoom
+                      }
+                    , []
+                    )
 
                 Nothing ->
                     touchpadScrolled across pixels pinch model
@@ -2497,8 +2534,24 @@ step event unnoted =
                 kept : Model
                 kept =
                     { model
-                        | paint = { paint | saved = Drawing.uncommitted Drawing.Painted Drawing.builtIn (Code.headDrawings started) paint.saved }
-                        , vectorEditor = { vectorEditor | saved = Drawing.uncommitted Drawing.Vector Drawing.builtIn (Code.headDrawings started) vectorEditor.saved }
+                        | paint =
+                            { paint
+                                | saved =
+                                    Drawing.uncommitted
+                                        Drawing.Painted
+                                        Drawing.builtIn
+                                        (Code.headDrawings started)
+                                        paint.saved
+                            }
+                        , vectorEditor =
+                            { vectorEditor
+                                | saved =
+                                    Drawing.uncommitted
+                                        Drawing.Vector
+                                        Drawing.builtIn
+                                        (Code.headDrawings started)
+                                        vectorEditor.saved
+                            }
                     }
 
                 code =
@@ -2521,7 +2574,10 @@ step event unnoted =
                                 model.notifications
 
                             else
-                                Notifications.notifyFor (Duration.seconds 6) ("Now running " ++ info.build) model.notifications
+                                Notifications.notifyFor
+                                    (Duration.seconds 6)
+                                    ("Now running " ++ info.build)
+                                    model.notifications
 
                         Nothing ->
                             model.notifications
@@ -2585,6 +2641,13 @@ step event unnoted =
                   }
                 , []
                 )
+
+        UpdateRefused refused ->
+            ( { model
+                | notifications = Notifications.notify (SystemInfo.updateRefusedNotice refused) (dismissBuildNotices model)
+              }
+            , []
+            )
 
         WebSocketsOpen ids ->
             webSocketInput (WebSocketsOpen ids) model
@@ -2689,7 +2752,11 @@ step event unnoted =
                 in
                 -- A disk installed to starts with the data of the stick, where Install was
                 -- open and the app list closed: show the list rather than an empty screen.
-                ( { closed | showAppList = closed.showAppList || (appIsOpen UiId.InstallApp listed && SeqDict.isEmpty closed.appDisplays) }
+                ( { closed
+                    | showAppList =
+                        closed.showAppList
+                            || (appIsOpen UiId.InstallApp listed && SeqDict.isEmpty closed.appDisplays)
+                  }
                 , effects
                 )
 
@@ -2768,7 +2835,11 @@ newFrame time posix model =
                         Nothing ->
                             model.frameIntervals
                 , uiState =
-                    (if model.uiState.focus == Just (UiId.MediaViewer MediaViewer.Types.AddressInput) && not model.mediaViewer.videos.isOpen then
+                    (if
+                        model.uiState.focus
+                            == Just (UiId.MediaViewer MediaViewer.Types.AddressInput)
+                            && not model.mediaViewer.videos.isOpen
+                     then
                         -- The panel the box is in went away, as the video came: keys are for the video now.
                         Ui.setFocus (Just (UiId.AppFrame UiId.MediaViewerApp)) model.uiState
 
@@ -3177,7 +3248,11 @@ keyPressed code down repeat model =
             closeAppList model2
 
         else
-            ( { model2 | showAppList = True, textCursor = Nothing } |> setAppListText "" |> setAppListChooser AppList.NotChoosing, [] )
+            ( { model2 | showAppList = True, textCursor = Nothing }
+                |> setAppListText ""
+                |> setAppListChooser AppList.NotChoosing
+            , []
+            )
 
     else if key == Keyboard.PrintScreen then
         if repeat then
@@ -3319,7 +3394,11 @@ a list from before that version's commit: this loads it again.
 -}
 refreshCommits : Model -> ( Model, List Effect )
 refreshCommits model =
-    if appIsOpen UiId.GitApp model && Network.isOnline model.network && Git.lacksRunning (gitContext model) model.git then
+    if
+        appIsOpen UiId.GitApp model
+            && Network.isOnline model.network
+            && Git.lacksRunning (gitContext model) model.git
+    then
         Git.refresh (gitRequest model) model.git
             |> Tuple.mapFirst (\git -> { model | git = git })
 
@@ -4370,7 +4449,10 @@ pictureZoomEffect effect =
                 { id = httpRequestIdToString (ZoomPictureRequest number)
                 , method = "GET"
                 , url = url
-                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
+                , headers =
+                    [ ( "User-Agent", SavedPictures.userAgent )
+                    , ( "Accept", "image/jpeg,image/png,*/*;q=0.1" )
+                    ]
                 , body = Effect.noBody
 
                 -- A full-size photo is several MB, which takes a while on slow wifi.
@@ -4390,7 +4472,10 @@ savedPicturesEffect effect =
                 { id = httpRequestIdToString (SavePictureRequest number)
                 , method = "GET"
                 , url = url
-                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
+                , headers =
+                    [ ( "User-Agent", SavedPictures.userAgent )
+                    , ( "Accept", "image/jpeg,image/png,*/*;q=0.1" )
+                    ]
                 , body = Effect.noBody
 
                 -- A full-size photo is several MB, which takes a while on slow wifi.
@@ -4544,7 +4629,9 @@ youTubeEffect effect =
                 }
 
         YouTube.Decode request body ->
-            Async.run (asyncRequestIdToString (YouTubeJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
+            Async.run
+                (asyncRequestIdToString (YouTubeJob request))
+                (Workers.DecodePicture WebViewer.Picture.maxSize body)
 
 
 performBlogs : Blogs.OutMsg -> Model -> ( Model, List Effect )
@@ -4608,7 +4695,9 @@ wikipediaEffect effect =
                 }
 
         Wikipedia.Decode request body ->
-            Async.run (asyncRequestIdToString (WikipediaJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
+            Async.run
+                (asyncRequestIdToString (WikipediaJob request))
+                (Workers.DecodePicture WebViewer.Picture.maxSize body)
 
 
 hackerNewsEffect : HackerNews.Effect -> Effect
@@ -4853,7 +4942,10 @@ asyncAnswered id result model =
                         ++ Json.Encode.encode 0
                             (case result of
                                 Ok (Workers.SelfTestDone answer) ->
-                                    Json.Encode.object [ ( "count", Json.Encode.int answer.count ), ( "sum", Json.Encode.int answer.sum ) ]
+                                    Json.Encode.object
+                                        [ ( "count", Json.Encode.int answer.count )
+                                        , ( "sum", Json.Encode.int answer.sum )
+                                        ]
 
                                 Ok (Workers.TypeChecked _) ->
                                     Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
@@ -5593,9 +5685,17 @@ asyncAnswered id result model =
                 read : Result String Workers.SyncthingFile -> ( Model, List Effect )
                 read answer =
                     let
-                        syncthing : { model : Syncthing.Model, file : Maybe Syncthing.File, actions : List Syncthing.Action }
+                        syncthing :
+                            { model : Syncthing.Model
+                            , file : Maybe Syncthing.File
+                            , actions : List Syncthing.Action
+                            }
                         syncthing =
-                            Syncthing.fileRead (timeMillis model) (Syncthing.FileNumber number) (Result.map (\_ -> ()) answer) model.syncthing
+                            Syncthing.fileRead
+                                (timeMillis model)
+                                (Syncthing.FileNumber number)
+                                (Result.map (\_ -> ()) answer)
+                                model.syncthing
 
                         given : Model
                         given =
@@ -5808,7 +5908,9 @@ webViewerNext next =
             httpGet (WebViewerRequest request) url
 
         WebViewer.Decode request body ->
-            Async.run (asyncRequestIdToString (WebViewerJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
+            Async.run
+                (asyncRequestIdToString (WebViewerJob request))
+                (Workers.DecodePicture WebViewer.Picture.maxSize body)
 
 
 {-| The wall clock in milliseconds, 0 before the host has said it.
@@ -6638,6 +6740,9 @@ dragSelect focus mouse position model =
         UiId.ModelViewer _ ->
             model
 
+        UiId.MidiViewer MidiViewer.Types.SearchBox ->
+            dragSelectSingleLine MidiViewer.searchStyle focus mouse position model
+
         UiId.MidiViewer MidiViewer.Types.TempoInput ->
             dragSelectMidi focus mouse position model
 
@@ -6702,7 +6807,12 @@ dragSelect focus mouse position model =
             model
 
         UiId.Wikipedia Wikipedia.Types.SearchInput ->
-            dragSelectSingleLine (Wikipedia.textInputStyle (appUiSize UiId.WikipediaApp model)) focus mouse position model
+            dragSelectSingleLine
+                (Wikipedia.textInputStyle (appUiSize UiId.WikipediaApp model))
+                focus
+                mouse
+                position
+                model
 
         UiId.Wikipedia _ ->
             model
@@ -6735,7 +6845,12 @@ dragSelect focus mouse position model =
             dragSelectSingleLine AtChat.formInputStyle focus mouse position model
 
         UiId.AtChat AtChat.Types.SearchInput ->
-            dragSelectSingleLine (AtChat.searchInputStyle (AtChat.sidebarWidthFor (appUiSize UiId.AtChatApp model))) focus mouse position model
+            dragSelectSingleLine
+                (AtChat.searchInputStyle (AtChat.sidebarWidthFor (appUiSize UiId.AtChatApp model)))
+                focus
+                mouse
+                position
+                model
 
         UiId.AtChat AtChat.Types.CodeInput ->
             dragSelectSingleLine AtChat.formInputStyle focus mouse position model
@@ -6917,7 +7032,9 @@ cursorShape model uis =
                             ( id, _ ) :: _ ->
                                 if
                                     isVideoPlayingAt id model
-                                        && (model.uiState.mouseStill.seconds |> Quantity.greaterThanOrEqualTo cursorShownFor)
+                                        && (model.uiState.mouseStill.seconds
+                                                |> Quantity.greaterThanOrEqualTo cursorShownFor
+                                           )
                                 then
                                     Cursor.Hidden
 
@@ -7076,7 +7193,10 @@ uiSourceMapPanel model display =
                 Just
                     (Ui.bottomRight
                         { size = Display.uiSize display }
-                        (uiSourceMapList (Code.wrongSourceLinks model.uiState model.code clicked.sources) clicked.sources)
+                        (uiSourceMapList
+                            (Code.wrongSourceLinks model.uiState model.code clicked.sources)
+                            clicked.sources
+                        )
                     )
 
             else
@@ -7427,7 +7547,16 @@ wheelTurned clicks model =
                 Nothing ->
                     case canvasIn (UiId.WorldMap WorldMap.Types.Canvas) hovered model of
                         Just mouse ->
-                            ( { model | worldMap = WorldMap.wheel (appUiSize UiId.WorldMapApp model) mouse clicks model.worldMap }, [] )
+                            ( { model
+                                | worldMap =
+                                    WorldMap.wheel
+                                        (appUiSize UiId.WorldMapApp model)
+                                        mouse
+                                        clicks
+                                        model.worldMap
+                              }
+                            , []
+                            )
 
                         Nothing ->
                             scrollUnderMouse hovered (Scroll.WheelClicks clicks) model
@@ -7493,7 +7622,9 @@ touchpadScrolled across pixels pinch model =
                         Nothing ->
                             case canvasIn (UiId.MediaViewer MediaViewer.Types.ImageArea) hovered model of
                                 Just mouse ->
-                                    ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
+                                    ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model
+                                    , []
+                                    )
 
                                 Nothing ->
                                     scrollUnderMouse hovered (Scroll.ScrollPixels (Units.ui pixels)) model
@@ -8002,7 +8133,9 @@ pressHovered cursor model =
             )
 
         ( UiId.WorldMap WorldMap.Types.Canvas, _ ) :: _ ->
-            ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }, [] )
+            ( { model | worldMap = WorldMap.startDrag model.worldMap, uiState = Ui.setFocus Nothing model.uiState }
+            , []
+            )
 
         ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
             ( { model
@@ -8167,7 +8300,12 @@ linkOpener id =
 
 {-| The left button went down on an element that isn't a canvas or a link: a button, a text box, a slider.
 -}
-pressInput : Coord Units.UiPixels -> UiId -> { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } -> Model -> ( Model, List Effect )
+pressInput :
+    Coord Units.UiPixels
+    -> UiId
+    -> { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId }
+    -> Model
+    -> ( Model, List Effect )
 pressInput cursor id { relativePositionToUi, ui } model =
     let
         model2 : Model
@@ -8273,7 +8411,12 @@ dragMap before after =
             display =
                 displayOf UiId.WorldMapApp after
         in
-        { after | worldMap = WorldMap.dragBy (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)) after.worldMap }
+        { after
+            | worldMap =
+                WorldMap.dragBy
+                    (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
+                    after.worldMap
+        }
 
     else
         after
@@ -8480,26 +8623,41 @@ displayUi model display =
 
                 Nothing ->
                     ( Coord.origin, Ui.empty )
+
+        wallpaper : Drawing.Painting
+        wallpaper =
+            LargeData.get Assets.Drawings.sprite_treehouse
+
+        wallpaperScale : Float
+        wallpaperScale =
+            toFloat (Coord.yRaw displaySize) / toFloat wallpaper.height
+
+        wallpaperX : Float
+        wallpaperX =
+            (wallpaperScale * toFloat -wallpaper.width + toFloat (Coord.xRaw displaySize)) / 2
     in
     (if isUnderDoom display model then
         -- Nothing of the windows would show.
         [ ( Coord.origin, Doom.fullScreenView displaySize model.doom ) ]
 
      else
-        List.map
-            (\( app, bounds ) ->
-                ( bounds.topLeft
-                , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
-                    |> (if hasFocus app model then
-                            Ui.withOutlineColor Color.focusedWindowColor
+        ( Coord.xy (round wallpaperX) 0
+        , Drawing.painting wallpaperScale Assets.Drawings.sprite_treehouse
+        )
+            :: List.map
+                (\( app, bounds ) ->
+                    ( bounds.topLeft
+                    , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
+                        |> (if hasFocus app model then
+                                Ui.withOutlineColor Color.focusedWindowColor
 
-                        else
-                            identity
-                       )
-                    |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+                            else
+                                identity
+                           )
+                        |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+                    )
                 )
-            )
-            (windows model display)
+                (windows model display)
     )
         ++ [ if model.showAppList then
                 ( Coord.origin, appList model display panel )
@@ -8613,7 +8771,7 @@ dismissBuildNotices : Model -> Notifications.Model
 dismissBuildNotices model =
     List.foldl
         Notifications.dismiss
-        model.notifications
+        (List.filter (\notification -> not (SystemInfo.isUpdateRefusedNotice notification.text)) model.notifications)
         (List.filterMap identity
             [ Maybe.map SystemInfo.upgradingNotice model.upgradingTo
             , Maybe.map SystemInfo.reflashNotice model.reflashNeeded
@@ -8681,7 +8839,7 @@ shownOn display app model =
 -}
 windowGap : Int
 windowGap =
-    8
+    0
 
 
 
@@ -8876,6 +9034,7 @@ appsFound model =
 {-| SkipHaltCheck: an app that opens can open another, but only one that isn't open yet, and closing one opens none.
 
 Lets an app know about an event.
+
 -}
 signalApp : AppSignal -> UiId.App -> Model -> ( Model, List Effect )
 signalApp signal app model =
@@ -9183,7 +9342,12 @@ elementApp wiring elementEvent id model =
 
 {-| The mouse holds this slider: its app puts it where the mouse is.
 -}
-slide : Display -> UiId -> { position : Coord Units.UiPixels, size : Coord Units.UiPixels } -> Model -> ( Model, List Effect )
+slide :
+    Display
+    -> UiId
+    -> { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
+    -> Model
+    -> ( Model, List Effect )
 slide display id slider model =
     elementChanged (Slid (Ui.sliderLevel slider (uiMouseOn display model.mouse))) id model
 
@@ -9285,7 +9449,11 @@ changeUiState app changed model =
     { model
         | uiState =
             { focus =
-                if changed.focus == Nothing && (not (hasFocus app model) || model.uiState.focus == Just (UiId.AppFrame app)) then
+                if
+                    changed.focus
+                        == Nothing
+                        && (not (hasFocus app model) || model.uiState.focus == Just (UiId.AppFrame app))
+                then
                     model.uiState.focus
 
                 else
@@ -9327,7 +9495,9 @@ focusOn focus model =
 -}
 showText : UiId -> String -> Model -> ( Model, List Effect )
 showText id text model =
-    focusOn (Just id) { model | uiState = Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) model.uiState }
+    focusOn
+        (Just id)
+        { model | uiState = Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) model.uiState }
 
 
 aboutApp : Model -> AppWiring () Never About.OutMsg
@@ -9417,7 +9587,10 @@ editorApp _ =
 
                         selectAll : TextInput.State -> TextInput.State
                         selectAll state =
-                            { state | cursorPosition = String.length state.text, cursorSize = -(String.length state.text) }
+                            { state
+                                | cursorPosition = String.length state.text
+                                , cursorSize = -(String.length state.text)
+                            }
                     in
                     focusOn
                         (Just nameId)
@@ -9425,7 +9598,9 @@ editorApp _ =
                             | uiState =
                                 Ui.insertElement
                                     nameId
-                                    (Ui.TextInputState (TextInput.replaceState selectAll (Ui.getTextInput nameId model.uiState)))
+                                    (Ui.TextInputState
+                                        (TextInput.replaceState selectAll (Ui.getTextInput nameId model.uiState))
+                                    )
                                     model.uiState
                         }
 
@@ -9456,7 +9631,9 @@ editorApp _ =
                 Editor.ShowRow span ->
                     focusOn
                         (Just (UiId.AppFrame UiId.EditorApp))
-                        { model | uiState = Ui.scrollToShow (UiId.Editor Editor.Types.FilesViewport) span model.uiState }
+                        { model
+                            | uiState = Ui.scrollToShow (UiId.Editor Editor.Types.FilesViewport) span model.uiState
+                        }
 
                 Editor.KeyUsed ->
                     ( model, [] )
@@ -9718,7 +9895,8 @@ asciiCollabApp main_ =
                     ( model, effects )
 
                 AsciiCollab.FocusGrid effects ->
-                    focusOn (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea)) model |> Tuple.mapSecond (\_ -> effects)
+                    focusOn (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea)) model
+                        |> Tuple.mapSecond (\_ -> effects)
 
                 AsciiCollab.Copy text ->
                     ( { model | clipboard = text }, [] )
@@ -9830,7 +10008,17 @@ paintApp _ =
             drawingsChanged Drawing.Painted
                 model.paint.saved
                 paint.saved
-                { model | paint = { paint | saved = Drawing.keepCommitted Drawing.Painted (Code.headDrawings model.code) model.paint.saved paint.saved } }
+                { model
+                    | paint =
+                        { paint
+                            | saved =
+                                Drawing.keepCommitted
+                                    Drawing.Painted
+                                    (Code.headDrawings model.code)
+                                    model.paint.saved
+                                    paint.saved
+                        }
+                }
     , audio = Paint.audio
     , noOutMsg = Paint.NoOutMsg
     , perform =
@@ -9883,7 +10071,17 @@ vectorEditorApp _ =
             drawingsChanged Drawing.Vector
                 model.vectorEditor.saved
                 vectorEditor.saved
-                { model | vectorEditor = { vectorEditor | saved = Drawing.keepCommitted Drawing.Vector (Code.headDrawings model.code) model.vectorEditor.saved vectorEditor.saved } }
+                { model
+                    | vectorEditor =
+                        { vectorEditor
+                            | saved =
+                                Drawing.keepCommitted
+                                    Drawing.Vector
+                                    (Code.headDrawings model.code)
+                                    model.vectorEditor.saved
+                                    vectorEditor.saved
+                        }
+                }
     , audio = VectorEditor.audio
     , noOutMsg = VectorEditor.NoOutMsg
     , perform =
@@ -10056,7 +10254,9 @@ mediaViewerApp model =
                             ( withMap, effects )
 
                 MediaViewer.ShowInList part ->
-                    ( { model2 | uiState = Ui.scrollToShow (UiId.MediaViewer MediaViewer.Types.PreviewList) part model2.uiState }
+                    ( { model2
+                        | uiState = Ui.scrollToShow (UiId.MediaViewer MediaViewer.Types.PreviewList) part model2.uiState
+                      }
                     , []
                     )
     , handlers =
@@ -10234,6 +10434,12 @@ midiViewerApp main_ =
             case outMsg of
                 MidiViewer.NoOutMsg ->
                     ( model, [] )
+
+                MidiViewer.SearchMuseScore url ->
+                    openInWebViewer url model
+
+                MidiViewer.OpenSyncthing ->
+                    ensureOpen UiId.SyncthingApp model
 
                 MidiViewer.LeaveBox ->
                     focusOn Nothing model
@@ -10743,7 +10949,9 @@ syncthingAction action model =
             ( model, [ Async.run (asyncRequestIdToString (SyncthingListJob number)) (Workers.SyncthingList body) ] )
 
         Syncthing.ReadFile (Syncthing.FileNumber number) kind bytes ->
-            ( model, [ Async.run (asyncRequestIdToString (SyncthingFileJob number)) (Workers.SyncthingRead kind bytes) ] )
+            ( model
+            , [ Async.run (asyncRequestIdToString (SyncthingFileJob number)) (Workers.SyncthingRead kind bytes) ]
+            )
 
         Syncthing.PictureArrived file bytes ->
             let
@@ -10770,6 +10978,9 @@ syncthingAction action model =
                 Syncthing.Types.Game ->
                     ( { model | gameBoy = GameBoy.removeFile file.address model.gameBoy }, [] )
 
+                Syncthing.Types.Midi ->
+                    ( model, [] )
+
                 Syncthing.Types.Text ->
                     ( model, [] )
 
@@ -10779,6 +10990,14 @@ syncthingAction action model =
         Syncthing.OpenFile kind file ->
             openSyncthingFile kind file model
 
+        Syncthing.OpenMidi file bytes ->
+            case MidiViewer.loadSong file.name (LargeData.get bytes) model.midiViewer of
+                Ok loaded ->
+                    ensureOpen UiId.MidiViewerApp { model | midiViewer = { loaded | songList = Nothing } }
+
+                Err problem ->
+                    ( { model | syncthing = Syncthing.rejected file problem model.syncthing }, [] )
+
         Syncthing.OpenText file bytes ->
             case Effect.bodyToString bytes of
                 Just text ->
@@ -10786,7 +11005,10 @@ syncthingAction action model =
                         ( editor, outMsg ) =
                             Editor.openText
                                 { name = file.name, text = String.replace "\u{000D}" "" text }
-                                (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState).input.current.text
+                                (Ui.getTextInputMultiline
+                                    (UiId.Editor Editor.Types.Input)
+                                    model.uiState
+                                ).input.current.text
                                 model.editor
 
                         ( opened, openEffects ) =
@@ -10810,11 +11032,15 @@ openSyncthingFile kind file model =
         -- The place of the first of these that is this file.
         find : (a -> Bool) -> List a -> Maybe Int
         find isIt list =
-            List.indexedMap Tuple.pair list |> List.filter (\( _, item ) -> isIt item) |> List.head |> Maybe.map Tuple.first
+            List.indexedMap Tuple.pair list
+                |> List.filter (\( _, item ) -> isIt item)
+                |> List.head
+                |> Maybe.map Tuple.first
 
         inMediaViewer : Maybe ( Model, List Effect )
         inMediaViewer =
-            find (\item -> mediaAddress item == Just file.address) model.media |> Maybe.map (\index -> showMedia index model)
+            find (\item -> mediaAddress item == Just file.address) model.media
+                |> Maybe.map (\index -> showMedia index model)
 
         clickIn : UiId.App -> (Model -> ( Model, List Effect )) -> ( Model, List Effect )
         clickIn app pressed =
@@ -10838,15 +11064,26 @@ openSyncthingFile kind file model =
                         |> List.head
                         |> Maybe.map
                             (\song ->
-                                clickIn UiId.MusicApp (\opened -> elementApp (musicApp opened) Clicked (Music.Types.SongButton song.id) opened)
+                                clickIn
+                                    UiId.MusicApp
+                                    (\opened ->
+                                        elementApp (musicApp opened) Clicked (Music.Types.SongButton song.id) opened
+                                    )
                             )
 
                 Syncthing.Types.Game ->
                     find (\game -> game.address == file.address) model.gameBoy.games
                         |> Maybe.map
                             (\index ->
-                                clickIn UiId.GameBoyApp (\opened -> elementApp (gameBoyApp opened) Clicked (GameBoy.Types.PlayButton index) opened)
+                                clickIn
+                                    UiId.GameBoyApp
+                                    (\opened ->
+                                        elementApp (gameBoyApp opened) Clicked (GameBoy.Types.PlayButton index) opened
+                                    )
                             )
+
+                Syncthing.Types.Midi ->
+                    Just ( model, [] )
 
                 Syncthing.Types.Text ->
                     -- `OpenText`'s.
@@ -10969,7 +11206,8 @@ addSyncthingFile file content model =
 
         Workers.Video video ->
             removeVideo file.address model
-                |> addMedia (MediaViewer.Video (MediaViewer.Videos.fromFile { url = file.address, name = file.name } video))
+                |> addMedia
+                    (MediaViewer.Video (MediaViewer.Videos.fromFile { url = file.address, name = file.name } video))
 
         Workers.Game rom ->
             { model | gameBoy = GameBoy.addFile { address = file.address, title = file.name } rom model.gameBoy }
@@ -11041,7 +11279,12 @@ atChatApp main_ =
                                         | uiState =
                                             Ui.insertElement
                                                 (UiId.AtChat id)
-                                                (AtChat.textBoxState (appUiSize UiId.AtChatApp built) built.atChat id state)
+                                                (AtChat.textBoxState
+                                                    (appUiSize UiId.AtChatApp built)
+                                                    built.atChat
+                                                    id
+                                                    state
+                                                )
                                                 built.uiState
                                     }
                                 )
@@ -11194,7 +11437,10 @@ calendarApp main_ =
                 Calendar.ClearTextBox id ->
                     ( { model
                         | uiState =
-                            Ui.insertElement (UiId.Calendar id) (Ui.TextInputState (TextInput.withText "")) model.uiState
+                            Ui.insertElement
+                                (UiId.Calendar id)
+                                (Ui.TextInputState (TextInput.withText ""))
+                                model.uiState
                       }
                     , []
                     )
@@ -11380,7 +11626,12 @@ atChatScrolled model =
             UiId.AtChat AtChat.Types.MessagesViewport
     in
     if appIsOpen UiId.AtChatApp model then
-        case Ui.viewportScroll viewportId (AtChat.view (atChatScreen model) (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes model.atChat) model.uiState of
+        case
+            Ui.viewportScroll
+                viewportId
+                (AtChat.view (atChatScreen model) (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes model.atChat)
+                model.uiState
+        of
             Just { maxScroll } ->
                 let
                     ( atChat, outMsg ) =
@@ -11411,7 +11662,10 @@ atChatScroll scroll model =
 
         scrollOf : AtChat.Model -> Maybe { scrolled : Float, maxScroll : Float }
         scrollOf atChat =
-            Ui.viewportScroll viewportId (AtChat.view (atChatScreen model) (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes atChat) model.uiState
+            Ui.viewportScroll
+                viewportId
+                (AtChat.view (atChatScreen model) (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes atChat)
+                model.uiState
 
         toBottom : Ui.Model UiId
         toBottom =
@@ -11506,6 +11760,7 @@ atChatRequest request =
 
 What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
 size of its App.
+
 -}
 appConfig : UiId.App -> Model -> App
 appConfig app model =
@@ -11612,7 +11867,9 @@ appConfig app model =
             , view =
                 \size ->
                     VectorEditor.view
-                        { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.VectorEditorApp model) }
+                        { lazyCache = model.lazyCache
+                        , uiScale = Display.uiScale (displayOf UiId.VectorEditorApp model)
+                        }
                         size
                         (shownUsages Drawing.Vector model)
                         (editorPictures Drawing.Vector model.vectorEditor.deleting model)
@@ -11624,7 +11881,10 @@ appConfig app model =
             { name = "Editor"
             , view =
                 \size ->
-                    Editor.view size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState) model.editor
+                    Editor.view
+                        size
+                        (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState)
+                        model.editor
             , sizes = Editor.windowSizes
             }
 
@@ -11633,7 +11893,13 @@ appConfig app model =
             , view =
                 \size ->
                     if Replay.isShown model.replay then
-                        Replay.view { size = size, versionHere = Code.versionHere model.uiState model.code, utcOffsetMinutes = model.utcOffsetMinutes } model.msgHistory model.replay
+                        Replay.view
+                            { size = size
+                            , versionHere = Code.versionHere model.uiState model.code
+                            , utcOffsetMinutes = model.utcOffsetMinutes
+                            }
+                            model.msgHistory
+                            model.replay
 
                     else
                         Code.view
@@ -11878,7 +12144,9 @@ draw msg beforeDraw =
                         -- The Msgs tab's interpreter goes further here for the same reason.
                         stepped : Model
                         stepped =
-                            { beforeDraw | replay = Replay.frame beforeDraw.auditLog beforeDraw.msgHistory beforeDraw.replay }
+                            { beforeDraw
+                                | replay = Replay.frame beforeDraw.auditLog beforeDraw.msgHistory beforeDraw.replay
+                            }
                     in
                     ( case TypeCheck.toSave checked of
                         Just ( saved, cache ) ->
@@ -11925,7 +12193,10 @@ draw msg beforeDraw =
                     in
                     { unfaded
                         | uiState = Ui.fadeScrollbars elapsed mouse hovered unfaded.uiState
-                        , replay = Replay.hover (List.head hovered |> Maybe.andThen (\( id, _ ) -> replayId id)) unfaded.replay
+                        , replay =
+                            Replay.hover
+                                (List.head hovered |> Maybe.andThen (\( id, _ ) -> replayId id))
+                                unfaded.replay
                     }
 
                 cursor =
@@ -12111,14 +12382,20 @@ testFacts model uis =
     [ json "pointer" (Json.Encode.list Json.Encode.int [ Coord.xRaw model.mouse, Coord.yRaw model.mouse ])
     , json "windows"
         (Json.Encode.list
-            (\display -> Json.Encode.list (\( app, _ ) -> Json.Encode.string (appConfig app model).name) (windows model display))
+            (\display ->
+                Json.Encode.list (\( app, _ ) -> Json.Encode.string (appConfig app model).name) (windows model display)
+            )
             model.displays
         )
     , json "buttons"
         (Json.Encode.list identity
             (List.concatMap (\( display, ui ) -> List.map (button display) (Ui.buttons model.uiState ui)) uis)
         )
-    , json "editor" (Json.Encode.string (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState).input.current.text)
+    , json
+        "editor"
+        (Json.Encode.string
+            (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState).input.current.text
+        )
     , json "calculator" (Json.Encode.string (Calculator.display model.calculator))
     , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
       -- stops the program (scripts/test-persist.py).
@@ -12128,7 +12405,10 @@ testFacts model uis =
                 (\item ->
                     case item of
                         MediaViewer.Recording shot ->
-                            Just (Json.Encode.int (Time.posixToMillis (NonemptyArray.head (LargeData.get shot).frames).time))
+                            Just
+                                (Json.Encode.int
+                                    (Time.posixToMillis (NonemptyArray.head (LargeData.get shot).frames).time)
+                                )
 
                         MediaViewer.SavedPicture _ ->
                             Nothing
@@ -12153,12 +12433,17 @@ testFacts model uis =
     , json "typecheck"
         (case TypeCheck.progress model.typeCheck of
             Just working ->
-                Json.Encode.object [ ( "done", Json.Encode.int working.done ), ( "total", Json.Encode.int working.total ) ]
+                Json.Encode.object
+                    [ ( "done", Json.Encode.int working.done ), ( "total", Json.Encode.int working.total ) ]
 
             Nothing ->
                 case Maybe.andThen (\name -> TypeCheck.latest name model.typeCheck) model.code.module_ of
                     Just checked ->
-                        Json.Encode.object [ ( "problems", Json.Encode.list (\problem -> Json.Encode.string problem.title) checked.problems ) ]
+                        Json.Encode.object
+                            [ ( "problems"
+                              , Json.Encode.list (\problem -> Json.Encode.string problem.title) checked.problems
+                              )
+                            ]
 
                     Nothing ->
                         Json.Encode.null
@@ -12191,7 +12476,9 @@ testFacts model uis =
                     )
               )
             , ( "ssid", Json.Encode.string (Network.Types.ssidToString model.network.wifiStatus.ssid) )
-            , ( "ip", Json.Encode.string (Maybe.withDefault "" (Maybe.map Network.Ipv4.toString model.network.wifiStatus.ip)) )
+            , ( "ip"
+              , Json.Encode.string (Maybe.withDefault "" (Maybe.map Network.Ipv4.toString model.network.wifiStatus.ip))
+              )
             ]
         )
     , json "weather"
@@ -12214,6 +12501,7 @@ testFacts model uis =
             )
         )
     , json "notice" (Json.Encode.string (String.join "; " (SystemInfo.notices model)))
+    , json "cornerNotices" (Json.Encode.list (\notification -> Json.Encode.string notification.text) model.notifications)
     ]
 
 
@@ -12292,7 +12580,8 @@ webSocketInput input model =
 
         WebSocketMessage id data ->
             if id == AsciiCollab.socketId then
-                AsciiCollab.webSocketMessage (appUiSize UiId.AsciiCollabApp model) data model.asciiCollab |> withAsciiCollab
+                AsciiCollab.webSocketMessage (appUiSize UiId.AsciiCollabApp model) data model.asciiCollab
+                    |> withAsciiCollab
 
             else if id == AtChat.socketId then
                 AtChat.webSocketMessage data model.atChat |> performAtChat

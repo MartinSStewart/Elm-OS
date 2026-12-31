@@ -28,8 +28,9 @@
 //! While a build is being made here, or once one runs that didn't when the check started,
 //! the check stops without touching it (`Stop::Overtaken`).
 //!
-//! A build that can't be used is tried again only after a restart. Where to look can be
-//! changed for the tests: ELMOS_UPDATE_API (https://api.github.com), ELMOS_UPDATE_DOWNLOAD
+//! A build that can't be used is tried again only after a restart (or when asked for), and Elm
+//! shows why (ToElm::UpdateRefused). A check that couldn't reach GitHub is only logged. Where
+//! to look can be changed for the tests: ELMOS_UPDATE_API (https://api.github.com), ELMOS_UPDATE_DOWNLOAD
 //! (https://github.com), ELMOS_UPDATE_REPO (MartinSStewart/Elm-OS), ELMOS_UPDATE_FIRST
 //! and ELMOS_UPDATE_EVERY (seconds).
 
@@ -96,6 +97,9 @@ fn follow_failed(why: &str) {
 #[derive(Debug, PartialEq)]
 enum Stop {
     Because(String),
+    /// Build `name` is deployed and newer, but can't be used, for a reason that another check
+    /// won't change: Elm says so on screen (`ToElm::UpdateRefused`), and it is given up on.
+    Refused { name: String, why: String },
     /// A build is being made on this computer, or one runs now that didn't when the check
     /// started: it is newer than what the check was asked for.
     Overtaken,
@@ -162,6 +166,17 @@ fn run() {
             Err(Stop::Because(why)) => {
                 log!("update", "{why}");
                 Some(why)
+            }
+            Err(Stop::Refused { name, why }) => {
+                let text = format!("build {name} is deployed, but {why}");
+                log!("update", "{text}");
+                // Said once: from now on the check ends at given_up. The Code app shows it itself
+                // if its button asked (follow_failed, below).
+                if !(follow && is_local(&elm::running_build())) {
+                    elm::send(&protocol::ToElm::UpdateRefused { build: name.clone(), why });
+                }
+                given_up.insert(name);
+                Some(text)
             }
             Err(Stop::Overtaken) => {
                 log!("update", "a build made here goes first: leaving the deployed build for the next check");
@@ -284,9 +299,13 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), Stop> {
         Err(e) if e.ends_with("status 404") => Ok(std::fs::read_to_string("/etc/elmos/version-structures").ok()),
         Err(e) => Err(e),
     };
+    let refused = |why: String| Stop::Refused { name: name.to_owned(), why };
     if let Some(why) = cannot_read(&ours, &reader, versions)? {
-        given_up.insert(name.to_owned());
-        return Err(format!("build {name} is deployed, but {why}").into());
+        return Err(refused(why));
+    }
+    // Before the download, which is over 70 MB. (A release from before 2026-12-30 doesn't say.)
+    if let Some(why) = manifest.get("elmBytes").and_then(|v| v.as_u64()).and_then(too_big) {
+        return Err(refused(why));
     }
     let sha = manifest.get("elmSha256").and_then(|v| v.as_str()).ok_or("manifest.json has no elmSha256")?;
     let zipped = manifest.get("elmGz").and_then(|v| v.as_bool()) == Some(true);
@@ -304,24 +323,35 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), Stop> {
         let asset_count = manifest.get("assets").and_then(|v| v.as_u64()).unwrap_or(0);
         if asset_count > 0 {
             let assets = assets(&get(&format!("{base}/assets.gz"), MAX_ASSETS)?, asset_count)
-                .map_err(|e| format!("build {name}'s assets.gz: {e}"))?;
-            programs::install_assets(name, &assets).map_err(|e| format!("saving build {name}'s assets: {e}"))?;
+                .map_err(|e| refused(format!("its assets can't be read: {e}")))?;
+            programs::install_assets(name, &assets).map_err(|e| refused(format!("its assets couldn't be saved: {e}")))?;
         }
         // Unzipped straight to the disk: the program is several times the size of the rest
         // of what the host keeps in memory.
         let program: Box<dyn Read> =
             if zipped { Box::new(flate2::read::GzDecoder::new(&download[..])) } else { Box::new(&download[..]) };
         programs::install_download(name, program, MAX_PROGRAM, sha, &manifest_text)
-            .map_err(|e| format!("saving build {name}: {e}"))?;
+            .map_err(|e| refused(format!("it couldn't be saved: {e}")))?;
     }
     not_overtaken(&running)?;
     if !elm::switch_from(&running, name.to_owned()) && elm::running_build().as_deref() != Some(name) {
         not_overtaken(&running)?;
-        given_up.insert(name.to_owned());
         build::unless_going(|| programs::remove_all_but(&running));
-        return Err(format!("build {name} didn't start, so {} runs again", programs::describe(&running)).into());
+        return Err(refused(format!("it didn't start, so {} runs again", programs::describe(&running))));
     }
     Ok(())
+}
+
+/// Why a program of so many bytes isn't taken, if it isn't. This limit is in the host, which only
+/// flashing changes.
+fn too_big(bytes: u64) -> Option<String> {
+    (bytes > MAX_PROGRAM).then(|| {
+        format!(
+            "its program is {} MiB, and this Elm OS takes at most {} MiB: flash the USB stick again to run it",
+            bytes.div_ceil(1 << 20),
+            MAX_PROGRAM >> 20
+        )
+    })
 }
 
 /// The Model the running build saves: its version, and its types (programs::model_structure).
@@ -510,6 +540,13 @@ mod tests {
 
     fn sha(bytes: &[u8]) -> String {
         hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
+    }
+
+    #[test]
+    fn a_program_over_the_limit_says_to_flash() {
+        assert_eq!(too_big(MAX_PROGRAM), None);
+        let why = too_big(MAX_PROGRAM + 1).unwrap();
+        assert!(why.contains("2049 MiB") && why.contains("at most 2048 MiB") && why.contains("flash"), "{why}");
     }
 
     #[test]

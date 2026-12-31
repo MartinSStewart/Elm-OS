@@ -12002,6 +12002,15 @@ tree_MidiViewer_Types_UiId put value =
         MidiViewer.Types.SeekBar ->
             ModelTree.variant "SeekBar" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
+        MidiViewer.Types.SearchBox ->
+            ModelTree.variant "SearchBox" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.SearchButton ->
+            ModelTree.variant "SearchButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.SyncButton ->
+            ModelTree.variant "SyncButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
 
 args_MidiViewer_Types_UiId put value i =
     case value of
@@ -12047,6 +12056,15 @@ args_MidiViewer_Types_UiId put value i =
         MidiViewer.Types.SeekBar ->
             ModelTree.noChild i
 
+        MidiViewer.Types.SearchBox ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.SearchButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.SyncButton ->
+            ModelTree.noChild i
+
 
 names_MidiViewer_Types_UiId =
     [ "ClearButton"
@@ -12062,6 +12080,9 @@ names_MidiViewer_Types_UiId =
     , "TempoInput"
     , "DelayInput"
     , "SeekBar"
+    , "SearchBox"
+    , "SearchButton"
+    , "SyncButton"
     ]
 
 
@@ -12103,8 +12124,17 @@ choose_MidiViewer_Types_UiId put i =
         11 ->
             ModelTree.apply put MidiViewer.Types.DelayInput
 
-        _ ->
+        12 ->
             ModelTree.apply put MidiViewer.Types.SeekBar
+
+        13 ->
+            ModelTree.apply put MidiViewer.Types.SearchBox
+
+        14 ->
+            ModelTree.apply put MidiViewer.Types.SearchButton
+
+        _ ->
+            ModelTree.apply put MidiViewer.Types.SyncButton
 
 
 tree_ModelViewer_Model put value =
@@ -16392,6 +16422,9 @@ tree_Syncthing_Types_Kind put value =
         Syncthing.Types.Text ->
             ModelTree.variant "Text" 0 ModelTree.noChild names_Syncthing_Types_Kind (choose_Syncthing_Types_Kind put)
 
+        Syncthing.Types.Midi ->
+            ModelTree.variant "Midi" 0 ModelTree.noChild names_Syncthing_Types_Kind (choose_Syncthing_Types_Kind put)
+
 
 names_Syncthing_Types_Kind =
     [ "Song"
@@ -16399,6 +16432,7 @@ names_Syncthing_Types_Kind =
     , "Picture"
     , "Game"
     , "Text"
+    , "Midi"
     ]
 
 
@@ -16416,8 +16450,11 @@ choose_Syncthing_Types_Kind put i =
         3 ->
             ModelTree.apply put Syncthing.Types.Game
 
-        _ ->
+        4 ->
             ModelTree.apply put Syncthing.Types.Text
+
+        _ ->
+            ModelTree.apply put Syncthing.Types.Midi
 
 
 tree_Syncthing_Types_UiId put value =

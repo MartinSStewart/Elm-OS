@@ -1,4 +1,4 @@
-module SystemInfo exposing (Days, Info, Model, OutMsg(..), Running, audio, buildLines, days, init, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
+module SystemInfo exposing (Days, Info, Model, OutMsg(..), Running, audio, buildLines, days, init, isUpdateRefusedNotice, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, updateRefusedNotice, upgradingNotice, view, windowSizes)
 
 {-| The System info app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume. Its other tab is how long the user has been
@@ -265,15 +265,15 @@ buildRows model size2 =
             [ line "Build" "?" size2 ]
 
 
-{-| The boot image: its commit, which has the host and kernel (a downloaded build or one made
-here leaves them as they are), and its hash.
+{-| What was flashed (or installed): the commit the host and kernel are from, which a downloaded
+build or one made here leaves as they are, and the image's hash.
 -}
-imageLine : Info a -> Coord Units.UiPixels -> Ui.Element id
-imageLine model size2 =
-    line "Image"
+flashedLine : Info a -> Coord Units.UiPixels -> Ui.Element id
+flashedLine model size2 =
+    line "Flashed"
         ((case model.system of
             Just system ->
-                imageCommitText system.commit ++ ", "
+                "from " ++ imageCommitText system.commit ++ ", "
 
             Nothing ->
                 ""
@@ -450,7 +450,7 @@ computerRows model size2 =
             Weather.fixed 2 (ms / 1000) ++ " s"
     in
     buildRows model size2
-        ++ imageLine model size2
+        ++ flashedLine model size2
         :: List.indexedMap
             (\i display ->
                 line
@@ -557,6 +557,23 @@ upgradingNotice build =
 reflashNotice : String -> String
 reflashNotice build =
     "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
+
+
+{-| The host has a newer build it can't use, and says why.
+-}
+updateRefusedNotice : { build : String, why : String } -> String
+updateRefusedNotice { build, why } =
+    updateRefusedStart ++ build ++ ": " ++ why
+
+
+updateRefusedStart : String
+updateRefusedStart =
+    "Not updating to build "
+
+
+isUpdateRefusedNotice : String -> Bool
+isUpdateRefusedNotice text =
+    String.startsWith updateRefusedStart text
 
 
 memoryLowNotice : String

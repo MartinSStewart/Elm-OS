@@ -6,6 +6,7 @@ import Expect
 import MidiViewer
 import MidiViewer.Midi
 import MidiViewer.Types
+import Syncthing.Types
 import Test exposing (Test)
 import TestEvent
 import Time
@@ -51,7 +52,14 @@ play messages =
 suite : Test
 suite =
     Test.describe "MidiViewer"
-        [ Test.test "a note on and off"
+        [ Test.test "MuseScore search keeps a title in a single query parameter"
+            (\_ -> MidiViewer.searchUrl "  A & B#é  " |> Expect.equal "https://musescore.com/sheetmusic?text=A%20%26%20B%23%C3%A9")
+        , Test.test "synced MIDI files are recognized, except hidden files or lookalikes"
+            (\_ ->
+                List.map Syncthing.Types.kindOf [ "Music/one.MID", "two.midi", ".hidden.mid", "file.mid.exe" ]
+                    |> Expect.equal [ Just Syncthing.Types.Midi, Just Syncthing.Types.Midi, Nothing, Nothing ]
+            )
+        , Test.test "a note on and off"
             (\_ -> parse [ [ 0x90, 60, 100, 0x80, 60, 64 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.NoteOff 0 60 64 ])
         , Test.test "running status: a chord with one status byte"
             (\_ -> parse [ [ 0x91, 60, 100, 64, 90, 67, 80 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 1 60 100, MidiViewer.Midi.NoteOn 1 64 90, MidiViewer.Midi.NoteOn 1 67 80 ])

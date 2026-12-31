@@ -21,6 +21,8 @@ module MidiViewer exposing
     , positionAt
     , received
     , scrolled
+    , searchStyle
+    , searchUrl
     , settingsTyped
     , spacebar
     , testFact
@@ -43,7 +45,7 @@ messages. Only the last `keepFor` of notes is kept.
 A .mid file can be played too, to practise along with: its notes fall towards the
 keys, sounding as they reach them (MidiViewer/Piano.elm) unless muted. Space goes back
 to a start point and plays from there, so a hard bit can be tried again and again.
-The songs are built in (`builtInSongs`).
+Songs come from `builtInSongs` or MIDI files opened in Syncthing.
 
 -}
 
@@ -69,6 +71,7 @@ import Time
 import Ui
 import UiId exposing (UiId)
 import Units
+import Wikipedia.Api
 
 
 type alias Model =
@@ -172,13 +175,37 @@ keepNotes =
 -}
 type OutMsg
     = NoOutMsg
+    | SearchMuseScore String
+    | OpenSyncthing
     | -- The Tempo or Delay box lets go of the keys.
       LeaveBox
 
 
 onClick : App.Event MidiViewer.Types.UiId -> MidiViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick appEvent id model =
-    ( click appEvent.time id model, NoOutMsg )
+    if id == MidiViewer.Types.SearchButton then
+        let
+            query : String
+            query =
+                (Ui.getTextInput (UiId.MidiViewer MidiViewer.Types.SearchBox) appEvent).current.text
+        in
+        ( model, SearchMuseScore (searchUrl query) )
+
+    else if id == MidiViewer.Types.SyncButton then
+        ( model, OpenSyncthing )
+
+    else
+        ( click appEvent.time id model, NoOutMsg )
+
+
+searchUrl : String -> String
+searchUrl query =
+    "https://musescore.com/sheetmusic?text=" ++ Wikipedia.Api.encode (String.trim query)
+
+
+searchStyle : TextInput.Style
+searchStyle =
+    { inputStyle | width = Units.ui 230 }
 
 
 {-| A key. In the Tempo or Delay box, Enter leaves it and the rest type in it.
@@ -186,7 +213,17 @@ Otherwise Space goes back to the start point, and the buttons' hotkeys press the
 -}
 onKey : App.Event MidiViewer.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey appEvent press model =
-    if List.any (\id -> appEvent.focus == Just id) [ MidiViewer.Types.TempoInput, MidiViewer.Types.DelayInput ] then
+    if appEvent.focus == Just MidiViewer.Types.SearchBox then
+        if press.key == Keyboard.Enter then
+            onClick appEvent MidiViewer.Types.SearchButton model
+
+        else if press.key == Keyboard.Escape then
+            ( model, LeaveBox )
+
+        else
+            ( model, NoOutMsg )
+
+    else if List.any (\id -> appEvent.focus == Just id) [ MidiViewer.Types.TempoInput, MidiViewer.Types.DelayInput ] then
         if press.key == Keyboard.Enter then
             ( model, LeaveBox )
 
@@ -261,6 +298,15 @@ onSlide appEvent id level model =
             ( model, NoOutMsg )
 
         MidiViewer.Types.DelayInput ->
+            ( model, NoOutMsg )
+
+        MidiViewer.Types.SearchBox ->
+            ( model, NoOutMsg )
+
+        MidiViewer.Types.SearchButton ->
+            ( model, NoOutMsg )
+
+        MidiViewer.Types.SyncButton ->
             ( model, NoOutMsg )
 
 
@@ -358,6 +404,15 @@ click now id model =
             model
 
         MidiViewer.Types.DelayInput ->
+            model
+
+        MidiViewer.Types.SearchBox ->
+            model
+
+        MidiViewer.Types.SearchButton ->
+            model
+
+        MidiViewer.Types.SyncButton ->
             model
 
         MidiViewer.Types.SeekBar ->
@@ -941,6 +996,13 @@ songListView songList =
     in
     Ui.column 8
         [ button MidiViewer.Types.CancelButton "Cancel (Esc)"
+        , Ui.row 6
+            [ Ui.textInput { id = UiId.MidiViewer MidiViewer.Types.SearchBox, style = searchStyle, isValid = True }
+            , button MidiViewer.Types.SearchButton "Search MuseScore"
+            ]
+        , Ui.text "Save a MIDI file in a synced folder, then open it in Syncthing."
+        , button MidiViewer.Types.SyncButton "Open Syncthing"
+        , Ui.text "Built-in songs"
         , Ui.column 2
             (List.map (\song -> button (MidiViewer.Types.BuiltInSong song.name) song.name) builtInSongs)
         , case songList.problem of
