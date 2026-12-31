@@ -2644,7 +2644,10 @@ step event unnoted =
 
         UpdateRefused refused ->
             ( { model
-                | notifications = Notifications.notify (SystemInfo.updateRefusedNotice refused) (dismissBuildNotices model)
+                | notifications =
+                    Notifications.notify
+                        (SystemInfo.updateRefusedNotice refused)
+                        (dismissBuildNotices model)
               }
             , []
             )
@@ -3228,7 +3231,12 @@ keyPressed code down repeat model =
         model2 : Model
         model2 =
             if doomIsPlayed model || (not down && appIsOpen UiId.DoomApp model) then
-                { typed | doom = Doom.onLinuxKey { code = code, isDown = down, isRepeat = repeat, alt = typed.alt } typed.doom }
+                { typed
+                    | doom =
+                        Doom.onLinuxKey
+                            { code = code, isDown = down, isRepeat = repeat, alt = typed.alt }
+                            typed.doom
+                }
 
             else
                 typed
@@ -8139,7 +8147,11 @@ pressHovered cursor model =
 
         ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
             ( { model
-                | paint = Paint.press { ctrl = model.ctrl, shift = model.shift } (Coord.minus relativePositionToUi cursor) model.paint
+                | paint =
+                    Paint.press
+                        { ctrl = model.ctrl, shift = model.shift }
+                        (Coord.minus relativePositionToUi cursor)
+                        model.paint
                 , uiState = Ui.setFocus Nothing model.uiState
               }
             , []
@@ -12501,7 +12513,9 @@ testFacts model uis =
             )
         )
     , json "notice" (Json.Encode.string (String.join "; " (SystemInfo.notices model)))
-    , json "cornerNotices" (Json.Encode.list (\notification -> Json.Encode.string notification.text) model.notifications)
+    , json
+        "cornerNotices"
+        (Json.Encode.list (\notification -> Json.Encode.string notification.text) model.notifications)
     ]
 
 
@@ -12859,26 +12873,45 @@ toolbar model width =
                 { width = Units.ui room }
                 (Ui.row
                     8
-                    [ case BootInfo.batteryText model.bootInfo of
-                        Just text ->
-                            Ui.el
-                                { pad = Ui.padXY 6 3
-                                , style =
-                                    Ui.BorderAndFill
-                                        { borderWidth = 2
-                                        , borderColor = Color.outlineColor
-                                        , fillColor = Color.fillColor
-                                        }
-                                }
-                                (Ui.colorText
-                                    (if BootInfo.batteryLow model.bootInfo then
-                                        Color.errorColor
+                    [ case model.bootInfo.battery of
+                        Just battery ->
+                            case BootInfo.batteryText model.bootInfo of
+                                Just text ->
+                                    Ui.row
+                                        0
+                                        [ Ui.el
+                                            { pad = Ui.padXY 6 3
+                                            , style =
+                                                Ui.BorderAndFill
+                                                    { borderWidth = 2
+                                                    , borderColor = Color.outlineColor
+                                                    , fillColor = Color.fillColor
+                                                    }
+                                            }
+                                            (Ui.colorText
+                                                (if BootInfo.batteryLow model.bootInfo then
+                                                    Color.errorColor
 
-                                     else
-                                        Color.textColor
-                                    )
-                                    text
-                                )
+                                                 else
+                                                    Color.textColor
+                                                )
+                                                text
+                                            )
+                                        , Ui.lazy2
+                                            model.lazyCache
+                                            Drawing.smooth
+                                            { width = 20, tint = Color.white, uiScale = uiScale model }
+                                            (case battery.status of
+                                                BootInfo.Charging _ ->
+                                                    Assets.Drawings.sprite_battery_full_charing
+
+                                                _ ->
+                                                    Assets.Drawings.sprite_battery_full
+                                            )
+                                        ]
+
+                                Nothing ->
+                                    Ui.empty
 
                         Nothing ->
                             Ui.empty
