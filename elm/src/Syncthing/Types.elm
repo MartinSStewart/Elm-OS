@@ -56,6 +56,7 @@ type Kind
     | Picture
     | Game
     | Text
+    | Midi
 
 
 {-| Nothing for hidden files, and those in hidden folders.
@@ -73,6 +74,9 @@ kindOf path =
     in
     if String.contains "/." ("/" ++ path) then
         Nothing
+
+    else if is [ ".mid", ".midi" ] then
+        Just Midi
 
     else if is AudioFile.fileEndings then
         Just Song

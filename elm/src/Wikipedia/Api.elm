@@ -6,6 +6,7 @@ module Wikipedia.Api exposing
     , decodeArticle
     , decodeRandom
     , decodeResults
+    , encode
     , linkedArticle
     , randomUrl
     , searchUrl

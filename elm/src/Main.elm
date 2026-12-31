@@ -6638,6 +6638,9 @@ dragSelect focus mouse position model =
         UiId.ModelViewer _ ->
             model
 
+        UiId.MidiViewer MidiViewer.Types.SearchBox ->
+            dragSelectSingleLine MidiViewer.searchStyle focus mouse position model
+
         UiId.MidiViewer MidiViewer.Types.TempoInput ->
             dragSelectMidi focus mouse position model
 
@@ -10235,6 +10238,12 @@ midiViewerApp main_ =
                 MidiViewer.NoOutMsg ->
                     ( model, [] )
 
+                MidiViewer.SearchMuseScore url ->
+                    openInWebViewer url model
+
+                MidiViewer.OpenSyncthing ->
+                    ensureOpen UiId.SyncthingApp model
+
                 MidiViewer.LeaveBox ->
                     focusOn Nothing model
     , handlers =
@@ -10770,6 +10779,9 @@ syncthingAction action model =
                 Syncthing.Types.Game ->
                     ( { model | gameBoy = GameBoy.removeFile file.address model.gameBoy }, [] )
 
+                Syncthing.Types.Midi ->
+                    ( model, [] )
+
                 Syncthing.Types.Text ->
                     ( model, [] )
 
@@ -10778,6 +10790,14 @@ syncthingAction action model =
 
         Syncthing.OpenFile kind file ->
             openSyncthingFile kind file model
+
+        Syncthing.OpenMidi file bytes ->
+            case MidiViewer.loadSong file.name (LargeData.get bytes) model.midiViewer of
+                Ok loaded ->
+                    ensureOpen UiId.MidiViewerApp { model | midiViewer = { loaded | songList = Nothing } }
+
+                Err problem ->
+                    ( { model | syncthing = Syncthing.rejected file problem model.syncthing }, [] )
 
         Syncthing.OpenText file bytes ->
             case Effect.bodyToString bytes of
@@ -10847,6 +10867,9 @@ openSyncthingFile kind file model =
                             (\index ->
                                 clickIn UiId.GameBoyApp (\opened -> elementApp (gameBoyApp opened) Clicked (GameBoy.Types.PlayButton index) opened)
                             )
+
+                Syncthing.Types.Midi ->
+                    Just ( model, [] )
 
                 Syncthing.Types.Text ->
                     -- `OpenText`'s.

@@ -300,6 +300,7 @@ type Action
       OpenFile Syncthing.Types.Kind File
     | -- Show this text in the Text editor.
       OpenText File (LargeData Bytes)
+    | OpenMidi File (LargeData Bytes)
 
 
 type OutMsg
@@ -350,6 +351,9 @@ maxSize kind =
         Syncthing.Types.Game ->
             8 * mebibyte
 
+        Syncthing.Types.Midi ->
+            mebibyte
+
         Syncthing.Types.Text ->
             mebibyte
 
@@ -367,6 +371,7 @@ textFiles model =
         |> List.concatMap
             (\( folderId, folder ) ->
                 SeqDict.toList folder.files.texts
+                    |> List.filter (\( path, _ ) -> Syncthing.Types.kindOf path == Just Syncthing.Types.Text)
                     |> List.filterMap
                         (\( path, entry ) ->
                             textOf entry.state
@@ -1153,6 +1158,9 @@ arrived joined bytes model =
                     )
             in
             case kind of
+                Syncthing.Types.Midi ->
+                    ( setState joined.folder joined.path (Synced (Just bytes)) model, [] )
+
                 Syncthing.Types.Text ->
                     ( setState joined.folder joined.path (Synced (Just bytes)) model, [] )
 
@@ -2030,6 +2038,9 @@ notStudying action studying =
         PictureArrived _ _ ->
             studying
 
+        OpenMidi _ _ ->
+            studying
+
         OpenText _ _ ->
             studying
 
@@ -2239,7 +2250,11 @@ onClick event id model =
         Syncthing.Types.OpenButton folderId path ->
             case SeqDict.get folderId model.folders |> Maybe.andThen (\folder -> getFile path folder.files) |> Maybe.map .state of
                 Just (Synced (Just text)) ->
-                    ( model, Actions [ OpenText (fileOf folderId path) text ] )
+                    if Syncthing.Types.kindOf path == Just Syncthing.Types.Midi then
+                        ( model, Actions [ OpenMidi (fileOf folderId path) text ] )
+
+                    else
+                        ( model, Actions [ OpenText (fileOf folderId path) text ] )
 
                 Just (Synced Nothing) ->
                     let
