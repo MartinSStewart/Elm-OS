@@ -11890,7 +11890,7 @@ appConfig app model =
             }
 
         UiId.EditorApp ->
-            { name = "Editor"
+            { name = "Text editor"
             , view =
                 \size ->
                     Editor.view

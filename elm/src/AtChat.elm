@@ -9042,24 +9042,66 @@ noChannels =
 
 
 {-| How a text that isn't a message (the Text editor's) looks once it is written, as at-chat shows a
-message that was sent: `documentSegments` without the markup.
+message that was sent: `documentSegments` without the markup. It is in blocks to stack, as one text
+has one size and a `# heading` or `## heading` is bigger than what is around it.
 -}
-documentPreview : String -> List Sprite.Segment
+documentPreview : String -> List { fontSize : Sprite.FontSize, segments : List Sprite.Segment }
 documentPreview text =
     documentParts text
         |> List.map
             (\part ->
                 case NonemptyString.fromString part of
                     Just nonempty ->
-                        AtChat.RichText.fromNonemptyString AtChat.Effect.Time.utc noUsers noChannels nonempty
-                            |> Nonempty.toList
-                            |> richTextSegments AtChat.Effect.Time.utc { user = \_ -> "", channel = \_ -> "" } plain
+                        let
+                            parsed =
+                                AtChat.RichText.fromNonemptyString AtChat.Effect.Time.utc noUsers noChannels nonempty
+                                    |> Nonempty.toList
+                        in
+                        { fontSize = previewSize parsed
+                        , segments =
+                            richTextSegments AtChat.Effect.Time.utc { user = \_ -> "", channel = \_ -> "" } plain parsed
+                        }
 
                     Nothing ->
-                        []
+                        { fontSize = Sprite.Small, segments = [] }
             )
-        |> List.intersperse [ styled plain "\n" ]
-        |> List.concat
+        |> List.foldr
+            (\block below ->
+                case below of
+                    next :: rest ->
+                        if next.fontSize == block.fontSize then
+                            { block | segments = block.segments ++ styled plain "\n" :: next.segments } :: rest
+
+                        else
+                            block :: below
+
+                    [] ->
+                        [ block ]
+            )
+            []
+
+
+{-| A line that is a `# ` or `## ` heading is bigger in the Text editor's preview.
+-}
+previewSize : List (AtChat.RichText.RichText userId channelId) -> Sprite.FontSize
+previewSize parsed =
+    case parsed of
+        [ AtChat.RichText.Heading level _ _ ] ->
+            case level of
+                AtChat.RichText.H1 ->
+                    Sprite.VeryBig
+
+                AtChat.RichText.H2 ->
+                    Sprite.Big
+
+                AtChat.RichText.H3 ->
+                    Sprite.Small
+
+                AtChat.RichText.Small ->
+                    Sprite.Small
+
+        _ ->
+            Sprite.Small
 
 
 {-| Whether a character can be part of something `inputSegments` shows in another way than plain

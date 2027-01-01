@@ -7,7 +7,8 @@ Save keeps the text as a file under the name in the name box, and Load lists the
 open or delete one. Elm OS has no folders of files, so they are in the editor's Model, as Paint's
 pictures are in Paint's. New, Load and a file from Syncthing take the text's place, so when it
 has changes that aren't saved, a question above it asks first. Ctrl+S saves (with Shift, under
-another name), Ctrl+O loads and Ctrl+N starts a new text.
+another name), Ctrl+L loads and Ctrl+N starts a new text. Their letters are underlined on the
+buttons.
 
 The text shows its formatting as it is typed (Rich), or just as typed (Plain).
 
@@ -237,27 +238,36 @@ view windowSize textInput model =
 
 titleRow : Int -> Model -> Ui.Element UiId
 titleRow width model =
+    -- The file's controls are on the left, so nothing there moves when Preview comes and goes.
     Ui.leftAndRight (Units.ui width)
-        (App.heading "Text editor")
+        (Ui.row 16
+            [ App.heading "Text editor"
+            , Ui.row 4
+                [ Ui.text "Name"
+                , Ui.textInput { id = nameId, style = nameStyle, isValid = True }
+                , Ui.button
+                    { id = UiId.Editor Editor.Types.SaveButton, pad = Ui.padXY 8 0 }
+                    (App.hotkeyLabel "" "S" "ave")
+                , Ui.checkbox
+                    { id = UiId.Editor Editor.Types.LoadButton, pad = Ui.padXY 8 0, isChecked = model.list /= Nothing }
+                    (App.hotkeyLabel "" "L" "oad")
+                , Ui.button
+                    { id = UiId.Editor Editor.Types.NewButton, pad = Ui.padXY 8 0 }
+                    (App.hotkeyLabel "" "N" "ew")
+                ]
+            ]
+        )
         (Ui.row 4
-            ([ Ui.text "Name"
-             , Ui.textInput { id = nameId, style = nameStyle, isValid = True }
-             , button Editor.Types.SaveButton "Save"
-             , Ui.checkbox
-                { id = UiId.Editor Editor.Types.LoadButton, pad = Ui.padXY 8 0, isChecked = model.list /= Nothing }
-                (Ui.text "Load")
-             , button Editor.Types.NewButton "New"
-             ]
-                ++ (case model.formatting of
-                        Editor.Types.Plain ->
-                            []
+            ((case model.formatting of
+                Editor.Types.Plain ->
+                    []
 
-                        Editor.Types.Rich ->
-                            [ Ui.checkbox
-                                { id = UiId.Editor Editor.Types.PreviewButton, pad = Ui.padXY 6 0, isChecked = model.preview }
-                                (Ui.text "Preview")
-                            ]
-                   )
+                Editor.Types.Rich ->
+                    [ Ui.checkbox
+                        { id = UiId.Editor Editor.Types.PreviewButton, pad = Ui.padXY 6 0, isChecked = model.preview }
+                        (Ui.text "Preview")
+                    ]
+             )
                 -- Last, so it stays put when the Preview checkbox comes and goes.
                 ++ [ Ui.radioRow (Ui.padXY 8 0)
                         [ formattingOption Editor.Types.Plain "Plain" model
@@ -305,7 +315,7 @@ questionRow question =
         )
 
 
-{-| Where the cursor is, whether the text is saved, and the shortcuts.
+{-| Where the cursor is and whether the text is saved. While the saved files show, their keys.
 -}
 statusRow : Quantity Int Units.UiPixels -> TextInput.State -> Model -> Ui.Element UiId
 statusRow width state model =
@@ -353,16 +363,7 @@ statusRow width state model =
                 (keyHints [ ( "Enter", " load, " ), ( "Delete", " delete, " ), ( "Escape", " back" ) ])
 
         Nothing ->
-            Ui.leftAndRight width
-                (Ui.text (saved ++ position))
-                (keyHints
-                    [ ( "Ctrl+S", " save, " )
-                    , ( "Ctrl+O", " load, " )
-                    , ( "Ctrl+N", " new, " )
-                    , ( "Ctrl+Z", " undo, " )
-                    , ( "Ctrl+Y", " redo" )
-                    ]
-                )
+            Ui.text (saved ++ position)
 
 
 keyHints : List ( String, String ) -> Ui.Element UiId
@@ -446,8 +447,14 @@ previewView size text =
     Ui.viewport2 (UiId.Editor Editor.Types.Preview)
         (Ui.el2 { pad = Ui.padXY 6 4, style = Ui.NoBorderOrFill }
             (\_ ->
-                Ui.customTextWrapped App.bodySize (Units.ui (width - 2 * 6)) (AtChat.documentPreview text)
-                    |> Ui.links (UiId.Editor Editor.Types.PreviewText)
+                Ui.column 0
+                    (List.map
+                        (\block ->
+                            Ui.customTextWrapped block.fontSize (Units.ui (width - 2 * 6)) block.segments
+                                |> Ui.links (UiId.Editor Editor.Types.PreviewText)
+                        )
+                        (AtChat.documentPreview text)
+                    )
             )
         )
         { width = Just width, height = Just height }
@@ -867,7 +874,7 @@ toggleList model =
     ( model2, focus model2 )
 
 
-{-| Ctrl+S, Ctrl+Shift+S, Ctrl+O and Ctrl+N anywhere in the window. Enter and Escape answer the
+{-| Ctrl+S, Ctrl+Shift+S, Ctrl+L and Ctrl+N anywhere in the window. Enter and Escape answer the
 question, and in the list of files the arrows move, Enter loads and Delete deletes. Escape also
 leaves the preview. Other keys go to the text box or the name box.
 -}
@@ -920,7 +927,7 @@ shortcut event press model =
                     else
                         save event model
 
-                "o" ->
+                "l" ->
                     if press.repeat then
                         ( model, KeyUsed )
 

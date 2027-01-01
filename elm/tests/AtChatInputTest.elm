@@ -96,9 +96,15 @@ suite =
         , Test.test "the Text editor's preview has no markup"
             (\_ ->
                 AtChat.documentPreview "# Title\n*a* and `b`\n\n* one\n* two @Alice\nhttps://elm-lang.org\n```\n*x*\n```\nend"
-                    |> List.map .text
-                    |> String.concat
+                    |> List.map (\block -> String.concat (List.map .text block.segments))
+                    |> String.join "\n"
                     |> Expect.equal "Title\na and b\n\n• one\n• two @Alice\nhttps://elm-lang.org\n\n*x*\n\nend"
+            )
+        , Test.test "in the Text editor's preview a # heading is very big and a ## heading big"
+            (\_ ->
+                AtChat.documentPreview "# a\nb\nc\n## d\n### e"
+                    |> List.map .fontSize
+                    |> Expect.equal [ Sprite.VeryBig, Sprite.Small, Sprite.Big, Sprite.Small ]
             )
         , Test.test "bold is bold, and its stars are dimmed"
             (\_ ->
