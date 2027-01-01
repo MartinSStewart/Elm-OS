@@ -5,15 +5,18 @@ module TextCursor exposing
     , Position
     , Viewport
     , copied
+    , inScope
     , marks
     , move
     , placeAt
     , selectAll
+    , selectTo
     , shownLine
     )
 
 {-| A cursor in the texts of the UI that aren't text boxes: Ctrl+click puts it in one, the arrow
-keys move it and select what is between where it started and where it is, and Ctrl+C copies that.
+keys or Ctrl+Shift+click move it and select what is between where it started and where it is, and
+Ctrl+C copies that and takes the cursor away.
 
 It stays in its scope, the viewport it was put in, or else the app (see `Ui.textCursorAt`).
 Everything here works on the texts of the scope, which `Ui.placedTexts` finds in the order they
@@ -99,6 +102,47 @@ placeAt point scope index placed =
             { index = index, offset = offsetInRow (Coord.xRaw point) row placed, string = written placed }
     in
     { scope = scope, start = position, current = position, column = Nothing }
+
+
+{-| The cursor moved to a point of the text at `index`, with what is between there and where it
+started selected.
+-}
+selectTo : Coord Units.UiPixels -> Int -> Placed id -> Array (Placed id) -> Cursor id -> Cursor id
+selectTo point index placed texts cursor =
+    { scope = cursor.scope
+    , start = find texts cursor.start
+    , current = (placeAt point cursor.scope index placed).current
+    , column = Nothing
+    }
+
+
+{-| The same start in the texts of another scope, or Nothing if the text it is in isn't one of them.
+Nothing is selected then.
+-}
+inScope : Maybe id -> Array (Placed id) -> Array (Placed id) -> Cursor id -> Maybe (Cursor id)
+inScope scope wider texts cursor =
+    let
+        start : Position
+        start =
+            find texts cursor.start
+    in
+    case Array.get start.index texts of
+        Just from ->
+            Array.toIndexedList wider
+                |> List.filter (\( _, placed ) -> placed.position == from.position && written placed == start.string)
+                |> List.head
+                |> Maybe.map
+                    (\( index, _ ) ->
+                        let
+                            moved : Position
+                            moved =
+                                { start | index = index }
+                        in
+                        { scope = scope, start = moved, current = moved, column = Nothing }
+                    )
+
+        Nothing ->
+            Nothing
 
 
 {-| Everything in the scope selected.

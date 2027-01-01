@@ -105,6 +105,22 @@ after point presses =
             )
 
 
+{-| What Ctrl+C copies after a Ctrl+click at the first point and a Ctrl+Shift+click at the second.
+-}
+copiedBetween : Coord Units.UiPixels -> Coord Units.UiPixels -> Maybe String
+copiedBetween from to =
+    Ui.textCursorAt Ui.init from window
+        |> Maybe.andThen (\cursor -> Ui.textCursorTo Ui.init to cursor window)
+        |> Maybe.andThen (\cursor -> TextCursor.copied (Ui.placedTexts Ui.init cursor window) cursor)
+
+
+{-| The start of the nth item of the list.
+-}
+item : Int -> Coord Units.UiPixels
+item n =
+    Coord.xy 1 (line * n + paragraphHeight + codeHeight + 5)
+
+
 {-| What Ctrl+C copies then.
 -}
 copiedAfter : Coord Units.UiPixels -> List Press -> Maybe String
@@ -200,6 +216,18 @@ suite =
                 allCopied (Coord.xy 1 5)
                     |> Expect.equal (Just ("Title Open\n" ++ paragraph ++ "\nabcdefghij\n" ++ items))
             )
+        , Test.test "Ctrl+Shift+click selects from the cursor to there"
+            (\_ -> copiedBetween (Coord.xy 0 5) (Coord.xy 0 (line + paragraphHeight + 5)) |> Expect.equal (Just ("Title Open\n" ++ paragraph)))
+        , Test.test "Ctrl+Shift+click before the cursor selects back to there"
+            (\_ -> copiedBetween (Coord.xy 0 (line + paragraphHeight + 5)) (Coord.xy 0 5) |> Expect.equal (Just ("Title Open\n" ++ paragraph)))
+        , Test.test "Ctrl+Shift+click within a viewport"
+            (\_ -> copiedBetween (item 1) (item 2) |> Expect.equal (Just "Item 1"))
+        , Test.test "Ctrl+Shift+click from outside a viewport into it"
+            (\_ -> copiedBetween (Coord.xy 0 (line + paragraphHeight + 5)) (item 2) |> Expect.equal (Just "abcdefghij\nItem 1"))
+        , Test.test "Ctrl+Shift+click from inside a viewport out of it"
+            (\_ -> copiedBetween (item 2) (Coord.xy 0 (line + paragraphHeight + 5)) |> Expect.equal (Just "abcdefghij\nItem 1"))
+        , Test.test "Ctrl+Shift+click where there is no text"
+            (\_ -> copiedBetween (Coord.xy 0 5) (Coord.xy 90 5) |> Expect.equal Nothing)
         , Test.test "the cursor and the selection are drawn"
             (\_ ->
                 let
@@ -237,22 +265,42 @@ suite =
                     model =
                         { opened | appDisplays = SeqDict.fromList [ ( UiId.AboutApp, "eDP-1" ) ], showAppList = False }
 
-                    -- The first text in the app's window.
-                    at : Coord Units.DevicePixels
-                    at =
+                    -- Where there is text in the app's window.
+                    places : List (Coord Units.DevicePixels)
+                    places =
                         List.concatMap
                             (\y -> List.map (\x -> Coord.xy (x * 20) (y * 10)) (List.range 0 95))
                             (List.range 0 107)
                             |> List.filter (\point -> (ctrlClick point model).textCursor /= Nothing)
-                            |> List.head
-                            |> Maybe.withDefault (Coord.xy 0 0)
+
+                    at : Coord Units.DevicePixels
+                    at =
+                        List.head places |> Maybe.withDefault (Coord.xy 0 0)
 
                     all : Main.Model
                     all =
-                        ctrlClick at model |> send (down 30 ++ down 46)
+                        ctrlClick at model |> send (down 30)
+
+                    allCopied_ : Main.Model
+                    allCopied_ =
+                        send (down 46) all
+
+                    -- Ctrl+click on the first text, then Ctrl+Shift+click on the last.
+                    between : Main.Model
+                    between =
+                        ctrlClick at model
+                            |> send [ HostMessage.Key 42 True False ]
+                            |> ctrlClick (List.reverse places |> List.head |> Maybe.withDefault (Coord.xy 0 0))
+                            |> send (HostMessage.Key 42 False False :: down 46)
                 in
                 Expect.all
-                    [ \_ -> all.clipboard |> String.contains "A Linux kernel" |> Expect.equal True
+                    [ \_ -> allCopied_.clipboard |> String.contains "A Linux kernel" |> Expect.equal True
+                    , \_ -> allCopied_.textCursor |> Expect.equal Nothing
+                    , \_ -> between.clipboard |> String.contains "A Linux kernel" |> Expect.equal True
+                    , \_ -> between.textCursor |> Expect.equal Nothing
+
+                    -- With nothing selected, Ctrl+C leaves both as they were.
+                    , \_ -> (ctrlClick at model |> send (down 46)).textCursor |> Expect.equal (ctrlClick at model).textCursor
                     , \_ -> (send [ HostMessage.Key 29 False False, HostMessage.Key 1 True False ] all).textCursor |> Expect.equal Nothing
                     , \_ ->
                         (send [ HostMessage.Key 29 False False, HostMessage.Button 0 True, HostMessage.Button 0 False ] all).textCursor

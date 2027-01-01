@@ -7981,6 +7981,7 @@ pressLeftHelper before =
 
 
 {-| Ctrl+click on text that isn't a text box: puts a cursor in it, and doesn't press what is there.
+With Shift too, it selects from the cursor there already is, if that is in the same app.
 The focus goes to the app itself, so that no text box shows a cursor too.
 -}
 ctrlClickText : Model -> Maybe Model
@@ -7991,8 +7992,34 @@ ctrlClickText model =
             display : Display
             display =
                 mouseDisplay model
+
+            ui : Ui.Element UiId
+            ui =
+                displayUi model display
+
+            selected : Maybe (TextCursor.Cursor UiId)
+            selected =
+                case model.textCursor of
+                    Just before ->
+                        if model.shift && before.display == display.id then
+                            Ui.textCursorTo model.uiState (uiMouse model) before.cursor ui
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+
+            clicked : Maybe (TextCursor.Cursor UiId)
+            clicked =
+                case selected of
+                    Just _ ->
+                        selected
+
+                    Nothing ->
+                        Ui.textCursorAt model.uiState (uiMouse model) ui
         in
-        case Ui.textCursorAt model.uiState (uiMouse model) (displayUi model display) of
+        case clicked of
             Just cursor ->
                 Just
                     { model
@@ -8014,7 +8041,8 @@ ctrlClickText model =
 
 
 {-| A key while there is a cursor in the text of the UI (`ctrlClickText`): the ones that move it,
-Ctrl+A, Ctrl+C, and Escape, which takes it away. Nothing for any other key, or when what it was in
+Ctrl+A, Ctrl+C, which copies what is selected and takes the cursor away, and Escape, which only takes
+it away. Nothing for any other key, or when what it was in
 isn't shown any more.
 -}
 textCursorKey : Keyboard.Key -> Model -> Maybe Model
@@ -8039,7 +8067,13 @@ textCursorKey key model =
                 Just { model | textCursor = Just { display = display, cursor = TextCursor.selectAll texts cursor } }
 
             else if model.ctrl && key == Keyboard.Character "c" then
-                Just { model | clipboard = TextCursor.copied texts cursor |> Maybe.withDefault model.clipboard }
+                case TextCursor.copied texts cursor of
+                    Just copied ->
+                        Just { model | clipboard = copied, textCursor = Nothing }
+
+                    Nothing ->
+                        -- Nothing is selected yet.
+                        Just model
 
             else
                 case TextCursor.move { ctrl = model.ctrl } key texts cursor of

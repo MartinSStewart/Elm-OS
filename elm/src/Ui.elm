@@ -127,6 +127,7 @@ module Ui exposing
     , text
     , text2
     , textCursorAt
+    , textCursorTo
     , textInput
     , textUnder
     , topRight
@@ -4474,6 +4475,49 @@ textCursorAt model point element =
 
         Nothing ->
             Nothing
+
+
+{-| `cursor` moved to the text under a point, selecting what is between. If that text isn't in its
+scope, the scope becomes one that has both: the viewport that text is in, or else the app. Nothing
+if there is no text there, or it is in another app.
+-}
+textCursorTo : Model id -> Coord Units.UiPixels -> TextCursor.Cursor id -> Element id -> Maybe (TextCursor.Cursor id)
+textCursorTo model point cursor element =
+    let
+        texts : Array (TextCursor.Placed id)
+        texts =
+            placedTexts model cursor element
+
+        selectIn : Array (TextCursor.Placed id) -> TextCursor.Cursor id -> Maybe (TextCursor.Cursor id)
+        selectIn scopeTexts from =
+            lastUnder model point element scopeTexts
+                |> Maybe.map (\( index, placed ) -> TextCursor.selectTo point index placed scopeTexts from)
+
+        widen : Maybe id -> Maybe (TextCursor.Cursor id)
+        widen scope =
+            let
+                wider : Array (TextCursor.Placed id)
+                wider =
+                    findTexts model (InScope scope) element
+            in
+            TextCursor.inScope scope wider texts cursor |> Maybe.andThen (selectIn wider)
+    in
+    case selectIn texts cursor of
+        Just selected ->
+            Just selected
+
+        Nothing ->
+            case textUnder model point element of
+                Just under ->
+                    case under.viewport |> Maybe.andThen (\inside -> widen (Just inside.id)) of
+                        Just selected ->
+                            Just selected
+
+                        Nothing ->
+                            widen under.outermost
+
+                Nothing ->
+                    Nothing
 
 
 {-| The last of the texts (the one drawn over the others) that shows at the point, if it is what the
