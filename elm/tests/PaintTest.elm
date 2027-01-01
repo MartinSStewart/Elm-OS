@@ -418,6 +418,35 @@ suite =
                 Expect.equal [ Just True, Just True, Just True ]
                     [ isRed 110 100 model, isRed 120 100 model, isRed 130 100 model ]
             )
+        , Test.test "dragging off the canvas paints nothing away from the mouse"
+            (\_ ->
+                let
+                    -- Out over the left edge, then down past it.
+                    offLeft =
+                        fillModel 2
+                            |> Paint.startStroke (Coord.xy 5 50)
+                            |> Paint.strokeBy (Coord.xy -13 0)
+                            |> Paint.strokeBy (Coord.xy 0 100)
+
+                    -- Out over the top edge, then along past it.
+                    offTop =
+                        fillModel 2
+                            |> Paint.startStroke (Coord.xy 50 5)
+                            |> Paint.strokeBy (Coord.xy 0 -13)
+                            |> Paint.strokeBy (Coord.xy 100 0)
+                in
+                -- The mouse is 8 pixels outside. A point off the canvas once painted the pixel
+                -- 8 short of a chunk's width (24) in from that edge.
+                Expect.equal
+                    [ Just True, Just False, Just False, Just True, Just False, Just False ]
+                    [ isRed 5 50 offLeft
+                    , isRed 24 100 offLeft
+                    , isRed 24 150 offLeft
+                    , isRed 50 5 offTop
+                    , isRed 100 24 offTop
+                    , isRed 150 24 offTop
+                    ]
+            )
         , Test.test "pressing on the fill's own colour does nothing, and ends"
             (\_ ->
                 let
