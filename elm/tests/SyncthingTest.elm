@@ -701,6 +701,9 @@ describeAction action =
         Syncthing.OpenFile _ file ->
             "show " ++ file.path
 
+        Syncthing.OpenMidi file _ ->
+            "midi " ++ file.path
+
 
 {-| The messages an action sends, as the other device reads them.
 -}
