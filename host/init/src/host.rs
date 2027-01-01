@@ -788,7 +788,7 @@ pub fn run() -> ! {
     // The System info app lists the PCI devices without a driver before any sleep, too.
     host.send_sleeps();
     host.stats = Stats::new();
-    host.stats.send(host.gpu_pid());
+    host.stats.send(host.gpu_pid(), crate::memory::elm_usage(), crate::persist::disk_usage());
     let mut last_stats = now();
     let mut last_tick = now();
     // The first frame is asked for once the Elm program has started (FromElm::Connected).
@@ -845,7 +845,7 @@ pub fn run() -> ! {
             last_scan = t;
         }
         if t - last_stats >= 0.5 {
-            host.stats.send(host.gpu_pid());
+            host.stats.send(host.gpu_pid(), crate::memory::elm_usage(), crate::persist::disk_usage());
             last_stats = t;
         }
         // The Elm program's clock (BootInfo's checks, and the wall clock it shows,

@@ -16783,7 +16783,7 @@ field_SystemInfo_Types_Sleeps put value i =
 
 
 tree_SystemInfo_Types_SystemStats put value =
-    ModelTree.record [ "cores", "cpu", "cpuElm", "cpuHost", "cpuGpu", "memUsed", "memTotal" ] (field_SystemInfo_Types_SystemStats put value)
+    ModelTree.record [ "cores", "cpu", "cpuElm", "cpuHost", "cpuGpu", "memUsed", "memTotal", "elmMemory", "dataDisk" ] (field_SystemInfo_Types_SystemStats put value)
 
 
 field_SystemInfo_Types_SystemStats put value i =
@@ -16806,8 +16806,14 @@ field_SystemInfo_Types_SystemStats put value i =
         5 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | memUsed = x })) value.memUsed
 
-        _ ->
+        6 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | memTotal = x })) value.memTotal
+
+        7 ->
+            ModelTree.maybe tree_SystemInfo_Types_Usage (ModelTree.Put (\x -> ModelTree.apply put { value | elmMemory = x })) value.elmMemory
+
+        _ ->
+            ModelTree.maybe tree_SystemInfo_Types_Usage (ModelTree.Put (\x -> ModelTree.apply put { value | dataDisk = x })) value.dataDisk
 
 
 tree_SystemInfo_Types_Tab put value =
@@ -16903,6 +16909,19 @@ choose_SystemInfo_Types_UiId put i =
 
         _ ->
             ModelTree.apply put SystemInfo.Types.LaterButton
+
+
+tree_SystemInfo_Types_Usage put value =
+    ModelTree.record [ "used", "total" ] (field_SystemInfo_Types_Usage put value)
+
+
+field_SystemInfo_Types_Usage put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | used = x })) value.used
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | total = x })) value.total
 
 
 tree_TextCursor_Cursor tree_id put value =

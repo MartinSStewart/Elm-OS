@@ -1,4 +1,4 @@
-module SystemInfo.Types exposing (FrameTiming, Period(..), RendererInfo, SleepReport, Sleeps, SystemStats, Tab(..), UiId(..), noSleeps)
+module SystemInfo.Types exposing (FrameTiming, Period(..), RendererInfo, SleepReport, Sleeps, SystemStats, Tab(..), UiId(..), Usage, noSleeps)
 
 {-| The System info app's ids, and what the host says about drawing and the machine's load: here
 rather than in SystemInfo.elm, as UiId.elm imports them and can't import a module that imports it.
@@ -19,7 +19,16 @@ type alias SystemStats =
     , cpuGpu : Float
     , memUsed : Int
     , memTotal : Int
+    , -- The RAM this program and its workers use, and the most they may.
+      elmMemory : Maybe Usage
+    , dataDisk : Maybe Usage
     }
+
+
+{-| In MiB.
+-}
+type alias Usage =
+    { used : Int, total : Int }
 
 
 {-| One frame, from the host asking Elm for it to it being on the screen

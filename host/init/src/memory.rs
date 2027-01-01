@@ -12,7 +12,7 @@
 //! out the messages it was on). Without the limit it filled the RAM and the swap, and
 //! the whole computer stalled, /init's hang watchdog included, until it was turned off.
 //!
-//! Then, every second, it reads /proc/meminfo and the Elm cgroup's swap use, and tells
+//! Then, every second, it reads /proc/meminfo and the Elm cgroup's memory use, and tells
 //! the Elm program (`ToElm::Memory`) when memory runs low and again when it no longer
 //! is: Elm shows a warning and drops its LargeData values. Low is either the whole
 //! computer short (`is_low`) or the Elm cgroup near its own limit (`elm_cgroup_low`),
@@ -84,25 +84,56 @@ fn is_low(info: MemInfo, was_low: bool) -> bool {
     ram_low && swap_low
 }
 
-/// Whether the Elm cgroup is near its limit, from its memory.swap.current and
-/// memory.swap.max: more than half its swap in use, and once low, until under a
-/// quarter. The kernel only swaps out the cgroup's pages once it is at memory.max (or
-/// the whole computer is short), and stops its processes once the swap is full too, so
-/// this fires well before that, while dropping LargeData can still help.
-fn elm_cgroup_swap_low(swap: u64, max: u64, was_low: bool) -> bool {
-    max > 0 && swap > max / if was_low { 4 } else { 2 }
+/// What the Elm cgroup uses and may use, in bytes. `used` leaves out cached files, which the
+/// kernel drops when it needs the room.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ElmMemory {
+    used: u64,
+    max: u64,
+    swap_used: u64,
+    swap_max: u64,
 }
 
-/// `elm_cgroup_swap_low` for `ELM_CGROUP`; false without it or without its swap files.
-fn elm_cgroup_low(was_low: bool) -> bool {
-    let read = |name: &str| -> Option<u64> {
-        std::fs::read_to_string(std::path::Path::new(ELM_CGROUP).join(name)).ok()?.trim().parse().ok()
-    };
-    // memory.swap.max reads "max" when unlimited: no parse, not low.
-    match (read("memory.swap.current"), read("memory.swap.max")) {
-        (Some(swap), Some(max)) => elm_cgroup_swap_low(swap, max, was_low),
-        _ => false,
-    }
+/// Whether the Elm cgroup is near its limit: under a tenth of its RAM left, and more than
+/// half its swap in use. Once low, it stays so until a fifth is left or under a quarter of
+/// the swap is used. The kernel stops its processes once both are full, so this fires well
+/// before that, while dropping LargeData can still help.
+///
+/// The swap alone says nothing: what was swapped out in a tight moment (a native compile)
+/// stays there until a program reads it again, however much RAM is free since.
+fn elm_cgroup_low(memory: ElmMemory, was_low: bool) -> bool {
+    let (ram_share, swap_share) = if was_low { (5, 4) } else { (10, 2) };
+    let ram_low = memory.max.saturating_sub(memory.used) < memory.max / ram_share;
+    let swap_low = memory.swap_max == 0 || memory.swap_used > memory.swap_max / swap_share;
+    ram_low && swap_low
+}
+
+/// `ELM_CGROUP`'s memory; None without it or without its limits.
+fn read_elm_memory() -> Option<ElmMemory> {
+    let dir = std::path::Path::new(ELM_CGROUP);
+    // A limit reads "max" when there is none: no parse.
+    let read = |name: &str| -> Option<u64> { std::fs::read_to_string(dir.join(name)).ok()?.trim().parse().ok() };
+    let cached = cached_files(&std::fs::read_to_string(dir.join("memory.stat")).ok()?);
+    Some(ElmMemory {
+        used: read("memory.current")?.saturating_sub(cached),
+        max: read("memory.max")?,
+        // Not there without swap support.
+        swap_used: read("memory.swap.current").unwrap_or(0),
+        swap_max: read("memory.swap.max").unwrap_or(0),
+    })
+}
+
+/// The bytes of files kept in memory that a cgroup's memory.stat reports.
+fn cached_files(stat: &str) -> u64 {
+    stat.lines()
+        .filter_map(|line| line.strip_prefix("active_file ").or_else(|| line.strip_prefix("inactive_file ")))
+        .filter_map(|bytes| bytes.trim().parse::<u64>().ok())
+        .sum()
+}
+
+/// For the System info app: the RAM the Elm program and its processes use, and may use.
+pub fn elm_usage() -> Option<protocol::Usage> {
+    read_elm_memory().map(|m| protocol::Usage { used: m.used >> 20, total: m.max >> 20 })
 }
 
 /// How many bytes of LargeData values the Elm program may keep in memory
@@ -161,7 +192,8 @@ pub fn start() {
             let Some(info) = read_meminfo() else { continue };
             let was_low = computer_low || cgroup_low;
             let computer_now = is_low(info, computer_low);
-            cgroup_low = elm_cgroup_low(cgroup_low);
+            let elm_memory = read_elm_memory();
+            cgroup_low = elm_memory.is_some_and(|m| elm_cgroup_low(m, cgroup_low));
             if computer_now && !computer_low {
                 // Only the computer running low: the compile is outside the Elm cgroup.
                 crate::build::stop_native_for_memory();
@@ -171,13 +203,20 @@ pub fn start() {
             if low != was_low {
                 log!(
                     "memory",
-                    "{}{}: {} MiB of {} available, swap {} of {} MiB free",
+                    "{}{}: {} MiB of {} available, swap {} of {} MiB free{}",
                     if low { "low" } else { "no longer low" },
                     if cgroup_low && !computer_low { " (the Elm program near its limit)" } else { "" },
                     info.available / 1024,
                     info.total / 1024,
                     info.swap_free / 1024,
-                    info.swap_total / 1024
+                    info.swap_total / 1024,
+                    elm_memory.map_or(String::new(), |m| format!(
+                        "; the Elm program uses {} of {} MiB and {} of {} MiB of swap",
+                        m.used >> 20,
+                        m.max >> 20,
+                        m.swap_used >> 20,
+                        m.swap_max >> 20
+                    ))
                 );
                 elm::send(&ToElm::Memory { low });
             }
@@ -311,14 +350,24 @@ mod tests {
     }
 
     #[test]
-    fn elm_cgroup_is_low_past_half_its_swap_until_under_a_quarter() {
-        assert!(!elm_cgroup_swap_low(0, 400, false));
-        assert!(!elm_cgroup_swap_low(200, 400, false));
-        assert!(elm_cgroup_swap_low(201, 400, false));
-        assert!(elm_cgroup_swap_low(150, 400, true));
-        assert!(!elm_cgroup_swap_low(100, 400, true));
-        // No swap allowed: never low this way.
-        assert!(!elm_cgroup_swap_low(0, 0, false));
+    fn elm_cgroup_is_low_when_both_its_ram_and_swap_are_short() {
+        let memory = |used, swap_used| ElmMemory { used, max: 1000, swap_used, swap_max: 400 };
+        assert!(!elm_cgroup_low(memory(950, 200), false));
+        assert!(elm_cgroup_low(memory(950, 201), false));
+        // Left in the swap from before, with RAM to spare.
+        assert!(!elm_cgroup_low(memory(700, 400), false));
+        assert!(!elm_cgroup_low(memory(700, 400), true));
+        // Once low, it takes more to stop being so.
+        assert!(elm_cgroup_low(memory(850, 150), true));
+        assert!(!elm_cgroup_low(memory(850, 150), false));
+        assert!(!elm_cgroup_low(memory(950, 100), true));
+        // No swap: RAM alone decides.
+        assert!(elm_cgroup_low(ElmMemory { used: 950, max: 1000, swap_used: 0, swap_max: 0 }, false));
+    }
+
+    #[test]
+    fn cached_files_are_read() {
+        assert_eq!(cached_files("anon 500\nfile 70\ninactive_anon 9\ninactive_file 40\nactive_file 20\n"), 60);
     }
 
     #[test]

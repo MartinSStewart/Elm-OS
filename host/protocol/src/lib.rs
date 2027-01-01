@@ -133,6 +133,14 @@ pub struct SleepReport {
     pub error: String,
 }
 
+/// How much of something (RAM, a disk) is used, and how much there is, in MiB.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Usage {
+    pub used: u64,
+    pub total: u64,
+}
+
 /// One frame, from the host asking Elm for it to it being on the screen, in
 /// milliseconds; -1 for a step that didn't happen or isn't known (the CPU renderer has
 /// no elmos-gpu steps; a frame elmos-gpu skipped for a newer one was never shown).
@@ -638,6 +646,11 @@ pub enum ToElm {
         cpu_gpu: f64,
         mem_used: i64,
         mem_total: i64,
+        /// The Elm program's and its workers' share of that, and the most they may have; none
+        /// without a limit (the dev runner).
+        elm_memory: Option<Usage>,
+        /// None without a data disk.
+        data_disk: Option<Usage>,
         frames: Vec<FrameTiming>,
     },
     /// The wifi card, if there is one.

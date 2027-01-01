@@ -316,6 +316,8 @@ toInput message =
                     , cpuGpu = stats.cpuGpu
                     , memUsed = stats.memUsed
                     , memTotal = stats.memTotal
+                    , elmMemory = stats.elmMemory
+                    , dataDisk = stats.dataDisk
                     }
                     (List.map
                         (\frame ->

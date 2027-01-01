@@ -757,7 +757,7 @@ impl Runner {
         if self.stats_at.elapsed() >= Duration::from_millis(500) {
             self.stats_at = Instant::now();
             if self.running.is_some() {
-                self.stats.send(None);
+                self.stats.send(None, None, common::disk::disk_space(&self.data).map(common::disk::DiskSpace::usage));
             }
         }
         // The Elm program's clock, as /init sends it (host/init/src/host.rs).

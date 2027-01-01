@@ -62,6 +62,8 @@ type ToElm
         , cpuGpu : Float
         , memUsed : Int
         , memTotal : Int
+        , elmMemory : Maybe SystemInfo.Types.Usage
+        , dataDisk : Maybe SystemInfo.Types.Usage
         , frames : List { interval : Float, elm : Float, submit : Float, received : Float, queued : Float, gpu : Float, shown : Float }
         }
       -- The wifi card's name, if there is one.
@@ -727,8 +729,8 @@ stats : Bytes.Decode.Decoder ToElm
 stats =
     Bytes.Decode.map5
         (\cores cpu cpuElm cpuHost cpuGpu ->
-            Bytes.Decode.map3
-                (\memUsed memTotal frames ->
+            Bytes.Decode.map5
+                (\memUsed memTotal elmMemory dataDisk frames ->
                     Stats
                         { cores = cores
                         , cpu = cpu
@@ -737,11 +739,15 @@ stats =
                         , cpuGpu = cpuGpu
                         , memUsed = memUsed
                         , memTotal = memTotal
+                        , elmMemory = elmMemory
+                        , dataDisk = dataDisk
                         , frames = frames
                         }
                 )
                 Postcard.decodeInt
                 Postcard.decodeInt
+                (Postcard.decodeMaybe usage)
+                (Postcard.decodeMaybe usage)
                 (Postcard.decodeList frameTiming)
         )
         Postcard.decodeInt
@@ -750,6 +756,11 @@ stats =
         Postcard.decodeFloat64
         Postcard.decodeFloat64
         |> Bytes.Decode.andThen identity
+
+
+usage : Bytes.Decode.Decoder SystemInfo.Types.Usage
+usage =
+    Bytes.Decode.map2 (\used total -> { used = used, total = total }) Postcard.decodeUnsigned Postcard.decodeUnsigned
 
 
 frameTiming : Bytes.Decode.Decoder { interval : Float, elm : Float, submit : Float, received : Float, queued : Float, gpu : Float, shown : Float }

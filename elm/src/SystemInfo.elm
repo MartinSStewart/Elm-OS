@@ -439,7 +439,33 @@ computerRows model size2 =
                         size2
                     , line
                         "Memory"
-                        (String.fromInt stats.memUsed ++ " / " ++ String.fromInt stats.memTotal ++ " MB")
+                        (String.fromInt stats.memUsed
+                            ++ " / "
+                            ++ String.fromInt stats.memTotal
+                            ++ " MB"
+                            ++ (case stats.elmMemory of
+                                    Just { used, total } ->
+                                        " (the Elm program " ++ String.fromInt used ++ " of the " ++ String.fromInt total ++ " it may use)"
+
+                                    Nothing ->
+                                        ""
+                               )
+                        )
+                        size2
+                    , line
+                        "Disk"
+                        (case stats.dataDisk of
+                            Just { used, total } ->
+                                let
+                                    gigabytes : Int -> String
+                                    gigabytes mebibytes =
+                                        Weather.fixed 1 (toFloat mebibytes / 1024)
+                                in
+                                gigabytes used ++ " / " ++ gigabytes total ++ " GB, " ++ gigabytes (total - used) ++ " GB free"
+
+                            Nothing ->
+                                "none, so nothing is saved"
+                        )
                         size2
                     ]
 
@@ -576,9 +602,11 @@ isUpdateRefusedNotice text =
     String.startsWith updateRefusedStart text
 
 
+{-| Closing apps isn't advice to give here: what an app holds stays in the Model.
+-}
 memoryLowNotice : String
 memoryLowNotice =
-    "The computer is low on memory. Closing apps frees some."
+    "Memory is almost full. If it runs out, Elm OS restarts itself and carries on from where you were."
 
 
 brightnessLine : Brightness.Model -> Ui.Element UiId
