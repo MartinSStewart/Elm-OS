@@ -351,6 +351,20 @@ x =
                             ]
                         )
             )
+        , Test.test "breaks a line the new name makes too long, as saving the module would"
+            (\_ ->
+                let
+                    newName : String
+                    newName =
+                        "g" ++ String.repeat 60 "o"
+
+                    source : String -> String
+                    source name =
+                        "module A exposing (" ++ name ++ ", h)\n\n\n" ++ name ++ " : Int\n" ++ name ++ " =\n    1\n\n\nh : List Int\nh =\n    [ " ++ name ++ ", " ++ name ++ " ]\n"
+                in
+                Code.Tree.renameTexts { module_ = "A", name = "f", newName = newName } [ ( "A", source "f" ) ]
+                    |> Expect.equal (Ok [ ( "A", String.replace (", " ++ newName ++ " ]") ("\n    , " ++ newName ++ "\n    ]") (source newName) ) ])
+            )
         , Test.test "refuses a name the module has"
             (\_ ->
                 Code.Tree.renameTexts { module_ = "History", name = "init", newName = "update" } modules

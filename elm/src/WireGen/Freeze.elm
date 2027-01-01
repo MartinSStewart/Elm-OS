@@ -1,4 +1,4 @@
-module WireGen.Freeze exposing (Frozen, Source, freeze, freezeLocal, freezeLocalNew)
+module WireGen.Freeze exposing (Frozen, Source, freeze, freezeLocal, freezeLocalNew, normalise)
 
 {-| How `make migration` freezes the code: the program's modules are copied into
 `Evergreen.V<n>`, so that a migration can call any of it (an app's `init`, say) and
@@ -627,7 +627,10 @@ declText source d =
 
 
 {-| Code with its comments left out and each run of white space as one space, for
-comparing two copies: elm-format may have laid them out a little differently.
+comparing two copies. The formatter may have laid them out differently (a copy's longer names,
+`Evergreen.V2.Ui.Model`, make its lines longer, and long lines are broken), so there is no space
+after an opening bracket, or before a closing one or a comma: those come and go with the line
+breaks.
 -}
 normalise : String -> String
 normalise source =
@@ -638,7 +641,7 @@ stripComments : List Char -> List String -> Bool -> String
 stripComments chars out space =
     let
         sep =
-            if space then
+            if space && List.head out /= Just "(" && List.head out /= Just "[" && List.head out /= Just "{" then
                 [ " " ]
 
             else
@@ -678,6 +681,9 @@ stripComments chars out space =
         ch :: rest ->
             if ch == ' ' || ch == '\n' || ch == '\t' || ch == '\u{000D}' then
                 stripComments rest out True
+
+            else if ch == ',' || ch == ')' || ch == ']' || ch == '}' then
+                stripComments rest (String.fromChar ch :: out) False
 
             else
                 stripComments rest (String.fromChar ch :: sep ++ out) False

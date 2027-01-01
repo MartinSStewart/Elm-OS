@@ -36,6 +36,7 @@ import Code.Move
 import Compiler.Core.Annotation
 import Compiler.IR.Source
 import Dict exposing (Dict)
+import Formatter
 import Rules.Ast
 import Rules.Check
 import Rules.ToSource
@@ -758,7 +759,7 @@ renameTexts { module_, name, newName } texts =
             (\after ->
                 SeqDict.toList modules
                     |> List.filter (\( _, tree ) -> isRenamed after tree)
-                    |> List.map (Tuple.mapSecond (text after))
+                    |> List.map (Tuple.mapSecond (\tree -> Formatter.shortLines (text after tree)))
             )
 
 

@@ -1,7 +1,7 @@
 port module FormatCli exposing (main)
 
-{-| The Elm side of tools/format/format.js: formats each source it is sent (with
-`breakLongLines`, as the Code app does: Formatter.format), or, when `syntaxTree` is set,
+{-| The Elm side of tools/format/format.js: formats each source it is sent as the
+Code app does (Formatter.format), or, when `syntaxTree` is set,
 returns its syntax tree (`Debug.toString` of it), which format.js compares before and after
 formatting.
 -}
@@ -11,12 +11,10 @@ import Compiler.Lexer.Primitives as P
 import Compiler.Parse.Error as E
 import Compiler.Parse.Module as M
 import Formatter
-import Rules.FromSource
-import Rules.ToSource
 
 
 type alias Request =
-    { source : String, syntaxTree : Bool, breakLongLines : Bool }
+    { source : String, syntaxTree : Bool }
 
 
 port formatRequest : (Request -> msg) -> Sub msg
@@ -37,16 +35,7 @@ main =
                         syntaxTree request.source
 
                      else
-                        formatted
-                            (if request.breakLongLines then
-                                Formatter.format request.source
-
-                             else
-                                Rules.FromSource.parse (Formatter.flat request.source)
-                                    |> Result.toMaybe
-                                    |> Maybe.map Rules.ToSource.print
-                            )
-                            request.source
+                        formatted (Formatter.format request.source) request.source
                     )
                 )
         , subscriptions = \() -> formatRequest identity

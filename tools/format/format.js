@@ -9,15 +9,17 @@
 //       comments, positions and parentheses. With --expect-unchanged, every file must also already
 //       be formatted. Files that don't parse are skipped and listed.
 //
-// ELMJS is the compiled tools/format/cli/FormatCli.elm. With --break-long-lines, formatting also
-// breaks lines longer than 120 characters where it can, as the Code app does (Formatter.format).
+// ELMJS is the compiled tools/format/cli/FormatCli.elm, which formats as the Code app does when it
+// saves a module (Formatter.format), so a module saved in Elm OS only differs where it was edited.
+//
+// --yes and --validate leave the folders named Generated alone, as the Code app does: what is in
+// them is as the tool that writes it wrote it.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
 const [elmJs, mode, ...rest] = process.argv.slice(2);
 const expectUnchanged = rest.includes('--expect-unchanged');
-const breakLongLines = rest.includes('--break-long-lines');
 const paths = rest.filter(a => !a.startsWith('--'));
 
 // eco's JS prints "Compiled in DEV mode..." with console.warn when it loads
@@ -35,7 +37,7 @@ app.ports.formatResult.subscribe(result => {
 function request(source, syntaxTree) {
   return new Promise(resolve => {
     waiting = resolve;
-    app.ports.formatRequest.send({ source, syntaxTree, breakLongLines });
+    app.ports.formatRequest.send({ source, syntaxTree });
   });
 }
 const format = source => request(source, false);
@@ -328,6 +330,7 @@ if (mode === '--tree') {
 } else if (mode === '--yes' || mode === '--validate') {
   let bad = 0;
   for (const f of paths.flatMap(elmFiles)) {
+    if (path.resolve(f).split(path.sep).includes('Generated')) continue;
     const src = fs.readFileSync(f, 'utf8');
     const r = await format(src);
     if (!r.ok) { console.error(`${f}: doesn't parse: ${parseError(r.text)}`); bad++; continue; }

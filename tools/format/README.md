@@ -8,11 +8,12 @@ The text is read into the tree the Code app keeps modules as (Rules.Ast) and pri
 (Rules.ToSource), so what that tree doesn't have goes: parentheses that change nothing. Apart
 from those the output is elm-format's.
 
-The Code app also breaks lines longer than 120 characters where it can (`Formatter.format`:
-before a call's first argument, a list's second item, an operator chain's first operator and
-so on, outermost first). elm-format keeps those line breaks, so `make format-check` accepts
-what it writes. `format.js ... --break-long-lines` does the same from `make`'s side, for
-example `node tools/format/format.js build/format.js --test --break-long-lines elm/src`.
+Lines longer than 120 characters are then broken where they can be (`Formatter.format`: before
+a call's first argument, a list's second item, an operator chain's first operator and so on,
+outermost first), which elm-format doesn't do, but it keeps those line breaks.
+
+`make format` and the Code app write exactly the same, so a module saved in Elm OS only differs
+where it was edited. Neither touches the modules in folders named `Generated`.
 
 The formatter itself is in the main program's sources, `elm/src/Compiler`, `Common`, `Data`
 and `Extra` (`Formatter.format` is the way in), so on-device builds have it. This folder

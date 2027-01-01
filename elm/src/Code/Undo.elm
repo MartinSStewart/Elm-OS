@@ -70,7 +70,13 @@ undo { losing } id shared texts editorOf =
                                             ( name
                                             , case CodeEditor.withoutShared id editor of
                                                 CodeEditor.WithoutShared without ->
-                                                    CodeEditor.replaceDifferences text without
+                                                    if sameButForLayout text (CodeEditor.text without) then
+                                                        -- the longer name had a line broken
+                                                        -- (Formatter.shortLines), which it wasn't
+                                                        without
+
+                                                    else
+                                                        CodeEditor.replaceDifferences text without
 
                                                 CodeEditor.ChangedSince _ ->
                                                     CodeEditor.replaceDifferences text editor
@@ -140,6 +146,11 @@ undo { losing } id shared texts editorOf =
 type Part
     = Clean CodeEditor.Model
     | Clash CodeEditor.Model { before : String, after : String }
+
+
+sameButForLayout : String -> String -> Bool
+sameButForLayout a b =
+    String.concat (String.words a) == String.concat (String.words b)
 
 
 {-| A module's part of the change undone, if its history still has it.

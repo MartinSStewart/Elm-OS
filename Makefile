@@ -1195,8 +1195,9 @@ bench-echo: $(BUILD)/wire/.done
 	$(BUILD)/bench-echo/bench
 
 # ---- formatting: every Elm source is formatted by tools/format, Elm OS's own Elm formatter,
-# written in Elm (it writes what elm-format 0.8.8 writes, without parentheses that change
-# nothing; see tools/format/README.md). `make migration` formats what it writes.
+# written in Elm, which the Code app uses too (it writes what elm-format 0.8.8 writes, but
+# without parentheses that change nothing and with lines over 120 characters broken; see
+# tools/format/README.md). `make migration` formats what it writes.
 
 ELM_DIRS := elm/src elm/tests elm/bench tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/rules/cli tools/new-app/cli tools/atlas/src
 FORMAT = node tools/format/format.js $(BUILD)/format.js

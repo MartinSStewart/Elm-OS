@@ -479,7 +479,7 @@ fixModule interfaces text fixes =
                     fixed =
                         applyFixes tree (List.map (\oneFix -> oneFix tree) fixes)
                             |> Rules.ToSource.print
-                            |> Formatter.flat
+                            |> Formatter.shortLines
                 in
                 Rules.Check.check interfaces fixed |> Result.map (\_ -> fixed)
             )

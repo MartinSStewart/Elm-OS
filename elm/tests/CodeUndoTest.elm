@@ -25,6 +25,22 @@ suite =
             (\() -> start |> rename "f" "g" |> undo |> texts |> Expect.equal original)
         , Test.test "and from another module it changed"
             (\() -> start |> rename "f" "g" |> open "B" |> undo |> texts |> Expect.equal original)
+        , Test.test "and breaks no lines that the longer name had broken"
+            (\() ->
+                let
+                    long : String
+                    long =
+                        "module B exposing (b)\n\nimport A\n\n\nb : List Int\nb =\n    [ A.f, A.f, A.f ]\n"
+                in
+                start
+                    |> open "B"
+                    |> edit (always long)
+                    |> open "A"
+                    |> rename "f" ("g" ++ String.repeat 60 "o")
+                    |> undo
+                    |> texts
+                    |> Expect.equal [ ( "A", a ), ( "B", long ), ( "C", c ) ]
+            )
         , Test.test "and is made again by redo"
             (\() ->
                 let
