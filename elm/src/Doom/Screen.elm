@@ -1,7 +1,7 @@
 module Doom.Screen exposing (Colors, colors, height, toImage, width)
 
 {-| Doom's screen as an Image (Image.elm) for the window to draw. A pixel of it is a number, which the WAD's
-palettes give a colour. It is `width` wide in the window, and wider over the whole display (Doom.fullScreenView).
+palettes give a colour. It is `width` wide, and wider when the game fills a wide window (full frame, Doom.view).
 -}
 
 import Array exposing (Array)
