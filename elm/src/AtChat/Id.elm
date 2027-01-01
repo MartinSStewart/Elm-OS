@@ -33,6 +33,7 @@ module AtChat.Id exposing
     , nextId
     , threadRouteWithJustMessage
     , threadRouteWithNoMessage
+    , threadRouteWithoutMaybeMessage
     , threadRouteWithoutMessage
     , toInt
     , toString
@@ -152,6 +153,16 @@ threadRouteWithoutMessage threadRoute =
             ViewThread threadId
 
         NoThreadWithMessage _ ->
+            NoThread
+
+
+threadRouteWithoutMaybeMessage : ThreadRouteWithMaybeMessage -> ThreadRoute
+threadRouteWithoutMaybeMessage threadRoute =
+    case threadRoute of
+        ViewThreadWithMaybeMessage threadId _ ->
+            ViewThread threadId
+
+        NoThreadWithMaybeMessage _ ->
             NoThread
 
 

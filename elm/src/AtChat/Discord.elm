@@ -27,6 +27,8 @@ module AtChat.Discord exposing
     , UserAuth
     , UserDiscriminator(..)
     , UserId(..)
+    , idToString
+    , idToUInt64
     )
 
 import AtChat.SafeJson as SafeJson exposing (SafeJson)
@@ -76,6 +78,16 @@ type GuildId
 
 type StickerId
     = StickerId Never
+
+
+idToString : Id idType -> String
+idToString id =
+    idToUInt64 id |> UInt64.toString
+
+
+idToUInt64 : Id idType -> UInt64
+idToUInt64 (Id id) =
+    id
 
 
 type alias UserAuth =

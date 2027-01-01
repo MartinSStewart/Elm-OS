@@ -8,6 +8,7 @@ module AtChat.Slack exposing
     , SlackToken(..)
     , TeamId(..)
     , UserId(..)
+    , idToString
     )
 
 import Nonempty exposing (Nonempty(..))
@@ -49,6 +50,11 @@ type ChannelId
 
 type DmChannelId
     = DmChannelId Never
+
+
+idToString : Id a -> String
+idToString (Id id) =
+    id
 
 
 type HttpError

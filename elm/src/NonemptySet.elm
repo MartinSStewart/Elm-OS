@@ -2,6 +2,7 @@ module NonemptySet exposing
     ( NonemptySet(..)
     , fromSeqSet
     , insert
+    , member
     , singleton
     , toSeqSet
     )
@@ -16,6 +17,13 @@ type
     NonemptySet a
     -- id and a represent the last inserted key-value pair
     = NonemptySet a (SeqSet a)
+
+
+{-| Determine if an item is in the set.
+-}
+member : id -> NonemptySet id -> Bool
+member key (NonemptySet id set) =
+    key == id || SeqSet.member key set
 
 
 {-| Create a NonemptySet with one key-value pair.

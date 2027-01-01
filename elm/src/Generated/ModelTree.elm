@@ -13,6 +13,7 @@ import AsciiCollab
 import AsciiCollab.Types
 import AtChat
 import AtChat.Call
+import AtChat.Discord
 import AtChat.Embed
 import AtChat.Encryption
 import AtChat.FileName
@@ -20,8 +21,10 @@ import AtChat.FileStatus
 import AtChat.Id
 import AtChat.RichText
 import AtChat.SafeFloat
+import AtChat.Slack
 import AtChat.TimeInMinutes
 import AtChat.Types
+import AtChat.UInt64
 import AtChat.Url
 import AuditLog
 import Blogs
@@ -1000,7 +1003,7 @@ tree_AtChat_Decrypted put value =
 
 
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "showingSidebar", "lastTypingSent", "search", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId", "callVoices", "callSound", "callVideos", "callVideoCounter", "bigCallVideo", "microphone" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "showingSidebar", "lastTypingSent", "search", "toggledServers", "privateKeyDraft", "privateKey", "privateKeyError", "dmKeys", "decrypted", "ivCounter", "pictures", "pictureCounter", "uploadCounter", "call", "lamderaId", "callVoices", "callSound", "callVideos", "callVideoCounter", "bigCallVideo", "microphone" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -1048,51 +1051,54 @@ field_AtChat_Model put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
         14 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKeyDraft = x })) value.privateKeyDraft
+            ModelTree.seqSet tree_AtChat_Id_AnyGuildId (ModelTree.Put (\x -> ModelTree.apply put { value | toggledServers = x })) value.toggledServers
 
         15 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKey = x })) value.privateKey
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKeyDraft = x })) value.privateKeyDraft
 
         16 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKeyError = x })) value.privateKeyError
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKey = x })) value.privateKey
 
         17 ->
-            ModelTree.seqDict ModelTree.int ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | dmKeys = x })) value.dmKeys
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | privateKeyError = x })) value.privateKeyError
 
         18 ->
-            ModelTree.seqDict ModelTree.int tree_AtChat_Decrypted (ModelTree.Put (\x -> ModelTree.apply put { value | decrypted = x })) value.decrypted
+            ModelTree.seqDict ModelTree.int ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | dmKeys = x })) value.dmKeys
 
         19 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | ivCounter = x })) value.ivCounter
+            ModelTree.seqDict ModelTree.int tree_AtChat_Decrypted (ModelTree.Put (\x -> ModelTree.apply put { value | decrypted = x })) value.decrypted
 
         20 ->
-            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "key", \() -> ModelTree.maybe ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | key = x1 })) value1.key ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | ivCounter = x })) value.ivCounter
 
         21 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pictureCounter = x })) value.pictureCounter
+            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "key", \() -> ModelTree.maybe ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | key = x1 })) value1.key ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         22 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uploadCounter = x })) value.uploadCounter
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pictureCounter = x })) value.pictureCounter
 
         23 ->
-            ModelTree.maybe tree_AtChat_Call_CallId (ModelTree.Put (\x -> ModelTree.apply put { value | call = x })) value.call
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uploadCounter = x })) value.uploadCounter
 
         24 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | lamderaId = x })) value.lamderaId
+            ModelTree.maybe tree_AtChat_Call_CallId (ModelTree.Put (\x -> ModelTree.apply put { value | call = x })) value.call
 
         25 ->
-            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "decoder", \() -> tree_Opus_Decoder (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | decoder = x1 })) value1.decoder ), ( "playsUntil", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | playsUntil = x1 })) value1.playsUntil ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callVoices = x })) value.callVoices
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | lamderaId = x })) value.lamderaId
 
         26 ->
-            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "startAt", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | startAt = x1 })) value1.startAt ), ( "source", \() -> ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | source = x1 })) value1.source ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callSound = x })) value.callSound
+            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "decoder", \() -> tree_Opus_Decoder (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | decoder = x1 })) value1.decoder ), ( "playsUntil", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | playsUntil = x1 })) value1.playsUntil ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callVoices = x })) value.callVoices
 
         27 ->
-            ModelTree.seqDict tree_AtChat_CallVideoId (ModelTree.opaqueTree "LiveVideo.LiveVideo") (ModelTree.Put (\x -> ModelTree.apply put { value | callVideos = x })) value.callVideos
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "startAt", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | startAt = x1 })) value1.startAt ), ( "source", \() -> ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | source = x1 })) value1.source ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | callSound = x })) value.callSound
 
         28 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | callVideoCounter = x })) value.callVideoCounter
+            ModelTree.seqDict tree_AtChat_CallVideoId (ModelTree.opaqueTree "LiveVideo.LiveVideo") (ModelTree.Put (\x -> ModelTree.apply put { value | callVideos = x })) value.callVideos
 
         29 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | callVideoCounter = x })) value.callVideoCounter
+
+        30 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bigCallVideo = x })) value.bigCallVideo
 
         _ ->
@@ -1154,6 +1160,18 @@ args_AtChat_Call_CallId put value i =
 
         AtChat.Call.GuildRoomId a0 ->
             tree_AtChat_Id_Viewing_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Call.GuildRoomId new))) a0
+
+
+tree_AtChat_Discord_Id put value =
+    case value of
+        AtChat.Discord.Id _ ->
+            ModelTree.variant "Id" 1 (args_AtChat_Discord_Id put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Discord_Id put value i =
+    case value of
+        AtChat.Discord.Id a0 ->
+            tree_AtChat_UInt64_UInt64 (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Discord.Id new))) a0
 
 
 tree_AtChat_Effect_Time_Posix put value =
@@ -1708,6 +1726,90 @@ field_AtChat_FileStatus_VideoMetadata put value i =
             ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | duration = x })) value.duration
 
 
+tree_AtChat_Id_AnyGuildId put value =
+    case value of
+        AtChat.Id.AnyGuild_Guild _ ->
+            ModelTree.variant "AnyGuild_Guild" 1 (args_AtChat_Id_AnyGuildId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.Id.AnyGuild_Discord _ ->
+            ModelTree.variant "AnyGuild_Discord" 1 (args_AtChat_Id_AnyGuildId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.Id.AnyGuild_Slack _ ->
+            ModelTree.variant "AnyGuild_Slack" 1 (args_AtChat_Id_AnyGuildId put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Id_AnyGuildId put value i =
+    case value of
+        AtChat.Id.AnyGuild_Guild a0 ->
+            tree_AtChat_Id_Id (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.AnyGuild_Guild new))) a0
+
+        AtChat.Id.AnyGuild_Discord a0 ->
+            tree_AtChat_Discord_Id (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.AnyGuild_Discord new))) a0
+
+        AtChat.Id.AnyGuild_Slack a0 ->
+            tree_AtChat_Slack_Id (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.AnyGuild_Slack new))) a0
+
+
+tree_AtChat_Id_AnyGuildOrDmId put value =
+    case value of
+        AtChat.Id.GuildOrDmId _ ->
+            ModelTree.variant "GuildOrDmId" 1 (args_AtChat_Id_AnyGuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.Id.DiscordGuildOrDmId _ ->
+            ModelTree.variant "DiscordGuildOrDmId" 1 (args_AtChat_Id_AnyGuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.Id.SlackGuildOrDmId _ ->
+            ModelTree.variant "SlackGuildOrDmId" 1 (args_AtChat_Id_AnyGuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Id_AnyGuildOrDmId put value i =
+    case value of
+        AtChat.Id.GuildOrDmId a0 ->
+            tree_AtChat_Id_GuildOrDmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.GuildOrDmId new))) a0
+
+        AtChat.Id.DiscordGuildOrDmId a0 ->
+            tree_AtChat_Id_DiscordGuildOrDmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.DiscordGuildOrDmId new))) a0
+
+        AtChat.Id.SlackGuildOrDmId a0 ->
+            tree_AtChat_Id_SlackGuildOrDmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.SlackGuildOrDmId new))) a0
+
+
+tree_AtChat_Id_DiscordGuildOrDmId put value =
+    case value of
+        AtChat.Id.DiscordGuildOrDmId_Guild _ ->
+            ModelTree.variant "DiscordGuildOrDmId_Guild" 1 (args_AtChat_Id_DiscordGuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.Id.DiscordGuildOrDmId_Dm _ ->
+            ModelTree.variant "DiscordGuildOrDmId_Dm" 1 (args_AtChat_Id_DiscordGuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Id_DiscordGuildOrDmId put value i =
+    case value of
+        AtChat.Id.DiscordGuildOrDmId_Guild a0 ->
+            tree_AtChat_Id_Viewing_DiscordChannelId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.DiscordGuildOrDmId_Guild new))) a0
+
+        AtChat.Id.DiscordGuildOrDmId_Dm a0 ->
+            tree_AtChat_Id_Viewing_DiscordDmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.DiscordGuildOrDmId_Dm new))) a0
+
+
+tree_AtChat_Id_GuildOrDmId put value =
+    case value of
+        AtChat.Id.GuildOrDmId_Guild _ ->
+            ModelTree.variant "GuildOrDmId_Guild" 1 (args_AtChat_Id_GuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.Id.GuildOrDmId_Dm _ ->
+            ModelTree.variant "GuildOrDmId_Dm" 1 (args_AtChat_Id_GuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Id_GuildOrDmId put value i =
+    case value of
+        AtChat.Id.GuildOrDmId_Guild a0 ->
+            tree_AtChat_Id_Viewing_ChannelId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.GuildOrDmId_Guild new))) a0
+
+        AtChat.Id.GuildOrDmId_Dm a0 ->
+            tree_AtChat_Id_Viewing_DmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.GuildOrDmId_Dm new))) a0
+
+
 tree_AtChat_Id_Id put value =
     case value of
         AtChat.Id.Id _ ->
@@ -1718,6 +1820,24 @@ args_AtChat_Id_Id put value i =
     case value of
         AtChat.Id.Id a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.Id new))) a0
+
+
+tree_AtChat_Id_SlackGuildOrDmId put value =
+    case value of
+        AtChat.Id.SlackGuildOrDmId_Workspace _ ->
+            ModelTree.variant "SlackGuildOrDmId_Workspace" 1 (args_AtChat_Id_SlackGuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+        AtChat.Id.SlackGuildOrDmId_Dm _ ->
+            ModelTree.variant "SlackGuildOrDmId_Dm" 1 (args_AtChat_Id_SlackGuildOrDmId put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Id_SlackGuildOrDmId put value i =
+    case value of
+        AtChat.Id.SlackGuildOrDmId_Workspace a0 ->
+            tree_AtChat_Id_Viewing_SlackChannelId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.SlackGuildOrDmId_Workspace new))) a0
+
+        AtChat.Id.SlackGuildOrDmId_Dm a0 ->
+            tree_AtChat_Id_Viewing_SlackDmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.SlackGuildOrDmId_Dm new))) a0
 
 
 tree_AtChat_Id_Viewing_ChannelId put value =
@@ -1733,12 +1853,70 @@ field_AtChat_Id_Viewing_ChannelId put value i =
             tree_AtChat_Id_Id (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
 
 
+tree_AtChat_Id_Viewing_DiscordChannelId put value =
+    ModelTree.record [ "guildId", "channelId", "currentUserId" ] (field_AtChat_Id_Viewing_DiscordChannelId put value)
+
+
+field_AtChat_Id_Viewing_DiscordChannelId put value i =
+    case i of
+        0 ->
+            tree_AtChat_Discord_Id (ModelTree.Put (\x -> ModelTree.apply put { value | guildId = x })) value.guildId
+
+        1 ->
+            tree_AtChat_Discord_Id (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
+
+        _ ->
+            tree_AtChat_Discord_Id (ModelTree.Put (\x -> ModelTree.apply put { value | currentUserId = x })) value.currentUserId
+
+
+tree_AtChat_Id_Viewing_DiscordDmId put value =
+    ModelTree.record [ "currentUserId", "channelId" ] (field_AtChat_Id_Viewing_DiscordDmId put value)
+
+
+field_AtChat_Id_Viewing_DiscordDmId put value i =
+    case i of
+        0 ->
+            tree_AtChat_Discord_Id (ModelTree.Put (\x -> ModelTree.apply put { value | currentUserId = x })) value.currentUserId
+
+        _ ->
+            tree_AtChat_Discord_Id (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
+
+
 tree_AtChat_Id_Viewing_DmId put value =
     ModelTree.record [ "otherUserId" ] (field_AtChat_Id_Viewing_DmId put value)
 
 
 field_AtChat_Id_Viewing_DmId put value _ =
     tree_AtChat_Id_Id (ModelTree.Put (\x -> ModelTree.apply put { value | otherUserId = x })) value.otherUserId
+
+
+tree_AtChat_Id_Viewing_SlackChannelId put value =
+    ModelTree.record [ "teamId", "channelId", "currentUserId" ] (field_AtChat_Id_Viewing_SlackChannelId put value)
+
+
+field_AtChat_Id_Viewing_SlackChannelId put value i =
+    case i of
+        0 ->
+            tree_AtChat_Slack_Id (ModelTree.Put (\x -> ModelTree.apply put { value | teamId = x })) value.teamId
+
+        1 ->
+            tree_AtChat_Slack_Id (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
+
+        _ ->
+            tree_AtChat_Slack_Id (ModelTree.Put (\x -> ModelTree.apply put { value | currentUserId = x })) value.currentUserId
+
+
+tree_AtChat_Id_Viewing_SlackDmId put value =
+    ModelTree.record [ "currentUserId", "channelId" ] (field_AtChat_Id_Viewing_SlackDmId put value)
+
+
+field_AtChat_Id_Viewing_SlackDmId put value i =
+    case i of
+        0 ->
+            tree_AtChat_Slack_Id (ModelTree.Put (\x -> ModelTree.apply put { value | currentUserId = x })) value.currentUserId
+
+        _ ->
+            tree_AtChat_Slack_Id (ModelTree.Put (\x -> ModelTree.apply put { value | channelId = x })) value.channelId
 
 
 tree_AtChat_Message_MessageContent tree_userId tree_channelId put value =
@@ -2093,6 +2271,18 @@ args_AtChat_SafeFloat_SafeFloat put value i =
             ModelTree.float (ModelTree.Put (\new -> ModelTree.apply put (AtChat.SafeFloat.SafeFloat new))) a0
 
 
+tree_AtChat_Slack_Id put value =
+    case value of
+        AtChat.Slack.Id _ ->
+            ModelTree.variant "Id" 1 (args_AtChat_Slack_Id put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_Slack_Id put value i =
+    case value of
+        AtChat.Slack.Id a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Slack.Id new))) a0
+
+
 tree_AtChat_TimeInMinutes_TimeInMinutes put value =
     case value of
         AtChat.TimeInMinutes.TimeInMinutes _ ->
@@ -2122,11 +2312,11 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.StartOverButton ->
             ModelTree.variant "StartOverButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.ChannelButton _ _ ->
-            ModelTree.variant "ChannelButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.ConversationButton _ ->
+            ModelTree.variant "ConversationButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.DmButton _ ->
-            ModelTree.variant "DmButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.ServerButton _ ->
+            ModelTree.variant "ServerButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
         AtChat.Types.BackButton ->
             ModelTree.variant "BackButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
@@ -2179,11 +2369,8 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.SearchInput ->
             ModelTree.variant "SearchInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
-        AtChat.Types.ThreadListButton _ _ _ ->
-            ModelTree.variant "ThreadListButton" 3 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
-
-        AtChat.Types.DmThreadListButton _ _ ->
-            ModelTree.variant "DmThreadListButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+        AtChat.Types.ThreadListButton _ _ ->
+            ModelTree.variant "ThreadListButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
         AtChat.Types.PrivateKeyInput ->
             ModelTree.variant "PrivateKeyInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
@@ -2263,16 +2450,11 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.StartOverButton ->
             ModelTree.noChild i
 
-        AtChat.Types.ChannelButton a0 a1 ->
-            case i of
-                0 ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ChannelButton new a1))) a0
+        AtChat.Types.ConversationButton a0 ->
+            tree_AtChat_Id_AnyGuildOrDmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ConversationButton new))) a0
 
-                _ ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ChannelButton a0 new))) a1
-
-        AtChat.Types.DmButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.DmButton new))) a0
+        AtChat.Types.ServerButton a0 ->
+            tree_AtChat_Id_AnyGuildId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ServerButton new))) a0
 
         AtChat.Types.BackButton ->
             ModelTree.noChild i
@@ -2340,24 +2522,13 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.SearchInput ->
             ModelTree.noChild i
 
-        AtChat.Types.ThreadListButton a0 a1 a2 ->
+        AtChat.Types.ThreadListButton a0 a1 ->
             case i of
                 0 ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadListButton new a1 a2))) a0
-
-                1 ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadListButton a0 new a2))) a1
+                    tree_AtChat_Id_AnyGuildOrDmId (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadListButton new a1))) a0
 
                 _ ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadListButton a0 a1 new))) a2
-
-        AtChat.Types.DmThreadListButton a0 a1 ->
-            case i of
-                0 ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.DmThreadListButton new a1))) a0
-
-                _ ->
-                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.DmThreadListButton a0 new))) a1
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadListButton a0 new))) a1
 
         AtChat.Types.PrivateKeyInput ->
             ModelTree.noChild i
@@ -2534,6 +2705,26 @@ choose_AtChat_Types_UiId put i =
 
         _ ->
             ModelTree.apply put AtChat.Types.NewMessagesButton
+
+
+tree_AtChat_UInt64_UInt16 put value =
+    ModelTree.int put value
+
+
+tree_AtChat_UInt64_UInt24 put value =
+    ModelTree.int put value
+
+
+tree_AtChat_UInt64_UInt64 put value =
+    case value of
+        AtChat.UInt64.UInt64 _ ->
+            ModelTree.variant "UInt64" 1 (args_AtChat_UInt64_UInt64 put value) [] (ModelTree.unchanged put value)
+
+
+args_AtChat_UInt64_UInt64 put value i =
+    case value of
+        AtChat.UInt64.UInt64 a0 ->
+            ModelTree.tuple3 tree_AtChat_UInt64_UInt16 tree_AtChat_UInt64_UInt24 tree_AtChat_UInt64_UInt24 (ModelTree.Put (\new -> ModelTree.apply put (AtChat.UInt64.UInt64 new))) a0
 
 
 tree_AtChat_Url_Protocol put value =

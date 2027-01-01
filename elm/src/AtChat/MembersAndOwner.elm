@@ -1,7 +1,10 @@
 module AtChat.MembersAndOwner exposing
-    ( MembersAndOwner(..)
+    ( IsMember(..)
+    , MembersAndOwner(..)
     , addMember
     , init
+    , isMember
+    , members
     , membersAndOwner
     , owner
     , removeMember
@@ -22,6 +25,24 @@ init members2 ownerId =
     MembersAndOwner (SeqDict.remove ownerId members2) ownerId
 
 
+type IsMember
+    = IsMember
+    | IsOwner
+    | IsNotMember
+
+
+isMember : userId -> MembersAndOwner userId a -> IsMember
+isMember userId (MembersAndOwner members2 ownerId) =
+    if userId == ownerId then
+        IsOwner
+
+    else if SeqDict.member userId members2 then
+        IsMember
+
+    else
+        IsNotMember
+
+
 removeMember : userId -> MembersAndOwner userId a -> MembersAndOwner userId a
 removeMember userId (MembersAndOwner members2 ownerId) =
     MembersAndOwner (SeqDict.remove userId members2) ownerId
@@ -40,6 +61,11 @@ owner (MembersAndOwner _ ownerId) =
 membersAndOwner : MembersAndOwner userId a -> List userId
 membersAndOwner (MembersAndOwner members2 ownerId) =
     ownerId :: SeqDict.keys members2
+
+
+members : MembersAndOwner userId a -> SeqDict userId a
+members (MembersAndOwner members2 _) =
+    members2
 
 
 addMember : userId -> a -> MembersAndOwner userId a -> Result () (MembersAndOwner userId a)

@@ -38,7 +38,9 @@ FileStatus.hasThumbnailImage FileStatus.pngContent FileName.toString
 NonemptySet.toSeqSet NonemptyDict.toSeqDict Thread.frontendInit
 Message.contentAndEmbedsCodec Serialize.encodeToBytesWithoutVersion Serialize.decodeFromBytesWithoutVersion
 X25519.privateKeyFromString X25519.toPublicKey X25519.sharedSecret X25519.sharedSecretToBytes
-User.privateKeyForAccount"
+User.privateKeyForAccount
+LocalState.discordChannelsInDiscordOrder LocalState.canSendDiscordMessage
+LocalState.notEnoughDiscordMessagesError Discord.idToString Slack.idToString"
 # at-chat modules Elm OS has its own module for, used in place of a copy (at-chat's module =
 # Elm OS's): redundant ones, and general ones moved out of elm/src/AtChat for every app to use.
 # Those hold only what some code uses (the code rule UnusedExports), so a new at-chat version

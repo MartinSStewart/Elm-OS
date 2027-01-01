@@ -1,6 +1,10 @@
 module NonemptyDict exposing
     ( NonemptyDict(..)
     , fromSeqDict
+    , get
+    , keys
+    , member
+    , remove
     , singleton
     , toSeqDict
     , updateOrInsert
@@ -36,6 +40,31 @@ get targetKey (NonemptyDict id a dict) =
 
     else
         SeqDict.get targetKey dict
+
+
+{-| Determine if a key is in a dictionary.
+-}
+member : id -> NonemptyDict id v -> Bool
+member key (NonemptyDict id _ dict) =
+    key == id || SeqDict.member key dict
+
+
+{-| The dictionary without this key, which may leave nothing in it.
+-}
+remove : id -> NonemptyDict id v -> SeqDict id v
+remove key (NonemptyDict id v dict) =
+    if key == id then
+        dict
+
+    else
+        SeqDict.remove key dict |> SeqDict.insert id v
+
+
+{-| Every key, sorted by insertion order.
+-}
+keys : NonemptyDict id v -> Nonempty id
+keys (NonemptyDict id _ dict) =
+    Nonempty id (SeqDict.keys dict)
 
 
 {-| Create a dictionary with one key-value pair.

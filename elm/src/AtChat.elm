@@ -65,7 +65,8 @@ module AtChat exposing
     )
 
 {-| at-chat (<https://at-chat.app>), Martin's chat app, as an Elm OS app: log in with an email
-code, read and write in the servers' channels and in direct messages, live.
+code, read and write in the servers' channels and in direct messages, live. The Discord servers
+and Slack workspaces linked to the account (on the website) show like at-chat's own.
 
 It speaks Lamdera's WebSocket protocol to at-chat's backend, the way the website's frontend
 does, with at-chat's own types and local-state code (elm/src/AtChat, copied from at-chat by a
@@ -81,6 +82,7 @@ import Assets.Drawings
 import AtChat.Call
 import AtChat.ChannelName
 import AtChat.CustomEmoji
+import AtChat.Discord
 import AtChat.DmChannel
 import AtChat.Effect.Lamdera
 import AtChat.Effect.Time
@@ -92,6 +94,7 @@ import AtChat.FileStatus
 import AtChat.FrontendExtra
 import AtChat.GuildName
 import AtChat.Id
+import AtChat.LinkedAndOtherDiscordUsers
 import AtChat.Local
 import AtChat.LocalState
 import AtChat.MembersAndOwner
@@ -103,6 +106,7 @@ import AtChat.Protocol
 import AtChat.RichText
 import AtChat.Serialize
 import AtChat.SetViewing
+import AtChat.Slack
 import AtChat.Sticker
 import AtChat.Thread
 import AtChat.Types
@@ -128,10 +132,10 @@ import Layout
 import LiveVideo exposing (LiveVideo)
 import Microphone exposing (Microphone)
 import Nonempty exposing (Nonempty(..))
-import NonemptyDict
+import NonemptyDict exposing (NonemptyDict)
 import NonemptySet exposing (NonemptySet)
 import NonemptyString exposing (NonemptyString)
-import OneOrGreater
+import OneOrGreater exposing (OneOrGreater)
 import Opus
 import Opus.Encoder
 import Quantity
@@ -175,6 +179,9 @@ type alias Model =
       lastTypingSent : Int
     , -- What the list of servers, channels and people is narrowed down to.
       search : String
+    , -- The servers whose heading was pressed, folding or unfolding them: at-chat's start open,
+      -- Discord's and Slack's, which can be many and large, folded.
+      toggledServers : SeqSet AtChat.Id.AnyGuildId
     , -- End-to-end encrypted direct messages: the private key as typed, and once it is this
       -- account's, the key itself (base64, as the website shows it). Kept unencrypted, like the
       -- Email app's password.
@@ -263,7 +270,7 @@ type LoginStep
 
 type alias LoggedInData =
     { local : AtChat.Local.Local AtChat.Protocol.LocalMsg AtChat.LocalState.LocalState
-    , selected : Maybe AtChat.Id.GuildOrDmId
+    , selected : Maybe AtChat.Id.AnyGuildOrDmId
 
     -- The thread open in `selected`: the message it hangs off.
     , thread : Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
@@ -289,7 +296,7 @@ type alias LoggedInData =
 {-| A channel or a direct message, or one of their threads.
 -}
 type alias ConversationId =
-    ( AtChat.Id.GuildOrDmId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) )
+    ( AtChat.Id.AnyGuildOrDmId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) )
 
 
 {-| What is being written in one conversation.
@@ -428,6 +435,7 @@ init =
     , showingSidebar = True
     , lastTypingSent = 0
     , search = ""
+    , toggledServers = SeqSet.empty
     , privateKeyDraft = ""
     , privateKey = Nothing
     , privateKeyError = Nothing
@@ -855,12 +863,19 @@ textBoxState : Coord Units.UiPixels -> Model -> AtChat.Types.UiId -> TextInput.S
 textBoxState windowSize model id state =
     let
         rich :
-            (Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId)
+            (Coord Units.UiPixels
+             -> AtChat.LocalState.LocalState
+             -> Maybe AtChat.Id.AnyGuildOrDmId
+             -> String
+             -> Ui.RichTextInput UiId
+            )
             -> Ui.ElementState
         rich input =
             case model.state of
                 LoggedIn data ->
-                    Ui.richTextInputState (input windowSize (AtChat.Local.model data.local) state.text) state
+                    Ui.richTextInputState
+                        (input windowSize (AtChat.Local.model data.local) data.selected state.text)
+                        state
 
                 CheckingLogin ->
                     oneLine
@@ -920,7 +935,7 @@ webSocketMessage data model =
             ( model, host [ Effect.Log "at-chat: couldn't read a message from the server" ] )
 
 
-loggedIn : AtChat.Protocol.LoginData -> Maybe AtChat.Id.GuildOrDmId -> Model -> ( Model, OutMsg )
+loggedIn : AtChat.Protocol.LoginData -> Maybe AtChat.Id.AnyGuildOrDmId -> Model -> ( Model, OutMsg )
 loggedIn loginData selected model =
     let
         local : AtChat.LocalState.LocalState
@@ -1137,6 +1152,18 @@ scrollAfterResponse before localChange =
             KeepNewestInPlace before
 
         AtChat.Protocol.Local_LoadThreadMessages _ _ _ _ ->
+            KeepNewestInPlace before
+
+        AtChat.Protocol.Local_Discord_LoadChannelMessages _ _ _ ->
+            KeepNewestInPlace before
+
+        AtChat.Protocol.Local_Discord_LoadThreadMessages _ _ _ _ ->
+            KeepNewestInPlace before
+
+        AtChat.Protocol.Local_Slack_LoadChannelMessages _ _ _ ->
+            KeepNewestInPlace before
+
+        AtChat.Protocol.Local_Slack_LoadThreadMessages _ _ _ _ ->
             KeepNewestInPlace before
 
         _ ->
@@ -1532,7 +1559,7 @@ toggleCall : Model -> ( Model, OutMsg )
 toggleCall model =
     case model.state of
         LoggedIn data ->
-            case Maybe.map2 Tuple.pair model.lamderaId data.selected of
+            case Maybe.map2 Tuple.pair model.lamderaId (selectedAtChat data) of
                 Just ( lamderaId, guildOrDmId ) ->
                     let
                         callId : AtChat.Call.CallId
@@ -1753,69 +1780,11 @@ soundNow model =
     Audio.group (List.map (\piece -> Audio.audio piece.source (Time.millisToPosix piece.startAt)) model.callSound)
 
 
-{-| Opens a channel or a direct message, or one of its threads: the server sends its newest
-messages.
--}
-select : AtChat.Id.GuildOrDmId -> Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) -> Model -> ( Model, OutMsg )
+select : AtChat.Id.AnyGuildOrDmId -> Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) -> Model -> ( Model, OutMsg )
 select guildOrDmId thread model =
     case model.state of
         LoggedIn data ->
             let
-                local : AtChat.LocalState.LocalState
-                local =
-                    AtChat.Local.model data.local
-
-                anyId : AtChat.Id.AnyGuildOrDmId
-                anyId =
-                    AtChat.Id.GuildOrDmId guildOrDmId
-
-                viewing : AtChat.SetViewing.SetViewing
-                viewing =
-                    case ( guildOrDmId, thread ) of
-                        ( AtChat.Id.GuildOrDmId_Guild id, Nothing ) ->
-                            AtChat.SetViewing.ViewChannel
-                                { id = id
-                                , channelHeaderTab = Nothing
-                                , previouslyLastViewedMessage =
-                                    AtChat.LocalState.previouslyLastViewedMessage
-                                        anyId
-                                        local
-                                }
-                                AtChat.UserSession.EmptyPlaceholder
-
-                        ( AtChat.Id.GuildOrDmId_Guild id, Just threadId ) ->
-                            AtChat.SetViewing.ViewChannelThread
-                                { id = { guildId = id.guildId, channelId = id.channelId, threadId = threadId }
-                                , previouslyLastViewedMessage =
-                                    AtChat.LocalState.previouslyLastViewedThreadMessage
-                                        anyId
-                                        threadId
-                                        local
-                                }
-                                AtChat.UserSession.EmptyPlaceholder
-
-                        ( AtChat.Id.GuildOrDmId_Dm id, Nothing ) ->
-                            AtChat.SetViewing.ViewDm
-                                { id = id
-                                , channelHeaderTab = Nothing
-                                , previouslyLastViewedMessage =
-                                    AtChat.LocalState.previouslyLastViewedMessage
-                                        anyId
-                                        local
-                                }
-                                AtChat.UserSession.EmptyPlaceholder
-
-                        ( AtChat.Id.GuildOrDmId_Dm id, Just threadId ) ->
-                            AtChat.SetViewing.ViewDmThread
-                                { id = { otherUserId = id.otherUserId, threadId = threadId }
-                                , previouslyLastViewedMessage =
-                                    AtChat.LocalState.previouslyLastViewedThreadMessage
-                                        anyId
-                                        threadId
-                                        local
-                                }
-                                AtChat.UserSession.EmptyPlaceholder
-
                 composer : Composer
                 composer =
                     composerAt ( guildOrDmId, thread ) data
@@ -1823,7 +1792,10 @@ select guildOrDmId thread model =
                 ( selectedModel, effects ) =
                     changeLocally
                         (Time.millisToPosix model.now)
-                        (AtChat.Protocol.Local_CurrentlyViewing { markMessagesAsViewed = True } viewing)
+                        (AtChat.Protocol.Local_CurrentlyViewing
+                            { markMessagesAsViewed = True }
+                            (viewingOf (AtChat.Local.model data.local) guildOrDmId thread)
+                        )
                         { data
                             | selected = Just guildOrDmId
                             , thread = thread
@@ -1863,38 +1835,193 @@ select guildOrDmId thread model =
             ( model, NoOutMsg )
 
 
-{-| What is open: its messages, and how to name one of them to the server.
+{-| What the server is told this user is looking at: it then sends what isn't here yet.
 -}
-type alias Conversation messageId =
-    { name : String
-    , messages : AtChat.MessageArray.MessageArray messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
-    , visibleMessages : AtChat.VisibleMessages.VisibleMessages messageId
-    , route : AtChat.Id.Id messageId -> AtChat.Id.ThreadRouteWithMessage
-    , replyRoute : Maybe (AtChat.Id.Id messageId) -> AtChat.Message.ThreadRouteWithRepliedTo
-    , threadRoute : AtChat.Id.ThreadRoute
-    , -- Who typed in it, and when; `editing` is the message they are editing, if not a new one.
-      typing : List Typist
+viewingOf :
+    AtChat.LocalState.LocalState
+    -> AtChat.Id.AnyGuildOrDmId
+    -> Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> AtChat.SetViewing.SetViewing
+viewingOf local anyId maybeThread =
+    let
+        viewed : AtChat.UserSession.PreviouslyLastViewedMessage AtChat.Id.ChannelMessageId
+        viewed =
+            AtChat.LocalState.previouslyLastViewedMessage anyId local
+
+        viewedIn :
+            AtChat.Id.Id AtChat.Id.ChannelMessageId
+            -> AtChat.UserSession.PreviouslyLastViewedMessage AtChat.Id.ThreadMessageId
+        viewedIn threadId =
+            AtChat.LocalState.previouslyLastViewedThreadMessage anyId threadId local
+    in
+    case anyId of
+        AtChat.Id.GuildOrDmId guildOrDmId ->
+            case guildOrDmId of
+                AtChat.Id.GuildOrDmId_Guild id ->
+                    case maybeThread of
+                        Nothing ->
+                            AtChat.SetViewing.ViewChannel
+                                { id = id, channelHeaderTab = Nothing, previouslyLastViewedMessage = viewed }
+                                AtChat.UserSession.EmptyPlaceholder
+
+                        Just threadId ->
+                            AtChat.SetViewing.ViewChannelThread
+                                { id = { guildId = id.guildId, channelId = id.channelId, threadId = threadId }
+                                , previouslyLastViewedMessage = viewedIn threadId
+                                }
+                                AtChat.UserSession.EmptyPlaceholder
+
+                AtChat.Id.GuildOrDmId_Dm id ->
+                    case maybeThread of
+                        Nothing ->
+                            AtChat.SetViewing.ViewDm
+                                { id = id, channelHeaderTab = Nothing, previouslyLastViewedMessage = viewed }
+                                AtChat.UserSession.EmptyPlaceholder
+
+                        Just threadId ->
+                            AtChat.SetViewing.ViewDmThread
+                                { id = { otherUserId = id.otherUserId, threadId = threadId }
+                                , previouslyLastViewedMessage = viewedIn threadId
+                                }
+                                AtChat.UserSession.EmptyPlaceholder
+
+        AtChat.Id.DiscordGuildOrDmId discordId ->
+            case discordId of
+                AtChat.Id.DiscordGuildOrDmId_Guild id ->
+                    case maybeThread of
+                        Nothing ->
+                            AtChat.SetViewing.ViewDiscordChannel
+                                { id = id, previouslyLastViewedMessage = viewed }
+                                AtChat.UserSession.EmptyPlaceholder
+
+                        Just threadId ->
+                            AtChat.SetViewing.ViewDiscordChannelThread
+                                { id =
+                                    { guildId = id.guildId
+                                    , channelId = id.channelId
+                                    , currentUserId = id.currentUserId
+                                    , threadId = threadId
+                                    }
+                                , previouslyLastViewedMessage = viewedIn threadId
+                                }
+                                AtChat.UserSession.EmptyPlaceholder
+
+                AtChat.Id.DiscordGuildOrDmId_Dm id ->
+                    -- A Discord direct message has no threads.
+                    AtChat.SetViewing.ViewDiscordDm
+                        { id = id, previouslyLastViewedMessage = viewed }
+                        AtChat.UserSession.EmptyPlaceholder
+
+        AtChat.Id.SlackGuildOrDmId slackId ->
+            case slackId of
+                AtChat.Id.SlackGuildOrDmId_Workspace id ->
+                    case maybeThread of
+                        Nothing ->
+                            AtChat.SetViewing.ViewSlackChannel
+                                { id = id, previouslyLastViewedMessage = viewed }
+                                AtChat.UserSession.EmptyPlaceholder
+
+                        Just threadId ->
+                            AtChat.SetViewing.ViewSlackChannelThread
+                                { id = id, threadId = threadId, previouslyLastViewedMessage = viewedIn threadId }
+                                AtChat.UserSession.EmptyPlaceholder
+
+                AtChat.Id.SlackGuildOrDmId_Dm id ->
+                    case maybeThread of
+                        Nothing ->
+                            AtChat.SetViewing.ViewSlackDm
+                                { id = id, previouslyLastViewedMessage = viewed }
+                                AtChat.UserSession.EmptyPlaceholder
+
+                        Just threadId ->
+                            AtChat.SetViewing.ViewSlackDmThread
+                                { id = id, threadId = threadId, previouslyLastViewedMessage = viewedIn threadId }
+                                AtChat.UserSession.EmptyPlaceholder
+
+
+{-| Someone writing here: `editing` is the message they are editing, if not a new one.
+-}
+type alias Typist =
+    { name : String, editing : Maybe Int, time : Time.Posix }
+
+
+{-| What is open, as the view shows it, whichever service it is on.
+-}
+type alias Open =
+    { guildOrDmId : AtChat.Id.AnyGuildOrDmId
+    , -- The thread open in it: the message it hangs off.
+      thread : Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    , name : String
+    , -- In the empty message box, and above the first message.
+      placeholder : String
+    , startText : String
+    , canReply : Bool
+    , canThread : Bool
+    , -- Why no message can be written here.
+      cannotWrite : Maybe String
+    , -- The number of the oldest message loaded, and whether older ones are on their way.
+      oldest : Int
+    , loadingMessages : Bool
+    , numbers : List Int
+    , message : Int -> Maybe Shown
+    , -- The message a thread hangs off, if it is loaded, and the one it replied to.
+      root : Maybe Shown
+    , rootReply : Int -> Maybe Shown
+    , typing : List Typist
+    , -- Threads that have messages, and how many, by the message they hang off.
+      threadSizes : SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) Int
     }
 
 
-type alias Typist =
-    { userId : AtChat.Id.Id AtChat.Id.UserId, editing : Maybe Int, time : Time.Posix }
-
-
-type Open
-    = OpenChannel AtChat.Id.GuildOrDmId (Conversation AtChat.Id.ChannelMessageId)
-      -- The message the thread hangs off, if it is loaded, and the thread.
-    | OpenThread AtChat.Id.GuildOrDmId (Maybe ThreadRoot) (Conversation AtChat.Id.ThreadMessageId)
-
-
-{-| The message a thread hangs off, and the message it replied to in the channel.
+{-| A message as the view shows it.
 -}
-type alias ThreadRoot =
-    { message : ChannelMessage, repliedTo : AtChat.Id.Id AtChat.Id.ChannelMessageId -> Maybe ChannelMessage }
+type alias Shown =
+    { number : Int
+    , createdAt : Time.Posix
+    , author : Maybe Author
+    , body : Body
+    , reactions : List ( AtChat.Emoji.EmojiOrCustomEmoji, { count : Int, mine : Bool } )
+    , -- It came end-to-end encrypted.
+      encrypted : Bool
+    }
 
 
-type alias ChannelMessage =
-    AtChat.Message.Message AtChat.Id.ChannelMessageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+type alias Author =
+    { name : String
+    , icon : Maybe AtChat.FileStatus.FileHash
+    , isMine : Bool
+    , -- The direct message with them, if there is one to open.
+      directMessage : () -> Maybe AtChat.Id.AnyGuildOrDmId
+    }
+
+
+type Body
+    = TextBody Written
+    | EncryptedBody
+    | JoinedBody
+    | DeletedBody
+    | CallStartedBody
+    | GameBody
+
+
+type alias Written =
+    { editedAt : Maybe Time.Posix
+    , replyTo : ReplyShown
+    , segments : AtChat.Effect.Time.Zone -> TextStyle -> List Sprite.Segment
+    , -- The text on one line without its formatting.
+      plain : () -> String
+    , -- The text as it is written in the box, to edit or to copy.
+      source : AtChat.Effect.Time.Zone -> String
+    , mentionsMe : Bool
+    , files : List AttachedFile
+    , attachments : SeqDict (AtChat.Id.Id AtChat.FileStatus.FileId) AtChat.FileStatus.Attachment
+    }
+
+
+type ReplyShown
+    = NotAReply
+    | ReplyToMessage Int
+    | ReplyToGame
 
 
 {-| What an encrypted message decrypts to.
@@ -1907,194 +2034,502 @@ type alias Typed =
     { threadRoute : AtChat.Id.ThreadRouteWithMaybeMessage, time : Time.Posix }
 
 
-opened : LoggedInData -> Maybe Open
-opened data =
+{-| What the ids in a message's text stand for: each service has its own.
+-}
+type alias Names userId channelId =
+    { user : userId -> String
+    , channel : channelId -> String
+    , -- What a mention of the channel links to (see `openLink`).
+      channelUrl : channelId -> String
+    , emoji : AtChat.Id.Id AtChat.Id.CustomEmojiId -> String
+    , sticker : AtChat.Id.Id AtChat.Id.StickerId -> String
+    }
+
+
+{-| How one service's messages are read.
+-}
+type alias Reader userId channelId =
+    { names : Names userId channelId
+    , icon : userId -> Maybe AtChat.FileStatus.FileHash
+    , isMine : userId -> Bool
+    , mentionsMe : Nonempty (AtChat.RichText.RichText userId channelId) -> Bool
+    , directMessage : userId -> Maybe AtChat.Id.AnyGuildOrDmId
+    , source : AtChat.Effect.Time.Zone -> Nonempty (AtChat.RichText.RichText userId channelId) -> String
+    , decrypt :
+        AtChat.Encryption.EncryptedData (AtChat.Message.MessageContent userId (AtChat.Id.Id AtChat.Id.ChannelId))
+        -> Maybe (AtChat.Message.MessageContent userId channelId)
+    }
+
+
+{-| A channel or a direct message with its messages and threads, as each service keeps them.
+-}
+type alias Channel userId channelId thread =
+    { guildOrDmId : AtChat.Id.AnyGuildOrDmId
+    , words : ChannelWords
+    , messages : AtChat.MessageArray.MessageArray AtChat.Id.ChannelMessageId userId channelId
+    , visibleMessages : AtChat.VisibleMessages.VisibleMessages AtChat.Id.ChannelMessageId
+    , threads :
+        SeqDict
+            (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+            { thread
+                | messages : AtChat.MessageArray.MessageArray AtChat.Id.ThreadMessageId userId channelId
+                , visibleMessages : AtChat.VisibleMessages.VisibleMessages AtChat.Id.ThreadMessageId
+            }
+    , typed : List ( userId, Typed )
+    , -- The one writing here, who isn't shown as typing.
+      isMe : userId -> Bool
+    , canReply : Bool
+    , canThread : Bool
+    , cannotWrite : Maybe String
+    }
+
+
+type alias ChannelWords =
+    { name : String, placeholder : String, startText : String }
+
+
+serverChannelWords : String -> ChannelWords
+serverChannelWords name =
+    { name = "# " ++ name
+    , placeholder = "Write a message in #" ++ name
+    , startText = "This is the start of #" ++ name
+    }
+
+
+directWords : Bool -> String -> ChannelWords
+directWords withMyself name =
+    if withMyself then
+        { name = name
+        , placeholder = "Write a message to yourself"
+        , startText = "This is the start of a conversation with yourself"
+        }
+
+    else
+        { name = name
+        , placeholder = "Write a message to " ++ name
+        , startText = "This is the start of your conversation with " ++ name
+        }
+
+
+opened : Model -> LoggedInData -> Maybe Open
+opened model data =
+    Maybe.andThen (openedAt model (AtChat.Local.model data.local) data.thread) data.selected
+
+
+openedAt :
+    Model
+    -> AtChat.LocalState.LocalState
+    -> Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> AtChat.Id.AnyGuildOrDmId
+    -> Maybe Open
+openedAt model local thread anyId =
+    case anyId of
+        AtChat.Id.GuildOrDmId guildOrDmId ->
+            openedAtChat model local thread guildOrDmId
+
+        AtChat.Id.DiscordGuildOrDmId discordId ->
+            openedDiscord local thread discordId
+
+        AtChat.Id.SlackGuildOrDmId slackId ->
+            openedSlack local thread slackId
+
+
+openedAtChat :
+    Model
+    -> AtChat.LocalState.LocalState
+    -> Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> AtChat.Id.GuildOrDmId
+    -> Maybe Open
+openedAtChat model local thread guildOrDmId =
     let
-        local : AtChat.LocalState.LocalState
-        local =
-            AtChat.Local.model data.local
+        myId : AtChat.Id.Id AtChat.Id.UserId
+        myId =
+            local.localUser.session.userId
     in
-    Maybe.andThen
-        (\guildOrDmId ->
-            let
-                found :
-                    Maybe
-                        { name : String
-                        , messages : AtChat.MessageArray.MessageArray AtChat.Id.ChannelMessageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
-                        , visibleMessages : AtChat.VisibleMessages.VisibleMessages AtChat.Id.ChannelMessageId
-                        , threads : SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) AtChat.Thread.FrontendThread
-                        , typed : List ( AtChat.Id.Id AtChat.Id.UserId, Typed )
-                        }
-                found =
-                    case guildOrDmId of
-                        AtChat.Id.GuildOrDmId_Guild { guildId, channelId } ->
-                            SeqDict.get guildId local.guilds
-                                |> Maybe.andThen
-                                    (\guild ->
-                                        SeqDict.get channelId guild.channels
-                                            |> Maybe.map
-                                                (\channel ->
-                                                    { name = "# " ++ AtChat.ChannelName.toString channel.name
-                                                    , messages = channel.messages
-                                                    , visibleMessages = channel.visibleMessages
-                                                    , threads = channel.threads
-                                                    , typed =
-                                                        SeqDict.toList guild.lastTypedAt
-                                                            |> List.filter
-                                                                (\( _, typed ) -> typed.channelId == channelId)
-                                                            |> List.map
-                                                                (\( userId, typed ) ->
-                                                                    ( userId
-                                                                    , { threadRoute = typed.threadRoute
-                                                                      , time = typed.time
-                                                                      }
-                                                                    )
-                                                                )
-                                                    }
-                                                )
-                                    )
-
-                        AtChat.Id.GuildOrDmId_Dm { otherUserId } ->
-                            let
-                                dmChannel : AtChat.DmChannel.FrontendDmChannel
-                                dmChannel =
-                                    SeqDict.get otherUserId local.dmChannels
-                                        |> Maybe.withDefault AtChat.DmChannel.frontendInit
-                            in
-                            Just
-                                { name = userName local otherUserId
-                                , messages = dmChannel.messages
-                                , visibleMessages = dmChannel.visibleMessages
-                                , threads = dmChannel.threads
-                                , typed = SeqDict.toList dmChannel.lastTypedAt
-                                }
-
-                myId : AtChat.Id.Id AtChat.Id.UserId
-                myId =
-                    local.localUser.session.userId
-
-                typing :
-                    (AtChat.Id.ThreadRouteWithMaybeMessage -> Maybe (Maybe Int))
-                    -> List ( AtChat.Id.Id AtChat.Id.UserId, Typed )
-                    -> List Typist
-                typing inHere typed =
-                    List.filterMap
-                        (\( userId, { threadRoute, time } ) ->
-                            if userId == myId then
-                                Nothing
-
-                            else
-                                Maybe.map
-                                    (\editing -> { userId = userId, editing = editing, time = time })
-                                    (inHere threadRoute)
-                        )
-                        typed
-            in
-            Maybe.map
-                (\channel ->
-                    case data.thread of
-                        Nothing ->
-                            OpenChannel
-                                guildOrDmId
-                                { name = channel.name
-                                , messages = channel.messages
-                                , visibleMessages = channel.visibleMessages
-                                , route = AtChat.Id.NoThreadWithMessage
-                                , replyRoute =
-                                    \replyTo ->
-                                        AtChat.Message.NoThreadWithRepliedTo
-                                            (case replyTo of
-                                                Just id ->
-                                                    AtChat.Message.RepliedToMessage id
-
-                                                Nothing ->
-                                                    AtChat.Message.NoReply
-                                            )
-                                , threadRoute = AtChat.Id.NoThread
-                                , typing =
-                                    typing
-                                        (\threadRoute ->
-                                            case threadRoute of
-                                                AtChat.Id.NoThreadWithMaybeMessage editing ->
-                                                    Just (Maybe.map AtChat.Id.toInt editing)
-
-                                                AtChat.Id.ViewThreadWithMaybeMessage _ _ ->
-                                                    Nothing
-                                        )
-                                        channel.typed
-                                }
-
-                        Just threadId ->
-                            let
-                                thread : AtChat.Thread.FrontendThread
-                                thread =
-                                    SeqDict.get threadId channel.threads |> Maybe.withDefault AtChat.Thread.frontendInit
-                            in
-                            OpenThread
-                                guildOrDmId
-                                (AtChat.MessageArray.get threadId channel.messages
-                                    |> Maybe.map
-                                        (\message ->
-                                            { message = message
-                                            , repliedTo = \id -> AtChat.MessageArray.get id channel.messages
-                                            }
-                                        )
+    case guildOrDmId of
+        AtChat.Id.GuildOrDmId_Guild { guildId, channelId } ->
+            SeqDict.get guildId local.guilds
+                |> Maybe.andThen
+                    (\guild ->
+                        SeqDict.get channelId guild.channels
+                            |> Maybe.map
+                                (\channel ->
+                                    openIn thread
+                                        (atChatReader local SeqDict.empty)
+                                        { guildOrDmId = AtChat.Id.GuildOrDmId guildOrDmId
+                                        , words = serverChannelWords (AtChat.ChannelName.toString channel.name)
+                                        , messages = channel.messages
+                                        , visibleMessages = channel.visibleMessages
+                                        , threads = channel.threads
+                                        , typed = typedInChannel channelId guild.lastTypedAt
+                                        , isMe = \userId -> userId == myId
+                                        , canReply = True
+                                        , canThread = True
+                                        , cannotWrite = Nothing
+                                        }
                                 )
-                                { name = "Thread in " ++ channel.name
-                                , messages = thread.messages
-                                , visibleMessages = thread.visibleMessages
-                                , route = AtChat.Id.ViewThreadWithMessage threadId
-                                , replyRoute = AtChat.Message.ViewThreadWithRepliedTo threadId
-                                , threadRoute = AtChat.Id.ViewThread threadId
-                                , typing =
-                                    typing
-                                        (\threadRoute ->
-                                            case threadRoute of
-                                                AtChat.Id.NoThreadWithMaybeMessage _ ->
-                                                    Nothing
+                    )
 
-                                                AtChat.Id.ViewThreadWithMaybeMessage typedIn editing ->
-                                                    if typedIn == threadId then
-                                                        Just (Maybe.map AtChat.Id.toInt editing)
+        AtChat.Id.GuildOrDmId_Dm { otherUserId } ->
+            let
+                dmChannel : AtChat.DmChannel.FrontendDmChannel
+                dmChannel =
+                    SeqDict.get otherUserId local.dmChannels
+                        |> Maybe.withDefault AtChat.DmChannel.frontendInit
+            in
+            openIn thread
+                (atChatReader local (decryptedWith otherUserId model))
+                { guildOrDmId = AtChat.Id.GuildOrDmId guildOrDmId
+                , words = directWords (otherUserId == myId) (userName local otherUserId)
+                , messages = dmChannel.messages
+                , visibleMessages = dmChannel.visibleMessages
+                , threads = dmChannel.threads
+                , typed = SeqDict.toList dmChannel.lastTypedAt
+                , isMe = \userId -> userId == myId
+                , canReply = True
+                , canThread = True
+                , cannotWrite = Nothing
+                }
+                |> Just
+
+
+openedDiscord :
+    AtChat.LocalState.LocalState
+    -> Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> AtChat.Id.DiscordGuildOrDmId
+    -> Maybe Open
+openedDiscord local thread discordId =
+    case discordId of
+        AtChat.Id.DiscordGuildOrDmId_Guild { guildId, channelId, currentUserId } ->
+            SeqDict.get guildId local.discordGuilds
+                |> Maybe.andThen
+                    (\guild ->
+                        SeqDict.get channelId guild.channels
+                            |> Maybe.map
+                                (\channel ->
+                                    openIn thread
+                                        (discordReader local currentUserId guild.channels)
+                                        { guildOrDmId = AtChat.Id.DiscordGuildOrDmId discordId
+                                        , words = serverChannelWords (AtChat.ChannelName.toString channel.name)
+                                        , messages = channel.messages
+                                        , visibleMessages = channel.visibleMessages
+                                        , threads = channel.threads
+                                        , typed = typedInChannel channelId guild.lastTypedAt
+                                        , isMe = \userId -> userId == currentUserId
+                                        , canReply = True
+                                        , canThread = True
+                                        , cannotWrite =
+                                            case AtChat.LocalState.canSendDiscordMessage local discordId of
+                                                Ok () ->
+                                                    if channel.isForum then
+                                                        Just "This is a forum: write in one of its posts' threads."
 
                                                     else
                                                         Nothing
-                                        )
-                                        channel.typed
-                                }
-                )
-                found
-        )
-        data.selected
+
+                                                Err reason ->
+                                                    Just reason
+                                        }
+                                )
+                    )
+
+        AtChat.Id.DiscordGuildOrDmId_Dm { currentUserId, channelId } ->
+            SeqDict.get channelId local.discordDmChannels
+                |> Maybe.map
+                    (\dmChannel ->
+                        openIn thread
+                            (discordReader local currentUserId SeqDict.empty)
+                            { guildOrDmId = AtChat.Id.DiscordGuildOrDmId discordId
+                            , words =
+                                directWords
+                                    (List.isEmpty (discordOthers currentUserId dmChannel))
+                                    (discordDmName local currentUserId dmChannel)
+                            , messages = dmChannel.messages
+                            , visibleMessages = dmChannel.visibleMessages
+                            , threads = SeqDict.empty
+                            , typed = discordDmTyped dmChannel
+                            , isMe = \userId -> userId == currentUserId
+                            , canReply = True
+                            , canThread = False
+                            , cannotWrite =
+                                case AtChat.LocalState.canSendDiscordMessage local discordId of
+                                    Ok () ->
+                                        Nothing
+
+                                    Err reason ->
+                                        Just reason
+                            }
+                    )
 
 
-{-| Threads that have messages, and how many, by the message they hang off.
+openedSlack :
+    AtChat.LocalState.LocalState
+    -> Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> AtChat.Id.SlackGuildOrDmId
+    -> Maybe Open
+openedSlack local thread slackId =
+    case slackId of
+        AtChat.Id.SlackGuildOrDmId_Workspace { teamId, channelId, currentUserId } ->
+            SeqDict.get teamId local.slackWorkspaces
+                |> Maybe.andThen (\workspace -> SeqDict.get channelId workspace.channels)
+                |> Maybe.map
+                    (\channel ->
+                        openIn thread
+                            (slackReader local slackId currentUserId)
+                            { guildOrDmId = AtChat.Id.SlackGuildOrDmId slackId
+                            , words = serverChannelWords (AtChat.ChannelName.toString channel.name)
+                            , messages = channel.messages
+                            , visibleMessages = channel.visibleMessages
+                            , threads = channel.threads
+                            , typed = []
+                            , isMe = \userId -> userId == currentUserId
+                            , canReply = False
+                            , canThread = True
+                            , cannotWrite = Nothing
+                            }
+                    )
+
+        AtChat.Id.SlackGuildOrDmId_Dm { currentUserId, channelId } ->
+            SeqDict.get channelId local.slackDmChannels
+                |> Maybe.map
+                    (\dmChannel ->
+                        openIn thread
+                            (slackReader local slackId currentUserId)
+                            { guildOrDmId = AtChat.Id.SlackGuildOrDmId slackId
+                            , words =
+                                directWords
+                                    (List.isEmpty (slackOthers currentUserId dmChannel))
+                                    (slackDmName local currentUserId dmChannel)
+                            , messages = dmChannel.messages
+                            , visibleMessages = dmChannel.visibleMessages
+                            , threads = dmChannel.threads
+                            , typed = []
+                            , isMe = \userId -> userId == currentUserId
+                            , canReply = False
+                            , canThread = True
+                            , cannotWrite = Nothing
+                            }
+                    )
+
+
+typedInChannel :
+    channelId
+    ->
+        SeqDict
+            userId
+            { a
+                | channelId : channelId
+                , threadRoute : AtChat.Id.ThreadRouteWithMaybeMessage
+                , time : Time.Posix
+            }
+    -> List ( userId, Typed )
+typedInChannel channelId lastTypedAt =
+    SeqDict.toList lastTypedAt
+        |> List.filter (\( _, typed ) -> typed.channelId == channelId)
+        |> List.map (\( userId, typed ) -> ( userId, { threadRoute = typed.threadRoute, time = typed.time } ))
+
+
+discordDmTyped : AtChat.DmChannel.DiscordFrontendDmChannel -> List ( AtChat.Discord.Id AtChat.Discord.UserId, Typed )
+discordDmTyped dmChannel =
+    SeqDict.toList dmChannel.lastTypedAt
+        |> List.map
+            (\( userId, typed ) ->
+                ( userId, { threadRoute = AtChat.Id.NoThreadWithMaybeMessage typed.messageIndex, time = typed.time } )
+            )
+
+
+{-| A channel, or the thread of it that `maybeThread` hangs off.
 -}
-threadCounts : LoggedInData -> SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) Int
-threadCounts data =
+openIn :
+    Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> Reader userId channelId
+    -> Channel userId channelId thread
+    -> Open
+openIn maybeThread reader channel =
     let
-        local : AtChat.LocalState.LocalState
-        local =
-            AtChat.Local.model data.local
+        typing : List Typist
+        typing =
+            List.filterMap
+                (\( userId, { threadRoute, time } ) ->
+                    if channel.isMe userId then
+                        Nothing
 
-        threads : SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) AtChat.Thread.FrontendThread
-        threads =
-            case data.selected of
-                Just (AtChat.Id.GuildOrDmId_Guild { guildId, channelId }) ->
-                    SeqDict.get guildId local.guilds
-                        |> Maybe.andThen (\guild -> SeqDict.get channelId guild.channels)
-                        |> Maybe.map .threads
-                        |> Maybe.withDefault SeqDict.empty
+                    else
+                        Maybe.map
+                            (\editing -> { name = reader.names.user userId, editing = editing, time = time })
+                            (typedHere maybeThread threadRoute)
+                )
+                channel.typed
 
-                Just (AtChat.Id.GuildOrDmId_Dm { otherUserId }) ->
-                    SeqDict.get otherUserId local.dmChannels |> Maybe.map .threads |> Maybe.withDefault SeqDict.empty
-
-                Nothing ->
-                    SeqDict.empty
+        threadSizes : SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) Int
+        threadSizes =
+            channel.threads
+                |> SeqDict.map (\_ thread -> AtChat.MessageArray.length thread.messages)
+                |> SeqDict.filter (\_ count -> count > 0)
     in
-    threads
-        |> SeqDict.map (\_ thread -> AtChat.MessageArray.length thread.messages)
-        |> SeqDict.filter (\_ count -> count > 0)
+    case maybeThread of
+        Nothing ->
+            { guildOrDmId = channel.guildOrDmId
+            , thread = Nothing
+            , name = channel.words.name
+            , placeholder = channel.words.placeholder
+            , startText = channel.words.startText
+            , canReply = channel.canReply
+            , canThread = channel.canThread
+            , cannotWrite = channel.cannotWrite
+            , oldest = AtChat.Id.toInt channel.visibleMessages.oldest
+            , loadingMessages = channel.visibleMessages.loadingMessages
+            , numbers = numbersOf channel.messages
+            , message = shownIn reader channel.messages
+            , root = Nothing
+            , rootReply = \_ -> Nothing
+            , typing = typing
+            , threadSizes = threadSizes
+            }
+
+        Just threadId ->
+            let
+                messages : AtChat.MessageArray.MessageArray AtChat.Id.ThreadMessageId userId channelId
+                messages =
+                    SeqDict.get threadId channel.threads
+                        |> Maybe.map .messages
+                        |> Maybe.withDefault AtChat.MessageArray.empty
+
+                visible : AtChat.VisibleMessages.VisibleMessages AtChat.Id.ThreadMessageId
+                visible =
+                    SeqDict.get threadId channel.threads
+                        |> Maybe.map .visibleMessages
+                        |> Maybe.withDefault AtChat.VisibleMessages.empty
+            in
+            { guildOrDmId = channel.guildOrDmId
+            , thread = maybeThread
+            , name = "Thread in " ++ channel.words.name
+            , placeholder = "Write a message in this thread"
+            , startText = ""
+            , canReply = channel.canReply
+            , canThread = channel.canThread
+            , cannotWrite = Nothing
+            , oldest = AtChat.Id.toInt visible.oldest
+            , loadingMessages = visible.loadingMessages
+            , numbers = numbersOf messages
+            , message = shownIn reader messages
+            , root = shownIn reader channel.messages (AtChat.Id.toInt threadId)
+            , rootReply = shownIn reader channel.messages
+            , typing = typing
+            , threadSizes = threadSizes
+            }
+
+
+{-| Whether someone typing at `threadRoute` is typing here, and then which message they edit.
+-}
+typedHere :
+    Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> AtChat.Id.ThreadRouteWithMaybeMessage
+    -> Maybe (Maybe Int)
+typedHere maybeThread threadRoute =
+    case threadRoute of
+        AtChat.Id.NoThreadWithMaybeMessage editing ->
+            case maybeThread of
+                Nothing ->
+                    Just (Maybe.map AtChat.Id.toInt editing)
+
+                Just _ ->
+                    Nothing
+
+        AtChat.Id.ViewThreadWithMaybeMessage typedIn editing ->
+            if maybeThread == Just typedIn then
+                Just (Maybe.map AtChat.Id.toInt editing)
+
+            else
+                Nothing
+
+
+numbersOf : AtChat.MessageArray.MessageArray messageId userId channelId -> List Int
+numbersOf messages =
+    AtChat.MessageArray.toList messages |> List.map (\( id, _ ) -> AtChat.Id.toInt id)
+
+
+shownIn :
+    Reader userId channelId
+    -> AtChat.MessageArray.MessageArray messageId userId channelId
+    -> Int
+    -> Maybe Shown
+shownIn reader messages number =
+    AtChat.MessageArray.get (AtChat.Id.fromInt number) messages
+        |> Maybe.map (shownMessage reader number)
+
+
+shownMessage : Reader userId channelId -> Int -> AtChat.Message.Message messageId userId channelId -> Shown
+shownMessage reader number message =
+    case message of
+        AtChat.Message.UserTextMessage data ->
+            { number = number
+            , createdAt = data.createdAt
+            , author = Just (authorOf reader data.createdBy)
+            , body = TextBody (writtenText reader data.editedAt data.repliedTo data.content)
+            , reactions = reactionList reader.isMine data.reactions
+            , encrypted = False
+            }
+
+        AtChat.Message.EncryptedUserTextMessage data ->
+            { number = number
+            , createdAt = data.createdAt
+            , author = Just (authorOf reader data.createdBy)
+            , body =
+                case reader.decrypt data.content of
+                    Just content ->
+                        TextBody (writtenText reader data.editedAt data.repliedTo content)
+
+                    Nothing ->
+                        EncryptedBody
+            , reactions = reactionList reader.isMine data.reactions
+            , encrypted = True
+            }
+
+        AtChat.Message.UserJoinedMessage time userId reactions _ ->
+            { number = number
+            , createdAt = time
+            , author = Just (authorOf reader userId)
+            , body = JoinedBody
+            , reactions = reactionList reader.isMine reactions
+            , encrypted = False
+            }
+
+        AtChat.Message.DeletedMessage time ->
+            { number = number
+            , createdAt = time
+            , author = Nothing
+            , body = DeletedBody
+            , reactions = []
+            , encrypted = False
+            }
+
+        AtChat.Message.CallStarted data ->
+            { number = number
+            , createdAt = AtChat.Message.createdAt message
+            , author = Just (authorOf reader data.startedBy)
+            , body = CallStartedBody
+            , reactions = []
+            , encrypted = False
+            }
+
+        AtChat.Message.GameStarted _ ->
+            { number = number
+            , createdAt = AtChat.Message.createdAt message
+            , author = Nothing
+            , body = GameBody
+            , reactions = []
+            , encrypted = False
+            }
+
+
+authorOf : Reader userId channelId -> userId -> Author
+authorOf reader userId =
+    { name = reader.names.user userId
+    , icon = reader.icon userId
+    , isMine = reader.isMine userId
+    , directMessage = \() -> reader.directMessage userId
+    }
 
 
 emptyComposer : Composer
@@ -2152,10 +2587,23 @@ sendDraft utcOffsetMinutes event model =
                 composer : Composer
                 composer =
                     composerOf data
+
+                writable : Maybe Open
+                writable =
+                    case opened model data of
+                        Just open ->
+                            if open.cannotWrite == Nothing then
+                                Just open
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
             in
             case
                 Maybe.map3 (\open text files -> ( open, text, files ))
-                    (opened data)
+                    writable
                     (sendable composer.draft)
                     (readyAttachments composer)
             of
@@ -2248,15 +2696,21 @@ sendWriting utcOffsetMinutes event writing text files open data model =
         -- In an encrypted direct message: Nothing without the key.
         encrypted : Maybe (Maybe ( AtChat.Protocol.LocalChange, Model ))
         encrypted =
-            case openDm open of
+            case openDm data of
                 Just otherUserId ->
                     if isEncrypted local otherUserId then
                         Just
                             (dmKey local otherUserId model
                                 |> Maybe.map
                                     (\key ->
-                                        case open of
-                                            OpenChannel _ conversation ->
+                                        let
+                                            dmChannel : AtChat.DmChannel.FrontendDmChannel
+                                            dmChannel =
+                                                SeqDict.get otherUserId local.dmChannels
+                                                    |> Maybe.withDefault AtChat.DmChannel.frontendInit
+                                        in
+                                        case data.thread of
+                                            Nothing ->
                                                 encryptedChange
                                                     time
                                                     timeZone
@@ -2266,10 +2720,15 @@ sendWriting utcOffsetMinutes event writing text files open data model =
                                                     text
                                                     files
                                                     writing
-                                                    conversation
+                                                    { messages = dmChannel.messages
+                                                    , route = AtChat.Id.NoThreadWithMessage
+                                                    , replyRoute =
+                                                        \replyTo ->
+                                                            repliedToRoute Nothing (Maybe.map AtChat.Id.toInt replyTo)
+                                                    }
                                                     model
 
-                                            OpenThread _ _ conversation ->
+                                            Just threadId ->
                                                 encryptedChange
                                                     time
                                                     timeZone
@@ -2279,7 +2738,13 @@ sendWriting utcOffsetMinutes event writing text files open data model =
                                                     text
                                                     files
                                                     writing
-                                                    conversation
+                                                    { messages =
+                                                        SeqDict.get threadId dmChannel.threads
+                                                            |> Maybe.withDefault AtChat.Thread.frontendInit
+                                                            |> .messages
+                                                    , route = AtChat.Id.ViewThreadWithMessage threadId
+                                                    , replyRoute = AtChat.Message.ViewThreadWithRepliedTo threadId
+                                                    }
                                                     model
                                     )
                             )
@@ -2308,102 +2773,168 @@ sendWriting utcOffsetMinutes event writing text files open data model =
             )
 
         Nothing ->
-            sendChange
-                (case open of
-                    OpenChannel guildOrDmId conversation ->
-                        composedChange time timeZone guildOrDmId text files writing conversation
+            sendChange (composedChange time timeZone open text files writing) model
 
-                    OpenThread guildOrDmId _ conversation ->
-                        composedChange time timeZone guildOrDmId text files writing conversation
+
+{-| The route of a new message in the open channel or thread, replying to `replyTo`.
+-}
+repliedToRoute :
+    Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> Maybe Int
+    -> AtChat.Message.ThreadRouteWithRepliedTo
+repliedToRoute maybeThread replyTo =
+    case maybeThread of
+        Nothing ->
+            AtChat.Message.NoThreadWithRepliedTo
+                (case replyTo of
+                    Just number ->
+                        AtChat.Message.RepliedToMessage (AtChat.Id.fromInt number)
+
+                    Nothing ->
+                        AtChat.Message.NoReply
                 )
-                model
+
+        Just threadId ->
+            AtChat.Message.ViewThreadWithRepliedTo threadId (Maybe.map AtChat.Id.fromInt replyTo)
+
+
+{-| `repliedToRoute` as Discord's messages are sent.
+-}
+maybeReplyRoute :
+    Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> Maybe Int
+    -> AtChat.Id.ThreadRouteWithMaybeMessage
+maybeReplyRoute maybeThread replyTo =
+    case maybeThread of
+        Nothing ->
+            AtChat.Id.NoThreadWithMaybeMessage (Maybe.map AtChat.Id.fromInt replyTo)
+
+        Just threadId ->
+            AtChat.Id.ViewThreadWithMaybeMessage threadId (Maybe.map AtChat.Id.fromInt replyTo)
+
+
+{-| Message `number` of the open channel or thread.
+-}
+messageRoute : Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) -> Int -> AtChat.Id.ThreadRouteWithMessage
+messageRoute maybeThread number =
+    case maybeThread of
+        Nothing ->
+            AtChat.Id.NoThreadWithMessage (AtChat.Id.fromInt number)
+
+        Just threadId ->
+            AtChat.Id.ViewThreadWithMessage threadId (AtChat.Id.fromInt number)
+
+
+threadRouteOf : Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) -> AtChat.Id.ThreadRoute
+threadRouteOf maybeThread =
+    case maybeThread of
+        Nothing ->
+            AtChat.Id.NoThread
+
+        Just threadId ->
+            AtChat.Id.ViewThread threadId
 
 
 composedChange :
     Time.Posix
     -> AtChat.Effect.Time.Zone
-    -> AtChat.Id.GuildOrDmId
+    -> Open
     -> NonemptyString
     -> SeqDict (AtChat.Id.Id AtChat.FileStatus.FileId) AtChat.FileStatus.Attachment
     -> Writing
-    -> Conversation messageId
     -> AtChat.Protocol.LocalChange
-composedChange time timeZone guildOrDmId text files writing conversation =
-    case writing of
-        NewOne replyTo ->
-            AtChat.Protocol.Local_SendMessage
-                time
-                timeZone
-                guildOrDmId
-                text
-                (conversation.replyRoute (Maybe.map AtChat.Id.fromInt replyTo))
-                files
-                []
+composedChange time timeZone open text files writing =
+    case open.guildOrDmId of
+        AtChat.Id.GuildOrDmId guildOrDmId ->
+            case writing of
+                NewOne replyTo ->
+                    AtChat.Protocol.Local_SendMessage
+                        time
+                        timeZone
+                        guildOrDmId
+                        text
+                        (repliedToRoute open.thread replyTo)
+                        files
+                        []
 
-        Edited id ->
-            AtChat.Protocol.Local_SendEditMessage
-                time
-                timeZone
-                guildOrDmId
-                (conversation.route (AtChat.Id.fromInt id))
-                text
-                (case AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages of
-                    Just (AtChat.Message.UserTextMessage message) ->
-                        message.content.attachedFiles
+                Edited number ->
+                    AtChat.Protocol.Local_SendEditMessage
+                        time
+                        timeZone
+                        guildOrDmId
+                        (messageRoute open.thread number)
+                        text
+                        (case Maybe.map .body (open.message number) of
+                            Just (TextBody message) ->
+                                message.attachments
 
-                    _ ->
-                        SeqDict.empty
-                )
+                            _ ->
+                                SeqDict.empty
+                        )
+
+        AtChat.Id.DiscordGuildOrDmId discordId ->
+            case writing of
+                NewOne replyTo ->
+                    AtChat.Protocol.Local_Discord_SendMessage
+                        time
+                        timeZone
+                        discordId
+                        text
+                        (maybeReplyRoute open.thread replyTo)
+                        files
+
+                Edited number ->
+                    case discordId of
+                        AtChat.Id.DiscordGuildOrDmId_Guild { guildId, channelId, currentUserId } ->
+                            AtChat.Protocol.Local_Discord_SendEditGuildMessage
+                                time
+                                timeZone
+                                currentUserId
+                                guildId
+                                channelId
+                                (messageRoute open.thread number)
+                                text
+
+                        AtChat.Id.DiscordGuildOrDmId_Dm dm ->
+                            AtChat.Protocol.Local_Discord_SendEditDmMessage
+                                time
+                                timeZone
+                                dm
+                                (AtChat.Id.fromInt number)
+                                text
+
+        AtChat.Id.SlackGuildOrDmId slackId ->
+            case writing of
+                NewOne _ ->
+                    AtChat.Protocol.Local_Slack_SendMessage
+                        time
+                        timeZone
+                        slackId
+                        (threadRouteOf open.thread)
+                        text
+                        files
+
+                Edited number ->
+                    AtChat.Protocol.Local_Slack_SendEditMessage
+                        time
+                        timeZone
+                        slackId
+                        (messageRoute open.thread number)
+                        text
 
 
 loadOlder : Model -> ( Model, OutMsg )
 loadOlder model =
     case model.state of
         LoggedIn data ->
-            let
-                older : Maybe AtChat.Protocol.LocalChange
-                older =
-                    case opened data of
-                        Just (OpenChannel guildOrDmId { visibleMessages }) ->
-                            if AtChat.Id.toInt visibleMessages.oldest > 0 && not visibleMessages.loadingMessages then
-                                Just
-                                    (AtChat.Protocol.Local_LoadChannelMessages
-                                        guildOrDmId
-                                        (AtChat.VisibleMessages.PageBefore visibleMessages.oldest)
-                                        AtChat.UserSession.EmptyPlaceholder
-                                    )
+            case opened model data of
+                Just open ->
+                    if open.oldest > 0 && not open.loadingMessages then
+                        changeLocally (Time.millisToPosix model.now) (olderChange open) data model
+                            |> Tuple.mapSecond host
 
-                            else
-                                Nothing
-
-                        Just (OpenThread guildOrDmId _ { visibleMessages }) ->
-                            case data.thread of
-                                Just threadId ->
-                                    if
-                                        AtChat.Id.toInt visibleMessages.oldest
-                                            > 0
-                                            && not visibleMessages.loadingMessages
-                                    then
-                                        Just
-                                            (AtChat.Protocol.Local_LoadThreadMessages
-                                                guildOrDmId
-                                                threadId
-                                                (AtChat.VisibleMessages.PageBefore visibleMessages.oldest)
-                                                AtChat.UserSession.EmptyPlaceholder
-                                            )
-
-                                    else
-                                        Nothing
-
-                                Nothing ->
-                                    Nothing
-
-                        Nothing ->
-                            Nothing
-            in
-            case older of
-                Just change ->
-                    changeLocally (Time.millisToPosix model.now) change data model |> Tuple.mapSecond host
+                    else
+                        ( model, NoOutMsg )
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -2413,6 +2944,56 @@ loadOlder model =
 
         LoginForm _ ->
             ( model, NoOutMsg )
+
+
+{-| Asks for the messages before the oldest one loaded.
+-}
+olderChange : Open -> AtChat.Protocol.LocalChange
+olderChange open =
+    case open.thread of
+        Nothing ->
+            let
+                page : AtChat.VisibleMessages.PageRequest AtChat.Id.ChannelMessageId
+                page =
+                    AtChat.VisibleMessages.PageBefore (AtChat.Id.fromInt open.oldest)
+            in
+            case open.guildOrDmId of
+                AtChat.Id.GuildOrDmId guildOrDmId ->
+                    AtChat.Protocol.Local_LoadChannelMessages guildOrDmId page AtChat.UserSession.EmptyPlaceholder
+
+                AtChat.Id.DiscordGuildOrDmId discordId ->
+                    AtChat.Protocol.Local_Discord_LoadChannelMessages discordId page AtChat.UserSession.EmptyPlaceholder
+
+                AtChat.Id.SlackGuildOrDmId slackId ->
+                    AtChat.Protocol.Local_Slack_LoadChannelMessages slackId page AtChat.UserSession.EmptyPlaceholder
+
+        Just threadId ->
+            let
+                page : AtChat.VisibleMessages.PageRequest AtChat.Id.ThreadMessageId
+                page =
+                    AtChat.VisibleMessages.PageBefore (AtChat.Id.fromInt open.oldest)
+            in
+            case open.guildOrDmId of
+                AtChat.Id.GuildOrDmId guildOrDmId ->
+                    AtChat.Protocol.Local_LoadThreadMessages
+                        guildOrDmId
+                        threadId
+                        page
+                        AtChat.UserSession.EmptyPlaceholder
+
+                AtChat.Id.DiscordGuildOrDmId discordId ->
+                    AtChat.Protocol.Local_Discord_LoadThreadMessages
+                        discordId
+                        threadId
+                        page
+                        AtChat.UserSession.EmptyPlaceholder
+
+                AtChat.Id.SlackGuildOrDmId slackId ->
+                    AtChat.Protocol.Local_Slack_LoadThreadMessages
+                        slackId
+                        threadId
+                        page
+                        AtChat.UserSession.EmptyPlaceholder
 
 
 {-| A change to the message `id` of the conversation that is open: reacting, deleting...
@@ -2425,30 +3006,14 @@ changeMessage :
 changeMessage toChange id model =
     case model.state of
         LoggedIn data ->
-            let
-                change : Maybe AtChat.Protocol.LocalChange
-                change =
-                    case opened data of
-                        Just (OpenChannel guildOrDmId conversation) ->
-                            Just
-                                (toChange
-                                    (AtChat.Id.GuildOrDmId guildOrDmId)
-                                    (conversation.route (AtChat.Id.fromInt id))
-                                )
-
-                        Just (OpenThread guildOrDmId _ conversation) ->
-                            Just
-                                (toChange
-                                    (AtChat.Id.GuildOrDmId guildOrDmId)
-                                    (conversation.route (AtChat.Id.fromInt id))
-                                )
-
-                        Nothing ->
-                            Nothing
-            in
-            case change of
-                Just change2 ->
-                    changeLocally (Time.millisToPosix model.now) change2 data model |> Tuple.mapSecond host
+            case data.selected of
+                Just selected ->
+                    changeLocally
+                        (Time.millisToPosix model.now)
+                        (toChange selected (messageRoute data.thread id))
+                        data
+                        model
+                        |> Tuple.mapSecond host
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -2468,56 +3033,28 @@ quickReactions =
 {-| The reactions of message `id` of the conversation that is open, and whether this user is
 among each one's.
 -}
-reactionsOf : Int -> LoggedInData -> List ( AtChat.Emoji.EmojiOrCustomEmoji, { count : Int, mine : Bool } )
-reactionsOf id data =
-    let
-        myId : AtChat.Id.Id AtChat.Id.UserId
-        myId =
-            (AtChat.Local.model data.local).localUser.session.userId
-
-        fromMessage :
-            AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId
-            -> List ( AtChat.Emoji.EmojiOrCustomEmoji, { count : Int, mine : Bool } )
-        fromMessage message =
-            case message of
-                AtChat.Message.UserTextMessage message2 ->
-                    reactionList myId message2.reactions
-
-                AtChat.Message.UserJoinedMessage _ _ reactions _ ->
-                    reactionList myId reactions
-
-                _ ->
-                    []
-    in
-    case opened data of
-        Just (OpenChannel _ conversation) ->
-            AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages
-                |> Maybe.map fromMessage
-                |> Maybe.withDefault []
-
-        Just (OpenThread _ _ conversation) ->
-            AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages
-                |> Maybe.map fromMessage
-                |> Maybe.withDefault []
-
-        Nothing ->
-            []
+reactionsOf : Int -> Model -> LoggedInData -> List ( AtChat.Emoji.EmojiOrCustomEmoji, { count : Int, mine : Bool } )
+reactionsOf id model data =
+    opened model data
+        |> Maybe.andThen (\open -> open.message id)
+        |> Maybe.map .reactions
+        |> Maybe.withDefault []
 
 
 reactionList :
-    AtChat.Id.Id AtChat.Id.UserId
-    -> SeqDict AtChat.Emoji.EmojiOrCustomEmoji (NonemptySet (AtChat.Id.Id AtChat.Id.UserId))
+    (userId -> Bool)
+    -> SeqDict AtChat.Emoji.EmojiOrCustomEmoji (NonemptySet userId)
     -> List ( AtChat.Emoji.EmojiOrCustomEmoji, { count : Int, mine : Bool } )
-reactionList myId reactions =
+reactionList isMine reactions =
     SeqDict.toList reactions
         |> List.map
             (\( emoji, users ) ->
                 let
-                    set : SeqSet (AtChat.Id.Id AtChat.Id.UserId)
-                    set =
-                        NonemptySet.toSeqSet users
+                    list : List userId
+                    list =
+                        SeqSet.toList (NonemptySet.toSeqSet users)
                 in
-                ( emoji, { count = SeqSet.size set, mine = SeqSet.member myId set } )
+                ( emoji, { count = List.length list, mine = List.any isMine list } )
             )
 
 
@@ -2530,7 +3067,8 @@ toggleReaction id emoji model =
             let
                 mine : Bool
                 mine =
-                    reactionsOf id data |> List.any (\( reacted, reaction ) -> reacted == emoji && reaction.mine)
+                    reactionsOf id model data
+                        |> List.any (\( reacted, reaction ) -> reacted == emoji && reaction.mine)
             in
             changeMessage
                 (\anyId route ->
@@ -2565,40 +3103,16 @@ editLast utcOffsetMinutes event model =
     case model.state of
         LoggedIn data ->
             let
-                myId : AtChat.Id.Id AtChat.Id.UserId
-                myId =
-                    (AtChat.Local.model data.local).localUser.session.userId
-
-                newestOfMine : Conversation messageId -> Maybe Int
-                newestOfMine conversation =
-                    AtChat.MessageArray.toList conversation.messages
-                        |> List.reverse
+                newestOfMine : Open -> Maybe Int
+                newestOfMine open =
+                    List.reverse open.numbers
                         |> List.take editLookback
-                        |> List.filter
-                            (\( _, message ) ->
-                                case readable (decryptedIn data model) message of
-                                    AtChat.Message.UserTextMessage content ->
-                                        content.createdBy == myId
-
-                                    _ ->
-                                        False
-                            )
+                        |> List.filterMap open.message
+                        |> List.filter isOwnText
                         |> List.head
-                        |> Maybe.map (\( id, _ ) -> AtChat.Id.toInt id)
-
-                number : Maybe Int
-                number =
-                    case opened data of
-                        Just (OpenChannel _ conversation) ->
-                            newestOfMine conversation
-
-                        Just (OpenThread _ _ conversation) ->
-                            newestOfMine conversation
-
-                        Nothing ->
-                            Nothing
+                        |> Maybe.map .number
             in
-            case number of
+            case opened model data |> Maybe.andThen newestOfMine of
                 Just id ->
                     startEditing utcOffsetMinutes event id model
 
@@ -2612,6 +3126,30 @@ editLast utcOffsetMinutes event model =
             ( model, NoOutMsg )
 
 
+{-| Whether it is a message of this user's with text, which can be edited and deleted.
+-}
+isOwnText : Shown -> Bool
+isOwnText shown =
+    case shown.body of
+        TextBody _ ->
+            Maybe.map .isMine shown.author == Just True
+
+        EncryptedBody ->
+            False
+
+        JoinedBody ->
+            False
+
+        DeletedBody ->
+            False
+
+        CallStartedBody ->
+            False
+
+        GameBody ->
+            False
+
+
 {-| Starts editing message `id`: its text, as at-chat writes it, goes in a box where the message
 is, which is scrolled into view.
 -}
@@ -2619,25 +3157,8 @@ startEditing : Maybe Int -> App.Event AtChat.Types.UiId -> Int -> Model -> ( Mod
 startEditing utcOffsetMinutes event id model =
     case model.state of
         LoggedIn data ->
-            let
-                local : AtChat.LocalState.LocalState
-                local =
-                    AtChat.Local.model data.local
-
-                text : Maybe String
-                text =
-                    case opened data of
-                        Just (OpenChannel _ conversation) ->
-                            messageText (zone utcOffsetMinutes) local (decryptedIn data model) id conversation
-
-                        Just (OpenThread _ _ conversation) ->
-                            messageText (zone utcOffsetMinutes) local (decryptedIn data model) id conversation
-
-                        Nothing ->
-                            Nothing
-            in
-            case text of
-                Just text2 ->
+            case opened model data |> Maybe.andThen (messageText (zone utcOffsetMinutes) id) of
+                Just text ->
                     let
                         composer : Composer
                         composer =
@@ -2651,10 +3172,10 @@ startEditing utcOffsetMinutes event id model =
                                         already
 
                                     else
-                                        { number = id, text = text2 }
+                                        { number = id, text = text }
 
                                 Nothing ->
-                                    { number = id, text = text2 }
+                                    { number = id, text = text }
 
                         editing : Model
                         editing =
@@ -2707,41 +3228,21 @@ saveEdit : Maybe Int -> App.Event AtChat.Types.UiId -> Model -> ( Model, OutMsg 
 saveEdit utcOffsetMinutes event model =
     case model.state of
         LoggedIn data ->
-            case Maybe.map2 Tuple.pair (opened data) (composerOf data).editing of
+            case Maybe.map2 Tuple.pair (opened model data) (composerOf data).editing of
                 Just ( open, edit ) ->
                     case sendable edit.text of
                         Just text ->
                             let
-                                local : AtChat.LocalState.LocalState
-                                local =
-                                    AtChat.Local.model data.local
-
-                                before : Maybe String
-                                before =
-                                    case open of
-                                        OpenChannel _ conversation ->
-                                            messageText
-                                                (zone utcOffsetMinutes)
-                                                local
-                                                (decryptedIn data model)
-                                                edit.number
-                                                conversation
-
-                                        OpenThread _ _ conversation ->
-                                            messageText
-                                                (zone utcOffsetMinutes)
-                                                local
-                                                (decryptedIn data model)
-                                                edit.number
-                                                conversation
-
                                 done : LoggedInData
                                 done =
                                     mapComposer
                                         (\composer -> { composer | editing = Nothing })
                                         { data | mention = Nothing }
                             in
-                            if before == Just (NonemptyString.toString text) then
+                            if
+                                messageText (zone utcOffsetMinutes) edit.number open
+                                    == Just (NonemptyString.toString text)
+                            then
                                 cancelEdit model
 
                             else
@@ -2773,24 +3274,13 @@ saveEdit utcOffsetMinutes event model =
             ( model, NoOutMsg )
 
 
-messageText :
-    AtChat.Effect.Time.Zone
-    -> AtChat.LocalState.LocalState
-    -> Decrypted
-    -> Int
-    -> Conversation messageId
-    -> Maybe String
-messageText timeZone local decrypted id conversation =
-    case AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages |> Maybe.map (readable decrypted) of
-        Just (AtChat.Message.UserTextMessage message) ->
-            Just
-                (AtChat.RichText.toString
-                    timeZone
-                    False
-                    (AtChat.User.allUsers local.localUser)
-                    (channelNames local)
-                    message.content.content
-                )
+{-| A message's text as the website writes it in its box.
+-}
+messageText : AtChat.Effect.Time.Zone -> Int -> Open -> Maybe String
+messageText timeZone id open =
+    case Maybe.map .body (open.message id) of
+        Just (TextBody message) ->
+            Just (message.source timeZone)
 
         _ ->
             Nothing
@@ -2830,15 +3320,9 @@ wroteInBox event editedNumber text model =
 
                 change : Maybe AtChat.Protocol.LocalChange
                 change =
-                    case opened data of
-                        Just (OpenChannel guildOrDmId conversation) ->
-                            Just (typingChange (Time.millisToPosix now) guildOrDmId writing conversation)
-
-                        Just (OpenThread guildOrDmId _ conversation) ->
-                            Just (typingChange (Time.millisToPosix now) guildOrDmId writing conversation)
-
-                        Nothing ->
-                            Nothing
+                    Maybe.andThen
+                        (\selected -> typingChange (Time.millisToPosix now) selected data.thread writing)
+                        data.selected
             in
             case change of
                 Just change2 ->
@@ -2859,17 +3343,33 @@ wroteInBox event editedNumber text model =
             ( model, NoOutMsg )
 
 
-typingChange : Time.Posix -> AtChat.Id.GuildOrDmId -> Writing -> Conversation messageId -> AtChat.Protocol.LocalChange
-typingChange time guildOrDmId writing conversation =
-    case writing of
-        Edited id ->
-            AtChat.Protocol.Local_MemberEditTyping
-                time
-                (AtChat.Id.GuildOrDmId guildOrDmId)
-                (conversation.route (AtChat.Id.fromInt id))
+typingChange :
+    Time.Posix
+    -> AtChat.Id.AnyGuildOrDmId
+    -> Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> Writing
+    -> Maybe AtChat.Protocol.LocalChange
+typingChange time anyId maybeThread writing =
+    let
+        change : AtChat.Protocol.LocalChange
+        change =
+            case writing of
+                Edited number ->
+                    AtChat.Protocol.Local_MemberEditTyping time anyId (messageRoute maybeThread number)
 
-        NewOne _ ->
-            AtChat.Protocol.Local_MemberTyping time ( AtChat.Id.GuildOrDmId guildOrDmId, conversation.threadRoute )
+                NewOne _ ->
+                    AtChat.Protocol.Local_MemberTyping time ( anyId, threadRouteOf maybeThread )
+    in
+    case anyId of
+        AtChat.Id.GuildOrDmId _ ->
+            Just change
+
+        AtChat.Id.DiscordGuildOrDmId _ ->
+            Just change
+
+        -- The server doesn't take it for Slack.
+        AtChat.Id.SlackGuildOrDmId _ ->
+            Nothing
 
 
 {-| The login form's button, or Enter in its box.
@@ -2980,16 +3480,6 @@ type alias Decrypted =
     SeqDict (AtChat.Encryption.EncryptedData Content) (Maybe Content)
 
 
-{-| The open conversation's; none for a channel.
--}
-decryptedIn : LoggedInData -> Model -> Decrypted
-decryptedIn data model =
-    opened data
-        |> Maybe.andThen openDm
-        |> Maybe.map (\otherUserId -> decryptedWith otherUserId model)
-        |> Maybe.withDefault SeqDict.empty
-
-
 decryptedWith : AtChat.Id.Id AtChat.Id.UserId -> Model -> Decrypted
 decryptedWith otherUserId model =
     SeqDict.get (AtChat.Id.toInt otherUserId) model.decrypted |> Maybe.withDefault SeqDict.empty
@@ -3062,26 +3552,65 @@ encryptedContent message =
             Nothing
 
 
-{-| The other person of an open direct message.
+{-| The other person of an open at-chat direct message, the only kind that can be encrypted.
 -}
-openDm : Open -> Maybe (AtChat.Id.Id AtChat.Id.UserId)
-openDm open =
-    let
-        dm : AtChat.Id.GuildOrDmId -> Maybe (AtChat.Id.Id AtChat.Id.UserId)
-        dm guildOrDmId =
-            case guildOrDmId of
-                AtChat.Id.GuildOrDmId_Dm { otherUserId } ->
-                    Just otherUserId
+openDm : LoggedInData -> Maybe (AtChat.Id.Id AtChat.Id.UserId)
+openDm data =
+    case selectedAtChat data of
+        Just (AtChat.Id.GuildOrDmId_Dm { otherUserId }) ->
+            Just otherUserId
 
-                AtChat.Id.GuildOrDmId_Guild _ ->
-                    Nothing
-    in
-    case open of
-        OpenChannel guildOrDmId _ ->
-            dm guildOrDmId
+        Just (AtChat.Id.GuildOrDmId_Guild _) ->
+            Nothing
 
-        OpenThread guildOrDmId _ _ ->
-            dm guildOrDmId
+        Nothing ->
+            Nothing
+
+
+{-| The open channel or direct message if it is at-chat's own, which can be encrypted and have
+calls.
+-}
+selectedAtChat : LoggedInData -> Maybe AtChat.Id.GuildOrDmId
+selectedAtChat data =
+    case data.selected of
+        Just (AtChat.Id.GuildOrDmId guildOrDmId) ->
+            Just guildOrDmId
+
+        Just (AtChat.Id.DiscordGuildOrDmId _) ->
+            Nothing
+
+        Just (AtChat.Id.SlackGuildOrDmId _) ->
+            Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| The encrypted messages of a direct message, or of the thread of it that is open (with the
+message it hangs off).
+-}
+encryptedContents :
+    Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+    -> AtChat.DmChannel.FrontendDmChannel
+    -> List (AtChat.Encryption.EncryptedData Content)
+encryptedContents maybeThread dmChannel =
+    case maybeThread of
+        Nothing ->
+            AtChat.MessageArray.toList dmChannel.messages
+                |> List.filterMap (\( _, message ) -> encryptedContent message)
+
+        Just threadId ->
+            (AtChat.MessageArray.get threadId dmChannel.messages
+                |> Maybe.andThen encryptedContent
+                |> Maybe.map List.singleton
+                |> Maybe.withDefault []
+            )
+                ++ (SeqDict.get threadId dmChannel.threads
+                        |> Maybe.withDefault AtChat.Thread.frontendInit
+                        |> .messages
+                        |> AtChat.MessageArray.toList
+                        |> List.filterMap (\( _, message ) -> encryptedContent message)
+                   )
 
 
 {-| Whether the open direct message is end-to-end encrypted.
@@ -3132,8 +3661,8 @@ withE2ee ( model, outMsg ) =
                 local =
                     AtChat.Local.model data.local
             in
-            case opened data |> Maybe.andThen (\open -> Maybe.map (Tuple.pair open) (openDm open)) of
-                Just ( open, otherUserId ) ->
+            case openDm data of
+                Just otherUserId ->
                     case dmKey local otherUserId model of
                         Just key ->
                             let
@@ -3143,20 +3672,9 @@ withE2ee ( model, outMsg ) =
 
                                 encrypted : List (AtChat.Encryption.EncryptedData Content)
                                 encrypted =
-                                    (case open of
-                                        OpenChannel _ conversation ->
-                                            AtChat.MessageArray.toList conversation.messages
-                                                |> List.filterMap (\( _, message ) -> encryptedContent message)
-
-                                        OpenThread _ root conversation ->
-                                            (Maybe.andThen (\rootData -> encryptedContent rootData.message) root
-                                                |> Maybe.map List.singleton
-                                                |> Maybe.withDefault []
-                                            )
-                                                ++ (AtChat.MessageArray.toList conversation.messages
-                                                        |> List.filterMap (\( _, message ) -> encryptedContent message)
-                                                   )
-                                    )
+                                    SeqDict.get otherUserId local.dmChannels
+                                        |> Maybe.withDefault AtChat.DmChannel.frontendInit
+                                        |> encryptedContents data.thread
                                         |> List.filter (\content -> not (SeqDict.member content before))
                             in
                             ( { model
@@ -3189,6 +3707,15 @@ withE2ee ( model, outMsg ) =
 
         LoginForm _ ->
             ( model, outMsg )
+
+
+{-| An at-chat direct message's messages (or one of its threads'), for writing an encrypted one.
+-}
+type alias DmMessages messageId =
+    { messages : AtChat.MessageArray.MessageArray messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+    , route : AtChat.Id.Id messageId -> AtChat.Id.ThreadRouteWithMessage
+    , replyRoute : Maybe (AtChat.Id.Id messageId) -> AtChat.Message.ThreadRouteWithRepliedTo
+    }
 
 
 {-| Once this account accepts encryption, the server hands back the conversation's messages
@@ -3314,7 +3841,7 @@ e2eeChange : (AtChat.Id.Viewing_DmId -> AtChat.Protocol.LocalChange) -> Model ->
 e2eeChange change model =
     case model.state of
         LoggedIn data ->
-            case opened data |> Maybe.andThen openDm of
+            case openDm data of
                 Just otherUserId ->
                     changeLocally
                         (Time.millisToPosix model.now)
@@ -3377,7 +3904,7 @@ encryptedChange :
     -> NonemptyString
     -> SeqDict (AtChat.Id.Id AtChat.FileStatus.FileId) AtChat.FileStatus.Attachment
     -> Writing
-    -> Conversation messageId
+    -> DmMessages messageId
     -> Model
     -> ( AtChat.Protocol.LocalChange, Model )
 encryptedChange time timeZone local key otherUserId text files writing conversation model =
@@ -3447,7 +3974,9 @@ encryptedChange time timeZone local key otherUserId text files writing conversat
                     key
                     notificationIv
                     (Bytes.Encode.encode
-                        (Bytes.Encode.string (String.left 200 (plainText local (Nonempty.toList richText))))
+                        (Bytes.Encode.string
+                            (String.left 200 (plainText (atChatNames local) (Nonempty.toList richText)))
+                        )
                     )
                 )
                 (conversation.replyRoute replyTo)
@@ -3495,8 +4024,8 @@ filePicked :
 filePicked file model =
     case model.state of
         LoggedIn data ->
-            case opened data of
-                Just open ->
+            case data.selected of
+                Just _ ->
                     let
                         local : AtChat.LocalState.LocalState
                         local =
@@ -3565,7 +4094,7 @@ filePicked file model =
                         -- Nothing when it isn't encrypted; Just Nothing without the key.
                         encryption : Maybe (Maybe Bytes)
                         encryption =
-                            case openDm open of
+                            case openDm data of
                                 Just otherUserId ->
                                     if isEncrypted local otherUserId then
                                         Just (dmKey local otherUserId model)
@@ -3854,95 +4383,90 @@ type alias AttachedFile =
     { fileId : Int, name : String, size : Int, pictureUrl : Maybe String, pictureKey : Maybe Bytes, url : Maybe String }
 
 
-attachedFiles : AtChat.Message.Message messageId userId channelId -> List AttachedFile
-attachedFiles message =
-    case message of
-        AtChat.Message.UserTextMessage data ->
-            SeqDict.toList data.content.attachedFiles
-                |> List.map
-                    (\( fileId, attachment ) ->
-                        case attachment of
-                            AtChat.FileStatus.Stored file ->
-                                let
-                                    url : String
-                                    url =
-                                        "https://at-chat.app/file/"
-                                            ++ String.fromInt (AtChat.FileStatus.contentTypeToInt file.contentType)
-                                            ++ "/"
-                                            ++ AtChat.FileStatus.fileHashToString file.fileHash
+attachedFiles : SeqDict (AtChat.Id.Id AtChat.FileStatus.FileId) AtChat.FileStatus.Attachment -> List AttachedFile
+attachedFiles attachments =
+    SeqDict.toList attachments
+        |> List.map
+            (\( fileId, attachment ) ->
+                case attachment of
+                    AtChat.FileStatus.Stored file ->
+                        let
+                            url : String
+                            url =
+                                "https://at-chat.app/file/"
+                                    ++ String.fromInt (AtChat.FileStatus.contentTypeToInt file.contentType)
+                                    ++ "/"
+                                    ++ AtChat.FileStatus.fileHashToString file.fileHash
 
-                                    picture : Maybe String
-                                    picture =
-                                        if isShownPicture file.contentType then
-                                            case file.metadata of
-                                                Just (AtChat.FileStatus.FileMetadata_Image { imageSize }) ->
-                                                    if AtChat.FileStatus.hasThumbnailImage imageSize then
-                                                        Just
-                                                            ("https://at-chat.app/file/t/"
-                                                                ++ AtChat.FileStatus.fileHashToString file.fileHash
-                                                            )
-
-                                                    else
-                                                        Just url
-
-                                                Just (AtChat.FileStatus.FileMetadata_Video _) ->
-                                                    Just url
-
-                                                Nothing ->
-                                                    Just url
-
-                                        else
-                                            Nothing
-                                in
-                                case file.isEncrypted of
-                                    AtChat.FileStatus.IsNotEncrypted ->
-                                        { fileId = AtChat.Id.toInt fileId
-                                        , name = AtChat.FileName.toString file.fileName
-                                        , size = file.fileSize
-                                        , pictureUrl = picture
-                                        , pictureKey = Nothing
-                                        , url = Just url
-                                        }
-
-                                    AtChat.FileStatus.IsEncrypted (AtChat.FileStatus.AesPrivateKey key) thumbnail ->
-                                        -- Its ciphertext, as at-chat's service worker fetches it: the
-                                        -- browser's thumbnail if it made one, else the whole file.
-                                        { fileId = AtChat.Id.toInt fileId
-                                        , name = AtChat.FileName.toString file.fileName
-                                        , size = file.fileSize
-                                        , pictureUrl =
-                                            if isShownPicture file.contentType then
-                                                case thumbnail of
-                                                    AtChat.FileStatus.HasEncryptedThumbnail ->
-                                                        Just
-                                                            ("https://at-chat.app/file/t/"
-                                                                ++ AtChat.FileStatus.fileHashToString file.fileHash
-                                                            )
-
-                                                    AtChat.FileStatus.NoEncryptedThumbnail ->
-                                                        Just
-                                                            ("https://at-chat.app/file/136/"
-                                                                ++ AtChat.FileStatus.fileHashToString file.fileHash
-                                                            )
+                            picture : Maybe String
+                            picture =
+                                if isShownPicture file.contentType then
+                                    case file.metadata of
+                                        Just (AtChat.FileStatus.FileMetadata_Image { imageSize }) ->
+                                            if AtChat.FileStatus.hasThumbnailImage imageSize then
+                                                Just
+                                                    ("https://at-chat.app/file/t/"
+                                                        ++ AtChat.FileStatus.fileHashToString file.fileHash
+                                                    )
 
                                             else
-                                                Nothing
-                                        , pictureKey = Just key
-                                        , url = Nothing
-                                        }
+                                                Just url
 
-                            AtChat.FileStatus.PeerToPeer file ->
+                                        Just (AtChat.FileStatus.FileMetadata_Video _) ->
+                                            Just url
+
+                                        Nothing ->
+                                            Just url
+
+                                else
+                                    Nothing
+                        in
+                        case file.isEncrypted of
+                            AtChat.FileStatus.IsNotEncrypted ->
                                 { fileId = AtChat.Id.toInt fileId
                                 , name = AtChat.FileName.toString file.fileName
                                 , size = file.fileSize
-                                , pictureUrl = Nothing
+                                , pictureUrl = picture
                                 , pictureKey = Nothing
+                                , url = Just url
+                                }
+
+                            AtChat.FileStatus.IsEncrypted (AtChat.FileStatus.AesPrivateKey key) thumbnail ->
+                                -- Its ciphertext, as at-chat's service worker fetches it: the
+                                -- browser's thumbnail if it made one, else the whole file.
+                                { fileId = AtChat.Id.toInt fileId
+                                , name = AtChat.FileName.toString file.fileName
+                                , size = file.fileSize
+                                , pictureUrl =
+                                    if isShownPicture file.contentType then
+                                        case thumbnail of
+                                            AtChat.FileStatus.HasEncryptedThumbnail ->
+                                                Just
+                                                    ("https://at-chat.app/file/t/"
+                                                        ++ AtChat.FileStatus.fileHashToString file.fileHash
+                                                    )
+
+                                            AtChat.FileStatus.NoEncryptedThumbnail ->
+                                                Just
+                                                    ("https://at-chat.app/file/136/"
+                                                        ++ AtChat.FileStatus.fileHashToString file.fileHash
+                                                    )
+
+                                    else
+                                        Nothing
+                                , pictureKey = Just key
                                 , url = Nothing
                                 }
-                    )
 
-        _ ->
-            []
+                    AtChat.FileStatus.PeerToPeer file ->
+                        { fileId = AtChat.Id.toInt fileId
+                        , name = AtChat.FileName.toString file.fileName
+                        , size = file.fileSize
+                        , pictureUrl = Nothing
+                        , pictureKey = Nothing
+                        , url = Nothing
+                        }
+            )
 
 
 {-| Whether an attached file is shown as a picture. SVG isn't: nothing here draws it, so it is
@@ -3959,69 +4483,60 @@ wantedPictures model =
     case model.state of
         LoggedIn data ->
             let
-                decrypted : Decrypted
-                decrypted =
-                    decryptedIn data model
-
-                pictures :
-                    AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
-                    -> List ( String, Maybe Bytes )
-                pictures message =
-                    attachedFiles (readable decrypted message)
-                        |> List.filterMap (\file -> Maybe.map (\url -> ( url, file.pictureKey )) file.pictureUrl)
-
-                fromConversation : Conversation messageId -> List ( String, Maybe Bytes )
-                fromConversation conversation =
-                    AtChat.MessageArray.toList conversation.messages
-                        |> List.concatMap (\( _, message ) -> pictures message)
-
                 local : AtChat.LocalState.LocalState
                 local =
                     AtChat.Local.model data.local
 
-                -- Guilds', and everyone's this account has a direct message with or sees a
-                -- message of.
+                shown : List Shown
+                shown =
+                    case opened model data of
+                        Just open ->
+                            Maybe.withDefault [] (Maybe.map List.singleton open.root)
+                                ++ List.filterMap open.message open.numbers
+
+                        Nothing ->
+                            []
+
+                -- Servers', everyone's this account has a direct message with in the list, or
+                -- sees a message of.
                 icons : List ( String, Maybe Bytes )
                 icons =
                     (List.map .icon (SeqDict.values local.guilds)
-                        ++ List.map (userIcon local) (SeqDict.keys local.dmChannels)
-                        ++ List.map (userIcon local) authors
+                        ++ List.map .icon (SeqDict.values local.discordGuilds)
+                        ++ List.map .icon (SeqDict.values local.slackWorkspaces)
+                        ++ List.map
+                            (\( chat, _ ) -> chat.icon)
+                            (listedDirectChats
+                                { screen = Nothing, width = 0, data = data, model = model, local = local, query = "" }
+                            )
+                        ++ List.map (\message -> Maybe.andThen .icon message.author) shown
                     )
                         |> List.filterMap (Maybe.map (\icon -> ( guildIconUrl icon, Nothing )))
 
-                authorsOf : Conversation messageId -> List (AtChat.Id.Id AtChat.Id.UserId)
-                authorsOf conversation =
-                    AtChat.MessageArray.toList conversation.messages
-                        |> List.filterMap (\( _, message ) -> messageAuthor message)
+                pictures : Shown -> List ( String, Maybe Bytes )
+                pictures message =
+                    case message.body of
+                        TextBody text ->
+                            List.filterMap
+                                (\file -> Maybe.map (\url -> ( url, file.pictureKey )) file.pictureUrl)
+                                text.files
 
-                authors : List (AtChat.Id.Id AtChat.Id.UserId)
-                authors =
-                    case opened data of
-                        Just (OpenChannel _ conversation) ->
-                            authorsOf conversation
+                        EncryptedBody ->
+                            []
 
-                        Just (OpenThread _ root conversation) ->
-                            (Maybe.andThen (\rootData -> messageAuthor rootData.message) root
-                                |> Maybe.map List.singleton
-                                |> Maybe.withDefault []
-                            )
-                                ++ authorsOf conversation
+                        JoinedBody ->
+                            []
 
-                        Nothing ->
+                        DeletedBody ->
+                            []
+
+                        CallStartedBody ->
+                            []
+
+                        GameBody ->
                             []
             in
-            icons
-                ++ (case opened data of
-                        Just (OpenChannel _ conversation) ->
-                            fromConversation conversation
-
-                        Just (OpenThread _ root conversation) ->
-                            (Maybe.map (\{ message } -> pictures message) root |> Maybe.withDefault [])
-                                ++ fromConversation conversation
-
-                        Nothing ->
-                            []
-                   )
+            icons ++ List.concatMap pictures shown
 
         CheckingLogin ->
             []
@@ -4331,30 +4846,23 @@ clicked utcOffsetMinutes event id model =
         AtChat.Types.StartOverButton ->
             ( { model | state = LoginForm (EnterEmail Nothing), code = "" }, NoOutMsg )
 
-        AtChat.Types.ChannelButton guildId channelId ->
-            select
-                (AtChat.Id.GuildOrDmId_Guild
-                    { guildId = AtChat.Id.fromInt guildId, channelId = AtChat.Id.fromInt channelId }
-                )
-                Nothing
-                model
+        AtChat.Types.ConversationButton guildOrDmId ->
+            select guildOrDmId Nothing model
 
-        AtChat.Types.DmButton otherUserId ->
-            select (AtChat.Id.GuildOrDmId_Dm { otherUserId = AtChat.Id.fromInt otherUserId }) Nothing model
+        AtChat.Types.ThreadListButton guildOrDmId threadId ->
+            select guildOrDmId (Just (AtChat.Id.fromInt threadId)) model
 
-        AtChat.Types.ThreadListButton guildId channelId threadId ->
-            select
-                (AtChat.Id.GuildOrDmId_Guild
-                    { guildId = AtChat.Id.fromInt guildId, channelId = AtChat.Id.fromInt channelId }
-                )
-                (Just (AtChat.Id.fromInt threadId))
-                model
+        AtChat.Types.ServerButton serverId ->
+            ( { model
+                | toggledServers =
+                    if SeqSet.member serverId model.toggledServers then
+                        SeqSet.remove serverId model.toggledServers
 
-        AtChat.Types.DmThreadListButton otherUserId threadId ->
-            select
-                (AtChat.Id.GuildOrDmId_Dm { otherUserId = AtChat.Id.fromInt otherUserId })
-                (Just (AtChat.Id.fromInt threadId))
-                model
+                    else
+                        SeqSet.insert serverId model.toggledServers
+              }
+            , NoOutMsg
+            )
 
         AtChat.Types.BackButton ->
             case model.state of
@@ -4514,7 +5022,7 @@ clicked utcOffsetMinutes event id model =
         AtChat.Types.ReactionButton number index ->
             case model.state of
                 LoggedIn data ->
-                    case List.drop index (reactionsOf number data) |> List.head of
+                    case List.drop index (reactionsOf number model data) |> List.head of
                         Just ( emoji, _ ) ->
                             toggleReaction number emoji model
 
@@ -4533,20 +5041,26 @@ clicked utcOffsetMinutes event id model =
                     let
                         files : List AttachedFile
                         files =
-                            case opened data of
-                                Just (OpenChannel _ conversation) ->
-                                    AtChat.MessageArray.get (AtChat.Id.fromInt number) conversation.messages
-                                        |> Maybe.map attachedFiles
-                                        |> Maybe.withDefault []
+                            case opened model data |> Maybe.andThen (\open -> open.message number) of
+                                Just shown ->
+                                    case shown.body of
+                                        TextBody text ->
+                                            text.files
 
-                                Just (OpenThread _ root conversation) ->
-                                    (AtChat.MessageArray.get (AtChat.Id.fromInt number) conversation.messages
-                                        |> Maybe.map attachedFiles
-                                        |> Maybe.withDefault []
-                                    )
-                                        ++ (Maybe.map (\{ message } -> attachedFiles message) root
-                                                |> Maybe.withDefault []
-                                           )
+                                        EncryptedBody ->
+                                            []
+
+                                        JoinedBody ->
+                                            []
+
+                                        DeletedBody ->
+                                            []
+
+                                        CallStartedBody ->
+                                            []
+
+                                        GameBody ->
+                                            []
 
                                 Nothing ->
                                     []
@@ -4567,40 +5081,38 @@ clicked utcOffsetMinutes event id model =
         AtChat.Types.JumpButton _ repliedTo ->
             jumpTo utcOffsetMinutes event repliedTo model
 
-        AtChat.Types.AuthorButton userId ->
-            select (AtChat.Id.GuildOrDmId_Dm { otherUserId = AtChat.Id.fromInt userId }) Nothing model
+        AtChat.Types.AuthorButton number ->
+            case model.state of
+                LoggedIn data ->
+                    case
+                        opened model data
+                            |> Maybe.andThen (\open -> open.message number)
+                            |> Maybe.andThen .author
+                            |> Maybe.andThen (\author -> author.directMessage ())
+                    of
+                        Just guildOrDmId ->
+                            select guildOrDmId Nothing model
+
+                        Nothing ->
+                            ( model, NoOutMsg )
+
+                CheckingLogin ->
+                    ( model, NoOutMsg )
+
+                LoginForm _ ->
+                    ( model, NoOutMsg )
 
         AtChat.Types.CopyButton number ->
             case model.state of
                 LoggedIn data ->
-                    let
-                        local : AtChat.LocalState.LocalState
-                        local =
-                            AtChat.Local.model data.local
-
-                        text : Maybe String
-                        text =
-                            case opened data of
-                                Just (OpenChannel _ conversation) ->
-                                    messageText
-                                        (zone utcOffsetMinutes)
-                                        local
-                                        (decryptedIn data model)
-                                        number
-                                        conversation
-
-                                Just (OpenThread _ _ conversation) ->
-                                    messageText
-                                        (zone utcOffsetMinutes)
-                                        local
-                                        (decryptedIn data model)
-                                        number
-                                        conversation
-
-                                Nothing ->
-                                    Nothing
-                    in
-                    ( model, Do { noActions | copy = text } )
+                    ( model
+                    , Do
+                        { noActions
+                            | copy =
+                                opened model data
+                                    |> Maybe.andThen (messageText (zone utcOffsetMinutes) number)
+                        }
+                    )
 
                 CheckingLogin ->
                     ( model, NoOutMsg )
@@ -4864,15 +5376,7 @@ markRead data model =
     let
         newest : Maybe Int
         newest =
-            case opened data of
-                Just (OpenChannel _ conversation) ->
-                    newestNumber conversation
-
-                Just (OpenThread _ _ conversation) ->
-                    newestNumber conversation
-
-                Nothing ->
-                    Nothing
+            opened model data |> Maybe.andThen (\open -> List.head (List.reverse open.numbers))
 
         box : OutMsg
         box =
@@ -4889,14 +5393,6 @@ markRead data model =
 
         _ ->
             ( model, box )
-
-
-newestNumber : Conversation messageId -> Maybe Int
-newestNumber conversation =
-    AtChat.MessageArray.toList conversation.messages
-        |> List.reverse
-        |> List.head
-        |> Maybe.map (\( id, _ ) -> AtChat.Id.toInt id)
 
 
 {-| The last message seen before the open conversation was opened (or since it was marked):
@@ -4927,26 +5423,26 @@ previouslyViewed local =
         AtChat.UserSession.Viewing_ChannelThread data ->
             of_ data.previouslyLastViewedMessage
 
-        AtChat.UserSession.Viewing_DiscordDm _ ->
-            Nothing
+        AtChat.UserSession.Viewing_DiscordDm data ->
+            of_ data.previouslyLastViewedMessage
 
-        AtChat.UserSession.Viewing_DiscordChannel _ ->
-            Nothing
+        AtChat.UserSession.Viewing_DiscordChannel data ->
+            of_ data.previouslyLastViewedMessage
 
-        AtChat.UserSession.Viewing_DiscordChannelThread _ ->
-            Nothing
+        AtChat.UserSession.Viewing_DiscordChannelThread data ->
+            of_ data.previouslyLastViewedMessage
 
-        AtChat.UserSession.Viewing_SlackChannel _ ->
-            Nothing
+        AtChat.UserSession.Viewing_SlackChannel data ->
+            of_ data.previouslyLastViewedMessage
 
-        AtChat.UserSession.Viewing_SlackChannelThread _ ->
-            Nothing
+        AtChat.UserSession.Viewing_SlackChannelThread data ->
+            of_ data.previouslyLastViewedMessage
 
-        AtChat.UserSession.Viewing_SlackDm _ ->
-            Nothing
+        AtChat.UserSession.Viewing_SlackDm data ->
+            of_ data.previouslyLastViewedMessage
 
-        AtChat.UserSession.Viewing_SlackDmThread _ ->
-            Nothing
+        AtChat.UserSession.Viewing_SlackDmThread data ->
+            of_ data.previouslyLastViewedMessage
 
         AtChat.UserSession.Viewing_None ->
             Nothing
@@ -5113,7 +5609,7 @@ suggestions data mention =
         names : List String
         names =
             case data.selected of
-                Just (AtChat.Id.GuildOrDmId_Guild { guildId }) ->
+                Just (AtChat.Id.GuildOrDmId (AtChat.Id.GuildOrDmId_Guild { guildId })) ->
                     case SeqDict.get guildId local.guilds of
                         Just guild ->
                             if mention.trigger == '@' then
@@ -5127,7 +5623,7 @@ suggestions data mention =
                         Nothing ->
                             []
 
-                Just (AtChat.Id.GuildOrDmId_Dm { otherUserId }) ->
+                Just (AtChat.Id.GuildOrDmId (AtChat.Id.GuildOrDmId_Dm { otherUserId })) ->
                     if mention.trigger == '@' then
                         userName local local.localUser.session.userId
                             :: (if otherUserId == local.localUser.session.userId then
@@ -5139,6 +5635,60 @@ suggestions data mention =
 
                     else
                         []
+
+                Just (AtChat.Id.DiscordGuildOrDmId (AtChat.Id.DiscordGuildOrDmId_Guild { guildId })) ->
+                    case SeqDict.get guildId local.discordGuilds of
+                        Just guild ->
+                            if mention.trigger == '@' then
+                                List.map
+                                    (discordUserName local)
+                                    (AtChat.MembersAndOwner.membersAndOwner guild.membersAndOwner)
+
+                            else
+                                SeqDict.values guild.channels
+                                    |> List.map (\channel -> AtChat.ChannelName.toString channel.name)
+
+                        Nothing ->
+                            []
+
+                Just (AtChat.Id.DiscordGuildOrDmId (AtChat.Id.DiscordGuildOrDmId_Dm { channelId })) ->
+                    case SeqDict.get channelId local.discordDmChannels of
+                        Just dmChannel ->
+                            if mention.trigger == '@' then
+                                List.map (discordUserName local) (discordDmMembers dmChannel)
+
+                            else
+                                []
+
+                        Nothing ->
+                            []
+
+                Just (AtChat.Id.SlackGuildOrDmId (AtChat.Id.SlackGuildOrDmId_Workspace { teamId })) ->
+                    if mention.trigger == '@' then
+                        SeqDict.values local.localUser.slackUsers
+                            |> List.filter (\user -> user.teamId == teamId)
+                            |> List.map (\user -> AtChat.PersonName.toString user.name)
+
+                    else
+                        SeqDict.get teamId local.slackWorkspaces
+                            |> Maybe.map
+                                (\workspace ->
+                                    SeqDict.values workspace.channels
+                                        |> List.map (\channel -> AtChat.ChannelName.toString channel.name)
+                                )
+                            |> Maybe.withDefault []
+
+                Just (AtChat.Id.SlackGuildOrDmId (AtChat.Id.SlackGuildOrDmId_Dm { channelId })) ->
+                    case SeqDict.get channelId local.slackDmChannels of
+                        Just dmChannel ->
+                            if mention.trigger == '@' then
+                                List.map (slackUserName local) (slackMembers dmChannel)
+
+                            else
+                                []
+
+                        Nothing ->
+                            []
 
                 Nothing ->
                     []
@@ -5293,10 +5843,10 @@ boxSize windowSize data box composer =
             AtChat.Local.model data.local
     in
     (if box == AtChat.Types.EditInput then
-        editInput windowSize local (Maybe.map .text composer.editing |> Maybe.withDefault "")
+        editInput windowSize local data.selected (Maybe.map .text composer.editing |> Maybe.withDefault "")
 
      else
-        messageInput "" windowSize local composer.draft
+        messageInput "" windowSize local data.selected composer.draft
     )
         |> Ui.richTextInput
         |> Ui.size
@@ -5355,14 +5905,82 @@ openLink url model =
                                 |> Maybe.map
                                     (\( guildId, _ ) ->
                                         select
-                                            (AtChat.Id.GuildOrDmId_Guild
-                                                { guildId = guildId, channelId = AtChat.Id.fromInt id }
+                                            (AtChat.Id.GuildOrDmId
+                                                (AtChat.Id.GuildOrDmId_Guild
+                                                    { guildId = guildId, channelId = AtChat.Id.fromInt id }
+                                                )
                                             )
                                             Nothing
                                             model
                                     )
                         )
                         (String.toInt channelId)
+
+                CheckingLogin ->
+                    Nothing
+
+                LoginForm _ ->
+                    Nothing
+
+        [ "at-chat:discord-channel", channelId ] ->
+            case model.state of
+                LoggedIn data ->
+                    let
+                        local : AtChat.LocalState.LocalState
+                        local =
+                            AtChat.Local.model data.local
+                    in
+                    SeqDict.toList local.discordGuilds
+                        |> List.filterMap
+                            (\( guildId, guild ) ->
+                                Maybe.map2
+                                    (\me found ->
+                                        AtChat.Id.DiscordGuildOrDmId
+                                            (AtChat.Id.DiscordGuildOrDmId_Guild
+                                                { guildId = guildId, channelId = found, currentUserId = me }
+                                            )
+                                    )
+                                    (discordGuildUser local guild)
+                                    (SeqDict.keys guild.channels
+                                        |> List.filter (\key -> AtChat.Discord.idToString key == channelId)
+                                        |> List.head
+                                    )
+                            )
+                        |> List.head
+                        |> Maybe.map (\found -> select found Nothing model)
+
+                CheckingLogin ->
+                    Nothing
+
+                LoginForm _ ->
+                    Nothing
+
+        [ "at-chat:slack-channel", channelId ] ->
+            case model.state of
+                LoggedIn data ->
+                    let
+                        local : AtChat.LocalState.LocalState
+                        local =
+                            AtChat.Local.model data.local
+                    in
+                    SeqDict.toList local.slackWorkspaces
+                        |> List.filterMap
+                            (\( teamId, workspace ) ->
+                                Maybe.map2
+                                    (\me found ->
+                                        AtChat.Id.SlackGuildOrDmId
+                                            (AtChat.Id.SlackGuildOrDmId_Workspace
+                                                { teamId = teamId, channelId = found, currentUserId = me }
+                                            )
+                                    )
+                                    (slackWorkspaceUser local teamId)
+                                    (SeqDict.keys workspace.channels
+                                        |> List.filter (\key -> AtChat.Slack.idToString key == channelId)
+                                        |> List.head
+                                    )
+                            )
+                        |> List.head
+                        |> Maybe.map (\found -> select found Nothing model)
 
                 CheckingLogin ->
                     Nothing
@@ -5433,10 +6051,10 @@ onTextInput event id text model =
         AtChat.Types.StartOverButton ->
             ( model, NoOutMsg )
 
-        AtChat.Types.ChannelButton _ _ ->
+        AtChat.Types.ConversationButton _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.DmButton _ ->
+        AtChat.Types.ServerButton _ ->
             ( model, NoOutMsg )
 
         AtChat.Types.BackButton ->
@@ -5523,10 +6141,7 @@ onTextInput event id text model =
         AtChat.Types.PictureButton _ _ ->
             ( model, NoOutMsg )
 
-        AtChat.Types.ThreadListButton _ _ _ ->
-            ( model, NoOutMsg )
-
-        AtChat.Types.DmThreadListButton _ _ ->
+        AtChat.Types.ThreadListButton _ _ ->
             ( model, NoOutMsg )
 
 
@@ -5585,29 +6200,40 @@ formInputStyle =
 {-| The box messages are written in: beside its buttons, and as tall as what is in it, up to
 8 lines.
 -}
-messageInput : String -> Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId
-messageInput placeholder windowSize local text =
+messageInput :
+    String
+    -> Coord Units.UiPixels
+    -> AtChat.LocalState.LocalState
+    -> Maybe AtChat.Id.AnyGuildOrDmId
+    -> String
+    -> Ui.RichTextInput UiId
+messageInput placeholder windowSize local selected text =
     { id = UiId.AtChat AtChat.Types.MessageInput
     , width = Units.ui (max 60 (conversationWidth windowSize - 2 * buttonWidth - 2 * gap))
     , fontSize = Sprite.Small
     , minLines = 1
     , maxLines = 8
     , placeholder = placeholder
-    , segments = inputSegments (AtChat.User.allUsers local.localUser) (channelNames local) text
+    , segments = typedSegments local selected text
     }
 
 
 {-| The box a message is edited in, in the message's place.
 -}
-editInput : Coord Units.UiPixels -> AtChat.LocalState.LocalState -> String -> Ui.RichTextInput UiId
-editInput windowSize local text =
+editInput :
+    Coord Units.UiPixels
+    -> AtChat.LocalState.LocalState
+    -> Maybe AtChat.Id.AnyGuildOrDmId
+    -> String
+    -> Ui.RichTextInput UiId
+editInput windowSize local selected text =
     { id = UiId.AtChat AtChat.Types.EditInput
     , width = Units.ui (max 60 (conversationWidth windowSize - messageIconSize - 8))
     , fontSize = Sprite.Small
     , minLines = 1
     , maxLines = 16
     , placeholder = ""
-    , segments = inputSegments (AtChat.User.allUsers local.localUser) (channelNames local) text
+    , segments = typedSegments local selected text
     }
 
 
@@ -5804,6 +6430,12 @@ iconPicture uiScale width color icon =
 
             AtChat.Types.LockIcon ->
                 Assets.Drawings.sprite_Icon_lockClosed
+
+            AtChat.Types.ChevronDownIcon ->
+                Assets.Drawings.sprite_Icon_chevronDown
+
+            AtChat.Types.ChevronUpIcon ->
+                Assets.Drawings.sprite_Icon_chevronUp
         )
 
 
@@ -6091,374 +6723,878 @@ type Notification
 sidebarEntries : Maybe DrawnOn -> Int -> LoggedInData -> Model -> AtChat.LocalState.LocalState -> List SidebarEntry
 sidebarEntries screen width data model local =
     let
-        query : String
-        query =
-            String.toLower (String.trim model.search)
+        list : ListContext
+        list =
+            { screen = screen
+            , width = width
+            , data = data
+            , model = model
+            , local = local
+            , query = String.toLower (String.trim model.search)
+            }
 
-        matches : String -> Bool
-        matches text =
-            String.contains query (String.toLower text)
+        directs : List SidebarEntry
+        directs =
+            List.concatMap
+                (\( chat, threads ) ->
+                    dmRow width model chat (data.selected == Just chat.guildOrDmId && data.thread == Nothing)
+                        :: List.map .entry threads
+                )
+                (listedDirectChats list)
+    in
+    List.concatMap (serverEntries list) (servers local)
+        ++ (if List.isEmpty directs then
+                []
 
+            else
+                { id = Nothing, view = sidebarHeading "Direct messages" } :: directs
+           )
+
+
+{-| What the list is made from.
+-}
+type alias ListContext =
+    { screen : Maybe DrawnOn
+    , width : Int
+    , data : LoggedInData
+    , model : Model
+    , local : AtChat.LocalState.LocalState
+    , -- What is searched for, in lower case: "" when not searching.
+      query : String
+    }
+
+
+isSearched : ListContext -> String -> Bool
+isSearched list text =
+    String.contains list.query (String.toLower text)
+
+
+sidebarHeading : String -> Ui.Element id
+sidebarHeading text =
+    Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor text)
+
+
+{-| The servers of every service, in the user's order.
+-}
+servers : AtChat.LocalState.LocalState -> List AtChat.Id.AnyGuildId
+servers local =
+    let
+        all : List AtChat.Id.AnyGuildId
+        all =
+            List.map AtChat.Id.AnyGuild_Guild (SeqDict.keys local.guilds)
+                ++ List.map AtChat.Id.AnyGuild_Discord (SeqDict.keys local.discordGuilds)
+                ++ List.map AtChat.Id.AnyGuild_Slack (SeqDict.keys local.slackWorkspaces)
+
+        ordered : List AtChat.Id.AnyGuildId
+        ordered =
+            List.filter (\serverId -> List.member serverId all) local.localUser.user.guildOrder
+    in
+    ordered ++ List.filter (\serverId -> not (List.member serverId ordered)) all
+
+
+{-| Whether a server's channels are folded away: Discord's and Slack's are until its heading is
+pressed.
+-}
+isFolded : AtChat.Id.AnyGuildId -> Model -> Bool
+isFolded serverId model =
+    let
+        foldedAtFirst : Bool
+        foldedAtFirst =
+            case serverId of
+                AtChat.Id.AnyGuild_Guild _ ->
+                    False
+
+                AtChat.Id.AnyGuild_Discord _ ->
+                    True
+
+                AtChat.Id.AnyGuild_Slack _ ->
+                    True
+    in
+    SeqSet.member serverId model.toggledServers /= foldedAtFirst
+
+
+{-| A channel in the list, with its threads under it.
+-}
+type alias ListedChannel =
+    { entries : List SidebarEntry
+    , -- The most there is to see in it or its threads.
+      notification : Notification
+    , -- at-chat's order: ones with mentions, then unread ones, then the rest, each by name.
+      order : ( Int, String )
+    }
+
+
+type alias ChannelPlace =
+    { guildOrDmId : AtChat.Id.AnyGuildOrDmId
+    , name : String
+    , -- The search found its server's name.
+      serverMatches : Bool
+    , -- Only what is open or mentions this user shows.
+      folded : Bool
+    , notify : AtChat.Id.ThreadRoute -> Int -> Notification
+    }
+
+
+listedChannel :
+    ListContext
+    -> Names userId channelId
+    -> ChannelPlace
+    ->
+        { channel
+            | messages : AtChat.MessageArray.MessageArray AtChat.Id.ChannelMessageId userId channelId
+            , threads :
+                SeqDict
+                    (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+                    { thread | messages : AtChat.MessageArray.MessageArray AtChat.Id.ThreadMessageId userId channelId }
+        }
+    -> ListedChannel
+listedChannel list names place channel =
+    let
+        channelMatches : Bool
+        channelMatches =
+            place.serverMatches || isSearched list place.name
+
+        notification : Notification
+        notification =
+            place.notify
+                AtChat.Id.NoThread
+                (unreadCountOf place.guildOrDmId list.local.localUser.user channel.messages)
+
+        isSelected : Bool
+        isSelected =
+            list.data.selected == Just place.guildOrDmId && list.data.thread == Nothing
+
+        threads : List ListedThread
+        threads =
+            threadEntries
+                list
+                names
+                place.guildOrDmId
+                channel.messages
+                channel.threads
+                channelMatches
+                (\threadId count -> place.notify (AtChat.Id.ViewThread threadId) count)
+
+        folded : Bool
+        folded =
+            place.folded && list.query == ""
+
+        keptThreads : List ListedThread
+        keptThreads =
+            if folded then
+                List.filter (\thread -> thread.isSelected || isMention thread.notification) threads
+
+            else
+                threads
+
+        shown : Bool
+        shown =
+            if folded then
+                isSelected || isMention notification || not (List.isEmpty keptThreads)
+
+            else
+                channelMatches || not (List.isEmpty keptThreads)
+    in
+    { entries =
+        if shown then
+            sidebarRow list.screen
+                list.width
+                (AtChat.Types.ConversationButton place.guildOrDmId)
+                isSelected
+                0
+                (Just AtChat.Types.HashtagIcon)
+                place.name
+                notification
+                :: List.map .entry keptThreads
+
+        else
+            []
+    , notification = List.foldl (\thread most -> mostOf thread.notification most) notification threads
+    , order =
+        ( List.foldl (\thread lowest -> min lowest (rankOf thread.notification)) (rankOf notification) threads
+        , String.toLower place.name
+        )
+    }
+
+
+isMention : Notification -> Bool
+isMention notification =
+    case notification of
+        Mentioned _ ->
+            True
+
+        Unread ->
+            False
+
+        Quiet ->
+            False
+
+
+mostOf : Notification -> Notification -> Notification
+mostOf a b =
+    if rankOf a < rankOf b then
+        a
+
+    else
+        b
+
+
+type alias ListedThread =
+    { entry : SidebarEntry, notification : Notification, isSelected : Bool, order : Int }
+
+
+{-| Like the website: threads that are open, unread or had a message in the last week, the five
+newest; every thread that matches a search.
+-}
+threadEntries :
+    ListContext
+    -> Names userId channelId
+    -> AtChat.Id.AnyGuildOrDmId
+    -> AtChat.MessageArray.MessageArray AtChat.Id.ChannelMessageId userId channelId
+    ->
+        SeqDict
+            (AtChat.Id.Id AtChat.Id.ChannelMessageId)
+            { thread | messages : AtChat.MessageArray.MessageArray AtChat.Id.ThreadMessageId userId channelId }
+    -> Bool
+    -> (AtChat.Id.Id AtChat.Id.ChannelMessageId -> Int -> Notification)
+    -> List ListedThread
+threadEntries list names guildOrDmId channelMessages threads parentMatches notificationOf =
+    SeqDict.toList threads
+        |> List.filterMap
+            (\( threadId, thread ) ->
+                let
+                    isSelected : Bool
+                    isSelected =
+                        list.data.selected == Just guildOrDmId && list.data.thread == Just threadId
+
+                    notification : Notification
+                    notification =
+                        notificationOf
+                            threadId
+                            (threadUnread guildOrDmId list.local.localUser.user threadId thread.messages)
+
+                    lastMessageAt : Int
+                    lastMessageAt =
+                        lastMessageTime thread.messages
+
+                    name : () -> String
+                    name () =
+                        case AtChat.MessageArray.get threadId channelMessages of
+                            Just (AtChat.Message.UserTextMessage message) ->
+                                plainText names (Nonempty.toList message.content.content)
+
+                            Just _ ->
+                                "A thread"
+
+                            Nothing ->
+                                "A thread"
+
+                    shown : Bool
+                    shown =
+                        if list.query == "" then
+                            isSelected
+                                || notification
+                                /= Quiet
+                                || list.model.now
+                                - lastMessageAt
+                                < 7
+                                * 24
+                                * 60
+                                * 60
+                                * 1000
+
+                        else
+                            parentMatches || isSearched list (name ())
+                in
+                if shown then
+                    Just
+                        { entry =
+                            sidebarRow
+                                list.screen
+                                list.width
+                                (AtChat.Types.ThreadListButton guildOrDmId (AtChat.Id.toInt threadId))
+                                isSelected
+                                16
+                                Nothing
+                                (name ())
+                                notification
+                        , notification = notification
+                        , isSelected = isSelected
+                        , order =
+                            if isSelected then
+                                0
+
+                            else
+                                -lastMessageAt
+                        }
+
+                else
+                    Nothing
+            )
+        |> List.sortBy .order
+        |> (if list.query == "" then
+                List.take 5
+
+            else
+                identity
+           )
+
+
+threadUnread :
+    AtChat.Id.AnyGuildOrDmId
+    -> AtChat.User.FrontendCurrentUser
+    -> AtChat.Id.Id AtChat.Id.ChannelMessageId
+    -> AtChat.MessageArray.MessageArray AtChat.Id.ThreadMessageId userId channelId
+    -> Int
+threadUnread guildOrDmId user threadId messages =
+    case SeqDict.get ( guildOrDmId, threadId ) user.lastViewedThreadMessage of
+        Just lastViewed ->
+            max 0 (AtChat.MessageArray.length messages - 1 - AtChat.Id.toInt lastViewed)
+
+        Nothing ->
+            0
+
+
+{-| A server's heading and its channels.
+-}
+serverEntries : ListContext -> AtChat.Id.AnyGuildId -> List SidebarEntry
+serverEntries list serverId =
+    case serverId of
+        AtChat.Id.AnyGuild_Guild guildId ->
+            case SeqDict.get guildId list.local.guilds of
+                Just guild ->
+                    atChatServer list guildId guild
+
+                Nothing ->
+                    []
+
+        AtChat.Id.AnyGuild_Discord guildId ->
+            case SeqDict.get guildId list.local.discordGuilds of
+                Just guild ->
+                    discordServer list guildId guild
+
+                Nothing ->
+                    []
+
+        AtChat.Id.AnyGuild_Slack teamId ->
+            case SeqDict.get teamId list.local.slackWorkspaces of
+                Just workspace ->
+                    slackServer list teamId workspace
+
+                Nothing ->
+                    []
+
+
+atChatServer : ListContext -> AtChat.Id.Id AtChat.Id.GuildId -> AtChat.LocalState.FrontendGuild -> List SidebarEntry
+atChatServer list guildId guild =
+    let
+        serverId : AtChat.Id.AnyGuildId
+        serverId =
+            AtChat.Id.AnyGuild_Guild guildId
+
+        name : String
+        name =
+            AtChat.GuildName.toString guild.name
+
+        channels : List ListedChannel
+        channels =
+            SeqDict.toList guild.channels
+                |> List.filter (\( _, channel ) -> channel.isArchived == Nothing)
+                |> List.map
+                    (\( channelId, channel ) ->
+                        listedChannel list
+                            (atChatNames list.local)
+                            { guildOrDmId =
+                                AtChat.Id.GuildOrDmId
+                                    (AtChat.Id.GuildOrDmId_Guild { guildId = guildId, channelId = channelId })
+                            , name = AtChat.ChannelName.toString channel.name
+                            , serverMatches = isSearched list name
+                            , folded = isFolded serverId list.model
+                            , notify = channelNotification list.local guildId channelId
+                            }
+                            channel
+                    )
+    in
+    serverSection list serverId name guild.icon channels (byName channels)
+
+
+byName : List ListedChannel -> List SidebarEntry
+byName channels =
+    List.sortBy .order channels |> List.concatMap .entries
+
+
+{-| Its channels in Discord's order, under its categories.
+-}
+discordServer :
+    ListContext
+    -> AtChat.Discord.Id AtChat.Discord.GuildId
+    -> AtChat.LocalState.DiscordFrontendGuild
+    -> List SidebarEntry
+discordServer list guildId guild =
+    case discordGuildUser list.local guild of
+        Just me ->
+            let
+                serverId : AtChat.Id.AnyGuildId
+                serverId =
+                    AtChat.Id.AnyGuild_Discord guildId
+
+                name : String
+                name =
+                    AtChat.GuildName.toString guild.name
+
+                names : Names (AtChat.Discord.Id AtChat.Discord.UserId) (AtChat.Discord.Id AtChat.Discord.ChannelId)
+                names =
+                    (discordReader list.local me guild.channels).names
+
+                listed :
+                    ( AtChat.Discord.Id AtChat.Discord.ChannelId, AtChat.LocalState.DiscordFrontendChannel )
+                    -> ListedChannel
+                listed ( channelId, channel ) =
+                    listedChannel list
+                        names
+                        { guildOrDmId =
+                            AtChat.Id.DiscordGuildOrDmId
+                                (AtChat.Id.DiscordGuildOrDmId_Guild
+                                    { guildId = guildId, channelId = channelId, currentUserId = me }
+                                )
+                        , name = AtChat.ChannelName.toString channel.name
+                        , serverMatches = isSearched list name
+                        , folded = isFolded serverId list.model
+                        , notify = discordNotification list.local guildId channelId
+                        }
+                        channel
+
+                groups : AtChat.LocalState.DiscordChannelGroups AtChat.LocalState.DiscordFrontendChannel
+                groups =
+                    AtChat.LocalState.discordChannelsInDiscordOrder guild
+
+                uncategorized : List ListedChannel
+                uncategorized =
+                    List.map listed groups.uncategorized
+
+                categories : List ( AtChat.LocalState.DiscordCategory, List ListedChannel )
+                categories =
+                    List.map (\group -> ( group.category, List.map listed group.channels )) groups.categories
+
+                categoryEntries : ( AtChat.LocalState.DiscordCategory, List ListedChannel ) -> List SidebarEntry
+                categoryEntries ( category, channels ) =
+                    let
+                        entries : List SidebarEntry
+                        entries =
+                            List.concatMap .entries channels
+                    in
+                    if List.isEmpty entries || (isFolded serverId list.model && list.query == "") then
+                        entries
+
+                    else
+                        { id = Nothing
+                        , view =
+                            cutText
+                                (list.width - 12)
+                                (Sprite.Sans Sprite.Regular)
+                                Color.dimTextColor
+                                (String.toUpper (AtChat.ChannelName.toString category.name))
+                        }
+                            :: entries
+            in
+            serverSection list
+                serverId
+                name
+                guild.icon
+                (uncategorized ++ List.concatMap Tuple.second categories)
+                (List.concatMap .entries uncategorized ++ List.concatMap categoryEntries categories)
+
+        Nothing ->
+            []
+
+
+slackServer :
+    ListContext
+    -> AtChat.Slack.Id AtChat.Slack.TeamId
+    -> AtChat.LocalState.SlackFrontendWorkspace
+    -> List SidebarEntry
+slackServer list teamId workspace =
+    case slackWorkspaceUser list.local teamId of
+        Just me ->
+            let
+                serverId : AtChat.Id.AnyGuildId
+                serverId =
+                    AtChat.Id.AnyGuild_Slack teamId
+
+                channels : List ListedChannel
+                channels =
+                    SeqDict.toList workspace.channels
+                        |> List.map
+                            (\( channelId, channel ) ->
+                                let
+                                    slackId : AtChat.Id.SlackGuildOrDmId
+                                    slackId =
+                                        AtChat.Id.SlackGuildOrDmId_Workspace
+                                            { teamId = teamId, channelId = channelId, currentUserId = me }
+                                in
+                                listedChannel list
+                                    (slackReader list.local slackId me).names
+                                    { guildOrDmId = AtChat.Id.SlackGuildOrDmId slackId
+                                    , name = AtChat.ChannelName.toString channel.name
+                                    , serverMatches = isSearched list workspace.name
+                                    , folded = isFolded serverId list.model
+                                    , notify = slackNotification list.local teamId channelId
+                                    }
+                                    channel
+                            )
+            in
+            serverSection list serverId workspace.name workspace.icon channels (byName channels)
+
+        Nothing ->
+            []
+
+
+{-| A server's heading, which folds or unfolds it (bold when something in it is unread), and
+the channels to show. Nothing at all when a search matches none of them.
+-}
+serverSection :
+    ListContext
+    -> AtChat.Id.AnyGuildId
+    -> String
+    -> Maybe AtChat.FileStatus.FileHash
+    -> List ListedChannel
+    -> List SidebarEntry
+    -> List SidebarEntry
+serverSection list serverId name icon channels entries =
+    if list.query /= "" && List.isEmpty entries then
+        []
+
+    else
+        let
+            unread : Bool
+            unread =
+                List.any (\channel -> channel.notification /= Quiet) channels
+
+            nameWidth : Int
+            nameWidth =
+                list.width - 12 - listIconSize - 6 - 12 - 6
+
+            chevron : AtChat.Types.Icon
+            chevron =
+                if isFolded serverId list.model && list.query == "" then
+                    AtChat.Types.ChevronDownIcon
+
+                else
+                    AtChat.Types.ChevronUpIcon
+        in
+        { id = Nothing
+        , view =
+            listButton (AtChat.Types.ServerButton serverId)
+                False
+                0
+                (Ui.row 6
+                    [ iconView list.model.pictures listIconSize icon name
+                    , cutText
+                        nameWidth
+                        (boldWhen unread)
+                        (if unread then
+                            Color.textColor
+
+                         else
+                            Color.dimTextColor
+                        )
+                        name
+                        |> Ui.left (Units.ui nameWidth)
+                    , iconOf list.screen 12 Color.dimTextColor chevron
+                    ]
+                )
+        }
+            :: entries
+
+
+{-| A direct message of any service.
+-}
+type alias DirectChat =
+    { guildOrDmId : AtChat.Id.AnyGuildOrDmId
+    , -- Where it is from, when not at-chat.
+      service : String
+    , name : String
+    , icon : Maybe AtChat.FileStatus.FileHash
+    , lastMessageAt : Int
+    , notification : Notification
+    , preview : () -> String
+    , threads : () -> List ListedThread
+    }
+
+
+{-| How many of Discord's and Slack's direct messages are listed, besides unread ones: there can
+be very many. Searching finds the others.
+-}
+recentOtherDms : Int
+recentOtherDms =
+    20
+
+
+{-| The direct messages that are in the list, newest first, each with its threads.
+-}
+listedDirectChats : ListContext -> List ( DirectChat, List ListedThread )
+listedDirectChats list =
+    let
+        others : List DirectChat
+        others =
+            discordDirectChats list ++ slackDirectChats list
+
+        older : SeqSet AtChat.Id.AnyGuildOrDmId
+        older =
+            List.sortBy (\chat -> -chat.lastMessageAt) others
+                |> List.drop recentOtherDms
+                |> List.map .guildOrDmId
+                |> SeqSet.fromList
+    in
+    (atChatDirectChats list ++ others)
+        |> List.sortBy (\chat -> -chat.lastMessageAt)
+        |> List.filterMap
+            (\chat ->
+                let
+                    threads : List ListedThread
+                    threads =
+                        chat.threads ()
+
+                    shown : Bool
+                    shown =
+                        if list.query == "" then
+                            not (SeqSet.member chat.guildOrDmId older)
+                                || chat.notification
+                                /= Quiet
+                                || list.data.selected
+                                == Just chat.guildOrDmId
+
+                        else
+                            isSearched list chat.name || not (List.isEmpty threads)
+                in
+                if shown then
+                    Just ( chat, threads )
+
+                else
+                    Nothing
+            )
+
+
+{-| A direct message's badge: the unread count, less when muted.
+-}
+directNotification : AtChat.MuteSettings.IsMuted -> Int -> Notification
+directNotification muted count =
+    if count == 0 then
+        Quiet
+
+    else
+        case muted of
+            AtChat.MuteSettings.IsNotMuted ->
+                Mentioned count
+
+            AtChat.MuteSettings.IsPartiallyMuted ->
+                Unread
+
+            AtChat.MuteSettings.IsFullyMuted ->
+                Quiet
+
+
+atChatDirectChats : ListContext -> List DirectChat
+atChatDirectChats list =
+    let
         user : AtChat.User.FrontendCurrentUser
         user =
-            local.localUser.user
+            list.local.localUser.user
 
         myId : AtChat.Id.Id AtChat.Id.UserId
         myId =
-            local.localUser.session.userId
+            list.local.localUser.session.userId
+    in
+    -- The conversation with oneself is always there, as at-chat shows it.
+    (if SeqDict.member myId list.local.dmChannels then
+        list.local.dmChannels
 
-        heading_ : Ui.Element UiId -> SidebarEntry
-        heading_ content =
-            { id = Nothing, view = Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } content }
+     else
+        SeqDict.insert myId AtChat.DmChannel.frontendInit list.local.dmChannels
+    )
+        |> SeqDict.toList
+        |> List.map
+            (\( otherUserId, dmChannel ) ->
+                let
+                    guildOrDmId : AtChat.Id.AnyGuildOrDmId
+                    guildOrDmId =
+                        AtChat.Id.GuildOrDmId (AtChat.Id.GuildOrDmId_Dm { otherUserId = otherUserId })
 
-        -- Like the website: threads that are open, unread or had a message in the last week,
-        -- the five newest; every thread that matches a search.
-        threadEntries :
-            AtChat.Id.GuildOrDmId
-            -> AtChat.MessageArray.MessageArray AtChat.Id.ChannelMessageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
-            -> SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) AtChat.Thread.FrontendThread
-            -> Bool
-            -> (AtChat.Id.Id AtChat.Id.ChannelMessageId -> Int -> Notification)
-            -> (Int -> AtChat.Types.UiId)
-            -> List { entry : SidebarEntry, notification : Notification, order : Int }
-        threadEntries guildOrDmId channelMessages threads parentMatches notificationOf buttonId =
-            SeqDict.toList threads
-                |> List.filterMap
-                    (\( threadId, thread ) ->
-                        let
-                            isSelected : Bool
-                            isSelected =
-                                data.selected == Just guildOrDmId && data.thread == Just threadId
+                    name : String
+                    name =
+                        userName list.local otherUserId
 
-                            unreadCount : Int
-                            unreadCount =
-                                case
-                                    SeqDict.get
-                                        ( AtChat.Id.GuildOrDmId guildOrDmId, threadId )
-                                        user.lastViewedThreadMessage
-                                of
-                                    Just lastViewed ->
-                                        max
-                                            0
-                                            (AtChat.MessageArray.length thread.messages
-                                                - 1
-                                                - AtChat.Id.toInt lastViewed
-                                            )
-
-                                    Nothing ->
-                                        0
-
-                            notification : Notification
-                            notification =
-                                notificationOf threadId unreadCount
-
-                            lastMessageAt : Int
-                            lastMessageAt =
-                                lastMessageTime thread.messages
-
-                            name : String
-                            name =
-                                case AtChat.MessageArray.get threadId channelMessages of
-                                    Just (AtChat.Message.UserTextMessage message) ->
-                                        plainText local (Nonempty.toList message.content.content)
-
-                                    Just _ ->
-                                        "A thread"
-
-                                    Nothing ->
-                                        "A thread"
-
-                            shown : Bool
-                            shown =
-                                if query == "" then
-                                    isSelected
-                                        || notification
-                                        /= Quiet
-                                        || model.now
-                                        - lastMessageAt
-                                        < 7
-                                        * 24
-                                        * 60
-                                        * 60
-                                        * 1000
+                    unreadCount : Int
+                    unreadCount =
+                        unreadCountOf guildOrDmId user dmChannel.messages
+                            + SeqDict.foldl
+                                (\threadId thread count ->
+                                    count + threadUnread guildOrDmId user threadId thread.messages
+                                )
+                                0
+                                dmChannel.threads
+                in
+                { guildOrDmId = guildOrDmId
+                , service = ""
+                , name = name
+                , icon = userIcon list.local otherUserId
+                , lastMessageAt = lastMessageTime dmChannel.messages
+                , notification =
+                    directNotification
+                        (SeqDict.get otherUserId user.muteSettings.mutedDms
+                            |> Maybe.map .mutedChannel
+                            |> Maybe.withDefault AtChat.MuteSettings.IsNotMuted
+                        )
+                        unreadCount
+                , preview =
+                    \() ->
+                        dmPreview
+                            list.model.now
+                            (atChatNames list.local)
+                            (\userId -> userId == myId)
+                            (SeqDict.toList dmChannel.lastTypedAt)
+                            (lastMessage dmChannel.messages
+                                |> Maybe.map (readable (decryptedWith otherUserId list.model))
+                            )
+                , threads =
+                    \() ->
+                        threadEntries
+                            list
+                            (atChatNames list.local)
+                            guildOrDmId
+                            dmChannel.messages
+                            dmChannel.threads
+                            (isSearched list name)
+                            (\_ count ->
+                                if count > 0 then
+                                    Unread
 
                                 else
-                                    parentMatches || matches name
-                        in
-                        if shown then
-                            Just
-                                { entry =
-                                    sidebarRow
-                                        screen
-                                        width
-                                        (buttonId (AtChat.Id.toInt threadId))
-                                        isSelected
-                                        16
-                                        Nothing
-                                        name
-                                        notification
-                                , notification = notification
-                                , order =
-                                    if isSelected then
-                                        0
+                                    Quiet
+                            )
+                }
+            )
 
-                                    else
-                                        -lastMessageAt
-                                }
 
-                        else
-                            Nothing
-                    )
-                |> List.sortBy .order
-                |> (if query == "" then
-                        List.take 5
+discordDirectChats : ListContext -> List DirectChat
+discordDirectChats list =
+    let
+        user : AtChat.User.FrontendCurrentUser
+        user =
+            list.local.localUser.user
+    in
+    SeqDict.toList list.local.discordDmChannels
+        |> List.filterMap
+            (\( channelId, dmChannel ) ->
+                discordDmUser list.local dmChannel
+                    |> Maybe.map
+                        (\me ->
+                            let
+                                guildOrDmId : AtChat.Id.AnyGuildOrDmId
+                                guildOrDmId =
+                                    AtChat.Id.DiscordGuildOrDmId
+                                        (AtChat.Id.DiscordGuildOrDmId_Dm
+                                            { currentUserId = me, channelId = channelId }
+                                        )
+                            in
+                            { guildOrDmId = guildOrDmId
+                            , service = "Discord"
+                            , name = discordDmName list.local me dmChannel
+                            , icon =
+                                discordOthers me dmChannel
+                                    |> List.head
+                                    |> Maybe.andThen (\userId -> SeqDict.get userId (discordUsers list.local))
+                                    |> Maybe.andThen .icon
+                            , lastMessageAt = lastMessageTime dmChannel.messages
+                            , notification =
+                                directNotification
+                                    (SeqDict.get channelId user.muteSettings.mutedDiscordDms
+                                        |> Maybe.withDefault AtChat.MuteSettings.IsNotMuted
+                                    )
+                                    (unreadCountOf guildOrDmId user dmChannel.messages)
+                            , preview =
+                                \() ->
+                                    dmPreview
+                                        list.model.now
+                                        (discordReader list.local me SeqDict.empty).names
+                                        (\userId -> userId == me)
+                                        (discordDmTyped dmChannel)
+                                        (lastMessage dmChannel.messages)
+                            , threads = \() -> []
+                            }
+                        )
+            )
 
-                    else
-                        identity
-                   )
 
-        guildPosition : AtChat.Id.Id AtChat.Id.GuildId -> Int
-        guildPosition guildId =
-            List.indexedMap Tuple.pair user.guildOrder
-                |> List.filter (\( _, anyId ) -> anyId == AtChat.Id.AnyGuild_Guild guildId)
-                |> List.head
-                |> Maybe.map Tuple.first
-                |> Maybe.withDefault (List.length user.guildOrder)
+slackDirectChats : ListContext -> List DirectChat
+slackDirectChats list =
+    let
+        user : AtChat.User.FrontendCurrentUser
+        user =
+            list.local.localUser.user
+    in
+    SeqDict.toList list.local.slackDmChannels
+        |> List.filterMap
+            (\( channelId, dmChannel ) ->
+                slackDmUser list.local dmChannel
+                    |> Maybe.map
+                        (\me ->
+                            let
+                                slackId : AtChat.Id.SlackGuildOrDmId
+                                slackId =
+                                    AtChat.Id.SlackGuildOrDmId_Dm { currentUserId = me, channelId = channelId }
 
-        guilds : List SidebarEntry
-        guilds =
-            SeqDict.toList local.guilds
-                |> List.sortBy (\( guildId, _ ) -> guildPosition guildId)
-                |> List.concatMap
-                    (\( guildId, guild ) ->
-                        let
-                            guildName : String
-                            guildName =
-                                AtChat.GuildName.toString guild.name
+                                guildOrDmId : AtChat.Id.AnyGuildOrDmId
+                                guildOrDmId =
+                                    AtChat.Id.SlackGuildOrDmId slackId
 
-                            guildMatches : Bool
-                            guildMatches =
-                                matches guildName
-
-                            channels : List SidebarEntry
-                            channels =
-                                SeqDict.toList guild.channels
-                                    |> List.filter (\( _, channel ) -> channel.isArchived == Nothing)
-                                    |> List.filterMap
-                                        (\( channelId, channel ) ->
-                                            let
-                                                guildOrDmId : AtChat.Id.GuildOrDmId
-                                                guildOrDmId =
-                                                    AtChat.Id.GuildOrDmId_Guild
-                                                        { guildId = guildId, channelId = channelId }
-
-                                                nameOfChannel : String
-                                                nameOfChannel =
-                                                    AtChat.ChannelName.toString channel.name
-
-                                                channelMatches : Bool
-                                                channelMatches =
-                                                    guildMatches || matches nameOfChannel
-
-                                                notification : Notification
-                                                notification =
-                                                    channelNotification
-                                                        local
-                                                        guildId
-                                                        channelId
-                                                        AtChat.Id.NoThread
-                                                        (unreadCountOf
-                                                            (AtChat.Id.GuildOrDmId guildOrDmId)
-                                                            user
-                                                            channel.messages
-                                                        )
-
-                                                threads :
-                                                    List
-                                                        { entry : SidebarEntry
-                                                        , notification : Notification
-                                                        , order : Int
-                                                        }
-                                                threads =
-                                                    threadEntries
-                                                        guildOrDmId
-                                                        channel.messages
-                                                        channel.threads
-                                                        channelMatches
-                                                        (\threadId count ->
-                                                            channelNotification
-                                                                local
-                                                                guildId
-                                                                channelId
-                                                                (AtChat.Id.ViewThread threadId)
-                                                                count
-                                                        )
-                                                        (AtChat.Types.ThreadListButton
-                                                            (AtChat.Id.toInt guildId)
-                                                            (AtChat.Id.toInt channelId)
-                                                        )
-                                            in
-                                            if channelMatches || not (List.isEmpty threads) then
-                                                Just
-                                                    { -- at-chat's order: ones with mentions, then unread ones, then the rest, each by name.
-                                                      order =
-                                                        ( List.foldl
-                                                            (\found lowest -> min lowest (rankOf found))
-                                                            (rankOf notification)
-                                                            (List.map .notification threads)
-                                                        , String.toLower nameOfChannel
-                                                        )
-                                                    , entries =
-                                                        sidebarRow screen
-                                                            width
-                                                            (AtChat.Types.ChannelButton
-                                                                (AtChat.Id.toInt guildId)
-                                                                (AtChat.Id.toInt channelId)
-                                                            )
-                                                            (data.selected
-                                                                == Just guildOrDmId
-                                                                && data.thread
-                                                                == Nothing
-                                                            )
-                                                            0
-                                                            (Just AtChat.Types.HashtagIcon)
-                                                            nameOfChannel
-                                                            notification
-                                                            :: List.map .entry threads
-                                                    }
+                                name : String
+                                name =
+                                    slackDmName list.local me dmChannel
+                            in
+                            { guildOrDmId = guildOrDmId
+                            , service = "Slack"
+                            , name = name
+                            , icon =
+                                slackOthers me dmChannel
+                                    |> List.head
+                                    |> Maybe.andThen (\userId -> SeqDict.get userId list.local.localUser.slackUsers)
+                                    |> Maybe.andThen .icon
+                            , lastMessageAt = lastMessageTime dmChannel.messages
+                            , notification =
+                                directNotification
+                                    (SeqDict.get channelId user.muteSettings.mutedSlackDms
+                                        |> Maybe.map .mutedChannel
+                                        |> Maybe.withDefault AtChat.MuteSettings.IsNotMuted
+                                    )
+                                    (unreadCountOf guildOrDmId user dmChannel.messages)
+                            , preview =
+                                \() ->
+                                    dmPreview
+                                        list.model.now
+                                        (slackReader list.local slackId me).names
+                                        (\userId -> userId == me)
+                                        []
+                                        (lastMessage dmChannel.messages)
+                            , threads =
+                                \() ->
+                                    threadEntries
+                                        list
+                                        (slackReader list.local slackId me).names
+                                        guildOrDmId
+                                        dmChannel.messages
+                                        dmChannel.threads
+                                        (isSearched list name)
+                                        (\_ count ->
+                                            if count > 0 then
+                                                Unread
 
                                             else
-                                                Nothing
+                                                Quiet
                                         )
-                                    |> List.sortBy .order
-                                    |> List.concatMap .entries
-                        in
-                        if List.isEmpty channels then
-                            []
-
-                        else
-                            heading_
-                                (Ui.row
-                                    6
-                                    [ iconView model.pictures listIconSize guild.icon guildName
-                                    , Ui.colorText Color.dimTextColor guildName |> besideIcon [ Ui.empty ]
-                                    ]
-                                )
-                                :: channels
-                    )
-
-        dmChannels : List ( AtChat.Id.Id AtChat.Id.UserId, AtChat.DmChannel.FrontendDmChannel )
-        dmChannels =
-            -- The conversation with oneself is always there, as at-chat shows it.
-            SeqDict.toList
-                (if SeqDict.member myId local.dmChannels then
-                    local.dmChannels
-
-                 else
-                    SeqDict.insert myId AtChat.DmChannel.frontendInit local.dmChannels
-                )
-                |> List.sortBy (\( _, dmChannel ) -> -(lastMessageTime dmChannel.messages))
-
-        dms : List SidebarEntry
-        dms =
-            dmChannels
-                |> List.concatMap
-                    (\( otherUserId, dmChannel ) ->
-                        let
-                            guildOrDmId : AtChat.Id.GuildOrDmId
-                            guildOrDmId =
-                                AtChat.Id.GuildOrDmId_Dm { otherUserId = otherUserId }
-
-                            name : String
-                            name =
-                                userName local otherUserId
-
-                            unreadCount : Int
-                            unreadCount =
-                                unreadCountOf (AtChat.Id.GuildOrDmId guildOrDmId) user dmChannel.messages
-                                    + SeqDict.foldl
-                                        (\threadId thread count ->
-                                            count
-                                                + (case
-                                                    SeqDict.get
-                                                        ( AtChat.Id.GuildOrDmId guildOrDmId, threadId )
-                                                        user.lastViewedThreadMessage
-                                                   of
-                                                    Just lastViewed ->
-                                                        max
-                                                            0
-                                                            (AtChat.MessageArray.length thread.messages
-                                                                - 1
-                                                                - AtChat.Id.toInt lastViewed
-                                                            )
-
-                                                    Nothing ->
-                                                        0
-                                                  )
-                                        )
-                                        0
-                                        dmChannel.threads
-
-                            muted : AtChat.MuteSettings.IsMuted
-                            muted =
-                                SeqDict.get otherUserId user.muteSettings.mutedDms
-                                    |> Maybe.map .mutedChannel
-                                    |> Maybe.withDefault AtChat.MuteSettings.IsNotMuted
-
-                            notification : Notification
-                            notification =
-                                if unreadCount == 0 then
-                                    Quiet
-
-                                else
-                                    case muted of
-                                        AtChat.MuteSettings.IsNotMuted ->
-                                            Mentioned unreadCount
-
-                                        AtChat.MuteSettings.IsPartiallyMuted ->
-                                            Unread
-
-                                        AtChat.MuteSettings.IsFullyMuted ->
-                                            Quiet
-
-                            threads : List { entry : SidebarEntry, notification : Notification, order : Int }
-                            threads =
-                                threadEntries
-                                    guildOrDmId
-                                    dmChannel.messages
-                                    dmChannel.threads
-                                    (matches name)
-                                    (\_ count ->
-                                        if count > 0 then
-                                            Unread
-
-                                        else
-                                            Quiet
-                                    )
-                                    (AtChat.Types.DmThreadListButton (AtChat.Id.toInt otherUserId))
-                        in
-                        if matches name || not (List.isEmpty threads) then
-                            dmRow width
-                                model
-                                local
-                                otherUserId
-                                dmChannel
-                                (data.selected == Just guildOrDmId && data.thread == Nothing)
-                                notification
-                                :: List.map .entry threads
-
-                        else
-                            []
-                    )
-                |> (\list ->
-                        if List.isEmpty list then
-                            []
-
-                        else
-                            heading_ (Ui.colorText Color.dimTextColor "Direct messages") :: list
-                   )
-    in
-    guilds ++ dms
+                            }
+                        )
+            )
 
 
 rankOf : Notification -> Int
@@ -6504,37 +7640,120 @@ channelNotification local guildId channelId threadRoute count =
         user =
             local.localUser.user
 
-        mutedGuild : Maybe AtChat.MuteSettings.MutedGuild
-        mutedGuild =
+        muted : Maybe AtChat.MuteSettings.MutedGuild
+        muted =
             SeqDict.get guildId user.muteSettings.mutedGuilds
+    in
+    notificationWith
+        { levels =
+            mutedLevels
+                threadRoute
+                (Maybe.map .mutedGuild muted)
+                (Maybe.andThen (\found -> SeqDict.get channelId found.channels) muted)
+        , notifyAll = SeqSet.member guildId user.notifyOnAllMessages
+        , mentions = mentionsIn ( channelId, threadRoute ) (SeqDict.get guildId user.directMentions)
+        }
+        count
 
-        mutedChannel : Maybe AtChat.MuteSettings.MutedChannel
-        mutedChannel =
-            Maybe.andThen (\muted -> SeqDict.get channelId muted.channels) mutedGuild
 
-        levels : List AtChat.MuteSettings.IsMuted
-        levels =
-            [ Maybe.map .mutedGuild mutedGuild
-            , Maybe.map .mutedChannel mutedChannel
-            , case threadRoute of
-                AtChat.Id.NoThread ->
-                    Nothing
+discordNotification :
+    AtChat.LocalState.LocalState
+    -> AtChat.Discord.Id AtChat.Discord.GuildId
+    -> AtChat.Discord.Id AtChat.Discord.ChannelId
+    -> AtChat.Id.ThreadRoute
+    -> Int
+    -> Notification
+discordNotification local guildId channelId threadRoute count =
+    let
+        user : AtChat.User.FrontendCurrentUser
+        user =
+            local.localUser.user
 
-                AtChat.Id.ViewThread threadId ->
-                    Maybe.andThen (\muted -> SeqDict.get threadId muted.mutedThreads) mutedChannel
-            ]
-                |> List.filterMap identity
+        muted : Maybe AtChat.MuteSettings.MutedDiscordGuild
+        muted =
+            SeqDict.get guildId user.muteSettings.mutedDiscordGuilds
+    in
+    notificationWith
+        { levels =
+            mutedLevels
+                threadRoute
+                (Maybe.map .mutedGuild muted)
+                (Maybe.andThen (\found -> SeqDict.get channelId found.channels) muted)
+        , notifyAll = SeqSet.member guildId user.discordNotifyOnAllMessages
+        , mentions = mentionsIn ( channelId, threadRoute ) (SeqDict.get guildId user.discordDirectMentions)
+        }
+        count
 
-        mentions : Int
-        mentions =
-            SeqDict.get guildId user.directMentions
-                |> Maybe.andThen (\found -> SeqDict.get ( channelId, threadRoute ) (NonemptyDict.toSeqDict found))
-                |> Maybe.map OneOrGreater.toInt
-                |> Maybe.withDefault 0
 
+slackNotification :
+    AtChat.LocalState.LocalState
+    -> AtChat.Slack.Id AtChat.Slack.TeamId
+    -> AtChat.Slack.Id AtChat.Slack.ChannelId
+    -> AtChat.Id.ThreadRoute
+    -> Int
+    -> Notification
+slackNotification local teamId channelId threadRoute count =
+    let
+        user : AtChat.User.FrontendCurrentUser
+        user =
+            local.localUser.user
+
+        muted : Maybe AtChat.MuteSettings.MutedSlackWorkspace
+        muted =
+            SeqDict.get teamId user.muteSettings.mutedSlackWorkspaces
+    in
+    notificationWith
+        { levels =
+            mutedLevels
+                threadRoute
+                (Maybe.map .mutedWorkspace muted)
+                (Maybe.andThen (\found -> SeqDict.get channelId found.channels) muted)
+        , notifyAll = SeqSet.member teamId user.slackNotifyOnAllMessages
+        , mentions = mentionsIn ( channelId, threadRoute ) (SeqDict.get teamId user.slackDirectMentions)
+        }
+        count
+
+
+{-| How muted the server, the channel and the thread of it are, where they are.
+-}
+mutedLevels :
+    AtChat.Id.ThreadRoute
+    -> Maybe AtChat.MuteSettings.IsMuted
+    -> Maybe AtChat.MuteSettings.MutedChannel
+    -> List AtChat.MuteSettings.IsMuted
+mutedLevels threadRoute server mutedChannel =
+    [ server
+    , Maybe.map .mutedChannel mutedChannel
+    , case threadRoute of
+        AtChat.Id.NoThread ->
+            Nothing
+
+        AtChat.Id.ViewThread threadId ->
+            Maybe.andThen (\muted -> SeqDict.get threadId muted.mutedThreads) mutedChannel
+    ]
+        |> List.filterMap identity
+
+
+mentionsIn :
+    ( channelId, AtChat.Id.ThreadRoute )
+    -> Maybe (NonemptyDict ( channelId, AtChat.Id.ThreadRoute ) OneOrGreater)
+    -> Int
+mentionsIn place found =
+    found
+        |> Maybe.andThen (\mentions -> SeqDict.get place (NonemptyDict.toSeqDict mentions))
+        |> Maybe.map OneOrGreater.toInt
+        |> Maybe.withDefault 0
+
+
+notificationWith :
+    { levels : List AtChat.MuteSettings.IsMuted, notifyAll : Bool, mentions : Int }
+    -> Int
+    -> Notification
+notificationWith { levels, notifyAll, mentions } count =
+    let
         unmuted : Notification
         unmuted =
-            if SeqSet.member guildId user.notifyOnAllMessages && count > 0 then
+            if notifyAll && count > 0 then
                 Mentioned count
 
             else if mentions > 0 then
@@ -6564,9 +7783,16 @@ channelNotification local guildId channelId threadRoute count =
         unmuted
 
 
+lastMessage :
+    AtChat.MessageArray.MessageArray messageId userId channelId
+    -> Maybe (AtChat.Message.Message messageId userId channelId)
+lastMessage messages =
+    AtChat.MessageArray.get (AtChat.Id.fromInt (AtChat.MessageArray.length messages - 1)) messages
+
+
 lastMessageTime : AtChat.MessageArray.MessageArray messageId userId channelId -> Int
 lastMessageTime messages =
-    AtChat.MessageArray.get (AtChat.Id.fromInt (AtChat.MessageArray.length messages - 1)) messages
+    lastMessage messages
         |> Maybe.map (\message -> Time.posixToMillis (AtChat.Message.createdAt message))
         |> Maybe.withDefault 0
 
@@ -6694,33 +7920,29 @@ sidebarRow screen width id isSelected indent icon label notification =
 {-| A direct message in the list: who, how long ago, and the start of the last message, as
 at-chat's list shows.
 -}
-dmRow :
-    Int
-    -> Model
-    -> AtChat.LocalState.LocalState
-    -> AtChat.Id.Id AtChat.Id.UserId
-    -> AtChat.DmChannel.FrontendDmChannel
-    -> Bool
-    -> Notification
-    -> SidebarEntry
-dmRow width model local otherUserId dmChannel isSelected notification =
+dmRow : Int -> Model -> DirectChat -> Bool -> SidebarEntry
+dmRow width model chat isSelected =
     let
-        name : String
-        name =
-            userName local otherUserId
-
         textWidth : Int
         textWidth =
             width - 12 - listIconSize - 6
 
         time : Ui.Element UiId
         time =
-            case lastMessageTime dmChannel.messages of
-                0 ->
-                    Ui.empty
+            Ui.colorText
+                Color.dimTextColor
+                (String.trim
+                    (chat.service
+                        ++ " "
+                        ++ (case chat.lastMessageAt of
+                                0 ->
+                                    ""
 
-                at ->
-                    Ui.colorText Color.dimTextColor (elapsed (model.now - at))
+                                at ->
+                                    elapsed (model.now - at)
+                           )
+                    )
+                )
 
         nameWidth : Int
         nameWidth =
@@ -6728,7 +7950,7 @@ dmRow width model local otherUserId dmChannel isSelected notification =
 
         badge : Ui.Element UiId
         badge =
-            Maybe.withDefault Ui.empty (badgeOf notification)
+            Maybe.withDefault Ui.empty (badgeOf chat.notification)
 
         previewWidth : Int
         previewWidth =
@@ -6739,16 +7961,12 @@ dmRow width model local otherUserId dmChannel isSelected notification =
             Ui.column 2
                 [ Ui.row
                     6
-                    [ cutText nameWidth (boldWhen (notification /= Quiet)) Color.textColor name
+                    [ cutText nameWidth (boldWhen (chat.notification /= Quiet)) Color.textColor chat.name
                         |> Ui.left (Units.ui nameWidth)
                     , time
                     ]
                 , Ui.row 6
-                    [ cutText
-                        previewWidth
-                        (Sprite.Sans Sprite.Regular)
-                        Color.dimTextColor
-                        (dmPreview model local otherUserId dmChannel)
+                    [ cutText previewWidth (Sprite.Sans Sprite.Regular) Color.dimTextColor (chat.preview ())
                         |> Ui.left (Units.ui previewWidth)
                     , badge
                     ]
@@ -6756,14 +7974,11 @@ dmRow width model local otherUserId dmChannel isSelected notification =
 
         id : AtChat.Types.UiId
         id =
-            AtChat.Types.DmButton (AtChat.Id.toInt otherUserId)
+            AtChat.Types.ConversationButton chat.guildOrDmId
     in
     { id = Just id
     , view =
-        listButton id
-            isSelected
-            0
-            (Ui.row 6 [ iconView model.pictures listIconSize (userIcon local otherUserId) name, lines ])
+        listButton id isSelected 0 (Ui.row 6 [ iconView model.pictures listIconSize chat.icon chat.name, lines ])
     }
 
 
@@ -6796,25 +8011,22 @@ elapsed milliseconds =
 
 
 dmPreview :
-    Model
-    -> AtChat.LocalState.LocalState
-    -> AtChat.Id.Id AtChat.Id.UserId
-    -> AtChat.DmChannel.FrontendDmChannel
+    Int
+    -> Names userId channelId
+    -> (userId -> Bool)
+    -> List ( userId, Typed )
+    -> Maybe (AtChat.Message.Message AtChat.Id.ChannelMessageId userId channelId)
     -> String
-dmPreview model local otherUserId dmChannel =
+dmPreview now names isMe typed last =
     let
-        myId : AtChat.Id.Id AtChat.Id.UserId
-        myId =
-            local.localUser.session.userId
-
         typingNow : List Bool
         typingNow =
-            SeqDict.toList dmChannel.lastTypedAt
+            typed
                 |> List.filter
-                    (\( userId, typed ) -> userId /= myId && model.now - Time.posixToMillis typed.time < typingWindow)
+                    (\( userId, found ) -> not (isMe userId) && now - Time.posixToMillis found.time < typingWindow)
                 |> List.map
-                    (\( _, typed ) ->
-                        case typed.threadRoute of
+                    (\( _, found ) ->
+                        case found.threadRoute of
                             AtChat.Id.NoThreadWithMaybeMessage editing ->
                                 editing /= Nothing
 
@@ -6822,9 +8034,9 @@ dmPreview model local otherUserId dmChannel =
                                 editing /= Nothing
                     )
 
-        from : AtChat.Id.Id AtChat.Id.UserId -> String
+        from : userId -> String
         from userId =
-            if userId == myId then
+            if isMe userId then
                 "You: "
 
             else
@@ -6839,26 +8051,21 @@ dmPreview model local otherUserId dmChannel =
                 "typing..."
 
         [] ->
-            case
-                AtChat.MessageArray.get
-                    (AtChat.Id.fromInt (AtChat.MessageArray.length dmChannel.messages - 1))
-                    dmChannel.messages
-                    |> Maybe.map (readable (decryptedWith otherUserId model))
-            of
+            case last of
                 Just (AtChat.Message.UserTextMessage message) ->
-                    from message.createdBy ++ plainText local (Nonempty.toList message.content.content)
+                    from message.createdBy ++ plainText names (Nonempty.toList message.content.content)
 
                 Just (AtChat.Message.EncryptedUserTextMessage message) ->
                     from message.createdBy ++ "An encrypted message"
 
                 Just (AtChat.Message.UserJoinedMessage _ userId _ _) ->
-                    userName local userId ++ " joined"
+                    names.user userId ++ " joined"
 
                 Just (AtChat.Message.DeletedMessage _) ->
                     "A deleted message"
 
                 Just (AtChat.Message.CallStarted message) ->
-                    userName local message.startedBy ++ " started a call"
+                    names.user message.startedBy ++ " started a call"
 
                 Just (AtChat.Message.GameStarted _) ->
                     "A game"
@@ -6876,18 +8083,6 @@ searchInputStyle width =
     , width = Units.ui width
     , masked = False
     }
-
-
-{-| Text halfway down the icon it follows, if any.
--}
-besideIcon : List (Ui.Element id) -> Ui.Element id -> Ui.Element id
-besideIcon icon text =
-    case icon of
-        [] ->
-            text
-
-        _ :: _ ->
-            Ui.el { pad = Ui.padXY 0 ((listIconSize - Coord.yRaw (Ui.size text)) // 2), style = Ui.NoBorderOrFill } text
 
 
 {-| at-chat's sizes: guild and direct message icons in its guild column are 50 pixels,
@@ -6956,11 +8151,8 @@ guildIconUrl hash =
 
 {-| A message's text without its formatting, on one line, for the snippet above a reply.
 -}
-plainText :
-    AtChat.LocalState.LocalState
-    -> List (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
-    -> String
-plainText local list =
+plainText : Names userId channelId -> List (AtChat.RichText.RichText userId channelId) -> String
+plainText names list =
     List.map
         (\richText ->
             case richText of
@@ -6968,36 +8160,31 @@ plainText local list =
                     String.cons char rest
 
                 AtChat.RichText.UserMention userId ->
-                    "@" ++ userName local userId
+                    "@" ++ names.user userId
 
-                AtChat.RichText.ChannelMention channelId thread ->
-                    case SeqDict.get ( channelId, thread ) (channelNames local) of
-                        Just channel ->
-                            "#" ++ channel.name
-
-                        Nothing ->
-                            "#?"
+                AtChat.RichText.ChannelMention channelId _ ->
+                    "#" ++ names.channel channelId
 
                 AtChat.RichText.Bold a ->
-                    plainText local (Nonempty.toList a)
+                    plainText names (Nonempty.toList a)
 
                 AtChat.RichText.Italic a ->
-                    plainText local (Nonempty.toList a)
+                    plainText names (Nonempty.toList a)
 
                 AtChat.RichText.Underline a ->
-                    plainText local (Nonempty.toList a)
+                    plainText names (Nonempty.toList a)
 
                 AtChat.RichText.Strikethrough a ->
-                    plainText local (Nonempty.toList a)
+                    plainText names (Nonempty.toList a)
 
                 AtChat.RichText.Spoiler _ ->
                     "(spoiler)"
 
                 AtChat.RichText.BlockQuote _ a ->
-                    plainText local a ++ " "
+                    plainText names a ++ " "
 
                 AtChat.RichText.Heading _ _ a ->
-                    plainText local (Nonempty.toList a) ++ " "
+                    plainText names (Nonempty.toList a) ++ " "
 
                 AtChat.RichText.Hyperlink url ->
                     AtChat.Url.toString url
@@ -7017,15 +8204,15 @@ plainText local list =
                 AtChat.RichText.EscapedChar char ->
                     AtChat.RichText.escapedCharToString char
 
-                AtChat.RichText.Sticker _ ->
-                    "(sticker)"
+                AtChat.RichText.Sticker id ->
+                    names.sticker id
 
-                AtChat.RichText.CustomEmoji _ ->
-                    "(emoji)"
+                AtChat.RichText.CustomEmoji id ->
+                    names.emoji id
 
                 AtChat.RichText.BulletPoint _ items ->
                     Nonempty.toList items
-                        |> List.map (\item -> plainText local item)
+                        |> List.map (\item -> plainText names item)
                         |> String.join ", "
 
                 AtChat.RichText.Timestamp _ ->
@@ -7055,7 +8242,7 @@ userName local userId =
 -}
 callButtons : Maybe DrawnOn -> LoggedInData -> Model -> List (Ui.Element UiId)
 callButtons screen data model =
-    case data.selected of
+    case selectedAtChat data of
         Just guildOrDmId ->
             if model.call == Just (callOf guildOrDmId) then
                 [ callButton screen AtChat.Types.CallButton AtChat.Types.PhoneIcon Color.errorColor "Leave call"
@@ -7110,7 +8297,7 @@ callVideosView area local data model =
 
         all : List { name : String, video : LiveVideo }
         all =
-            case Maybe.map callOf data.selected of
+            case Maybe.map callOf (selectedAtChat data) of
                 Just callId ->
                     if model.call == Just callId then
                         SeqDict.get callId data.calls
@@ -7278,7 +8465,7 @@ microphoneLine width maybeName input =
 -}
 callLines : Int -> AtChat.LocalState.LocalState -> LoggedInData -> Model -> List (Ui.Element UiId)
 callLines width local data model =
-    case data.selected of
+    case selectedAtChat data of
         Just guildOrDmId ->
             let
                 callId : AtChat.Call.CallId
@@ -7364,7 +8551,7 @@ conversationView screen windowSize timeZone narrow data local model =
         parts =
             conversationParts (Just screen) windowSize timeZone narrow data local model
     in
-    case opened data of
+    case data.selected of
         Just _ ->
             Ui.column gap
                 [ parts.header
@@ -7399,19 +8586,32 @@ conversationParts screen windowSize timeZone narrow data local model =
 
         open : Maybe Open
         open =
-            opened data
+            opened model data
 
         title : String
         title =
             case open of
-                Just (OpenChannel _ conversation) ->
-                    conversation.name
-
-                Just (OpenThread _ _ conversation) ->
-                    conversation.name
+                Just found ->
+                    found.name
 
                 Nothing ->
                     "at-chat"
+
+        -- Where it is from, when not at-chat.
+        service : String
+        service =
+            case data.selected of
+                Just (AtChat.Id.DiscordGuildOrDmId _) ->
+                    "Discord"
+
+                Just (AtChat.Id.SlackGuildOrDmId _) ->
+                    "Slack"
+
+                Just (AtChat.Id.GuildOrDmId _) ->
+                    ""
+
+                Nothing ->
+                    ""
 
         header : Ui.Element UiId
         header =
@@ -7449,6 +8649,12 @@ conversationParts screen windowSize timeZone narrow data local model =
                                 (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Bold) (Units.ui (width - 270)) title)
                             ]
                        )
+                    ++ (if service == "" then
+                            []
+
+                        else
+                            [ Ui.colorText Color.dimTextColor service ]
+                       )
                     ++ callButtons screen data model
                     ++ [ case model.connection of
                             Connected ->
@@ -7462,11 +8668,8 @@ conversationParts screen windowSize timeZone narrow data local model =
         typists : List Typist
         typists =
             (case open of
-                Just (OpenChannel _ conversation) ->
-                    conversation.typing
-
-                Just (OpenThread _ _ conversation) ->
-                    conversation.typing
+                Just found ->
+                    found.typing
 
                 Nothing ->
                     []
@@ -7481,31 +8684,22 @@ conversationParts screen windowSize timeZone narrow data local model =
         messagesHeight =
             innerHeight windowSize - Coord.yRaw (Ui.size header) - Coord.yRaw (Ui.size composer) - 2 * gap
 
-        context : MessageContext
-        context =
-            { width = width
-            , screen = screen
-            , encrypted = []
-            , windowSize = windowSize
-            , timeZone = timeZone
-            , local = local
-            , data = data
-            , composer = composerOf data
-            , editedByOthers = List.filterMap .editing typists
-            , pictures = model.pictures
-            , threads = threadCounts data
-            , inThread = data.thread /= Nothing
-            , decrypted = decryptedIn data model
-            }
-
         items : List MessageItem
         items =
             case open of
-                Just (OpenChannel _ conversation) ->
-                    messageItems context Nothing conversation
-
-                Just (OpenThread _ root conversation) ->
-                    messageItems context root conversation
+                Just found ->
+                    messageItems
+                        { width = width
+                        , screen = screen
+                        , windowSize = windowSize
+                        , timeZone = timeZone
+                        , local = local
+                        , data = data
+                        , composer = composerOf data
+                        , editedByOthers = List.filterMap .editing typists
+                        , pictures = model.pictures
+                        , open = found
+                        }
 
                 Nothing ->
                     []
@@ -7565,7 +8759,7 @@ composerView screen windowSize data local open typists model =
                             (width - 80)
                             (Sprite.Sans Sprite.Regular)
                             Color.dimTextColor
-                            ("Reply to " ++ authorName local open number)
+                            ("Reply to " ++ authorName open number)
                         , iconButton screen AtChat.Types.CancelButton 14 Color.textColor AtChat.Types.CloseIcon
                         ]
                     ]
@@ -7585,7 +8779,7 @@ composerView screen windowSize data local open typists model =
                     (width - Coord.xRaw (Ui.size counter) - gap)
                     (Sprite.Sans Sprite.Regular)
                     Color.dimTextColor
-                    (typingText local typists)
+                    (typingText typists)
                     |> Ui.left (Units.ui (width - Coord.xRaw (Ui.size counter) - gap))
                 , counter
                 ]
@@ -7603,40 +8797,40 @@ composerView screen windowSize data local open typists model =
                 Nothing ->
                     []
 
-        placeholder : String
-        placeholder =
+        box : List (Ui.Element UiId)
+        box =
             case open of
-                Just (OpenThread _ _ _) ->
-                    "Write a message in this thread"
+                Just found ->
+                    case found.cannotWrite of
+                        Just reason ->
+                            [ wrapped width Color.dimTextColor reason ]
 
-                Just (OpenChannel (AtChat.Id.GuildOrDmId_Guild _) conversation) ->
-                    "Write a message in " ++ String.replace "# " "#" conversation.name
-
-                Just (OpenChannel (AtChat.Id.GuildOrDmId_Dm { otherUserId }) conversation) ->
-                    if otherUserId == local.localUser.session.userId then
-                        "Write a message to yourself"
-
-                    else
-                        "Write a message to " ++ conversation.name
+                        Nothing ->
+                            [ typingRow
+                            , Ui.rowBottom
+                                gap
+                                [ Ui.richTextInput
+                                    (messageInput found.placeholder windowSize local data.selected composer.draft)
+                                , bigIconButton
+                                    screen
+                                    AtChat.Types.AttachButton
+                                    Color.textColor
+                                    AtChat.Types.AttachmentIcon
+                                , bigIconButton screen AtChat.Types.SendButton Color.textColor AtChat.Types.SendIcon
+                                ]
+                            ]
 
                 Nothing ->
-                    ""
+                    []
     in
     Ui.column
         2
-        (e2eeLines width local open model
+        (e2eeLines width local data model
             ++ attachmentLines width composer
             ++ newMessagesLine
             ++ suggestionLines
             ++ replyLine
-            ++ [ typingRow
-               , Ui.rowBottom
-                    gap
-                    [ Ui.richTextInput (messageInput placeholder windowSize local composer.draft)
-                    , bigIconButton screen AtChat.Types.AttachButton Color.textColor AtChat.Types.AttachmentIcon
-                    , bigIconButton screen AtChat.Types.SendButton Color.textColor AtChat.Types.SendIcon
-                    ]
-               ]
+            ++ box
         )
 
 
@@ -7698,12 +8892,9 @@ typingWindow =
     8000
 
 
-typingText : AtChat.LocalState.LocalState -> List Typist -> String
-typingText local typists =
-    case
-        List.filter (\typist -> typist.editing == Nothing) typists
-            |> List.map (\{ userId } -> userName local userId)
-    of
+typingText : List Typist -> String
+typingText typists =
+    case List.filter (\typist -> typist.editing == Nothing) typists |> List.map .name of
         [] ->
             " "
 
@@ -7720,17 +8911,13 @@ typingText local typists =
             "Several people are typing..."
 
 
-authorName : AtChat.LocalState.LocalState -> Maybe Open -> Int -> String
-authorName local open number =
-    case open of
-        Just (OpenChannel _ conversation) ->
-            authorOf local number conversation
-
-        Just (OpenThread _ _ conversation) ->
-            authorOf local number conversation
-
-        Nothing ->
-            "someone"
+authorName : Maybe Open -> Int -> String
+authorName open number =
+    open
+        |> Maybe.andThen (\found -> found.message number)
+        |> Maybe.andThen .author
+        |> Maybe.map .name
+        |> Maybe.withDefault "a message"
 
 
 {-| Above the message box: the files that go with the next message, and how far each upload is.
@@ -7774,8 +8961,8 @@ attachmentLines width composer =
 
 {-| Above the box of a direct message: what its end-to-end encryption needs from the user.
 -}
-e2eeLines : Int -> AtChat.LocalState.LocalState -> Maybe Open -> Model -> List (Ui.Element UiId)
-e2eeLines width local open model =
+e2eeLines : Int -> AtChat.LocalState.LocalState -> LoggedInData -> Model -> List (Ui.Element UiId)
+e2eeLines width local data model =
     let
         line : Color -> String -> Ui.Element UiId
         line color text =
@@ -7788,8 +8975,7 @@ e2eeLines width local open model =
                 Maybe.map2
                     Tuple.pair
                     model.privateKey
-                    (open
-                        |> Maybe.andThen openDm
+                    (openDm data
                         |> Maybe.andThen
                             (\otherUserId -> SeqDict.get otherUserId (AtChat.User.allUsers local.localUser))
                         |> Maybe.andThen .publicKey
@@ -7822,7 +9008,7 @@ e2eeLines width local open model =
                 Nothing ->
                     []
     in
-    case open |> Maybe.andThen openDm of
+    case openDm data of
         Just otherUserId ->
             case SeqDict.get otherUserId local.dmChannels |> Maybe.map .e2ee of
                 Just (AtChat.DmChannel.E2eeEnabled _) ->
@@ -7894,48 +9080,337 @@ privateKeyInputStyle =
     { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 260, masked = True }
 
 
-authorOf : AtChat.LocalState.LocalState -> Int -> Conversation messageId -> String
-authorOf local id conversation =
-    case AtChat.MessageArray.get (AtChat.Id.fromInt id) conversation.messages of
-        Just message ->
-            case messageAuthor message of
-                Just userId ->
-                    userName local userId
+writtenText :
+    Reader userId channelId
+    -> Maybe Time.Posix
+    -> AtChat.Message.RepliedTo messageId
+    -> AtChat.Message.MessageContent userId channelId
+    -> Written
+writtenText reader editedAt repliedTo content =
+    { editedAt = editedAt
+    , replyTo =
+        case repliedTo of
+            AtChat.Message.NoReply ->
+                NotAReply
 
-                Nothing ->
-                    "a message"
+            AtChat.Message.RepliedToMessage id ->
+                ReplyToMessage (AtChat.Id.toInt id)
+
+            AtChat.Message.RepliedToGame _ _ ->
+                ReplyToGame
+    , segments = \timeZone style -> richTextSegments timeZone reader.names style (Nonempty.toList content.content)
+    , plain = \() -> plainText reader.names (Nonempty.toList content.content)
+    , source = \timeZone -> reader.source timeZone content.content
+    , mentionsMe = reader.mentionsMe content.content
+    , files = attachedFiles content.attachedFiles
+    , attachments = content.attachedFiles
+    }
+
+
+atChatNames : AtChat.LocalState.LocalState -> Names (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+atChatNames local =
+    { user = userName local
+    , channel = channelName local
+    , channelUrl = \channelId -> "at-chat:channel/" ++ String.fromInt (AtChat.Id.toInt channelId)
+    , emoji = emojiName local
+    , sticker = stickerName local
+    }
+
+
+emojiName : AtChat.LocalState.LocalState -> AtChat.Id.Id AtChat.Id.CustomEmojiId -> String
+emojiName local id =
+    case SeqDict.get id local.localUser.customEmojis of
+        Just emoji ->
+            case emoji.name of
+                AtChat.CustomEmoji.EmojiName name ->
+                    ":" ++ name ++ ":"
 
         Nothing ->
-            "a message"
+            ":emoji:"
 
 
-messageAuthor : AtChat.Message.Message messageId userId channelId -> Maybe userId
-messageAuthor message =
-    case message of
-        AtChat.Message.UserTextMessage data ->
-            Just data.createdBy
+stickerName : AtChat.LocalState.LocalState -> AtChat.Id.Id AtChat.Id.StickerId -> String
+stickerName local id =
+    case SeqDict.get id local.localUser.stickers of
+        Just sticker ->
+            "[sticker: " ++ sticker.name ++ "]"
 
-        AtChat.Message.EncryptedUserTextMessage data ->
-            Just data.createdBy
+        Nothing ->
+            "[sticker]"
 
-        AtChat.Message.UserJoinedMessage _ userId _ _ ->
-            Just userId
 
-        AtChat.Message.DeletedMessage _ ->
-            Nothing
+atChatReader :
+    AtChat.LocalState.LocalState
+    -> Decrypted
+    -> Reader (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+atChatReader local decrypted =
+    let
+        myId : AtChat.Id.Id AtChat.Id.UserId
+        myId =
+            local.localUser.session.userId
+    in
+    { names = atChatNames local
+    , icon = userIcon local
+    , isMine = \userId -> userId == myId
+    , mentionsMe = \content -> SeqSet.member myId (AtChat.RichText.mentionsUser content)
+    , directMessage =
+        \userId -> Just (AtChat.Id.GuildOrDmId (AtChat.Id.GuildOrDmId_Dm { otherUserId = userId }))
+    , source =
+        \timeZone content ->
+            AtChat.RichText.toString timeZone False (AtChat.User.allUsers local.localUser) (channelNames local) content
+    , decrypt = \encrypted -> SeqDict.get encrypted decrypted |> Maybe.andThen identity
+    }
 
-        AtChat.Message.CallStarted data ->
-            Just data.startedBy
 
-        AtChat.Message.GameStarted _ ->
-            Nothing
+discordUsers :
+    AtChat.LocalState.LocalState
+    -> SeqDict (AtChat.Discord.Id AtChat.Discord.UserId) AtChat.UserSession.DiscordFrontendUser
+discordUsers local =
+    AtChat.LinkedAndOtherDiscordUsers.allDiscordUsers local.localUser.discordUsers
+
+
+discordUserName : AtChat.LocalState.LocalState -> AtChat.Discord.Id AtChat.Discord.UserId -> String
+discordUserName local userId =
+    case SeqDict.get userId (discordUsers local) of
+        Just user ->
+            AtChat.PersonName.toString user.name
+
+        Nothing ->
+            "Someone"
+
+
+{-| `channels` are the ones of the server it is about, none for a direct message.
+-}
+discordReader :
+    AtChat.LocalState.LocalState
+    -> AtChat.Discord.Id AtChat.Discord.UserId
+    -> SeqDict (AtChat.Discord.Id AtChat.Discord.ChannelId) AtChat.LocalState.DiscordFrontendChannel
+    -> Reader (AtChat.Discord.Id AtChat.Discord.UserId) (AtChat.Discord.Id AtChat.Discord.ChannelId)
+discordReader local me channels =
+    { names =
+        { user = discordUserName local
+        , channel =
+            \channelId ->
+                case SeqDict.get channelId channels of
+                    Just channel ->
+                        AtChat.ChannelName.toString channel.name
+
+                    Nothing ->
+                        "channel"
+        , channelUrl = \channelId -> "at-chat:discord-channel/" ++ AtChat.Discord.idToString channelId
+        , emoji = emojiName local
+        , sticker = stickerName local
+        }
+    , icon = \userId -> SeqDict.get userId (discordUsers local) |> Maybe.andThen .icon
+    , isMine = \userId -> userId == me
+    , mentionsMe = \content -> SeqSet.member me (AtChat.RichText.mentionsUser content)
+    , directMessage = discordDmWith local
+    , source =
+        \timeZone content ->
+            AtChat.RichText.toString
+                timeZone
+                False
+                (discordUsers local)
+                (AtChat.LocalState.discordGuildChannelMentions local.localUser channels)
+                content
+    , decrypt = \_ -> Nothing
+    }
+
+
+slackReader :
+    AtChat.LocalState.LocalState
+    -> AtChat.Id.SlackGuildOrDmId
+    -> AtChat.Slack.Id AtChat.Slack.UserId
+    -> Reader (AtChat.Slack.Id AtChat.Slack.UserId) (AtChat.Slack.Id AtChat.Slack.ChannelId)
+slackReader local slackId me =
+    { names =
+        { user = slackUserName local
+        , channel =
+            \channelId ->
+                case SeqDict.get ( channelId, Nothing ) (AtChat.LocalState.slackChannelMentions slackId local) of
+                    Just channel ->
+                        channel.name
+
+                    Nothing ->
+                        "channel"
+        , channelUrl = \channelId -> "at-chat:slack-channel/" ++ AtChat.Slack.idToString channelId
+        , emoji = emojiName local
+        , sticker = stickerName local
+        }
+    , icon = \userId -> SeqDict.get userId local.localUser.slackUsers |> Maybe.andThen .icon
+    , isMine = \userId -> userId == me
+    , mentionsMe = \content -> SeqSet.member me (AtChat.RichText.mentionsUser content)
+    , directMessage = slackDmWith local me
+    , source =
+        \timeZone content ->
+            AtChat.RichText.toString
+                timeZone
+                False
+                local.localUser.slackUsers
+                (AtChat.LocalState.slackChannelMentions slackId local)
+                content
+    , decrypt = \_ -> Nothing
+    }
+
+
+slackUserName : AtChat.LocalState.LocalState -> AtChat.Slack.Id AtChat.Slack.UserId -> String
+slackUserName local userId =
+    case SeqDict.get userId local.localUser.slackUsers of
+        Just user ->
+            AtChat.PersonName.toString user.name
+
+        Nothing ->
+            "Someone"
+
+
+{-| The linked account this app writes with in a Discord server: the first that is a member of it.
+-}
+discordGuildUser :
+    AtChat.LocalState.LocalState
+    -> AtChat.LocalState.DiscordFrontendGuild
+    -> Maybe (AtChat.Discord.Id AtChat.Discord.UserId)
+discordGuildUser local guild =
+    AtChat.LinkedAndOtherDiscordUsers.linkedUsers local.localUser.discordUsers
+        |> SeqDict.keys
+        |> List.filter
+            (\userId ->
+                AtChat.MembersAndOwner.isMember userId guild.membersAndOwner /= AtChat.MembersAndOwner.IsNotMember
+            )
+        |> List.head
+
+
+discordDmMembers : AtChat.DmChannel.DiscordFrontendDmChannel -> List (AtChat.Discord.Id AtChat.Discord.UserId)
+discordDmMembers dmChannel =
+    NonemptyDict.toSeqDict dmChannel.members |> SeqDict.keys
+
+
+discordDmUser :
+    AtChat.LocalState.LocalState
+    -> AtChat.DmChannel.DiscordFrontendDmChannel
+    -> Maybe (AtChat.Discord.Id AtChat.Discord.UserId)
+discordDmUser local dmChannel =
+    discordDmMembers dmChannel
+        |> List.filter
+            (\userId -> AtChat.LinkedAndOtherDiscordUsers.isLinkedUser userId local.localUser.discordUsers)
+        |> List.head
+
+
+discordOthers :
+    AtChat.Discord.Id AtChat.Discord.UserId
+    -> AtChat.DmChannel.DiscordFrontendDmChannel
+    -> List (AtChat.Discord.Id AtChat.Discord.UserId)
+discordOthers me dmChannel =
+    List.filter (\userId -> userId /= me) (discordDmMembers dmChannel)
+
+
+discordDmName :
+    AtChat.LocalState.LocalState
+    -> AtChat.Discord.Id AtChat.Discord.UserId
+    -> AtChat.DmChannel.DiscordFrontendDmChannel
+    -> String
+discordDmName local me dmChannel =
+    case discordOthers me dmChannel of
+        [] ->
+            discordUserName local me
+
+        others ->
+            String.join ", " (List.map (discordUserName local) others)
+
+
+{-| The direct message with just this person, if there is one.
+-}
+discordDmWith :
+    AtChat.LocalState.LocalState
+    -> AtChat.Discord.Id AtChat.Discord.UserId
+    -> Maybe AtChat.Id.AnyGuildOrDmId
+discordDmWith local userId =
+    SeqDict.toList local.discordDmChannels
+        |> List.filterMap
+            (\( channelId, dmChannel ) ->
+                discordDmUser local dmChannel
+                    |> Maybe.andThen
+                        (\me ->
+                            if discordOthers me dmChannel == [ userId ] then
+                                Just
+                                    (AtChat.Id.DiscordGuildOrDmId
+                                        (AtChat.Id.DiscordGuildOrDmId_Dm
+                                            { currentUserId = me, channelId = channelId }
+                                        )
+                                    )
+
+                            else
+                                Nothing
+                        )
+            )
+        |> List.head
+
+
+slackMembers : AtChat.LocalState.SlackFrontendDmChannel -> List (AtChat.Slack.Id AtChat.Slack.UserId)
+slackMembers dmChannel =
+    NonemptySet.toSeqSet dmChannel.members |> SeqSet.toList
+
+
+slackDmUser :
+    AtChat.LocalState.LocalState
+    -> AtChat.LocalState.SlackFrontendDmChannel
+    -> Maybe (AtChat.Slack.Id AtChat.Slack.UserId)
+slackDmUser local dmChannel =
+    slackMembers dmChannel
+        |> List.filter (\userId -> SeqDict.member userId local.localUser.linkedSlackUsers)
+        |> List.head
+
+
+slackWorkspaceUser :
+    AtChat.LocalState.LocalState
+    -> AtChat.Slack.Id AtChat.Slack.TeamId
+    -> Maybe (AtChat.Slack.Id AtChat.Slack.UserId)
+slackWorkspaceUser local teamId =
+    SeqDict.filter (\_ linkedTeamId -> linkedTeamId == teamId) local.localUser.linkedSlackUsers
+        |> SeqDict.keys
+        |> List.head
+
+
+slackOthers :
+    AtChat.Slack.Id AtChat.Slack.UserId
+    -> AtChat.LocalState.SlackFrontendDmChannel
+    -> List (AtChat.Slack.Id AtChat.Slack.UserId)
+slackOthers me dmChannel =
+    List.filter (\userId -> userId /= me) (slackMembers dmChannel)
+
+
+slackDmName :
+    AtChat.LocalState.LocalState
+    -> AtChat.Slack.Id AtChat.Slack.UserId
+    -> AtChat.LocalState.SlackFrontendDmChannel
+    -> String
+slackDmName local me dmChannel =
+    case slackOthers me dmChannel of
+        [] ->
+            slackUserName local me
+
+        others ->
+            String.join ", " (List.map (slackUserName local) others)
+
+
+slackDmWith :
+    AtChat.LocalState.LocalState
+    -> AtChat.Slack.Id AtChat.Slack.UserId
+    -> AtChat.Slack.Id AtChat.Slack.UserId
+    -> Maybe AtChat.Id.AnyGuildOrDmId
+slackDmWith local me userId =
+    SeqDict.toList local.slackDmChannels
+        |> List.filter (\( _, dmChannel ) -> slackOthers me dmChannel == [ userId ])
+        |> List.head
+        |> Maybe.map
+            (\( channelId, _ ) ->
+                AtChat.Id.SlackGuildOrDmId
+                    (AtChat.Id.SlackGuildOrDmId_Dm { currentUserId = me, channelId = channelId })
+            )
 
 
 type alias MessageContext =
     { width : Int
     , screen : Maybe DrawnOn
-    , -- The messages that are end-to-end encrypted.
-      encrypted : List Int
     , windowSize : Coord Units.UiPixels
     , timeZone : AtChat.Effect.Time.Zone
     , local : AtChat.LocalState.LocalState
@@ -7944,25 +9419,23 @@ type alias MessageContext =
     , -- The messages someone else is editing right now.
       editedByOthers : List Int
     , pictures : SeqDict String { number : Int, state : PictureState, key : Maybe Bytes }
-    , threads : SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) Int
-    , inThread : Bool
-    , decrypted : Decrypted
+    , open : Open
     }
 
 
 {-| The messages as the list draws them, with a line where the day changes and one over the
 new ones.
 -}
-messageItems : MessageContext -> Maybe ThreadRoot -> Conversation messageId -> List MessageItem
-messageItems context root conversation =
+messageItems : MessageContext -> List MessageItem
+messageItems context =
     let
-        loaded :
-            List
-                ( AtChat.Id.Id messageId
-                , AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
-                )
+        open : Open
+        open =
+            context.open
+
+        loaded : List Shown
         loaded =
-            AtChat.MessageArray.toList conversation.messages |> List.map (Tuple.mapSecond (readable context.decrypted))
+            List.filterMap open.message open.numbers
 
         plainItem : Ui.Element UiId -> MessageItem
         plainItem element =
@@ -7970,18 +9443,18 @@ messageItems context root conversation =
 
         start : List MessageItem
         start =
-            if AtChat.Id.toInt conversation.visibleMessages.oldest == 0 && not context.inThread then
-                [ plainItem (Ui.colorText Color.dimTextColor (startText context conversation.name)) ]
+            if open.oldest == 0 && open.thread == Nothing then
+                [ plainItem (Ui.colorText Color.dimTextColor open.startText) ]
 
             else
                 []
 
         older : List MessageItem
         older =
-            if conversation.visibleMessages.loadingMessages then
+            if open.loadingMessages then
                 [ plainItem (Ui.colorText Color.dimTextColor "Loading...") ]
 
-            else if AtChat.Id.toInt conversation.visibleMessages.oldest > 0 then
+            else if open.oldest > 0 then
                 [ plainItem
                     (Ui.button
                         { id = UiId.AtChat AtChat.Types.OlderMessagesButton, pad = Ui.padXY 6 0 }
@@ -7996,52 +9469,22 @@ messageItems context root conversation =
         -- in the channel).
         rootView : List MessageItem
         rootView =
-            case root of
-                Just { message, repliedTo } ->
+            case open.root of
+                Just root ->
                     [ plainItem
                         (Ui.el
                             { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill }
                             (withAuthorIcon
                                 context
                                 Nothing
-                                message
-                                (\narrow ->
-                                    messageBody
-                                        narrow
-                                        Nothing
-                                        (\replyId -> repliedTo replyId |> Maybe.map (readable context.decrypted))
-                                        (readable context.decrypted message)
-                                        |> Ui.column 2
-                                )
+                                root.author
+                                (\narrow -> messageBody narrow Nothing open.rootReply root |> Ui.column 2)
                             )
                         )
                     ]
 
                 Nothing ->
                     []
-
-        lookUp :
-            AtChat.Id.Id messageId
-            -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
-        lookUp replyId =
-            AtChat.MessageArray.get replyId conversation.messages |> Maybe.map (readable context.decrypted)
-
-        -- Those that came encrypted get a lock.
-        withLocks : MessageContext
-        withLocks =
-            { context
-                | encrypted =
-                    AtChat.MessageArray.toList conversation.messages
-                        |> List.filterMap
-                            (\( id, message ) ->
-                                case message of
-                                    AtChat.Message.EncryptedUserTextMessage _ ->
-                                        Just (AtChat.Id.toInt id)
-
-                                    _ ->
-                                        Nothing
-                            )
-            }
 
         -- The last message seen before; -1 when none was.
         viewed : Maybe Int
@@ -8051,15 +9494,11 @@ messageItems context root conversation =
         body : List MessageItem
         body =
             List.foldl
-                (\( id, message ) walk ->
+                (\shown walk ->
                     let
-                        number : Int
-                        number =
-                            AtChat.Id.toInt id
-
                         day : ( Int, Time.Month, Int )
                         day =
-                            dayOf context.timeZone (AtChat.Message.createdAt message)
+                            dayOf context.timeZone shown.createdAt
 
                         newDay : Bool
                         newDay =
@@ -8069,7 +9508,7 @@ messageItems context root conversation =
                         firstNew =
                             case viewed of
                                 Just seen ->
-                                    walk.previous <= seen && seen < number
+                                    walk.previous <= seen && seen < shown.number
 
                                 Nothing ->
                                     False
@@ -8094,9 +9533,9 @@ messageItems context root conversation =
 
                         item : MessageItem
                         item =
-                            { number = Just number, view = messageView withLocks number lookUp message }
+                            { number = Just shown.number, view = messageView context shown }
                     in
-                    { day = Just day, previous = number, items = item :: List.reverse line ++ walk.items }
+                    { day = Just day, previous = shown.number, items = item :: List.reverse line ++ walk.items }
                 )
                 { day = Nothing, previous = -1, items = [] }
                 loaded
@@ -8106,29 +9545,12 @@ messageItems context root conversation =
     start
         ++ rootView
         ++ older
-        ++ (if List.isEmpty loaded && not conversation.visibleMessages.loadingMessages then
+        ++ (if List.isEmpty loaded && not open.loadingMessages then
                 [ plainItem (Ui.colorText Color.dimTextColor "No messages yet.") ]
 
             else
                 body
            )
-
-
-startText : MessageContext -> String -> String
-startText context name =
-    case context.data.selected of
-        Just (AtChat.Id.GuildOrDmId_Dm { otherUserId }) ->
-            if otherUserId == context.local.localUser.session.userId then
-                "This is the start of a conversation with yourself"
-
-            else
-                "This is the start of your conversation with " ++ name
-
-        Just (AtChat.Id.GuildOrDmId_Guild _) ->
-            "This is the start of " ++ String.replace "# " "#" name
-
-        Nothing ->
-            ""
 
 
 dayOf : AtChat.Effect.Time.Zone -> Time.Posix -> ( Int, Time.Month, Int )
@@ -8234,54 +9656,52 @@ dividerLine width isNew label =
 {-| A message and its thread's size. Its buttons show at its top right while the mouse is over
 it, as on at-chat.
 -}
-messageView :
-    MessageContext
-    -> Int
-    ->
-        (AtChat.Id.Id messageId
-         -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
-        )
-    -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
-    -> Ui.Element UiId
-messageView context number lookUp message =
+messageView : MessageContext -> Shown -> Ui.Element UiId
+messageView context shown =
     let
-        myId : AtChat.Id.Id AtChat.Id.UserId
-        myId =
-            context.local.localUser.session.userId
+        number : Int
+        number =
+            shown.number
 
         isMine : Bool
         isMine =
-            messageAuthor message == Just myId
+            Maybe.map .isMine shown.author == Just True
 
-        isText : Bool
-        isText =
-            case message of
-                AtChat.Message.UserTextMessage _ ->
-                    True
+        ( isText, mentionsMe ) =
+            case shown.body of
+                TextBody message ->
+                    ( True, message.mentionsMe )
 
-                _ ->
-                    False
+                EncryptedBody ->
+                    ( False, False )
 
-        mentionsMe : Bool
-        mentionsMe =
-            case message of
-                AtChat.Message.UserTextMessage data ->
-                    SeqSet.member myId (AtChat.RichText.mentionsUser data.content.content)
+                JoinedBody ->
+                    ( False, False )
 
-                _ ->
-                    False
+                DeletedBody ->
+                    ( False, False )
+
+                CallStartedBody ->
+                    ( False, False )
+
+                GameBody ->
+                    ( False, False )
 
         beingEdited : Bool
         beingEdited =
             Maybe.map .number context.composer.editing == Just number
 
+        inThread : Bool
+        inThread =
+            context.open.thread /= Nothing
+
         threadSize : Maybe Int
         threadSize =
-            if context.inThread then
+            if inThread then
                 Nothing
 
             else
-                SeqDict.get (AtChat.Id.fromInt number) context.threads
+                SeqDict.get (AtChat.Id.fromInt number) context.open.threadSizes
 
         smallButton : AtChat.Types.UiId -> String -> Ui.Element UiId
         smallButton id label =
@@ -8300,14 +9720,14 @@ messageView context number lookUp message =
                     (List.indexedMap
                         (\index emoji -> sizedButton (AtChat.Types.QuickReaction number index) (Ui.text emoji))
                         quickReactions
-                        ++ (if isText then
+                        ++ (if isText && context.open.canReply then
                                 [ toolButton (AtChat.Types.ReplyButton number) AtChat.Types.ReplyIcon ]
 
                             else
                                 []
                            )
                         -- With a thread, the button under the message opens it.
-                        ++ (if context.inThread || threadSize /= Nothing then
+                        ++ (if inThread || threadSize /= Nothing || not context.open.canThread then
                                 []
 
                             else
@@ -8349,10 +9769,10 @@ messageView context number lookUp message =
             Ui.left (Units.ui context.width)
                 (withAuthorIcon context
                     (Just number)
-                    message
+                    shown.author
                     (\narrow ->
                         Ui.column 2
-                            (messageBody narrow (Just number) lookUp message
+                            (messageBody narrow (Just number) context.open.message shown
                                 ++ (case threadSize of
                                         Just size ->
                                             [ smallButton
@@ -8401,23 +9821,19 @@ direct message with its author.
 withAuthorIcon :
     MessageContext
     -> Maybe Int
-    -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId
+    -> Maybe Author
     -> (MessageContext -> Ui.Element UiId)
     -> Ui.Element UiId
-withAuthorIcon context number message content =
+withAuthorIcon context number author content =
     let
         icon : Ui.Element UiId
         icon =
-            case messageAuthor message of
-                Just userId ->
+            case author of
+                Just found ->
                     let
                         picture : Ui.Element UiId
                         picture =
-                            iconView
-                                context.pictures
-                                messageIconSize
-                                (userIcon context.local userId)
-                                (userName context.local userId)
+                            iconView context.pictures messageIconSize found.icon found.name
                     in
                     case number of
                         Just number2 ->
@@ -8446,33 +9862,30 @@ withAuthorIcon context number message content =
 {-| What it replies to, who wrote it and when, its text (or the box it is edited in), its files
 and (if `number` is given) its reactions.
 -}
-messageBody :
-    MessageContext
-    -> Maybe Int
-    ->
-        (AtChat.Id.Id messageId
-         -> Maybe (AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
-        )
-    -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
-    -> List (Ui.Element UiId)
-messageBody context number lookUp message =
+messageBody : MessageContext -> Maybe Int -> (Int -> Maybe Shown) -> Shown -> List (Ui.Element UiId)
+messageBody context number lookUp shown =
     let
-        local : AtChat.LocalState.LocalState
-        local =
-            context.local
+        authorText : String
+        authorText =
+            case shown.author of
+                Just author ->
+                    author.name
 
-        byLine : AtChat.Id.Id AtChat.Id.UserId -> Time.Posix -> Ui.Element UiId
-        byLine userId time =
+                Nothing ->
+                    "Someone"
+
+        byLine : Ui.Element UiId
+        byLine =
             let
                 words : Ui.Element UiId
                 words =
                     Ui.customText
                         Sprite.Small
-                        (segment Color.textColor (Sprite.Sans Sprite.Bold) (userName local userId)
+                        (segment Color.textColor (Sprite.Sans Sprite.Bold) authorText
                             :: segment
                                 Color.dimTextColor
                                 (Sprite.Sans Sprite.Regular)
-                                ("  " ++ timeToString context.timeZone time)
+                                ("  " ++ timeToString context.timeZone shown.createdAt)
                             :: (if
                                     Maybe.map (\number2 -> List.member number2 context.editedByOthers) number
                                         == Just True
@@ -8484,7 +9897,7 @@ messageBody context number lookUp message =
                                )
                         )
             in
-            if Maybe.map (\number2 -> List.member number2 context.encrypted) number == Just True then
+            if shown.encrypted then
                 Ui.row 4 [ words, iconOf context.screen 12 Color.dimTextColor AtChat.Types.LockIcon ]
 
             else
@@ -8501,7 +9914,7 @@ messageBody context number lookUp message =
         reactionsRow =
             case number of
                 Just number2 ->
-                    case reactionsOf number2 context.data of
+                    case shown.reactions of
                         [] ->
                             []
 
@@ -8528,7 +9941,7 @@ messageBody context number lookUp message =
                                                 Ui.BorderOnly
                                                     { borderWidth = 1, borderColor = Color.highlightColor }
                                             }
-                                            (Ui.text (emojiToString emoji ++ " " ++ String.fromInt count))
+                                            (Ui.text (emojiToString context.local emoji ++ " " ++ String.fromInt count))
                                     )
                                     reactions
                                 )
@@ -8537,19 +9950,19 @@ messageBody context number lookUp message =
                 Nothing ->
                     []
 
-        replyPreview : AtChat.Id.Id messageId -> Ui.Element UiId
+        replyPreview : Int -> Ui.Element UiId
         replyPreview replyId =
             let
                 words : String
                 words =
                     case lookUp replyId of
-                        Just (AtChat.Message.UserTextMessage replied) ->
-                            userName local replied.createdBy
-                                ++ ": "
-                                ++ plainText local (Nonempty.toList replied.content.content)
+                        Just replied ->
+                            case ( replied.author, replied.body ) of
+                                ( Just author, TextBody message ) ->
+                                    author.name ++ ": " ++ message.plain ()
 
-                        Just _ ->
-                            "a message"
+                                _ ->
+                                    "a message"
 
                         Nothing ->
                             "an older message"
@@ -8565,7 +9978,7 @@ messageBody context number lookUp message =
             case number of
                 Just number2 ->
                     Ui.customButton
-                        { id = UiId.AtChat (AtChat.Types.JumpButton number2 (AtChat.Id.toInt replyId))
+                        { id = UiId.AtChat (AtChat.Types.JumpButton number2 replyId)
                         , pad = Ui.noPadding
                         , inFront = []
                         , style = Ui.NoBorderOrFill
@@ -8576,21 +9989,21 @@ messageBody context number lookUp message =
                 Nothing ->
                     text
 
-        repliedTo : AtChat.Message.RepliedTo messageId -> List (Ui.Element UiId)
+        repliedTo : ReplyShown -> List (Ui.Element UiId)
         repliedTo reply =
             case reply of
-                AtChat.Message.NoReply ->
+                NotAReply ->
                     []
 
-                AtChat.Message.RepliedToMessage replyId ->
+                ReplyToMessage replyId ->
                     [ replyPreview replyId ]
 
-                AtChat.Message.RepliedToGame _ _ ->
+                ReplyToGame ->
                     [ note "A reply to a game" ]
 
         editBox : Edit -> List (Ui.Element UiId)
         editBox edit =
-            Ui.richTextInput (editInput context.windowSize local edit.text)
+            Ui.richTextInput (editInput context.windowSize context.local context.data.selected edit.text)
                 :: (case context.data.mention of
                         Just mention ->
                             if mention.box == AtChat.Types.EditInput then
@@ -8615,11 +10028,8 @@ messageBody context number lookUp message =
                         ]
                    ]
 
-        richText :
-            Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
-            -> Maybe Time.Posix
-            -> Ui.Element UiId
-        richText content editedAt =
+        richText : Written -> Ui.Element UiId
+        richText message =
             let
                 style : TextStyle
                 style =
@@ -8635,12 +10045,8 @@ messageBody context number lookUp message =
             Ui.customTextWrapped
                 Sprite.Small
                 (Units.ui context.width)
-                (richTextSegments
-                    context.timeZone
-                    { user = userName local, channel = channelName local }
-                    style
-                    (Nonempty.toList content)
-                    ++ (case editedAt of
+                (message.segments context.timeZone style
+                    ++ (case message.editedAt of
                             Just _ ->
                                 [ segment Color.dimTextColor (Sprite.Sans Sprite.Regular) " (edited)" ]
 
@@ -8650,49 +10056,49 @@ messageBody context number lookUp message =
                 )
                 |> Ui.links (UiId.AtChat (AtChat.Types.MessageLink (Maybe.withDefault -1 number)))
     in
-    case message of
-        AtChat.Message.UserTextMessage data ->
-            repliedTo data.repliedTo
-                ++ (byLine data.createdBy data.createdAt
+    case shown.body of
+        TextBody message ->
+            repliedTo message.replyTo
+                ++ (byLine
                         :: (case context.composer.editing of
                                 Just edit ->
                                     if number == Just edit.number then
                                         editBox edit
 
                                     else
-                                        [ richText data.content.content data.editedAt ]
+                                        [ richText message ]
 
                                 Nothing ->
-                                    [ richText data.content.content data.editedAt ]
+                                    [ richText message ]
                            )
                    )
-                ++ List.map (fileView context number) (attachedFiles message)
+                ++ List.map (fileView context number) message.files
                 ++ reactionsRow
 
-        AtChat.Message.EncryptedUserTextMessage data ->
-            [ byLine data.createdBy data.createdAt, note "An encrypted message (this app can't read those)" ]
+        EncryptedBody ->
+            [ byLine, note "An encrypted message (this app can't read those)" ]
 
-        AtChat.Message.UserJoinedMessage _ userId _ _ ->
-            note (userName local userId ++ " joined") :: reactionsRow
+        JoinedBody ->
+            note (authorText ++ " joined") :: reactionsRow
 
-        AtChat.Message.DeletedMessage _ ->
+        DeletedBody ->
             [ note "Message deleted" ]
 
-        AtChat.Message.CallStarted data ->
-            [ note (userName local data.startedBy ++ " started a call") ]
+        CallStartedBody ->
+            [ note (authorText ++ " started a call") ]
 
-        AtChat.Message.GameStarted _ ->
+        GameBody ->
             [ note "A game (this app can't show those)" ]
 
 
-emojiToString : AtChat.Emoji.EmojiOrCustomEmoji -> String
-emojiToString emoji =
+emojiToString : AtChat.LocalState.LocalState -> AtChat.Emoji.EmojiOrCustomEmoji -> String
+emojiToString local emoji =
     case emoji of
         AtChat.Emoji.EmojiOrCustomEmoji_Emoji (AtChat.Emoji.UnicodeEmoji text) ->
             text
 
         AtChat.Emoji.EmojiOrCustomEmoji_CustomEmoji id ->
-            AtChat.CustomEmoji.idToString id
+            emojiName local id
 
 
 {-| An attached file: a picture is shown (pressing it opens it in the web viewer), another file
@@ -8825,19 +10231,12 @@ the website; spoilers are hidden until pressed, block quotes and bullets have th
 -}
 richTextSegments :
     AtChat.Effect.Time.Zone
-    -> { user : AtChat.Id.Id AtChat.Id.UserId -> String, channel : AtChat.Id.Id AtChat.Id.ChannelId -> String }
+    -> Names userId channelId
     -> TextStyle
-    -> List (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+    -> List (AtChat.RichText.RichText userId channelId)
     -> List Sprite.Segment
 richTextSegments timeZone names style list =
     let
-        inner :
-            TextStyle
-            -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
-            -> List Sprite.Segment
-        inner style2 nonempty =
-            richTextSegments timeZone names style2 (Nonempty.toList nonempty)
-
         lineBreak : AtChat.RichText.HasLeadingLineBreak -> List Sprite.Segment
         lineBreak hasLeadingLineBreak =
             case hasLeadingLineBreak of
@@ -8857,22 +10256,27 @@ richTextSegments timeZone names style list =
                     [ styled { style | color = Color.linkColor, bold = True } ("@" ++ names.user userId) ]
 
                 AtChat.RichText.ChannelMention channelId _ ->
-                    [ link
-                        ("#" ++ names.channel channelId)
-                        ("at-chat:channel/" ++ String.fromInt (AtChat.Id.toInt channelId))
-                    ]
+                    [ link ("#" ++ names.channel channelId) (names.channelUrl channelId) ]
 
                 AtChat.RichText.Bold a ->
-                    inner { style | bold = True } a
+                    richTextSegments timeZone names { style | bold = True } (Nonempty.toList a)
 
                 AtChat.RichText.Italic a ->
-                    inner { style | italic = True } a
+                    richTextSegments timeZone names { style | italic = True } (Nonempty.toList a)
 
                 AtChat.RichText.Underline a ->
-                    inner { style | decorations = Sprite.Underline :: style.decorations } a
+                    richTextSegments
+                        timeZone
+                        names
+                        { style | decorations = Sprite.Underline :: style.decorations }
+                        (Nonempty.toList a)
 
                 AtChat.RichText.Strikethrough a ->
-                    inner { style | decorations = Sprite.Strikethrough :: style.decorations } a
+                    richTextSegments
+                        timeZone
+                        names
+                        { style | decorations = Sprite.Strikethrough :: style.decorations }
+                        (Nonempty.toList a)
 
                 AtChat.RichText.Spoiler a ->
                     case style.hiddenSpoiler of
@@ -8880,7 +10284,11 @@ richTextSegments timeZone names style list =
                             [ link "[spoiler]" show ]
 
                         Nothing ->
-                            inner { style | color = Color.dimTextColor } a
+                            richTextSegments
+                                timeZone
+                                names
+                                { style | color = Color.dimTextColor }
+                                (Nonempty.toList a)
 
                 AtChat.RichText.BlockQuote hasLeadingLineBreak a ->
                     lineBreak hasLeadingLineBreak
@@ -8888,7 +10296,8 @@ richTextSegments timeZone names style list =
                         :: richTextSegments timeZone names { style | color = Color.dimTextColor } a
 
                 AtChat.RichText.Heading _ hasLeadingLineBreak a ->
-                    lineBreak hasLeadingLineBreak ++ inner { style | bold = True } a
+                    lineBreak hasLeadingLineBreak
+                        ++ richTextSegments timeZone names { style | bold = True } (Nonempty.toList a)
 
                 AtChat.RichText.Hyperlink address ->
                     [ link (AtChat.Url.toString address) (AtChat.Url.toString address) ]
@@ -8922,11 +10331,11 @@ richTextSegments timeZone names style list =
                 AtChat.RichText.EscapedChar escaped ->
                     [ styled style (AtChat.RichText.escapedCharToString escaped) ]
 
-                AtChat.RichText.Sticker _ ->
-                    [ styled { style | color = Color.dimTextColor } "[sticker]" ]
+                AtChat.RichText.Sticker id ->
+                    [ styled { style | color = Color.dimTextColor } (names.sticker id) ]
 
                 AtChat.RichText.CustomEmoji id ->
-                    [ styled { style | color = Color.dimTextColor } (AtChat.CustomEmoji.idToString id) ]
+                    [ styled { style | color = Color.dimTextColor } (names.emoji id) ]
 
                 AtChat.RichText.BulletPoint hasLeadingLineBreak items ->
                     lineBreak hasLeadingLineBreak
@@ -8975,8 +10384,8 @@ the formatting it will have when it is sent, with the markup that makes it dimme
 a time in the text is read and written back in the same one.
 -}
 inputSegments :
-    SeqDict (AtChat.Id.Id AtChat.Id.UserId) { a | name : AtChat.PersonName.PersonName }
-    -> SeqDict ( AtChat.Id.Id AtChat.Id.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) { name : String }
+    SeqDict userId { a | name : AtChat.PersonName.PersonName }
+    -> SeqDict ( channelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) { b | name : String }
     -> String
     -> List TextInputMultiline.Segment
 inputSegments users channels text =
@@ -8995,6 +10404,46 @@ inputSegments users channels text =
 
         Nothing ->
             []
+
+
+{-| `inputSegments` with the people and channels that can be mentioned where `selected` is.
+-}
+typedSegments :
+    AtChat.LocalState.LocalState
+    -> Maybe AtChat.Id.AnyGuildOrDmId
+    -> String
+    -> List TextInputMultiline.Segment
+typedSegments local selected text =
+    case selected of
+        Just (AtChat.Id.DiscordGuildOrDmId discordId) ->
+            let
+                channels :
+                    SeqDict
+                        ( AtChat.Discord.Id AtChat.Discord.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) )
+                        { name : String }
+                channels =
+                    case discordId of
+                        AtChat.Id.DiscordGuildOrDmId_Guild { guildId } ->
+                            case SeqDict.get guildId local.discordGuilds of
+                                Just guild ->
+                                    AtChat.LocalState.discordGuildChannelMentions local.localUser guild.channels
+
+                                Nothing ->
+                                    SeqDict.empty
+
+                        AtChat.Id.DiscordGuildOrDmId_Dm _ ->
+                            SeqDict.empty
+            in
+            inputSegments (discordUsers local) channels text
+
+        Just (AtChat.Id.SlackGuildOrDmId slackId) ->
+            inputSegments local.localUser.slackUsers (AtChat.LocalState.slackChannelMentions slackId local) text
+
+        Just (AtChat.Id.GuildOrDmId _) ->
+            inputSegments (AtChat.User.allUsers local.localUser) (channelNames local) text
+
+        Nothing ->
+            inputSegments (AtChat.User.allUsers local.localUser) (channelNames local) text
 
 
 {-| `inputSegments` of a text that isn't a message (the Text editor's): nobody and no channel is
@@ -9058,8 +10507,7 @@ documentPreview text =
                                     |> Nonempty.toList
                         in
                         { fontSize = previewSize parsed
-                        , segments =
-                            richTextSegments AtChat.Effect.Time.utc { user = \_ -> "", channel = \_ -> "" } plain parsed
+                        , segments = richTextSegments AtChat.Effect.Time.utc noNames plain parsed
                         }
 
                     Nothing ->
@@ -9079,6 +10527,18 @@ documentPreview text =
                         [ block ]
             )
             []
+
+
+{-| A text that isn't a message has nobody and no channel mentioned in it.
+-}
+noNames : Names userId channelId
+noNames =
+    { user = \_ -> ""
+    , channel = \_ -> ""
+    , channelUrl = \_ -> ""
+    , emoji = AtChat.CustomEmoji.idToString
+    , sticker = \_ -> "[sticker]"
+    }
 
 
 {-| A line that is a `# ` or `## ` heading is bigger in the Text editor's preview.
@@ -9144,12 +10604,12 @@ documentParts text =
 it keeps every character that was typed (AtChat.RichText.toString gives the same text).
 -}
 richInputSegments :
-    { user : AtChat.Id.Id AtChat.Id.UserId -> Maybe String
-    , channel : ( AtChat.Id.Id AtChat.Id.ChannelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) -> Maybe String
+    { user : userId -> Maybe String
+    , channel : ( channelId, Maybe (AtChat.Id.Id AtChat.Id.ChannelMessageId) ) -> Maybe String
     }
     -> TextStyle
     -> Maybe Color
-    -> List (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+    -> List (AtChat.RichText.RichText userId channelId)
     -> List TextInputMultiline.Segment
 richInputSegments names style background list =
     let
@@ -9195,14 +10655,9 @@ richInputSegments names style background list =
             in
             { typedSegment | background = Just Color.inputMentionColor }
 
-        between :
-            String
-            -> TextStyle
-            -> Maybe Color
-            -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
-            -> List TextInputMultiline.Segment
-        between symbol style2 background2 nonempty =
-            markup symbol :: richInputSegments names style2 background2 (Nonempty.toList nonempty) ++ [ markup symbol ]
+        between : String -> List TextInputMultiline.Segment -> List TextInputMultiline.Segment
+        between symbol inner =
+            markup symbol :: inner ++ [ markup symbol ]
 
         lineBreak : AtChat.RichText.HasLeadingLineBreak -> String
         lineBreak hasLeadingLineBreak =
@@ -9236,19 +10691,29 @@ richInputSegments names style background list =
                             []
 
                 AtChat.RichText.Bold a ->
-                    between "*" { style | bold = True } background a
+                    between "*" (richInputSegments names { style | bold = True } background (Nonempty.toList a))
 
                 AtChat.RichText.Italic a ->
-                    between "_" { style | italic = True } background a
+                    between "_" (richInputSegments names { style | italic = True } background (Nonempty.toList a))
 
                 AtChat.RichText.Underline a ->
-                    between "__" { style | decorations = Sprite.Underline :: style.decorations } background a
+                    between "__"
+                        (richInputSegments names
+                            { style | decorations = Sprite.Underline :: style.decorations }
+                            background
+                            (Nonempty.toList a)
+                        )
 
                 AtChat.RichText.Strikethrough a ->
-                    between "~~" { style | decorations = Sprite.Strikethrough :: style.decorations } background a
+                    between "~~"
+                        (richInputSegments names
+                            { style | decorations = Sprite.Strikethrough :: style.decorations }
+                            background
+                            (Nonempty.toList a)
+                        )
 
                 AtChat.RichText.Spoiler a ->
-                    between "||" style (Just Color.inputSpoilerColor) a
+                    between "||" (richInputSegments names style (Just Color.inputSpoilerColor) (Nonempty.toList a))
 
                 AtChat.RichText.BlockQuote hasLeadingLineBreak a ->
                     markup (lineBreak hasLeadingLineBreak ++ "> ")

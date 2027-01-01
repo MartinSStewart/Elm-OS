@@ -11,13 +11,18 @@ module AtChat.User exposing
     , NotificationLevel(..)
     , addDirectMention
     , addDirectMentionHelper
+    , addDiscordDirectMention
+    , addNewCustomEmojis
+    , addNewStickers
     , addRecentlyUsedEmoji
     , addRecentlyUsedEmojis
+    , addSlackDirectMention
     , allUsers
     , backendToFrontendForUser
     , missingName
     , privateKeyForAccount
     , setColor
+    , setDiscordGuildNotificationLevel
     , setGuildNotificationLevel
     , setIcon
     , setLastChannelViewed
@@ -27,6 +32,7 @@ module AtChat.User exposing
     , setLastSlackChannelViewed
     , setLastViewedMessage
     , setName
+    , setSlackWorkspaceNotificationLevel
     , toString
     )
 
@@ -288,6 +294,91 @@ addDirectMention guildId channelId threadRoute user =
     { user | directMentions = addDirectMentionHelper guildId channelId threadRoute user.directMentions }
 
 
+addNewStickers :
+    SeqDict (Id StickerId) StickerData
+    -> { a | availableStickers : SeqSet (Id StickerId) }
+    -> { a | availableStickers : SeqSet (Id StickerId) }
+addNewStickers stickers user =
+    { user | availableStickers = SeqDict.keys stickers |> SeqSet.fromList |> SeqSet.union user.availableStickers }
+
+
+addNewCustomEmojis :
+    SeqDict (Id CustomEmojiId) CustomEmojiData
+    -> { a | availableCustomEmojis : SeqSet (Id CustomEmojiId) }
+    -> { a | availableCustomEmojis : SeqSet (Id CustomEmojiId) }
+addNewCustomEmojis customEmojis user =
+    { user
+        | availableCustomEmojis =
+            SeqDict.keys customEmojis
+                |> SeqSet.fromList
+                |> SeqSet.union user.availableCustomEmojis
+    }
+
+
+addDiscordDirectMention :
+    Discord.Id Discord.GuildId
+    -> Discord.Id Discord.ChannelId
+    -> ThreadRoute
+    ->
+        { a
+            | discordDirectMentions :
+                SeqDict
+                    (Discord.Id Discord.GuildId)
+                    (NonemptyDict
+                        ( Discord.Id Discord.ChannelId
+                        , ThreadRoute
+                        )
+                        OneOrGreater
+                    )
+        }
+    ->
+        { a
+            | discordDirectMentions :
+                SeqDict
+                    (Discord.Id Discord.GuildId)
+                    (NonemptyDict
+                        ( Discord.Id Discord.ChannelId
+                        , ThreadRoute
+                        )
+                        OneOrGreater
+                    )
+        }
+addDiscordDirectMention guildId channelId threadRoute user =
+    { user | discordDirectMentions = addDirectMentionHelper guildId channelId threadRoute user.discordDirectMentions }
+
+
+addSlackDirectMention :
+    Slack.Id Slack.TeamId
+    -> Slack.Id Slack.ChannelId
+    -> ThreadRoute
+    ->
+        { a
+            | slackDirectMentions :
+                SeqDict
+                    (Slack.Id Slack.TeamId)
+                    (NonemptyDict
+                        ( Slack.Id Slack.ChannelId
+                        , ThreadRoute
+                        )
+                        OneOrGreater
+                    )
+        }
+    ->
+        { a
+            | slackDirectMentions :
+                SeqDict
+                    (Slack.Id Slack.TeamId)
+                    (NonemptyDict
+                        ( Slack.Id Slack.ChannelId
+                        , ThreadRoute
+                        )
+                        OneOrGreater
+                    )
+        }
+addSlackDirectMention teamId channelId threadRoute user =
+    { user | slackDirectMentions = addDirectMentionHelper teamId channelId threadRoute user.slackDirectMentions }
+
+
 addDirectMentionHelper :
     guildId
     -> channelId
@@ -332,6 +423,40 @@ setGuildNotificationLevel guildId notificationLevel user =
 
                 NotifyOnMention ->
                     SeqSet.remove guildId user.notifyOnAllMessages
+    }
+
+
+setDiscordGuildNotificationLevel :
+    Discord.Id Discord.GuildId
+    -> NotificationLevel
+    -> { a | discordNotifyOnAllMessages : SeqSet (Discord.Id Discord.GuildId) }
+    -> { a | discordNotifyOnAllMessages : SeqSet (Discord.Id Discord.GuildId) }
+setDiscordGuildNotificationLevel guildId notificationLevel user =
+    { user
+        | discordNotifyOnAllMessages =
+            case notificationLevel of
+                NotifyOnEveryMessage ->
+                    SeqSet.insert guildId user.discordNotifyOnAllMessages
+
+                NotifyOnMention ->
+                    SeqSet.remove guildId user.discordNotifyOnAllMessages
+    }
+
+
+setSlackWorkspaceNotificationLevel :
+    Slack.Id Slack.TeamId
+    -> NotificationLevel
+    -> { a | slackNotifyOnAllMessages : SeqSet (Slack.Id Slack.TeamId) }
+    -> { a | slackNotifyOnAllMessages : SeqSet (Slack.Id Slack.TeamId) }
+setSlackWorkspaceNotificationLevel teamId notificationLevel user =
+    { user
+        | slackNotifyOnAllMessages =
+            case notificationLevel of
+                NotifyOnEveryMessage ->
+                    SeqSet.insert teamId user.slackNotifyOnAllMessages
+
+                NotifyOnMention ->
+                    SeqSet.remove teamId user.slackNotifyOnAllMessages
     }
 
 
