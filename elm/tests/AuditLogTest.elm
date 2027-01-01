@@ -79,7 +79,15 @@ run messages =
 displays : HostMessage.ToElm
 displays =
     HostMessage.Displays
-        [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+        [ { id = 33
+          , name = "eDP-1"
+          , position = Coord.xy 0 0
+          , size = Coord.xy 1920 1080
+          , sizeMm = ( 0, 0 )
+          , refreshHz = 60
+          , chosenScale = Nothing
+          }
+        ]
 
 
 suite : Test

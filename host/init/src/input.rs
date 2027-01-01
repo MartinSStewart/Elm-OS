@@ -106,9 +106,6 @@ const MOMENTUM_STILL: f64 = 0.05;
 /// The fastest glide, in UI pixels a second: a flick shouldn't fly off to the end.
 const MOMENTUM_MAX: f64 = 8000.0;
 const KEY_POWER: u16 = 116;
-/// The Fn key, on the few keyboards that report it: the one key above the buttons' codes
-/// that Elm is told about.
-const KEY_FN: u16 = 0x1d0;
 /// Ctrl, Shift, Alt and Super (left and right): held for Ctrl+click and the like, so
 /// pressing one isn't typing.
 const MODIFIERS: [u16; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
@@ -379,8 +376,8 @@ fn send_button(b: i32, down: bool) {
     elm::send(&ToElm::Button { b, down });
 }
 
-/// Where the pointer can go: the displays' rectangles (x, y, w, h), side by side in
-/// one space (protocol::Display).
+/// Where the pointer can go: the displays' rectangles (x, y, w, h), which Elm can
+/// arrange (`Effect::ArrangeDisplays`), in one space (protocol::Display).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Area {
     pub rects: Vec<(i32, i32, u32, u32)>,
@@ -912,7 +909,7 @@ impl Inputs {
             }
             EV_KEY if ev.value == 2 => {
                 // autorepeat: for typing
-                if (ev.code < BTN_MISC && ev.code != KEY_POWER) || ev.code == KEY_FN {
+                if ev.code < BTN_MISC && ev.code != KEY_POWER {
                     if !MODIFIERS.contains(&ev.code) {
                         self.typed_at = event_time;
                     }
@@ -1032,7 +1029,7 @@ impl Inputs {
                         log!("host", "power button: powering off");
                         sys::reboot(true);
                     }
-                } else if ev.code < BTN_MISC || ev.code == KEY_FN {
+                } else if ev.code < BTN_MISC {
                     if down && !MODIFIERS.contains(&ev.code) {
                         self.typed_at = event_time;
                     }
@@ -1458,6 +1455,12 @@ mod tests {
         assert_eq!(area.clamp(5000, 10), (4479, 10));
         assert_eq!(area.bounds(), (0, 0, 4480, 1600));
         assert_eq!(Inputs::new(&area).mouse_x, 1280);
+        // The screen above the panel instead: out at the top goes to it, out at the right doesn't.
+        let area = Area { rects: vec![(0, 1080, 2560, 1600), (320, 0, 1920, 1080)] };
+        assert_eq!(area.find(1000, 1079), Some(1));
+        assert_eq!(area.clamp(2600, 1500), (2559, 1500));
+        // No screen above the panel's corners.
+        assert_eq!(area.clamp(100, 1070), (100, 1080));
     }
 
     /// The (across, down, pinch) of the scroll messages sent.

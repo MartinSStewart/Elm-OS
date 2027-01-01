@@ -32,7 +32,15 @@ session : List HostIn
 session =
     [ Ok
         (HostMessage.Displays
-            [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+            [ { id = 33
+              , name = "eDP-1"
+              , position = Coord.xy 0 0
+              , size = Coord.xy 1920 1080
+              , sizeMm = ( 0, 0 )
+              , refreshHz = 60
+              , chosenScale = Nothing
+              }
+            ]
         )
     , Ok (HostMessage.Renderer { gpu = False, name = "rasteriser in /init", hardwareCursor = False })
     , Ok (HostMessage.Frame 1000.5 (Time.millisToPosix 0))

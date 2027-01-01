@@ -848,8 +848,8 @@ fn main() {
         for h in &heads {
             let o = &h.out;
             println!(
-                "out {} {} {} {} {} {} {} {}",
-                o.connector, o.x, o.y, o.w(), o.h(), o.mm_width, o.mm_height, o.name
+                "out {} {} {} {} {} {} {} {} {}",
+                o.connector, o.x, o.y, o.w(), o.h(), o.mm_width, o.mm_height, o.mode.refresh_rate(), o.name
             );
         }
         println!("ok {} {}", hw_cursor as i32, renderer);

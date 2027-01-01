@@ -1,8 +1,8 @@
-module SystemInfo exposing (Days, Info, Model, OutMsg(..), Running, audio, buildLines, days, init, isUpdateRefusedNotice, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, updateRefusedNotice, upgradingNotice, view, windowSizes)
+module SystemInfo exposing (Days, Displays, Info, Model, OutMsg(..), Running, audio, buildLines, days, dragBy, init, isUpdateRefusedNotice, memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onMouseUp, onSlide, onTextInput, reflashNotice, updateRefusedNotice, upgradingNotice, view, windowSizes)
 
-{-| The System info app: the build, the displays, the mouse, frame times and the boot's timings,
-and the screen's brightness and the sound's volume. Its other tab is how long the user has been
-active in each app (ActiveTime.elm).
+{-| The System info app: the build, the mouse, frame times and the boot's timings, and the sound's
+volume. Its other tabs are the displays (where they are, their UI scale and the brightness), and how
+long the user has been active in each app (ActiveTime.elm).
 -}
 
 import About.Types
@@ -25,7 +25,7 @@ import HostMessage
 import Keyboard
 import Layout
 import Nonempty exposing (Nonempty(..))
-import Quantity exposing (Quantity)
+import Quantity exposing (Quantity(..))
 import SeqDict exposing (SeqDict)
 import SoundVolume
 import Sprite
@@ -42,6 +42,7 @@ import Weather
 type alias Info a =
     { a
         | displays : List Display
+        , displaySettings : Display.Settings
         , mouse : Coord Units.DevicePixels
         , renderer : Maybe SystemInfo.Types.RendererInfo
         , stats : Maybe SystemInfo.Types.SystemStats
@@ -69,19 +70,21 @@ type alias Info a =
     }
 
 
-{-| Which tab is shown, and what of the time in apps.
+{-| Which tab is shown, what of the time in apps, and a display being dragged.
 -}
 type alias Model =
     { tab : SystemInfo.Types.Tab
     , period : SystemInfo.Types.Period
     , -- The last day shown. Nothing: today, whichever that is.
       lastDay : Maybe ActiveTime.Day
+    , -- The display the mouse holds in the picture of them, and how far it moved it there.
+      drag : Maybe { display : Display.Connector, by : Coord Units.UiPixels }
     }
 
 
 init : Model
 init =
-    { tab = SystemInfo.Types.ComputerTab, period = SystemInfo.Types.OneDay, lastDay = Nothing }
+    { tab = SystemInfo.Types.ComputerTab, period = SystemInfo.Types.OneDay, lastDay = Nothing, drag = Nothing }
 
 
 {-| The days there are to look at: today, and the first with anything counted.
@@ -316,13 +319,13 @@ view : (UiId.App -> String) -> Info a -> Coord Units.UiPixels -> Ui.Element UiId
 view appName model size =
     App.smallWindow
         { title = "System info", size = size }
-        (\size2 ->
+        (\inside ->
             let
                 notice : String -> Ui.Element UiId
                 notice text =
                     Ui.customTextWrapped
                         Sprite.Small
-                        (Coord.x size2)
+                        (Coord.x inside)
                         [ { text = text
                           , color = Color.errorColor
                           , font = Sprite.Sans Sprite.Regular
@@ -340,7 +343,7 @@ view appName model size =
                         , Ui.button { id = UiId.StopJobButton id, pad = Ui.padXY 6 0 } (Ui.text "Stop")
                         ]
 
-                -- On both tabs.
+                -- On every tab.
                 alerts : List (Ui.Element UiId)
                 alerts =
                     List.map notice (notices model) ++ List.map outOfMemoryLine model.outOfMemory
@@ -356,13 +359,14 @@ view appName model size =
                                 }
                             )
                             [ ( SystemInfo.Types.ComputerTab, "Computer" )
+                            , ( SystemInfo.Types.DisplaysTab, "Displays" )
                             , ( SystemInfo.Types.ActiveTimeTab, "Time in apps" )
                             ]
                         )
 
                 below : Quantity Int Units.UiPixels
                 below =
-                    Coord.y size2 |> Quantity.minus (Coord.y (Ui.size tabs)) |> Quantity.minus (Units.ui 6)
+                    Coord.y inside |> Quantity.minus (Coord.y (Ui.size tabs)) |> Quantity.minus (Units.ui 6)
             in
             Ui.column 6
                 [ tabs
@@ -370,16 +374,20 @@ view appName model size =
                   case model.systemInfo.tab of
                     SystemInfo.Types.ComputerTab ->
                         Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.RowsViewport, viewportHeight = below }
-                            (Ui.column 3 (alerts ++ computerRows model size2))
+                            (Ui.column 3 (alerts ++ computerRows model inside))
+
+                    SystemInfo.Types.DisplaysTab ->
+                        Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.DisplaysViewport, viewportHeight = below }
+                            (Ui.column 8 (alerts ++ displaysRows model size inside))
 
                     SystemInfo.Types.ActiveTimeTab ->
                         Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.ActiveTimeViewport, viewportHeight = below }
-                            (Ui.column 8 (alerts ++ activeTimeRows appName model (Coord.x size2)))
+                            (Ui.column 8 (alerts ++ activeTimeRows appName model (Coord.x inside)))
                 ]
         )
 
 
-{-| The Computer tab: the build, the displays, the mouse, frame times and the boot's timings.
+{-| The Computer tab: the build, the mouse, frame times and the boot's timings.
 -}
 computerRows : Info a -> Coord Units.UiPixels -> List (Ui.Element UiId)
 computerRows model size2 =
@@ -488,35 +496,10 @@ computerRows model size2 =
     in
     buildRows model size2
         ++ flashedLine model size2
-        :: List.indexedMap
-            (\i display ->
-                line
-                    (if i == 0 then
-                        "Screen"
-
-                     else
-                        ""
-                    )
-                    (display.name
-                        ++ " "
-                        ++ String.fromInt (Coord.xRaw display.size)
-                        ++ " x "
-                        ++ String.fromInt (Coord.yRaw display.size)
-                        ++ ", UI scale "
-                        ++ String.fromInt (Units.scaleInt (Display.uiScale display))
-                        ++ "x"
-                    )
-                    size2
-            )
-            model.displays
-        ++ [ line
-                "Mouse"
-                (String.fromInt (Coord.xRaw model.mouse)
-                    ++ ", "
-                    ++ String.fromInt (Coord.yRaw model.mouse)
-                )
-                size2
-           , rendererLine
+        :: line "Mouse"
+            (String.fromInt (Coord.xRaw model.mouse) ++ ", " ++ String.fromInt (Coord.yRaw model.mouse))
+            size2
+        :: [ rendererLine
            , cursorLine
            , line "Frame" (frameText model.frameIntervals) size2
            , line "Snapshot" (snapshotText model) size2
@@ -528,7 +511,6 @@ computerRows model size2 =
         ++ timingLines onGpu model.frameTimings size2
         ++ statsLines
         ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
-                :: brightnessLine model.brightness
                 :: volumeLine model.volume
                 :: Ui.row
                     8
@@ -620,8 +602,8 @@ memoryLowNotice =
     "Memory is almost full. If it runs out, Elm OS restarts itself and carries on from where you were."
 
 
-brightnessLine : Brightness.Model -> Ui.Element UiId
-brightnessLine brightness =
+brightnessLine : Coord Units.UiPixels -> Brightness.Model -> Ui.Element UiId
+brightnessLine size brightness =
     case Brightness.percentText brightness of
         Just percent ->
             Ui.row
@@ -632,7 +614,7 @@ brightnessLine brightness =
                 ]
 
         Nothing ->
-            Ui.monoText (String.padRight 10 ' ' "Backlight" ++ "none (brightness is set on the monitor)")
+            line "Backlight" "none (brightness is set on the monitor)" size
 
 
 {-| The sound's volume, with buttons to change it (the volume keys do too, SoundVolume.elm).
@@ -927,10 +909,9 @@ snapshotText model =
                     kilobytes
 
 
-{-| The app asks nothing of the OS.
--}
 type OutMsg
     = NoOutMsg
+    | ChangeDisplays Display.Settings
 
 
 onAppOpen : App.Event SystemInfo.Types.UiId -> Model -> ( Model, OutMsg )
@@ -950,40 +931,125 @@ audio =
     App.NoAppAudio
 
 
-onClick : Days -> App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> Model -> ( Model, OutMsg )
-onClick range _ id model =
-    ( case id of
+onClick :
+    Days
+    -> Displays a
+    -> App.Event SystemInfo.Types.UiId
+    -> SystemInfo.Types.UiId
+    -> Model
+    -> ( Model, OutMsg )
+onClick range { displays, displaySettings } _ id model =
+    case id of
         SystemInfo.Types.RowsViewport ->
-            model
+            ( model, NoOutMsg )
+
+        SystemInfo.Types.DisplaysViewport ->
+            ( model, NoOutMsg )
 
         SystemInfo.Types.ActiveTimeViewport ->
-            model
+            ( model, NoOutMsg )
 
         SystemInfo.Types.TabButton tab ->
-            { model | tab = tab }
+            ( { model | tab = tab }, NoOutMsg )
+
+        SystemInfo.Types.DisplayBox display ->
+            ( { model
+                | drag =
+                    if List.length displays > 1 then
+                        Just { display = display, by = Coord.origin }
+
+                    else
+                        Nothing
+              }
+            , NoOutMsg
+            )
+
+        SystemInfo.Types.SideBySideButton ->
+            ( model
+            , ChangeDisplays
+                { displaySettings
+                    | positions =
+                        List.foldl
+                            (\display positions -> SeqDict.remove (Display.connector display) positions)
+                            displaySettings.positions
+                            displays
+                }
+            )
+
+        SystemInfo.Types.ScaleButton display chosen ->
+            ( model
+            , ChangeDisplays
+                { displaySettings | scales = SeqDict.update display (\_ -> chosen) displaySettings.scales }
+            )
 
         SystemInfo.Types.PeriodButton period ->
-            { model | period = period }
+            ( { model | period = period }, NoOutMsg )
 
         SystemInfo.Types.EarlierButton ->
-            shift -1 range model
+            ( shift -1 range model, NoOutMsg )
 
         SystemInfo.Types.LaterButton ->
-            shift 1 range model
+            ( shift 1 range model, NoOutMsg )
 
         SystemInfo.Types.DayBar day ->
-            { model | period = SystemInfo.Types.OneDay, lastDay = unlessToday range day }
-    , NoOutMsg
-    )
+            ( { model | period = SystemInfo.Types.OneDay, lastDay = unlessToday range day }, NoOutMsg )
 
 
-{-| Left and right go back and forth in the time in apps.
+{-| The mouse moved this far: the display it holds goes with it.
+-}
+dragBy : Coord Units.UiPixels -> Model -> Model
+dragBy by model =
+    case model.drag of
+        Just drag ->
+            { model | drag = Just { drag | by = Coord.plus by drag.by } }
+
+        Nothing ->
+            model
+
+
+{-| The left mouse button went up: a display that was held stays where it is now, next to the others.
+-}
+onMouseUp : Displays a -> App.Event SystemInfo.Types.UiId -> Model -> ( Model, OutMsg )
+onMouseUp { displays, displaySettings } event model =
+    case model.drag of
+        Just drag ->
+            ( { model | drag = Nothing }
+            , if drag.by == Coord.origin then
+                NoOutMsg
+
+              else
+                let
+                    arranged : List Display
+                    arranged =
+                        Display.arrange displaySettings displays
+                in
+                ChangeDisplays
+                    (Display.move
+                        drag.display
+                        (heldAt (pictureOf event.size arranged) drag arranged)
+                        arranged
+                        displaySettings
+                    )
+            )
+
+        Nothing ->
+            ( model, NoOutMsg )
+
+
+{-| Left and right go back and forth in the time in apps, and Escape lets go of a display where it was.
 -}
 onKey : Days -> App.Event SystemInfo.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey range _ press model =
     ( case model.tab of
         SystemInfo.Types.ComputerTab ->
             model
+
+        SystemInfo.Types.DisplaysTab ->
+            if press.key == Keyboard.Escape then
+                { model | drag = Nothing }
+
+            else
+                model
 
         SystemInfo.Types.ActiveTimeTab ->
             case press.key of
@@ -1009,6 +1075,340 @@ onSlide _ _ _ model =
 onTextInput : App.Event SystemInfo.Types.UiId -> SystemInfo.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
+
+
+
+-- DISPLAYS
+
+
+{-| The displays there are and what the user chose for them, from the Model.
+-}
+type alias Displays a =
+    { a | displays : List Display, displaySettings : Display.Settings }
+
+
+{-| The Displays tab: where they are, and about each.
+-}
+displaysRows : Info a -> Coord Units.UiPixels -> Coord Units.UiPixels -> List (Ui.Element UiId)
+displaysRows model windowSize size =
+    let
+        arranged : List Display
+        arranged =
+            Display.arrange model.displaySettings model.displays
+
+        sideBySide : List Display
+        sideBySide =
+            Display.arrange Display.noSettings model.displays
+
+        picture : Picture
+        picture =
+            pictureOf windowSize arranged
+    in
+    (if List.length arranged > 1 then
+        [ Ui.customTextWrapped
+            Sprite.Small
+            (Coord.x picture.size)
+            [ { text = "Drag the screens to where they stand. The mouse goes from one to the other through the edges marked here."
+              , color = Color.dimTextColor
+              , font = Sprite.Sans Sprite.Regular
+              , decorations = []
+              , link = Nothing
+              }
+            ]
+        , displaysPicture picture model.systemInfo.drag arranged
+        ]
+            ++ (if List.map .position arranged == List.map .position sideBySide then
+                    []
+
+                else
+                    [ Ui.button
+                        { id = UiId.SystemInfo SystemInfo.Types.SideBySideButton, pad = Ui.padXY 8 2 }
+                        (Ui.text "Put them side by side")
+                    ]
+               )
+
+     else
+        []
+    )
+        ++ List.map (displayRows size) model.displays
+        ++ [ brightnessLine size model.brightness ]
+
+
+{-| What a display is called, and its size and UI scale.
+-}
+displayRows : Coord Units.UiPixels -> Display -> Ui.Element UiId
+displayRows size display =
+    let
+        pixels : Coord units -> String
+        pixels coord =
+            String.fromInt (Coord.xRaw coord) ++ " x " ++ String.fromInt (Coord.yRaw coord)
+
+        ( width, height ) =
+            Tuple.mapBoth toFloat toFloat display.sizeMm
+
+        -- Inches, as screens are sold.
+        diagonal : Float
+        diagonal =
+            sqrt (width * width + height * height) / 25.4
+
+        scale : Maybe Units.UiScale -> String -> Ui.RadioOption UiId
+        scale chosen label =
+            { id = UiId.SystemInfo (SystemInfo.Types.ScaleButton (Display.connector display) chosen)
+            , isSelected = display.chosenScale == chosen
+            , label = Ui.text label
+            }
+    in
+    Ui.column
+        3
+        [ Ui.bigText (displayName display)
+        , line "Pixels" (pixels display.size ++ ", " ++ Weather.fixed 0 display.refreshHz ++ " Hz") size
+        , line "Size"
+            (if diagonal > 0 then
+                Weather.fixed 1 diagonal
+                    ++ " inches ("
+                    ++ Weather.fixed 0 (width / 10)
+                    ++ " x "
+                    ++ Weather.fixed 0 (height / 10)
+                    ++ " cm)"
+
+             else
+                "the screen doesn't say"
+            )
+            size
+        , Ui.row
+            0
+            [ Ui.monoText (String.padRight 10 ' ' "UI scale")
+            , Ui.radioRow
+                (Ui.padXY 10 2)
+                [ scale
+                    Nothing
+                    ("Automatic ("
+                        ++ String.fromInt (Units.scaleInt (Display.uiScale { display | chosenScale = Nothing }))
+                        ++ "x)"
+                    )
+                , scale (Just (Quantity 1)) "1x"
+                , scale (Just (Quantity 2)) "2x"
+                ]
+            ]
+        , line "UI size" (pixels (Display.uiSize display) ++ " UI pixels") size
+        ]
+
+
+displayName : Display -> String
+displayName display =
+    if Display.builtIn display then
+        "Built-in screen (" ++ display.name ++ ")"
+
+    else
+        display.name
+
+
+{-| How the displays are drawn: `topLeft` of their space is in the top left corner of a picture of this
+size, and each of its pixels is `zoom` of theirs.
+-}
+type alias Picture =
+    { size : Coord Units.UiPixels, zoom : Float, topLeft : ( Float, Float ) }
+
+
+{-| The picture for a window of this size: with the displays in the middle, and room to have them all in a row
+or on top of each other. How big they are drawn doesn't depend on where they are.
+-}
+pictureOf : Coord Units.UiPixels -> List Display -> Picture
+pictureOf windowSize displays =
+    let
+        largest : (Display -> Int) -> Float
+        largest value =
+            List.map value displays |> List.maximum |> Maybe.withDefault 0 |> toFloat
+
+        -- All of them, with half of one on each side.
+        room : (Display -> Int) -> Float
+        room value =
+            toFloat (List.sum (List.map value displays)) + largest value
+
+        width : Float
+        width =
+            largest (\display -> Coord.xRaw display.position + Coord.xRaw display.size)
+
+        height : Float
+        height =
+            largest (\display -> Coord.yRaw display.position + Coord.yRaw display.size)
+
+        size : Coord Units.UiPixels
+        size =
+            Coord.xy (max 200 (Coord.xRaw windowSize - 24)) 300
+
+        zoom : Float
+        zoom =
+            max 1
+                (max
+                    (room (\display -> Coord.xRaw display.size) / toFloat (Coord.xRaw size))
+                    (room (\display -> Coord.yRaw display.size) / toFloat (Coord.yRaw size))
+                )
+    in
+    { size = size
+    , zoom = zoom
+    , topLeft =
+        ( (width - zoom * toFloat (Coord.xRaw size)) / 2
+        , (height - zoom * toFloat (Coord.yRaw size)) / 2
+        )
+    }
+
+
+{-| Where the display that the mouse holds is now, in the displays' space.
+-}
+heldAt :
+    Picture
+    -> { display : Display.Connector, by : Coord Units.UiPixels }
+    -> List Display
+    -> Coord Units.DevicePixels
+heldAt picture drag displays =
+    List.filter (\display -> Display.connector display == drag.display) displays
+        |> List.head
+        |> Maybe.map .position
+        |> Maybe.withDefault Coord.origin
+        |> Coord.plus
+            (Coord.xy
+                (round (toFloat (Coord.xRaw drag.by) * picture.zoom))
+                (round (toFloat (Coord.yRaw drag.by) * picture.zoom))
+            )
+
+
+{-| The displays as boxes where they are, with the edges the mouse goes through marked. One that is held is under the
+mouse, with an outline where it goes when it is let go of.
+-}
+displaysPicture :
+    Picture
+    -> Maybe { display : Display.Connector, by : Coord Units.UiPixels }
+    -> List Display
+    -> Ui.Element UiId
+displaysPicture picture drag displays =
+    let
+        inPicture : Coord Units.DevicePixels -> Coord Units.UiPixels
+        inPicture point =
+            Coord.xy
+                (round ((toFloat (Coord.xRaw point) - Tuple.first picture.topLeft) / picture.zoom))
+                (round ((toFloat (Coord.yRaw point) - Tuple.second picture.topLeft) / picture.zoom))
+
+        boxSize : Display -> Coord Units.UiPixels
+        boxSize display =
+            Coord.minus (inPicture display.position) (inPicture (Coord.plus display.size display.position))
+
+        box : Display -> ( Coord Units.UiPixels, Ui.Element UiId )
+        box display =
+            let
+                size : Coord Units.UiPixels
+                size =
+                    boxSize display
+
+                label : Color -> String -> Ui.Element UiId
+                label color text =
+                    Ui.colorText
+                        color
+                        (Sprite.ellipsis
+                            Sprite.Small
+                            (Sprite.Sans Sprite.Regular)
+                            (Quantity.minus (Units.ui 8) (Coord.x size))
+                            text
+                        )
+            in
+            ( inPicture display.position
+            , Ui.customButton
+                { id = UiId.SystemInfo (SystemInfo.Types.DisplayBox (Display.connector display))
+                , pad = Ui.noPadding
+                , inFront = []
+                , style =
+                    Ui.BorderAndFill
+                        { borderWidth = 1, borderColor = Color.outlineColor, fillColor = Color.highlightColor }
+                , borderAndFillFocus = Ui.defaultButtonBorderAndFillFocus
+                }
+                (Ui.center
+                    { size = size }
+                    (Ui.column
+                        0
+                        [ label Color.textColor
+                            (if Display.builtIn display then
+                                "Built-in"
+
+                             else
+                                display.name
+                            )
+                        , label Color.dimTextColor
+                            (String.fromInt (Coord.xRaw display.size)
+                                ++ " x "
+                                ++ String.fromInt (Coord.yRaw display.size)
+                            )
+                        ]
+                    )
+                )
+            )
+
+        -- Where all of them are once the one that is held is let go of.
+        landed : List Display
+        landed =
+            case drag of
+                Just held ->
+                    Display.landing held.display (heldAt picture held displays) displays
+
+                Nothing ->
+                    displays
+
+        ( heldDisplays, others ) =
+            List.partition (\display -> Maybe.map .display drag == Just (Display.connector display)) landed
+
+        outline : Display -> ( Coord Units.UiPixels, Ui.Element UiId )
+        outline display =
+            ( inPicture display.position
+            , Ui.el
+                { pad = Ui.noPadding
+                , style =
+                    Ui.BorderOnly { borderWidth = 1, borderColor = Color.focusedUiColor }
+                }
+                (Ui.triangles { size = boxSize display, triangles = [] })
+            )
+
+        crossing :
+            { topLeft : Coord Units.DevicePixels, bottomRight : Coord Units.DevicePixels }
+            -> ( Coord Units.UiPixels, Ui.Element UiId )
+        crossing edge =
+            let
+                topLeft : Coord Units.UiPixels
+                topLeft =
+                    Coord.minus (Coord.xy 1 1) (inPicture edge.topLeft)
+
+                size : Coord Units.UiPixels
+                size =
+                    Coord.minus topLeft (Coord.plus (Coord.xy 2 2) (inPicture edge.bottomRight))
+            in
+            ( topLeft
+            , Ui.triangles
+                { size = size
+                , triangles =
+                    Sprite.rectangle
+                        Color.focusedUiColor
+                        { topLeft = Coord.origin, bottomRight = size }
+                        Coord.origin
+                        size
+                }
+            )
+    in
+    Ui.el
+        { pad = Ui.noPadding, style = Ui.defaultElBorderAndFill }
+        (Ui.inFrontClipped
+            picture.size
+            (List.map box others
+                ++ List.map outline heldDisplays
+                ++ List.map crossing (Display.crossings landed)
+                ++ (case drag of
+                        Just held ->
+                            List.map
+                                (\display -> box { display | position = heldAt picture held displays })
+                                heldDisplays
+
+                        Nothing ->
+                            []
+                   )
+            )
+        )
 
 
 

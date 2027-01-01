@@ -518,6 +518,9 @@ asked effect =
                     "Let go of the mouse"
                 )
 
+        Effect.ArrangeDisplays _ ->
+            says "Arrange the displays"
+
         Effect.PeerMessagesDone _ ->
             Nothing
 

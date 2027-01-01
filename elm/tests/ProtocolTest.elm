@@ -166,6 +166,8 @@ effects =
     , Effect.Microphone True
     , Effect.SoundDriver { older = True }
     , Effect.CapturePointer True
+    , Effect.ArrangeDisplays
+        [ { display = 33, position = Coord.xy 0 300 }, { display = 34, position = Coord.xy 2560 -20 } ]
     , Effect.MicrophoneCleaned (byteList [ 1, 0, 255, 255 ])
     , Effect.PeerMessagesDone { id = Effect.TlsId "syncthing-1", count = 300 }
     , Effect.JoinParts

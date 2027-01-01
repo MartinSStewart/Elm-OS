@@ -7,7 +7,7 @@
 //!                 then u32 number of videos and the picture each shows
 //!                 (common/src/video.rs, Shown); then u32 number of scenes, and for each the display's connector
 //!                 id, a u32 count and that many Tri (common/src/atlas.rs)
-//!   its stdout -> "out CONNECTOR X Y W H MM_W MM_H NAME" for each display, then
+//!   its stdout -> "out CONNECTOR X Y W H MM_W MM_H HZ NAME" for each display, then
 //!                 "ok CURSOR RENDERER" once they are up; then "f GPU_NS" for each
 //!                 frame shown, or "d" for one skipped
 //!   its fd 3   <- cursor commands: "m CONNECTOR X Y" shows it at X, Y on that display
@@ -49,9 +49,9 @@ fn pipe() -> Option<(File, File)> {
     Some(unsafe { (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) })
 }
 
-/// "out CONNECTOR X Y W H MM_W MM_H NAME"
+/// "out CONNECTOR X Y W H MM_W MM_H HZ NAME"
 fn parse_display(line: &str) -> Option<Display> {
-    let mut f = line.splitn(9, ' ');
+    let mut f = line.splitn(10, ' ');
     if f.next()? != "out" {
         return None;
     }
@@ -65,6 +65,7 @@ fn parse_display(line: &str) -> Option<Display> {
         h: h as u32,
         width_mm: mm_w as u32,
         height_mm: mm_h as u32,
+        refresh_hz: f.next()?.parse().ok()?,
         name: f.next().unwrap_or("").to_owned(),
     })
 }

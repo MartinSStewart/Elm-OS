@@ -127,7 +127,6 @@ type UiId
     | WindowCloseOthersButton App
     | WindowMuteButton App
     | WindowVolumeSlider App
-    | AppListChooseKey
       -- What is typed in the app list, to find an app: nothing to click, only its text's place.
     | AppListText
 

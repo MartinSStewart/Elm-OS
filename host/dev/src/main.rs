@@ -102,7 +102,7 @@ use std::time::{Duration, Instant};
 
 use common::atlas::{self, Tri};
 use common::raster;
-use protocol::{Display, Effect, PowerAction, Scene, ToElm, WifiState};
+use protocol::{Display, DisplayPlace, Effect, PowerAction, Scene, ToElm, WifiState};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -234,6 +234,8 @@ struct Runner {
     wifi_scan: Option<ToElm>,
     timers: fake::Timers,
     mouse: (i32, i32),
+    /// Where Elm put the displays (Effect::ArrangeDisplays).
+    places: Vec<DisplayPlace>,
     /// Whether the mouse has moved since it was last sent.
     mouse_moved: bool,
     /// Wheel turning not yet a whole click (some mice report fractions).
@@ -261,7 +263,7 @@ impl Runner {
         }
     }
 
-    /// The windows as displays, side by side in the order given.
+    /// The windows as displays, side by side in the order given, or where Elm put them.
     fn displays(&self) -> Vec<Display> {
         let mut x = 0;
         self.screens
@@ -277,9 +279,14 @@ impl Runner {
                     h: s.h,
                     width_mm: 0,
                     height_mm: 0,
+                    refresh_hz: 60.0,
                 };
                 x += s.w as i32;
                 d
+            })
+            .map(|d| match self.places.iter().find(|p| p.display == d.id) {
+                Some(p) => Display { x: p.x, y: p.y, ..d },
+                None => d,
             })
             .collect()
     }
@@ -585,6 +592,14 @@ impl Runner {
             // The desktop's own keyboard handling lights its keys.
             Effect::KeyboardLights { .. } => {}
             Effect::CapturePointer { on } => self.capture(on),
+            // The desktop's own cursor goes between the windows, wherever Elm puts them.
+            Effect::ArrangeDisplays { places } => {
+                let before = self.displays();
+                self.places = places;
+                if self.displays() != before {
+                    elm::send(&ToElm::DisplaysChanged { displays: self.displays() });
+                }
+            }
             // Workers are the program started again (host/init/src/workers.rs). A
             // rebuild is another build: its jobs go to new workers.
             Effect::Async { id, job } => {
@@ -800,8 +815,8 @@ impl Runner {
                 // Sent once per turn of the loop (send_mouse), not for each of the
                 // many events a move makes: each is a Msg for Elm, logged to disk.
                 // In the space the displays share: this window is displays()[i].
-                let x0 = self.displays()[i].x;
-                let pos = (x0 + position.x.round() as i32, position.y.round() as i32);
+                let d = &self.displays()[i];
+                let pos = (d.x + position.x.round() as i32, d.y + position.y.round() as i32);
                 if pos != self.mouse {
                     self.mouse = pos;
                     self.mouse_moved = true;
@@ -1088,6 +1103,7 @@ fn main() {
         wifi_scan: None,
         timers: Vec::new(),
         mouse: (0, 0),
+        places: Vec::new(),
         mouse_moved: false,
         wheel: 0.0,
         ui_scale: 1.0,

@@ -40,6 +40,8 @@ withApps apps =
                       , position = Coord.xy 0 0
                       , size = Coord.xy 1920 1080
                       , sizeMm = ( 0, 0 )
+                      , refreshHz = 60
+                      , chosenScale = Nothing
                       }
                     ]
                 ]
@@ -324,12 +326,16 @@ suite =
                                   , position = Coord.xy 0 0
                                   , size = Coord.xy 1920 1080
                                   , sizeMm = ( 0, 0 )
+                                  , refreshHz = 60
+                                  , chosenScale = Nothing
                                   }
                                 , { id = 34
                                   , name = "HDMI-A-1"
                                   , position = Coord.xy 1920 0
                                   , size = Coord.xy 1920 1080
                                   , sizeMm = ( 0, 0 )
+                                  , refreshHz = 60
+                                  , chosenScale = Nothing
                                   }
                                 ]
                             ]

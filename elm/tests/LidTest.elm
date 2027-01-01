@@ -82,7 +82,14 @@ wakeTimes effects =
 
 display : Int -> String -> Display
 display id name =
-    { id = id, name = name, position = Coord.xy (1920 * id) 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) }
+    { id = id
+    , name = name
+    , position = Coord.xy (1920 * id) 0
+    , size = Coord.xy 1920 1080
+    , sizeMm = ( 0, 0 )
+    , refreshHz = 60
+    , chosenScale = Nothing
+    }
 
 
 sleeps : List Effect -> Bool

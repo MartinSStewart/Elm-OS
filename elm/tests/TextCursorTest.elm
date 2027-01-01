@@ -295,6 +295,8 @@ suite =
                                   , position = Coord.xy 0 0
                                   , size = Coord.xy 1920 1080
                                   , sizeMm = ( 0, 0 )
+                                  , refreshHz = 60
+                                  , chosenScale = Nothing
                                   }
                                 ]
                             ]

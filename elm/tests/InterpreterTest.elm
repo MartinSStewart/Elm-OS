@@ -200,7 +200,15 @@ session =
             [ HostMessage.Key code True False, HostMessage.Key code False False ]
     in
     HostMessage.Displays
-        [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+        [ { id = 33
+          , name = "eDP-1"
+          , position = Coord.xy 0 0
+          , size = Coord.xy 1920 1080
+          , sizeMm = ( 0, 0 )
+          , refreshHz = 60
+          , chosenScale = Nothing
+          }
+        ]
         :: List.concatMap tap [ 46, 30, 38, 46, 28 ]
         ++ [ HostMessage.Mouse 60 490
            , HostMessage.Button 0 True

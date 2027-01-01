@@ -185,6 +185,18 @@ pub struct Display {
     /// Its physical size in millimetres, 0 if the screen didn't say.
     pub width_mm: u32,
     pub height_mm: u32,
+    /// How often it shows a new picture, in Hz.
+    pub refresh_hz: f32,
+}
+
+/// Where a display's top left corner is in the space the displays share.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DisplayPlace {
+    /// `Display::id`.
+    pub display: u32,
+    pub x: i32,
+    pub y: i32,
 }
 
 /// What Elm asks the host to do.
@@ -419,6 +431,11 @@ pub enum Effect {
     /// as always. Elm hides the cursor itself (an empty picture). A new Elm program starts with
     /// it off.
     CapturePointer { on: bool },
+    /// Puts the displays in these places, which decides where the pointer goes from one to
+    /// another (they start side by side). The host keeps them until the connected displays
+    /// change, and the pointer stays where it is on its display. Answered with
+    /// `ToElm::DisplaysChanged` if that moved any.
+    ArrangeDisplays { places: Vec<DisplayPlace> },
 }
 
 /// A video on the screen.
@@ -1191,6 +1208,7 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::PeerMessagesDone { .. } => "PeerMessagesDone",
         Effect::JoinParts { .. } => "JoinParts",
         Effect::CapturePointer { .. } => "CapturePointer",
+        Effect::ArrangeDisplays { .. } => "ArrangeDisplays",
     }
 }
 
@@ -1283,9 +1301,10 @@ mod tests {
             Effect::PeerMessagesDone { .. } => "peerMessagesDone",
             Effect::JoinParts { .. } => "joinParts",
             Effect::CapturePointer { .. } => "capturePointer",
+            Effect::ArrangeDisplays { .. } => "arrangeDisplays",
         }
     }
-    const EFFECT_TAGS: usize = 49;
+    const EFFECT_TAGS: usize = 50;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {

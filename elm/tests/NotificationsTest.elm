@@ -19,7 +19,15 @@ run messages =
         (\message model -> Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model |> Tuple.first)
         Main.persistConfig.init
         (HostMessage.Displays
-            [ { id = 0, name = "eDP-1", position = Coord.origin, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+            [ { id = 0
+              , name = "eDP-1"
+              , position = Coord.origin
+              , size = Coord.xy 1920 1080
+              , sizeMm = ( 0, 0 )
+              , refreshHz = 60
+              , chosenScale = Nothing
+              }
+            ]
             :: messages
         )
 
@@ -42,7 +50,15 @@ systemInfo build =
 displaysAgain : HostMessage.ToElm
 displaysAgain =
     HostMessage.Displays
-        [ { id = 0, name = "eDP-1", position = Coord.origin, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+        [ { id = 0
+          , name = "eDP-1"
+          , position = Coord.origin
+          , size = Coord.xy 1920 1080
+          , sizeMm = ( 0, 0 )
+          , refreshHz = 60
+          , chosenScale = Nothing
+          }
+        ]
 
 
 suite : Test

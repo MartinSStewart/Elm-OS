@@ -545,8 +545,10 @@ milliseconds ms =
 
 
 type alias Model =
-    { -- Side by side; the first is the main one, with the panels on it.
+    { -- The first is the main one, with the panels on it.
       displays : List Display
+    , -- Where the user put them, and the UI scales they chose.
+      displaySettings : Display.Settings
     , -- The apps open, oldest first, and the display each shows on, by Display.name; the
       -- main one if it isn't connected.
       appDisplays : SeqDict UiId.App String
@@ -678,9 +680,6 @@ type alias Model =
     -- How the data disk is (the host says): low on space, or not written to.
     , storage : HostMessage.StorageState
     , showAppList : Bool
-
-    -- The key that opens the app list, besides the left Windows key.
-    , appListShortcut : AppList.Shortcut
     , chess : Chess.Model
     , bluesky : Bluesky.Model
     , blogs : Blogs.Model
@@ -776,6 +775,7 @@ type Msg
 init : Model
 init =
     { displays = []
+    , displaySettings = Display.noSettings
     , appDisplays = SeqDict.empty
     , windowSlots = SeqDict.empty
     , mouse = Coord.xy 320 240
@@ -862,7 +862,6 @@ init =
     , memoryLow = False
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     , showAppList = True
-    , appListShortcut = AppList.shortcutInit
     , chess = Chess.init
     , bluesky = Bluesky.init
     , blogs = Blogs.init
@@ -2225,8 +2224,8 @@ step event unnoted =
             -- Model is the one it saved); the host sends ReflashNeeded again if it
             -- still applies.
             let
-                next =
-                    { model | displays = displays }
+                ( next, arrangeEffects ) =
+                    setDisplays displays model
 
                 main_ =
                     mainDisplay next
@@ -2258,6 +2257,7 @@ step event unnoted =
                else
                 [ Effect.Log ("float math differs from what it should be: " ++ String.join ", " wrongFloats) ]
               )
+                ++ arrangeEffects
                 ++ Effect.ReadFiles { id = commandLineId, paths = [ "/proc/cmdline" ] }
                 -- A keyboard's lights start off at each boot.
                 :: Effect.KeyboardLights { capsLock = model.capsLock }
@@ -2282,7 +2282,7 @@ step event unnoted =
 
         DisplaysChanged displays ->
             -- The host sends where the mouse is next.
-            ( { model | displays = displays }, [] )
+            setDisplays displays model
 
         Lid closed ->
             ( { model | lidClosed = closed }, lidEffects closed model )
@@ -2374,6 +2374,7 @@ step event unnoted =
                         |> paintStroke model
                         |> dragMap model
                         |> dragChessPiece model
+                        |> dragDisplay model
                         |> vectorEditorMoved model
                         |> asciiCollabMoved model
             in
@@ -3210,14 +3211,7 @@ keyPressed code down repeat model =
             else
                 typed
     in
-    if choosingAppListKey model2 && down && not (isModifier code) then
-        if repeat then
-            ( model2, [] )
-
-        else
-            ( chooseAppListKey code model2, [] )
-
-    else if AppList.opens code model2.appListShortcut && down then
+    if AppList.opens code && down then
         if repeat then
             ( model2, [] )
 
@@ -3227,7 +3221,6 @@ keyPressed code down repeat model =
         else
             ( { model2 | showAppList = True, textCursor = Nothing }
                 |> setAppListText ""
-                |> setAppListChooser AppList.NotChoosing
             , []
             )
 
@@ -3669,18 +3662,6 @@ click model id =
         UiId.AppListText ->
             ( model, [] )
 
-        UiId.AppListChooseKey ->
-            ( setAppListChooser
-                (if choosingAppListKey model then
-                    AppList.NotChoosing
-
-                 else
-                    AppList.Choosing
-                )
-                model
-            , []
-            )
-
         UiId.AppListPanel ->
             ( model, [] )
 
@@ -3885,9 +3866,6 @@ elementChanged elementEvent id model =
             ( model, [] )
 
         UiId.AppListText ->
-            ( model, [] )
-
-        UiId.AppListChooseKey ->
             ( model, [] )
 
         UiId.AppListPanel ->
@@ -4188,9 +4166,6 @@ appOf id =
             Nothing
 
         UiId.AppListText ->
-            Nothing
-
-        UiId.AppListChooseKey ->
             Nothing
 
         UiId.AppListPanel ->
@@ -6926,9 +6901,6 @@ dragSelect focus mouse position model =
         UiId.AppListText ->
             model
 
-        UiId.AppListChooseKey ->
-            model
-
         UiId.AppListPanel ->
             model
 
@@ -7361,6 +7333,25 @@ nextReminderAt model =
         model.time
 
 
+{-| These displays are connected: at the UI scales chosen for them, and moved to where the user wants
+them if the host has them elsewhere. The host then says where they are, with DisplaysChanged.
+-}
+setDisplays : List Display -> Model -> ( Model, List Effect )
+setDisplays displays model =
+    let
+        arranged : List Display
+        arranged =
+            Display.arrange model.displaySettings displays
+    in
+    ( { model | displays = Display.withScales model.displaySettings displays }
+    , if List.map .position arranged == List.map .position displays then
+        []
+
+      else
+        [ Effect.ArrangeDisplays (List.map (\{ id, position } -> { display = id, position = position }) arranged) ]
+    )
+
+
 {-| The main display: the first, with the notices on it, and the apps that haven't been
 moved to another display. A stand-in until the host says which displays there are.
 -}
@@ -7371,7 +7362,14 @@ mainDisplay model =
             first
 
         [] ->
-            { id = 0, name = "", position = Coord.origin, size = Coord.xy 640 480, sizeMm = ( 0, 0 ) }
+            { id = 0
+            , name = ""
+            , position = Coord.origin
+            , size = Coord.xy 640 480
+            , sizeMm = ( 0, 0 )
+            , refreshHz = 60
+            , chosenScale = Nothing
+            }
 
 
 {-| The display the mouse is on.
@@ -7770,6 +7768,23 @@ dragChessPiece before after =
             after
 
 
+{-| The same for a display held in the System info app's picture of them.
+-}
+dragDisplay : Model -> Model -> Model
+dragDisplay before after =
+    let
+        display : Display
+        display =
+            displayOf UiId.SystemInfoApp after
+    in
+    { after
+        | systemInfo =
+            SystemInfo.dragBy
+                (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
+                after.systemInfo
+    }
+
+
 {-| The colour the screen shows under the mouse, which the colour pickers take (see
 Sprite.colorAt: not text), or `otherwise` if there's nothing to see.
 -}
@@ -7885,8 +7900,11 @@ mouseButton button down model =
                                     model.vectorEditor
                             , chess = chess
                         }
+
+                ( model3, displayEffects ) =
+                    runApp (systemInfoApp model2) (\_ -> SystemInfo.onMouseUp model2) noEffects model2
             in
-            ( model2, chessEffects ++ asciiEffects )
+            ( model3, chessEffects ++ asciiEffects ++ displayEffects )
 
         ( 1, True ) ->
             -- The right button on the paint canvas, or the Vector editor's, picks up the
@@ -9034,87 +9052,6 @@ closeAppList model =
             ( closed, [] )
 
 
-isModifier : Int -> Bool
-isModifier code =
-    Keyboard.isShift code || Keyboard.isCtrl code || Keyboard.isAlt code || Keyboard.isCapsLock code
-
-
-choosingAppListKey : Model -> Bool
-choosingAppListKey model =
-    model.showAppList
-        && (case model.appListShortcut.chooser of
-                AppList.NotChoosing ->
-                    False
-
-                AppList.Choosing ->
-                    True
-
-                AppList.Refused _ ->
-                    True
-           )
-
-
-setAppListChooser : AppList.Chooser -> Model -> Model
-setAppListChooser chooser model =
-    let
-        shortcut : AppList.Shortcut
-        shortcut =
-            model.appListShortcut
-    in
-    { model | appListShortcut = { shortcut | chooser = chooser } }
-
-
-chooseAppListKey : Int -> Model -> Model
-chooseAppListKey code model =
-    case AppList.choose code of
-        AppList.Chosen chosen ->
-            { model | appListShortcut = { code = chosen, chooser = AppList.NotChoosing } }
-
-        AppList.Cancelled ->
-            setAppListChooser AppList.NotChoosing model
-
-        AppList.NotUsable reason ->
-            setAppListChooser (AppList.Refused reason) model
-
-
-{-| Which key opens the app list, and the button to choose another.
--}
-appListKeyChooser : AppList.Shortcut -> Ui.Element UiId
-appListKeyChooser shortcut =
-    let
-        status : Ui.Element UiId
-        status =
-            case shortcut.chooser of
-                AppList.NotChoosing ->
-                    Ui.colorText Color.dimTextColor ("This list opens with: " ++ AppList.keyName shortcut.code)
-
-                AppList.Choosing ->
-                    Ui.text "Press the key to open this list with (Escape cancels)"
-
-                AppList.Refused reason ->
-                    Ui.colorText Color.errorColor ("That key " ++ reason ++ ". Press another (Escape cancels)")
-    in
-    Ui.row
-        12
-        [ status
-        , Ui.elWithId
-            UiId.AppListChooseKey
-            { pad = Ui.padXY 12 4, style = Ui.defaultElBorderAndFill }
-            (Ui.text
-                (case shortcut.chooser of
-                    AppList.NotChoosing ->
-                        "Change key"
-
-                    AppList.Choosing ->
-                        "Cancel"
-
-                    AppList.Refused _ ->
-                        "Cancel"
-                )
-            )
-        ]
-
-
 appListText : Model -> String
 appListText model =
     (Ui.getTextInput UiId.AppListText model.uiState).current.text
@@ -9649,10 +9586,13 @@ systemInfoApp current =
             case outMsg of
                 SystemInfo.NoOutMsg ->
                     ( model, [] )
+
+                SystemInfo.ChangeDisplays settings ->
+                    setDisplays model.displays { model | displaySettings = settings }
     , handlers =
         { onAppOpen = SystemInfo.onAppOpen
         , onAppClose = SystemInfo.onAppClose
-        , onClick = \event id -> SystemInfo.onClick (SystemInfo.days current) event id
+        , onClick = \event id -> SystemInfo.onClick (SystemInfo.days current) current event id
         , onKey = \event press -> SystemInfo.onKey (SystemInfo.days current) event press
         , onSlide = SystemInfo.onSlide
         , onTextInput = SystemInfo.onTextInput
@@ -12987,7 +12927,6 @@ toolbar model width =
     Ui.rowFromLeft
         8
         [ Ui.fixed2 (Ui.row 4 buttons)
-        , Ui.fixed2 (appListKeyChooser model.appListShortcut)
         , \target ->
             let
                 room : Int

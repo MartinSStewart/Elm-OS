@@ -5,6 +5,8 @@ rather than in SystemInfo.elm, as UiId.elm imports them and can't import a modul
 -}
 
 import ActiveTime
+import Display
+import Units
 
 
 type alias RendererInfo =
@@ -86,10 +88,11 @@ noSleeps =
     { reports = [], noDriver = [] }
 
 
-{-| The two halves of the app: what the computer is doing, and how long the user has been active in each app.
+{-| The parts of the app: what the computer is doing, its displays, and how long the user has been active in each app.
 -}
 type Tab
     = ComputerTab
+    | DisplaysTab
     | ActiveTimeTab
 
 
@@ -105,6 +108,12 @@ type Period
 type UiId
     = RowsViewport
     | TabButton Tab
+    | DisplaysViewport
+      -- A display in the picture of where they are, which can be dragged.
+    | DisplayBox Display.Connector
+    | SideBySideButton
+      -- A UI scale to choose for a display. Nothing: the one that suits its size.
+    | ScaleButton Display.Connector (Maybe Units.UiScale)
     | ActiveTimeViewport
     | PeriodButton Period
     | EarlierButton

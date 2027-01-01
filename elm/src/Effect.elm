@@ -42,6 +42,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Color exposing (Color)
+import Coord exposing (Coord)
 import Cursor
 import Duration exposing (Duration)
 import Install.Types
@@ -211,6 +212,9 @@ type Effect
       -- Hides the mouse cursor and keeps it where it is, or lets it go. Meanwhile the mouse's movement comes as
       -- HostMessage.MouseMotion, and its buttons as always. A new program starts with the cursor let go.
     | CapturePointer Bool
+      -- Puts the displays (by Display.id) at these positions in the space the mouse moves through, which decides where
+      -- it goes from one to another. Answered with HostMessage.DisplaysChanged if that moved any.
+    | ArrangeDisplays (List { display : Int, position : Coord Units.DevicePixels })
 
 
 {-| A video on the screen: `VideoData`'s number for it, the moment it shows, and which numbers its colours are
@@ -648,6 +652,19 @@ encode effect =
 
         CapturePointer isCaptured ->
             Postcard.variant 48 [ encodeBool isCaptured ]
+
+        ArrangeDisplays places ->
+            Postcard.variant 49
+                [ Postcard.list
+                    (\{ display, position } ->
+                        Bytes.Encode.sequence
+                            [ Postcard.unsigned display
+                            , Postcard.int (Coord.xRaw position)
+                            , Postcard.int (Coord.yRaw position)
+                            ]
+                    )
+                    places
+                ]
 
 
 encodeBool : Bool -> Bytes.Encode.Encoder
