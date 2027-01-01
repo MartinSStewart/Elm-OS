@@ -194,7 +194,10 @@ migrate_ActiveTime_ActiveTime migrate_app old =
                 )
 
 
-migrate_Code_Model : Evergreen.V71.Ui.UiState Evergreen.V73.UiId.UiId -> Evergreen.V69.Code.Model -> Evergreen.V73.Code.Model
+migrate_Code_Model :
+    Evergreen.V71.Ui.UiState Evergreen.V73.UiId.UiId
+    -> Evergreen.V69.Code.Model
+    -> Evergreen.V73.Code.Model
 migrate_Code_Model (Evergreen.V71.Ui.UiState uiState) old =
     { head = migrate_Code_Types_Head old.head
     , module_ = old.module_
