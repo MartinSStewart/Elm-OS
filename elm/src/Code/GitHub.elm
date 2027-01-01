@@ -31,6 +31,7 @@ import Code.Types
 import Duration
 import Effect
 import Git.CommitHash
+import GithubApiKey exposing (GithubApiKey)
 import Json.Decode
 import Json.Encode
 import LargeData exposing (LargeData)
@@ -59,23 +60,29 @@ containsCheckId =
 {-| A request for how the `deployed` branch stands against `commit` (the compare API): its
 "status" says "ahead" or "identical" when deployed has that commit.
 -}
-containsCheck : String -> Git.CommitHash.CommitHash -> Effect.HttpRequest
+containsCheck : Maybe GithubApiKey -> Git.CommitHash.CommitHash -> Effect.HttpRequest
 containsCheck token commit =
     { id = containsCheckId
     , method = "GET"
     , url = "https://api.github.com/repos/" ++ repository ++ "/compare/" ++ Git.CommitHash.toString commit ++ "...deployed"
     , headers =
         ( "Accept", "application/vnd.github+json" )
-            :: (if token == "" then
-                    []
+            :: (case token of
+                    Nothing ->
+                        []
 
-                else
-                    [ ( "Authorization", "Bearer " ++ token ) ]
+                    Just key ->
+                        [ authorization key ]
                )
     , body = Effect.noBody
     , timeoutMs = Just (Duration.seconds 30)
     , maxBytes = Nothing
     }
+
+
+authorization : GithubApiKey -> ( String, String )
+authorization key =
+    ( "Authorization", "Bearer " ++ GithubApiKey.toString key )
 
 
 {-| The id of request number `n`, for Main's HttpRequestId.
@@ -89,7 +96,7 @@ requestId n =
 contents) with this message and token, on top of the commit `base` on `branch`: the first
 request. Nothing if there's no commit to start from.
 -}
-start : { token : String, message : String, base : Git.CommitHash.CommitHash, branch : String, modules : SeqDict String String, removed : List String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
+start : { token : GithubApiKey, message : String, base : Git.CommitHash.CommitHash, branch : String, modules : SeqDict String String, removed : List String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
 start { token, message, base, branch, modules, removed, files } git =
     if base == Git.CommitHash.none then
         Nothing
@@ -415,7 +422,7 @@ request work method path body =
     , method = method
     , url = "https://api.github.com/repos/" ++ repository ++ path
     , headers =
-        [ ( "Authorization", "Bearer " ++ work.token )
+        [ authorization work.token
         , ( "Accept", "application/vnd.github+json" )
         , ( "X-GitHub-Api-Version", "2022-11-28" )
 

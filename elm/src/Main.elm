@@ -2023,7 +2023,7 @@ updateHelp msg model =
                         Just commit ->
                             -- Every five minutes: is what runs here in the deployed builds yet?
                             if modBy 300 (Time.posixToMillis time // 1000) == 0 then
-                                [ Effect.Http (Code.GitHub.containsCheck (Code.githubToken model.uiState) commit) ]
+                                [ Effect.Http (Code.GitHub.containsCheck model.code.githubApiKey commit) ]
 
                             else
                                 []
@@ -4821,7 +4821,7 @@ gitContext model =
 gitRequest : Model -> Git.Request
 gitRequest model =
     { branches = gitBranches model
-    , token = Code.githubToken model.uiState
+    , token = model.code.githubApiKey
     , base = model.code.head.commit
     , uncommitted = Code.uncommittedModules model.code
     }
@@ -10383,7 +10383,7 @@ gitApp model =
                             -- A stash from before stashes: its commit's text comes first.
                             let
                                 ( git, effects ) =
-                                    Git.startCheckout (Code.githubToken uiState) (Just id) commit model2.git
+                                    Git.startCheckout model2.code.githubApiKey (Just id) commit model2.git
                             in
                             ( changeUiState UiId.GitApp uiState { model2 | git = git }, effects )
 
@@ -11961,6 +11961,7 @@ appConfig app model =
                             (Ui.getCodeEditor (UiId.Code Code.Types.Input) model.uiState)
                             (Code.moveTargetText model.uiState)
                             (Code.moduleSearchText model.uiState)
+                            (Code.tokenText model.uiState)
                             (Maybe.map .build model.system |> Maybe.withDefault "")
                             model.upgradingTo
                             (model.uiState.focus == Just (UiId.Code Code.Types.Input))

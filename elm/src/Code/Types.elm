@@ -5,6 +5,7 @@ import Code.Index
 import Code.Module
 import Code.StashId
 import Git.CommitHash
+import GithubApiKey exposing (GithubApiKey)
 import LargeData exposing (LargeData)
 import SeqDict exposing (SeqDict)
 
@@ -31,13 +32,20 @@ type UiId
       -- Shows the code again instead of the build's errors.
     | ErrorsCloseButton
     | ErrorsViewport
-      -- Shows what a commit would hold, the GitHub token, the message and Push.
+      -- Shows what a commit would hold, the message and Push.
     | CommitButton
     | CommitCloseButton
     | CommitViewport
-    | TokenInput
+    | SetTokenButton
     | MessageInput
     | PushButton
+      -- Under the list of modules: shows the app's options instead of the text. The
+      -- GitHub token's box, and "Save change" for it.
+    | OptionsButton
+    | OptionsCloseButton
+    | OptionsViewport
+    | TokenInput
+    | SaveTokenButton
       -- The find and replace bar over the code: the two text boxes, how the find box's
       -- text is compared, and the buttons.
     | FindInput
@@ -191,7 +199,7 @@ with everything later steps need.
 type alias GitWork =
     { request : Int
     , step : GitStep
-    , token : String
+    , token : GithubApiKey
     , message : String
     , base : Git.CommitHash.CommitHash
     , branch : String

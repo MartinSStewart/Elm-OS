@@ -11,6 +11,7 @@ import Drawing
 import Effect exposing (Effect)
 import Expect
 import Git.CommitHash
+import GithubApiKey
 import Keyboard
 import Quantity
 import Replay
@@ -44,7 +45,7 @@ suite =
             sizeIn window m
 
         sizeIn size m =
-            Ui.size (Code.view Ui.noLazyCache (Replay.tabs Replay.init) size (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
+            Ui.size (Code.view Ui.noLazyCache (Replay.tabs Replay.init) size (CodeEditor.withText "module A exposing (a)\n") "" "" "" "" Nothing False TypeCheck.emptyCache m)
 
         failed =
             Just (Code.Types.BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
@@ -147,29 +148,33 @@ running =
         , Test.test "a pushed commit is the head, and what it holds is no longer a change"
             (\_ ->
                 let
-                    work =
-                        { request = 1
-                        , step = Code.Types.MakingCommit
-                        , token = "t"
-                        , message = "m"
-                        , base = model.head.commit
-                        , branch = "dev"
-                        , modules = SeqDict.fromList [ ( "Color", "changed" ) ]
-                        , removed = [ "Ui" ]
-                        , files = []
-                        , blobs = []
-                        }
+                    pushed token =
+                        let
+                            work =
+                                { request = 1
+                                , step = Code.Types.MakingCommit
+                                , token = token
+                                , message = "m"
+                                , base = model.head.commit
+                                , branch = "dev"
+                                , modules = SeqDict.fromList [ ( "Color", "changed" ) ]
+                                , removed = [ "Ui" ]
+                                , files = []
+                                , blobs = []
+                                }
 
-                    after =
-                        Code.committed work
-                            (Git.CommitHash.fromString "ccc")
-                            "dev"
-                            { model | saved = modulesOf [ ( "Color", "changed" ), ( "Main", "changed since" ) ], removed = [ "Ui" ] }
+                            after =
+                                Code.committed work
+                                    (Git.CommitHash.fromString "ccc")
+                                    "dev"
+                                    { model | saved = modulesOf [ ( "Color", "changed" ), ( "Main", "changed since" ) ], removed = [ "Ui" ] }
+                        in
+                        ( ( after.head.commit, SeqDict.get "Color" after.head.files |> Maybe.map Code.Module.text, SeqDict.member "Ui" after.head.files )
+                        , ( SeqDict.keys after.saved, after.removed )
+                        )
                 in
-                ( ( after.head.commit, SeqDict.get "Color" after.head.files |> Maybe.map Code.Module.text, SeqDict.member "Ui" after.head.files )
-                , ( SeqDict.keys after.saved, after.removed )
-                )
-                    |> Expect.equal ( ( Git.CommitHash.fromString "ccc", Just "changed", False ), ( [ "Main" ], [] ) )
+                Maybe.map pushed (GithubApiKey.fromString ("ghp_" ++ String.repeat 36 "t"))
+                    |> Expect.equal (Just ( ( Git.CommitHash.fromString "ccc", Just "changed", False ), ( [ "Main" ], [] ) ))
             )
         , Test.test "the host's copies of the types a migration is between replace the ones there were"
             (\_ ->
@@ -1088,7 +1093,7 @@ checkingOut =
                 let
                     view : Code.Model -> Ui.Element UiId
                     view model =
-                        Code.view Ui.noLazyCache (Replay.tabs Replay.init) (Coord.xy 1920 1035) (CodeEditor.withText "") "" "" "" Nothing False TypeCheck.emptyCache model
+                        Code.view Ui.noLazyCache (Replay.tabs Replay.init) (Coord.xy 1920 1035) (CodeEditor.withText "") "" "" "" "" Nothing False TypeCheck.emptyCache model
                 in
                 view { checkedOut | showErrors = False }
                     |> Expect.equal (view { checkedOut | showErrors = False, build = Nothing })

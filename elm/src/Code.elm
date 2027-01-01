@@ -24,7 +24,6 @@ module Code exposing
     , editRunning
     , filesOf
     , firstDifferentLine
-    , githubToken
     , goToLine
     , goToUsage
     , headDrawings
@@ -64,6 +63,7 @@ module Code exposing
     , syncDeclarations
     , syncSearch
     , testFact
+    , tokenText
     , typeCheckAnswer
     , typeCheckFrame
     , uncommittedChanges
@@ -137,6 +137,7 @@ import Formatter
 import Generated.PackageInterfaces
 import Git.CommitHash
 import Git.Diff
+import GithubApiKey exposing (GithubApiKey)
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
@@ -186,9 +187,14 @@ type alias Model =
     -- The last build's errors show instead of the text.
     , showErrors : Bool
 
-    -- What a commit would hold, the token, the message and Push show instead of the text.
+    -- What a commit would hold, the message and Push show instead of the text.
     , committing : Bool
     , git : Code.Types.Git
+
+    -- What commits are pushed with and the Git app reads commits with, as saved in the
+    -- options, and whether the options show instead of the text.
+    , githubApiKey : Maybe GithubApiKey
+    , showOptions : Bool
 
     -- The box for a new app's name shows instead of the text, and why the last name typed
     -- couldn't be used, if it couldn't.
@@ -254,6 +260,8 @@ init =
     , showErrors = False
     , committing = False
     , git = Code.GitHub.init
+    , githubApiKey = Nothing
+    , showOptions = False
     , newApp = Nothing
     , finding = False
     , findOptions = { matchCase = False, wholeWord = False }
@@ -277,7 +285,7 @@ init =
 -}
 codeShown : Model -> Bool
 codeShown model =
-    not model.showErrors && not model.committing && model.newApp == Nothing
+    not model.showErrors && not model.committing && not model.showOptions && model.newApp == Nothing
 
 
 {-| A module's text: as saved here, or as the head commit has it.
@@ -702,12 +710,16 @@ uiModel event =
 -}
 onAppOpen : App.Event Code.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen event model =
-    case model.module_ of
-        Just _ ->
-            ( model, Changed (Ui.setFocus (Just (UiId.Code Code.Types.Input)) (uiModel event)) [] )
+    if model.showOptions then
+        ( model, Changed (Ui.setFocus (Just (UiId.Code Code.Types.TokenInput)) (uiModel event)) [] )
 
-        Nothing ->
-            ( model, NoOutMsg )
+    else
+        case model.module_ of
+            Just _ ->
+                ( model, Changed (Ui.setFocus (Just (UiId.Code Code.Types.Input)) (uiModel event)) [] )
+
+            Nothing ->
+                ( model, NoOutMsg )
 
 
 onAppClose : App.Event Code.Types.UiId -> Model -> ( Model, OutMsg )
@@ -809,6 +821,12 @@ onKey typeCheck event press model =
 
     else if focused Code.Types.NewAppInput && press.key == Keyboard.Enter then
         handled (Just (createApp boxStyle (uiModel event) model))
+
+    else if model.showOptions && press.key == Keyboard.Escape then
+        handled (Just ( { model | showOptions = False }, Ui.setFocus Nothing (uiModel event) ))
+
+    else if focused Code.Types.TokenInput && press.key == Keyboard.Enter then
+        handled (Just ( saveToken (uiModel event) model, uiModel event ))
 
     else if findShown model && (focused Code.Types.FindInput || focused Code.Types.ReplaceInput) then
         handled (findKeyDown boxStyle (focused Code.Types.FindInput) event.shift press.key model (uiModel event))
@@ -1478,7 +1496,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             )
 
         Code.Types.ErrorsCloseButton ->
-            ( { model | showErrors = False }, uiState, [] )
+            ( { model | showErrors = False, showOptions = False }, uiState, [] )
 
         Code.Types.ErrorsViewport ->
             ( model, uiState, [] )
@@ -1496,19 +1514,8 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
                     else
                         saveShown boxStyle uiState model
             in
-            ( { saved | committing = True, showErrors = False, newApp = Nothing }
-            , Ui.setFocus
-                (Just
-                    (UiId.Code
-                        (if inputText Code.Types.TokenInput uiState == "" then
-                            Code.Types.TokenInput
-
-                         else
-                            Code.Types.MessageInput
-                        )
-                    )
-                )
-                savedUiState
+            ( { saved | committing = True, showErrors = False, showOptions = False, newApp = Nothing }
+            , Ui.setFocus (Just (UiId.Code Code.Types.MessageInput)) savedUiState
             , []
             )
 
@@ -1518,8 +1525,23 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
         Code.Types.CommitViewport ->
             ( model, uiState, [] )
 
+        Code.Types.SetTokenButton ->
+            openOptions uiState model
+
+        Code.Types.OptionsButton ->
+            openOptions uiState model
+
+        Code.Types.OptionsCloseButton ->
+            ( { model | showOptions = False }, Ui.setFocus Nothing uiState, [] )
+
+        Code.Types.OptionsViewport ->
+            ( model, uiState, [] )
+
         Code.Types.TokenInput ->
             ( model, Ui.setFocus (Just (UiId.Code Code.Types.TokenInput)) uiState, [] )
+
+        Code.Types.SaveTokenButton ->
+            ( saveToken uiState model, Ui.setFocus (Just (UiId.Code Code.Types.TokenInput)) uiState, [] )
 
         Code.Types.MessageInput ->
             ( model, Ui.setFocus (Just (UiId.Code Code.Types.MessageInput)) uiState, [] )
@@ -1620,7 +1642,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             ( next, nextUi, [] )
 
         Code.Types.NewAppButton ->
-            ( { model | newApp = Just { problem = Nothing }, committing = False, showErrors = False }
+            ( { model | newApp = Just { problem = Nothing }, committing = False, showOptions = False, showErrors = False }
             , Ui.setFocus (Just (UiId.Code Code.Types.NewAppInput)) uiState
             , []
             )
@@ -2063,8 +2085,8 @@ replaceAll boxStyle options uiState =
         uiState
 
 
-{-| Starts committing and pushing the saved modules (`modulesToCommit`), with the token
-and message typed, and the files of the pictures in Assets.Drawings (`pictureFiles`).
+{-| Starts committing and pushing the saved modules (`modulesToCommit`), with the saved
+token, the message typed, and the files of the pictures in Assets.Drawings (`pictureFiles`).
 -}
 push : List Drawing.Saved -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
 push pictures uiState model =
@@ -2074,9 +2096,6 @@ push pictures uiState model =
 
         modules =
             modulesToCommit model
-
-        token =
-            String.trim (inputText Code.Types.TokenInput uiState)
 
         message =
             String.trim (inputText Code.Types.MessageInput uiState)
@@ -2099,30 +2118,33 @@ push pictures uiState model =
     else if List.any Code.Merge.hasConflictMarkers (SeqDict.values modules) then
         refuse conflictsLeft
 
-    else if token == "" then
-        refuse "Type a GitHub token first."
-
-    else if message == "" then
-        refuse "Type a commit message first."
-
     else
-        case
-            Code.GitHub.start
-                { token = token
-                , message = message
-                , base = model.head.commit
-                , branch = model.head.branch
-                , modules = modules
-                , removed = model.removed ++ removedPictures model
-                , files = pictureFiles pictures modules
-                }
-                model.git
-        of
-            Just ( git2, request ) ->
-                ( { model | git = git2 }, uiState, [ Effect.Http request ] )
-
+        case model.githubApiKey of
             Nothing ->
-                refuse noCommitToStartFrom
+                refuse "Save a GitHub token in the options first."
+
+            Just token ->
+                if message == "" then
+                    refuse "Type a commit message first."
+
+                else
+                    case
+                        Code.GitHub.start
+                            { token = token
+                            , message = message
+                            , base = model.head.commit
+                            , branch = model.head.branch
+                            , modules = modules
+                            , removed = model.removed ++ removedPictures model
+                            , files = pictureFiles pictures modules
+                            }
+                            model.git
+                    of
+                        Just ( git2, request ) ->
+                            ( { model | git = git2 }, uiState, [ Effect.Http request ] )
+
+                        Nothing ->
+                            refuse noCommitToStartFrom
 
 
 {-| The files for elm/assets/Drawings of the pictures in the Assets.Drawings a commit has (if it
@@ -2504,11 +2526,119 @@ gitWorking git =
             False
 
 
-{-| The GitHub token typed in the commit view, if any.
+{-| What is typed in the options' box for the GitHub token.
 -}
-githubToken : Ui.Model UiId -> String
-githubToken uiState =
-    String.trim (inputText Code.Types.TokenInput uiState)
+tokenText : Ui.Model UiId -> String
+tokenText uiState =
+    inputText Code.Types.TokenInput uiState
+
+
+{-| What is in the token's box, against the token saved.
+-}
+type TokenBox
+    = AsSaved
+    | NewToken GithubApiKey
+      -- Emptied, with a token saved.
+    | Emptied
+    | NotAToken
+
+
+tokenBox : String -> Maybe GithubApiKey -> TokenBox
+tokenBox typed saved =
+    if String.trim typed == "" then
+        if saved == Nothing then
+            AsSaved
+
+        else
+            Emptied
+
+    else
+        case GithubApiKey.fromString typed of
+            Just key ->
+                if Just key == saved then
+                    AsSaved
+
+                else
+                    NewToken key
+
+            Nothing ->
+                NotAToken
+
+
+{-| "Save change" in the options, or Enter in the token's box.
+-}
+saveToken : Ui.Model UiId -> Model -> Model
+saveToken uiState model =
+    let
+        withKey : Maybe GithubApiKey -> Model
+        withKey key =
+            let
+                git : Code.Types.Git
+                git =
+                    model.git
+            in
+            { model
+                | githubApiKey = key
+
+                -- A push that failed may have been for the old token.
+                , git =
+                    case git.status of
+                        Code.Types.GitFailed _ _ ->
+                            { git | status = Code.Types.GitIdle }
+
+                        Code.Types.GitIdle ->
+                            git
+
+                        Code.Types.GitWorking _ ->
+                            git
+
+                        Code.Types.GitPushed _ _ ->
+                            git
+            }
+    in
+    case tokenBox (tokenText uiState) model.githubApiKey of
+        NewToken key ->
+            withKey (Just key)
+
+        Emptied ->
+            withKey Nothing
+
+        AsSaved ->
+            model
+
+        NotAToken ->
+            model
+
+
+{-| Shows the options, with the saved token in its box, selected so that pasting another
+replaces it. With none saved, the box keeps what was typed in it.
+-}
+openOptions : Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
+openOptions uiState model =
+    ( { model | showOptions = True, committing = False, newApp = Nothing, showErrors = False }
+    , (case model.githubApiKey of
+        Just key ->
+            let
+                text : String
+                text =
+                    GithubApiKey.toString key
+            in
+            Ui.insertElement
+                (UiId.Code Code.Types.TokenInput)
+                (Ui.TextInputState
+                    (TextInput.withText text
+                        |> TextInput.replaceState
+                            (\state -> { state | cursorPosition = String.length text, cursorSize = -(String.length text) })
+                    )
+                )
+                uiState
+
+        Nothing ->
+            uiState
+      )
+        |> Ui.setFocus (Just (UiId.Code Code.Types.TokenInput))
+    , []
+    )
 
 
 inputText : Code.Types.UiId -> Ui.Model UiId -> String
@@ -3566,7 +3696,7 @@ openModule :
     -> ( Model, Ui.Model UiId, List Effect )
 openModule boxStyle name editor uiState model =
     if model.module_ == Just name then
-        ( { model | showErrors = False, committing = False, newApp = Nothing, showModules = False }
+        ( { model | showErrors = False, committing = False, showOptions = False, newApp = Nothing, showModules = False }
         , Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState
         , []
         )
@@ -3587,7 +3717,7 @@ openModule boxStyle name editor uiState model =
                 load
                     name
                     uiState
-                    { saved | module_ = Just name, committing = False, newApp = Nothing, showModules = False }
+                    { saved | module_ = Just name, committing = False, showOptions = False, newApp = Nothing, showModules = False }
         in
         ( opened
         , openedUiState
@@ -4813,7 +4943,7 @@ goToLine windowSize name line uiState model =
                 -- no problems panel yet, and is taller.
                 (style
                     windowSize
-                    { model | module_ = Just name, showErrors = False, committing = False, newApp = Nothing }
+                    { model | module_ = Just name, showErrors = False, committing = False, showOptions = False, newApp = Nothing }
                 )
                 { module_ = name
                 , position = Array.get (line - 1) (lineStarts text) |> Maybe.withDefault (String.length text)
@@ -5145,12 +5275,13 @@ view :
     -> String
     -> String
     -> String
+    -> String
     -> Maybe String
     -> Bool
     -> TypeCheck.TypeCheckCache
     -> Model
     -> Ui.Element UiId
-view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
+view lazyCache tabs windowSize input moveTarget searchTyped tokenTyped running switchingTo codeFocused typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -5180,6 +5311,9 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                 ( False, Nothing ) ->
                     if model.committing then
                         "Commit and push"
+
+                    else if model.showOptions then
+                        "Options"
 
                     else if model.newApp /= Nothing then
                         "New app"
@@ -5308,6 +5442,9 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                 ( False, Nothing ) ->
                     if model.committing then
                         [ button Code.Types.CommitCloseButton "Back to code" ]
+
+                    else if model.showOptions then
+                        [ button Code.Types.OptionsCloseButton "Back to code" ]
 
                     else if model.newApp /= Nothing then
                         [ button Code.Types.NewAppCloseButton "Back to code" ]
@@ -5458,6 +5595,11 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                         ]
                     )
 
+            else if model.showOptions then
+                Ui.viewport
+                    { id = UiId.Code Code.Types.OptionsViewport, viewportHeight = boxHeight }
+                    (optionsView boxStyle.width tokenTyped model.githubApiKey)
+
             else
                 case ( model.newApp, editing ) of
                     ( Just { problem }, _ ) ->
@@ -5505,7 +5647,8 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                                 ]
                             )
 
-        -- The list of modules (or the search's results), and the New app button under it.
+        -- The list of modules (or the search's results), and the New app and Options
+        -- buttons under it.
         modules : Quantity Int Units.UiPixels -> Ui.Element UiId
         modules height =
             Ui.column
@@ -5529,7 +5672,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                         Ui.viewport
                             { id = UiId.Code Code.Types.ModulesViewport, viewportHeight = height }
                             (Ui.lazy2 lazyCache modulesList editing (filesOf model))
-                , newAppButton
+                , Ui.row 8 [ newAppButton, button Code.Types.OptionsButton "Options" ]
                 ]
 
         body : Ui.Element UiId
@@ -5590,7 +5733,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
         newAppButton =
             button Code.Types.NewAppButton "New app"
 
-        -- What the list of modules (and its search) has, over the New app button.
+        -- What the list of modules (and its search) has, over the buttons.
         listHeight : Quantity Int Units.UiPixels
         listHeight =
             Quantity.max
@@ -6358,8 +6501,8 @@ shownModule name =
     name == localMigration || (not (String.startsWith "Evergreen." name) && name /= "BuildInfo")
 
 
-{-| The commit view: what a commit would hold and where it would go, the token and the
-message, and how the last commit went.
+{-| The commit view: what a commit would hold and where it would go, the message, and how
+the last commit went.
 -}
 commitView : Quantity Int Units.UiPixels -> Model -> Ui.Element UiId
 commitView width model =
@@ -6369,13 +6512,6 @@ commitView width model =
                 Sprite.Small
                 width
                 [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
-
-        input id masked =
-            Ui.textInput
-                { id = UiId.Code id
-                , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = width, masked = masked }
-                , isValid = True
-                }
 
         where_ =
             if model.head.commit == Git.CommitHash.none then
@@ -6440,10 +6576,21 @@ commitView width model =
             names ->
                 line Color.dimTextColor ("Left out, as code doesn't use them: " ++ String.join ", " names)
          , where_
-         , line Color.dimTextColor "GitHub token (a fine-grained one that can only write the contents of Elm-OS)"
-         , input Code.Types.TokenInput False
+         , case model.githubApiKey of
+            Nothing ->
+                Ui.column 8
+                    [ line Color.errorColor "There's no GitHub token to push with yet."
+                    , Ui.button { id = UiId.Code Code.Types.SetTokenButton, pad = Ui.padXY 6 3 } (Ui.text "Set one in the options")
+                    ]
+
+            Just _ ->
+                Ui.empty
          , line Color.dimTextColor "Commit message"
-         , input Code.Types.MessageInput False
+         , Ui.textInput
+            { id = UiId.Code Code.Types.MessageInput
+            , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = width, masked = False }
+            , isValid = True
+            }
          , if gitWorking model.git then
             Ui.empty
 
@@ -6453,6 +6600,62 @@ commitView width model =
                 (Ui.text "Push")
          ]
             ++ status
+        )
+
+
+{-| What shows instead of the code for the app's options: the GitHub token's box, with
+"Save change" while what is in it is a new token (or nothing, which removes the saved one).
+-}
+optionsView : Quantity Int Units.UiPixels -> String -> Maybe GithubApiKey -> Ui.Element UiId
+optionsView width typed saved =
+    let
+        inner : Quantity Int Units.UiPixels
+        inner =
+            width |> Quantity.minus (Units.ui 16)
+
+        line : Color -> String -> Ui.Element UiId
+        line color text =
+            Ui.customTextWrapped
+                Sprite.Small
+                inner
+                [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+
+        change : TokenBox
+        change =
+            tokenBox typed saved
+
+        saveButton : Ui.Element UiId
+        saveButton =
+            Ui.button { id = UiId.Code Code.Types.SaveTokenButton, pad = Ui.padXY 6 3 } (Ui.text "Save change")
+    in
+    Ui.left width
+        (Ui.el
+            { pad = Ui.padXY 8 8, style = Ui.NoBorderOrFill }
+            (Ui.column 8
+                [ line Color.dimTextColor "GitHub token (a fine-grained one that can only write the contents of Elm-OS)"
+                , Ui.textInput
+                    { id = UiId.Code Code.Types.TokenInput
+                    , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = inner, masked = False }
+                    , isValid = change /= NotAToken
+                    }
+                , case change of
+                    AsSaved ->
+                        if saved == Nothing then
+                            line Color.dimTextColor "No token is saved."
+
+                        else
+                            line Color.successColor "Saved."
+
+                    NewToken _ ->
+                        saveButton
+
+                    Emptied ->
+                        Ui.column 8 [ line Color.textColor "Saving removes the saved token.", saveButton ]
+
+                    NotAToken ->
+                        line Color.errorColor "That isn't a GitHub token: they start with github_pat_ or ghp_."
+                ]
+            )
         )
 
 

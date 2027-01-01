@@ -8,6 +8,7 @@ import Code.Types
 import Effect
 import Expect
 import Git.CommitHash
+import GithubApiKey
 import Json.Decode
 import LargeData
 import SeqDict exposing (SeqDict)
@@ -25,7 +26,7 @@ suite =
                 case started of
                     Just ( _, request ) ->
                         Expect.equal
-                            ( request.method, request.url, List.member ( "Authorization", "Bearer secret" ) request.headers )
+                            ( request.method, request.url, List.member ( "Authorization", "Bearer " ++ secret ) request.headers )
                             ( "GET", api ++ "/git/commits/base1", True )
 
                     Nothing ->
@@ -33,7 +34,11 @@ suite =
             )
         , Test.test "without a commit to build on, it doesn't start"
             (\_ ->
-                Code.GitHub.start { token = "secret", message = "m", base = Git.CommitHash.fromString "", branch = "dev", modules = modules, removed = [], files = [] } git
+                Maybe.andThen
+                    (\token ->
+                        Code.GitHub.start { token = token, message = "m", base = Git.CommitHash.fromString "", branch = "dev", modules = modules, removed = [], files = [] } git
+                    )
+                    (GithubApiKey.fromString secret)
                     |> Maybe.map Tuple.second
                     |> Expect.equal Nothing
             )
@@ -54,8 +59,11 @@ suite =
             (\_ ->
                 let
                     withFile =
+                        Maybe.andThen startWithFile (GithubApiKey.fromString secret)
+
+                    startWithFile token =
                         Code.GitHub.start
-                            { token = "secret"
+                            { token = token
                             , message = "Change it"
                             , base = Git.CommitHash.fromString "base1"
                             , branch = "dev"
@@ -193,7 +201,18 @@ git =
 
 started : Maybe ( Code.Types.Git, Effect.HttpRequest )
 started =
-    Code.GitHub.start { token = "secret", message = "Change it", base = Git.CommitHash.fromString "base1", branch = "dev", modules = modules, removed = [], files = [] } git
+    Maybe.andThen
+        (\token ->
+            Code.GitHub.start { token = token, message = "Change it", base = Git.CommitHash.fromString "base1", branch = "dev", modules = modules, removed = [], files = [] } git
+        )
+        (GithubApiKey.fromString secret)
+
+
+{-| A token as GitHub could have given it.
+-}
+secret : String
+secret =
+    "ghp_" ++ String.repeat 36 "s"
 
 
 ok : String -> { status : Int, body : String }

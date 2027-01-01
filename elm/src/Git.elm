@@ -61,6 +61,7 @@ import Git.CommitHash
 import Git.Diff
 import Git.Graph
 import Git.Types
+import GithubApiKey exposing (GithubApiKey)
 import Json.Decode
 import Json.Encode
 import Keyboard
@@ -355,13 +356,13 @@ select request sha model =
                 fetchDetail request.token sha { model | selected = Just sha }
 
 
-{-| What a refresh needs: branches besides the usual four, and a GitHub token ("" if
-none). Without one GitHub allows only 60 requests an hour per IP address, and each refresh
+{-| What a refresh needs: branches besides the usual four, and a GitHub token (if one is
+saved). Without one GitHub allows only 60 requests an hour per IP address, and each refresh
 makes one request per branch; with one, 5000.
 -}
 type alias Request =
     { branches : List String
-    , token : String
+    , token : Maybe GithubApiKey
 
     -- The commit the uncommitted changes are on top of, and the modules changed.
     , base : Git.CommitHash.CommitHash
@@ -388,7 +389,7 @@ refresh request model =
     refreshWith request.branches request.token model
 
 
-refreshWith : List String -> String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+refreshWith : List String -> Maybe GithubApiKey -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 refreshWith branches token model =
     let
         allBranches : List String
@@ -421,7 +422,7 @@ refreshWith branches token model =
 {-| Asks for the newest `count` commits of a branch, or the commit with that hash and those
 before it.
 -}
-commitsRequest : String -> String -> Int -> String -> Effect
+commitsRequest : Maybe GithubApiKey -> String -> Int -> String -> Effect
 commitsRequest token id count start =
     Effect.Http
         { id = id
@@ -472,7 +473,7 @@ missingParents commits =
 {-| Asks GitHub for the commits before the oldest known ones, for up to three of the lines
 that stop.
 -}
-loadOlder : String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+loadOlder : Maybe GithubApiKey -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 loadOlder token model =
     if List.isEmpty model.waiting then
         let
@@ -497,14 +498,15 @@ loadOlder token model =
         ( model, [] )
 
 
-githubHeaders : String -> List ( String, String )
+githubHeaders : Maybe GithubApiKey -> List ( String, String )
 githubHeaders token =
     ( "Accept", "application/vnd.github+json" )
-        :: (if token == "" then
-                []
+        :: (case token of
+                Nothing ->
+                    []
 
-            else
-                [ ( "Authorization", "Bearer " ++ token ) ]
+                Just key ->
+                    [ ( "Authorization", "Bearer " ++ GithubApiKey.toString key ) ]
            )
 
 
@@ -515,7 +517,7 @@ detailRequestId sha =
     "gitdetail_" ++ Git.CommitHash.toString sha
 
 
-fetchDetail : String -> Git.CommitHash.CommitHash -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+fetchDetail : Maybe GithubApiKey -> Git.CommitHash.CommitHash -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 fetchDetail token sha model =
     ( { model | details = SeqDict.insert sha Git.Types.DetailLoading model.details }
     , [ Effect.Http
@@ -683,7 +685,7 @@ checkoutFileRequestId generation i =
 
 {-| Asks GitHub for the list of commit `sha`'s files, to fetch its modules.
 -}
-startCheckout : String -> Maybe Code.StashId.StashId -> Git.CommitHash.CommitHash -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+startCheckout : Maybe GithubApiKey -> Maybe Code.StashId.StashId -> Git.CommitHash.CommitHash -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 startCheckout token forStash sha model =
     let
         generation : Int
@@ -941,7 +943,7 @@ answerWith decoder result =
 
             else if response.status == 403 || response.status == 429 then
                 Err
-                    "GitHub's limit on requests was reached (60 an hour without a token, 5000 with one). Type a GitHub token in the Code app's commit view, or try again in up to an hour."
+                    "GitHub's limit on requests was reached (60 an hour without a token, 5000 with one). Save a GitHub token in the Code app's options, or try again in up to an hour."
 
             else
                 Err ("GitHub said " ++ String.fromInt response.status)

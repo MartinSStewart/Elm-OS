@@ -5655,7 +5655,7 @@ choose_Chess_Types_UiId put i =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion", "histories", "shared", "confirmUndo" ] (field_Code_Model put value)
+    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "githubApiKey", "showOptions", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion", "histories", "shared", "confirmUndo" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -5697,48 +5697,54 @@ field_Code_Model put value i =
             tree_Code_Types_Git (ModelTree.Put (\x -> ModelTree.apply put { value | git = x })) value.git
 
         12 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "problem", \() -> ModelTree.maybe ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | problem = x1 })) value1.problem ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | newApp = x })) value.newApp
+            ModelTree.maybe (ModelTree.opaqueTree "GithubApiKey.GithubApiKey") (ModelTree.Put (\x -> ModelTree.apply put { value | githubApiKey = x })) value.githubApiKey
 
         13 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | finding = x })) value.finding
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showOptions = x })) value.showOptions
 
         14 ->
-            tree_CodeEditor_Document_SearchOptions (ModelTree.Put (\x -> ModelTree.apply put { value | findOptions = x })) value.findOptions
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "problem", \() -> ModelTree.maybe ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | problem = x1 })) value1.problem ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | newApp = x })) value.newApp
 
         15 ->
-            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | finding = x })) value.finding
 
         16 ->
-            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
+            tree_CodeEditor_Document_SearchOptions (ModelTree.Put (\x -> ModelTree.apply put { value | findOptions = x })) value.findOptions
 
         17 ->
-            ModelTree.maybe tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x })) value.lastPlace
+            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
 
         18 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x })) value.moduleSearch
+            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
 
         19 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showModules = x })) value.showModules
+            ModelTree.maybe tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x })) value.lastPlace
 
         20 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x })) value.moduleSearch
 
         21 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showModules = x })) value.showModules
 
         22 ->
-            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
 
         23 ->
-            ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
 
         24 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
+            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
 
         25 ->
-            ModelTree.seqDict ModelTree.string tree_CodeEditor_History (ModelTree.Put (\x -> ModelTree.apply put { value | histories = x })) value.histories
+            ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
         26 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
+
+        27 ->
+            ModelTree.seqDict ModelTree.string tree_CodeEditor_History (ModelTree.Put (\x -> ModelTree.apply put { value | histories = x })) value.histories
+
+        28 ->
             ModelTree.seqDict ModelTree.int tree_Code_Undo_Shared (ModelTree.Put (\x -> ModelTree.apply put { value | shared = x })) value.shared
 
         _ ->
@@ -6051,7 +6057,7 @@ field_Code_Types_GitWork put value i =
             tree_Code_Types_GitStep (ModelTree.Put (\x -> ModelTree.apply put { value | step = x })) value.step
 
         2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | token = x })) value.token
+            ModelTree.opaqueTree "GithubApiKey.GithubApiKey" (ModelTree.Put (\x -> ModelTree.apply put { value | token = x })) value.token
 
         3 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | message = x })) value.message
@@ -6188,14 +6194,29 @@ tree_Code_Types_UiId put value =
         Code.Types.CommitViewport ->
             ModelTree.variant "CommitViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
-        Code.Types.TokenInput ->
-            ModelTree.variant "TokenInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+        Code.Types.SetTokenButton ->
+            ModelTree.variant "SetTokenButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.MessageInput ->
             ModelTree.variant "MessageInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.PushButton ->
             ModelTree.variant "PushButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.OptionsButton ->
+            ModelTree.variant "OptionsButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.OptionsCloseButton ->
+            ModelTree.variant "OptionsCloseButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.OptionsViewport ->
+            ModelTree.variant "OptionsViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.TokenInput ->
+            ModelTree.variant "TokenInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.SaveTokenButton ->
+            ModelTree.variant "SaveTokenButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.FindInput ->
             ModelTree.variant "FindInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
@@ -6323,13 +6344,28 @@ args_Code_Types_UiId put value i =
         Code.Types.CommitViewport ->
             ModelTree.noChild i
 
-        Code.Types.TokenInput ->
+        Code.Types.SetTokenButton ->
             ModelTree.noChild i
 
         Code.Types.MessageInput ->
             ModelTree.noChild i
 
         Code.Types.PushButton ->
+            ModelTree.noChild i
+
+        Code.Types.OptionsButton ->
+            ModelTree.noChild i
+
+        Code.Types.OptionsCloseButton ->
+            ModelTree.noChild i
+
+        Code.Types.OptionsViewport ->
+            ModelTree.noChild i
+
+        Code.Types.TokenInput ->
+            ModelTree.noChild i
+
+        Code.Types.SaveTokenButton ->
             ModelTree.noChild i
 
         Code.Types.FindInput ->
@@ -6424,9 +6460,14 @@ names_Code_Types_UiId =
     , "CommitButton"
     , "CommitCloseButton"
     , "CommitViewport"
-    , "TokenInput"
+    , "SetTokenButton"
     , "MessageInput"
     , "PushButton"
+    , "OptionsButton"
+    , "OptionsCloseButton"
+    , "OptionsViewport"
+    , "TokenInput"
+    , "SaveTokenButton"
     , "FindInput"
     , "MatchCaseCheckbox"
     , "WholeWordCheckbox"
@@ -6500,7 +6541,7 @@ choose_Code_Types_UiId put i =
             ModelTree.apply put Code.Types.CommitViewport
 
         15 ->
-            ModelTree.apply put Code.Types.TokenInput
+            ModelTree.apply put Code.Types.SetTokenButton
 
         16 ->
             ModelTree.apply put Code.Types.MessageInput
@@ -6509,66 +6550,81 @@ choose_Code_Types_UiId put i =
             ModelTree.apply put Code.Types.PushButton
 
         18 ->
-            ModelTree.apply put Code.Types.FindInput
+            ModelTree.apply put Code.Types.OptionsButton
 
         19 ->
-            ModelTree.apply put Code.Types.MatchCaseCheckbox
+            ModelTree.apply put Code.Types.OptionsCloseButton
 
         20 ->
-            ModelTree.apply put Code.Types.WholeWordCheckbox
+            ModelTree.apply put Code.Types.OptionsViewport
 
         21 ->
-            ModelTree.apply put Code.Types.ReplaceInput
+            ModelTree.apply put Code.Types.TokenInput
 
         22 ->
-            ModelTree.apply put Code.Types.FindPreviousButton
+            ModelTree.apply put Code.Types.SaveTokenButton
 
         23 ->
-            ModelTree.apply put Code.Types.FindNextButton
+            ModelTree.apply put Code.Types.FindInput
 
         24 ->
-            ModelTree.apply put Code.Types.ReplaceButton
+            ModelTree.apply put Code.Types.MatchCaseCheckbox
 
         25 ->
-            ModelTree.apply put Code.Types.ReplaceAllButton
+            ModelTree.apply put Code.Types.WholeWordCheckbox
 
         26 ->
-            ModelTree.apply put Code.Types.FindCloseButton
+            ModelTree.apply put Code.Types.ReplaceInput
 
         27 ->
-            ModelTree.apply put Code.Types.UsagesViewport
+            ModelTree.apply put Code.Types.FindPreviousButton
 
         28 ->
-            ModelTree.apply put Code.Types.UsagesCloseButton
+            ModelTree.apply put Code.Types.FindNextButton
 
         29 ->
-            ModelTree.apply put Code.Types.ProblemsViewport
+            ModelTree.apply put Code.Types.ReplaceButton
 
         30 ->
-            ModelTree.apply put Code.Types.NextProblem
+            ModelTree.apply put Code.Types.ReplaceAllButton
 
         31 ->
-            ModelTree.apply put Code.Types.FixButton
+            ModelTree.apply put Code.Types.FindCloseButton
 
         32 ->
-            ModelTree.apply put Code.Types.MoveTargetInput
+            ModelTree.apply put Code.Types.UsagesViewport
 
         33 ->
-            ModelTree.apply put Code.Types.RenameInput
+            ModelTree.apply put Code.Types.UsagesCloseButton
 
         34 ->
-            ModelTree.apply put Code.Types.MigrationTypeInput
+            ModelTree.apply put Code.Types.ProblemsViewport
 
         35 ->
-            ModelTree.apply put Code.Types.NewAppButton
+            ModelTree.apply put Code.Types.NextProblem
 
         36 ->
-            ModelTree.apply put Code.Types.NewAppViewport
+            ModelTree.apply put Code.Types.FixButton
 
         37 ->
-            ModelTree.apply put Code.Types.NewAppInput
+            ModelTree.apply put Code.Types.MoveTargetInput
 
         38 ->
+            ModelTree.apply put Code.Types.RenameInput
+
+        39 ->
+            ModelTree.apply put Code.Types.MigrationTypeInput
+
+        40 ->
+            ModelTree.apply put Code.Types.NewAppButton
+
+        41 ->
+            ModelTree.apply put Code.Types.NewAppViewport
+
+        42 ->
+            ModelTree.apply put Code.Types.NewAppInput
+
+        43 ->
             ModelTree.apply put Code.Types.NewAppCreateButton
 
         _ ->
