@@ -1,8 +1,16 @@
-module VectorEditor.Types exposing (UiId(..))
+module VectorEditor.Types exposing (ModifierIndex(..), UiId(..))
 
 {-| The vector editor's element ids. They are here and not in VectorEditor.elm because
 UiId.elm holds them (see its note).
 -}
+
+import Paint.Types
+
+
+{-| A modifier of the current layer, by its place in the stack (0 is applied first).
+-}
+type ModifierIndex
+    = ModifierIndex Int
 
 
 type UiId
@@ -22,6 +30,11 @@ type UiId
     | RemoveLayerButton Int
       -- A colour of the palette, by its place in Color.paintPalette.
     | ColorButton Int
+      -- A colour slider, by its channel (0 to 2).
+    | ColorSlider Int
+    | SpaceButton Paint.Types.Space
+      -- The next click, anywhere, chooses the colour under the mouse.
+    | PickButton
       -- Keeps the drawing under the name typed in NameInput.
     | SaveButton
     | NameInput
@@ -36,3 +49,14 @@ type UiId
       -- A place in code where the open drawing is used, by its place in the list.
     | UsagesViewport
     | UsageButton Int
+      -- The current layer's modifiers.
+    | AddMirrorButton
+    | AddCopiesButton
+    | ModifiersViewport
+    | ModifierCheckbox ModifierIndex
+    | MoveModifierUpButton ModifierIndex
+    | MoveModifierDownButton ModifierIndex
+    | RemoveModifierButton ModifierIndex
+    | MirrorAngleSlider ModifierIndex
+    | FewerCopiesButton ModifierIndex
+    | MoreCopiesButton ModifierIndex

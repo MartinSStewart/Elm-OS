@@ -72,6 +72,7 @@ import Network.Types
 import News.Types
 import Nonempty
 import NonemptyString
+import OneOrGreater
 import Paint.Types
 import PictureInfo
 import PictureZoom
@@ -94,6 +95,7 @@ import TicTacToe.Types
 import TypeCheck.Saved
 import Ui
 import UiId
+import VectorEditor.Shape
 import VectorEditor.Types
 import Weather
 import Weather.Types
@@ -13159,6 +13161,18 @@ field_Notifications_Notification put value i =
             ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | timeLeft = x })) value.timeLeft
 
 
+tree_OneOrGreater_OneOrGreater put value =
+    case value of
+        OneOrGreater.OneOrGreater _ ->
+            ModelTree.variant "OneOrGreater" 1 (args_OneOrGreater_OneOrGreater put value) [] (ModelTree.unchanged put value)
+
+
+args_OneOrGreater_OneOrGreater put value i =
+    case value of
+        OneOrGreater.OneOrGreater a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (OneOrGreater.OneOrGreater new))) a0
+
+
 tree_Opus_Decoder put value =
     ModelTree.record [ "history", "bandEnergy", "lastEnergy", "lastEnergy2", "postfilterPeriod", "postfilterGain", "postfilterTapset", "postfilterPeriodOld", "postfilterGainOld", "postfilterTapsetOld", "deemphasis", "seed" ] (field_Opus_Decoder put value)
 
@@ -18394,20 +18408,11 @@ field_VectorEditor_EditorState put value i =
 
 
 tree_VectorEditor_Layer put value =
-    ModelTree.record [ "paths", "color" ] (field_VectorEditor_Layer put value)
-
-
-field_VectorEditor_Layer put value i =
-    case i of
-        0 ->
-            ModelTree.list (ModelTree.list tree_VectorEditor_Node) (ModelTree.Put (\x -> ModelTree.apply put { value | paths = x })) value.paths
-
-        _ ->
-            ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
+    tree_VectorEditor_Shape_Layer put value
 
 
 tree_VectorEditor_Model put value =
-    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved", "deleting", "picking" ] (field_VectorEditor_Model put value)
+    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved", "deleting", "picking", "space", "channels", "pickingColor", "sliding" ] (field_VectorEditor_Model put value)
 
 
 field_VectorEditor_Model put value i =
@@ -18451,37 +18456,24 @@ field_VectorEditor_Model put value i =
         12 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
 
-        _ ->
+        13 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
 
+        14 ->
+            tree_Paint_Types_Space (ModelTree.Put (\x -> ModelTree.apply put { value | space = x })) value.space
 
-tree_VectorEditor_Node put value =
-    ModelTree.record [ "position", "handlePrevious", "handleNext" ] (field_VectorEditor_Node put value)
+        15 ->
+            ModelTree.tuple3 ModelTree.float ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | channels = x })) value.channels
 
-
-field_VectorEditor_Node put value i =
-    case i of
-        0 ->
-            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
-
-        1 ->
-            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | handlePrevious = x })) value.handlePrevious
+        16 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pickingColor = x })) value.pickingColor
 
         _ ->
-            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | handleNext = x })) value.handleNext
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | sliding = x })) value.sliding
 
 
 tree_VectorEditor_NodeId put value =
-    ModelTree.record [ "pathIndex", "nodeIndex" ] (field_VectorEditor_NodeId put value)
-
-
-field_VectorEditor_NodeId put value i =
-    case i of
-        0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pathIndex = x })) value.pathIndex
-
-        _ ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nodeIndex = x })) value.nodeIndex
+    tree_VectorEditor_Shape_NodeId put value
 
 
 tree_VectorEditor_Fill_Point put value =
@@ -18495,6 +18487,107 @@ field_VectorEditor_Fill_Point put value i =
 
         _ ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | y = x })) value.y
+
+
+tree_VectorEditor_Shape_Layer put value =
+    ModelTree.record [ "paths", "color", "modifiers" ] (field_VectorEditor_Shape_Layer put value)
+
+
+field_VectorEditor_Shape_Layer put value i =
+    case i of
+        0 ->
+            ModelTree.list (ModelTree.list tree_VectorEditor_Shape_Node) (ModelTree.Put (\x -> ModelTree.apply put { value | paths = x })) value.paths
+
+        1 ->
+            ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
+
+        _ ->
+            ModelTree.list tree_VectorEditor_Shape_Modifier (ModelTree.Put (\x -> ModelTree.apply put { value | modifiers = x })) value.modifiers
+
+
+tree_VectorEditor_Shape_MirrorLine put value =
+    ModelTree.record [ "point", "degrees" ] (field_VectorEditor_Shape_MirrorLine put value)
+
+
+field_VectorEditor_Shape_MirrorLine put value i =
+    case i of
+        0 ->
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | point = x })) value.point
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | degrees = x })) value.degrees
+
+
+tree_VectorEditor_Shape_Modifier put value =
+    ModelTree.record [ "enabled", "kind" ] (field_VectorEditor_Shape_Modifier put value)
+
+
+field_VectorEditor_Shape_Modifier put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | enabled = x })) value.enabled
+
+        _ ->
+            tree_VectorEditor_Shape_ModifierKind (ModelTree.Put (\x -> ModelTree.apply put { value | kind = x })) value.kind
+
+
+tree_VectorEditor_Shape_ModifierKind put value =
+    case value of
+        VectorEditor.Shape.Mirror _ ->
+            ModelTree.variant "Mirror" 1 (args_VectorEditor_Shape_ModifierKind put value) [] (ModelTree.unchanged put value)
+
+        VectorEditor.Shape.Copy _ ->
+            ModelTree.variant "Copy" 1 (args_VectorEditor_Shape_ModifierKind put value) [] (ModelTree.unchanged put value)
+
+
+args_VectorEditor_Shape_ModifierKind put value i =
+    case value of
+        VectorEditor.Shape.Mirror a0 ->
+            tree_VectorEditor_Shape_MirrorLine (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Shape.Mirror new))) a0
+
+        VectorEditor.Shape.Copy a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "copies", \() -> tree_OneOrGreater_OneOrGreater (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | copies = x1 })) value1.copies ), ( "offset", \() -> tree_VectorEditor_Fill_Point (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | offset = x1 })) value1.offset ) ]) (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Shape.Copy new))) a0
+
+
+tree_VectorEditor_Shape_Node put value =
+    ModelTree.record [ "position", "handlePrevious", "handleNext" ] (field_VectorEditor_Shape_Node put value)
+
+
+field_VectorEditor_Shape_Node put value i =
+    case i of
+        0 ->
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        1 ->
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | handlePrevious = x })) value.handlePrevious
+
+        _ ->
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | handleNext = x })) value.handleNext
+
+
+tree_VectorEditor_Shape_NodeId put value =
+    ModelTree.record [ "pathIndex", "nodeIndex" ] (field_VectorEditor_Shape_NodeId put value)
+
+
+field_VectorEditor_Shape_NodeId put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pathIndex = x })) value.pathIndex
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nodeIndex = x })) value.nodeIndex
+
+
+tree_VectorEditor_Types_ModifierIndex put value =
+    case value of
+        VectorEditor.Types.ModifierIndex _ ->
+            ModelTree.variant "ModifierIndex" 1 (args_VectorEditor_Types_ModifierIndex put value) [] (ModelTree.unchanged put value)
+
+
+args_VectorEditor_Types_ModifierIndex put value i =
+    case value of
+        VectorEditor.Types.ModifierIndex a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.ModifierIndex new))) a0
 
 
 tree_VectorEditor_Types_UiId put value =
@@ -18538,6 +18631,15 @@ tree_VectorEditor_Types_UiId put value =
         VectorEditor.Types.ColorButton _ ->
             ModelTree.variant "ColorButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
+        VectorEditor.Types.ColorSlider _ ->
+            ModelTree.variant "ColorSlider" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.SpaceButton _ ->
+            ModelTree.variant "SpaceButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.PickButton ->
+            ModelTree.variant "PickButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
         VectorEditor.Types.SaveButton ->
             ModelTree.variant "SaveButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
@@ -18564,6 +18666,36 @@ tree_VectorEditor_Types_UiId put value =
 
         VectorEditor.Types.UsageButton _ ->
             ModelTree.variant "UsageButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.AddMirrorButton ->
+            ModelTree.variant "AddMirrorButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.AddCopiesButton ->
+            ModelTree.variant "AddCopiesButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.ModifiersViewport ->
+            ModelTree.variant "ModifiersViewport" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.ModifierCheckbox _ ->
+            ModelTree.variant "ModifierCheckbox" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.MoveModifierUpButton _ ->
+            ModelTree.variant "MoveModifierUpButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.MoveModifierDownButton _ ->
+            ModelTree.variant "MoveModifierDownButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.RemoveModifierButton _ ->
+            ModelTree.variant "RemoveModifierButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.MirrorAngleSlider _ ->
+            ModelTree.variant "MirrorAngleSlider" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.FewerCopiesButton _ ->
+            ModelTree.variant "FewerCopiesButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.MoreCopiesButton _ ->
+            ModelTree.variant "MoreCopiesButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
 
 args_VectorEditor_Types_UiId put value i =
@@ -18607,6 +18739,15 @@ args_VectorEditor_Types_UiId put value i =
         VectorEditor.Types.ColorButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.ColorButton new))) a0
 
+        VectorEditor.Types.ColorSlider a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.ColorSlider new))) a0
+
+        VectorEditor.Types.SpaceButton a0 ->
+            tree_Paint_Types_Space (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.SpaceButton new))) a0
+
+        VectorEditor.Types.PickButton ->
+            ModelTree.noChild i
+
         VectorEditor.Types.SaveButton ->
             ModelTree.noChild i
 
@@ -18634,6 +18775,36 @@ args_VectorEditor_Types_UiId put value i =
         VectorEditor.Types.UsageButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.UsageButton new))) a0
 
+        VectorEditor.Types.AddMirrorButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.AddCopiesButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.ModifiersViewport ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.ModifierCheckbox a0 ->
+            tree_VectorEditor_Types_ModifierIndex (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.ModifierCheckbox new))) a0
+
+        VectorEditor.Types.MoveModifierUpButton a0 ->
+            tree_VectorEditor_Types_ModifierIndex (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.MoveModifierUpButton new))) a0
+
+        VectorEditor.Types.MoveModifierDownButton a0 ->
+            tree_VectorEditor_Types_ModifierIndex (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.MoveModifierDownButton new))) a0
+
+        VectorEditor.Types.RemoveModifierButton a0 ->
+            tree_VectorEditor_Types_ModifierIndex (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.RemoveModifierButton new))) a0
+
+        VectorEditor.Types.MirrorAngleSlider a0 ->
+            tree_VectorEditor_Types_ModifierIndex (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.MirrorAngleSlider new))) a0
+
+        VectorEditor.Types.FewerCopiesButton a0 ->
+            tree_VectorEditor_Types_ModifierIndex (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.FewerCopiesButton new))) a0
+
+        VectorEditor.Types.MoreCopiesButton a0 ->
+            tree_VectorEditor_Types_ModifierIndex (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.MoreCopiesButton new))) a0
+
 
 names_VectorEditor_Types_UiId =
     [ "Canvas"
@@ -18643,11 +18814,15 @@ names_VectorEditor_Types_UiId =
     , "DuplicateButton"
     , "MirrorButton"
     , "LayersViewport"
+    , "PickButton"
     , "SaveButton"
     , "NameInput"
     , "LoadButton"
     , "SavedViewport"
     , "UsagesViewport"
+    , "AddMirrorButton"
+    , "AddCopiesButton"
+    , "ModifiersViewport"
     ]
 
 
@@ -18675,19 +18850,31 @@ choose_VectorEditor_Types_UiId put i =
             ModelTree.apply put VectorEditor.Types.LayersViewport
 
         7 ->
-            ModelTree.apply put VectorEditor.Types.SaveButton
+            ModelTree.apply put VectorEditor.Types.PickButton
 
         8 ->
-            ModelTree.apply put VectorEditor.Types.NameInput
+            ModelTree.apply put VectorEditor.Types.SaveButton
 
         9 ->
-            ModelTree.apply put VectorEditor.Types.LoadButton
+            ModelTree.apply put VectorEditor.Types.NameInput
 
         10 ->
+            ModelTree.apply put VectorEditor.Types.LoadButton
+
+        11 ->
             ModelTree.apply put VectorEditor.Types.SavedViewport
 
-        _ ->
+        12 ->
             ModelTree.apply put VectorEditor.Types.UsagesViewport
+
+        13 ->
+            ModelTree.apply put VectorEditor.Types.AddMirrorButton
+
+        14 ->
+            ModelTree.apply put VectorEditor.Types.AddCopiesButton
+
+        _ ->
+            ModelTree.apply put VectorEditor.Types.ModifiersViewport
 
 
 tree_Weather_Day put value =

@@ -29,8 +29,9 @@ suite =
                                   , corner 0 10
                                   ]
                                 ]
+                          , modifiers = []
                           }
-                        , { color = Color.rgba255 0 0 0 0, paths = [ [] ] }
+                        , { color = Color.rgba255 0 0 0 0, paths = [ [] ], modifiers = [] }
                         ]
                     )
             )

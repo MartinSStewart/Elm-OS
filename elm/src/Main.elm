@@ -3331,12 +3331,8 @@ keyPressed code down repeat model =
         else
             ( { model2 | volume = SoundVolume.toggleMute model2.time model2.volume }, [] )
 
-    else if model2.paint.pickingColor && key == Keyboard.Escape then
-        let
-            paint =
-                model2.paint
-        in
-        ( { model2 | paint = { paint | pickingColor = False } }, [] )
+    else if isPickingColor model2 && key == Keyboard.Escape then
+        ( stopPickingColor model2, [] )
 
     else if key == Keyboard.Escape && isPrintScreenHeld model2 then
         -- Print Screen is let go without keeping the picture.
@@ -7009,7 +7005,7 @@ cursorShape model uis =
     if model.pointerCaptured then
         Cursor.Hidden
 
-    else if model.paint.pickingColor then
+    else if isPickingColor model then
         Cursor.Crosshair
 
     else
@@ -7779,11 +7775,11 @@ dragChessPiece before after =
             after
 
 
-{-| The colour the screen shows under the mouse, which the paint program's colour picker
-takes (see Sprite.colorAt: not text). The colour it has now, if there's nothing to see.
+{-| The colour the screen shows under the mouse, which the colour pickers take (see
+Sprite.colorAt: not text), or `otherwise` if there's nothing to see.
 -}
-colorUnderMouse : Model -> Color
-colorUnderMouse model =
+colorUnderMouse : Color -> Model -> Color
+colorUnderMouse otherwise model =
     let
         display : Display
         display =
@@ -7801,7 +7797,7 @@ colorUnderMouse model =
         display.size
         (displayUi model display)
         |> Sprite.colorAt (Units.scaleInt (Display.uiScale display)) ( x, y )
-        |> Maybe.withDefault model.paint.color
+        |> Maybe.withDefault otherwise
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: the vector editor
@@ -7898,19 +7894,25 @@ mouseButton button down model =
             ( model2, chessEffects ++ asciiEffects )
 
         ( 1, True ) ->
-            -- The right button on the paint canvas picks up the colour there.
+            -- The right button on the paint canvas, or the Vector editor's, picks up the
+            -- colour there.
             case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
                 Just paint ->
                     ( { model | paint = paint }, [] )
 
                 Nothing ->
-                    case asciiCollabUnderMouse model of
-                        Just ( AsciiCollab.Types.GridArea, position ) ->
-                            -- The right button on ascii-collab's grid asks who wrote what is there.
-                            pressAsciiCollab AsciiCollab.rightMouseDown position model
+                    case vectorColorUnderMouse model of
+                        Just color ->
+                            ( { model | vectorEditor = VectorEditor.chooseColor color model.vectorEditor }, [] )
 
-                        _ ->
-                            ( { model | pressed = True }, [] )
+                        Nothing ->
+                            case asciiCollabUnderMouse model of
+                                Just ( AsciiCollab.Types.GridArea, position ) ->
+                                    -- The right button on ascii-collab's grid asks who wrote what is there.
+                                    pressAsciiCollab AsciiCollab.rightMouseDown position model
+
+                                _ ->
+                                    ( { model | pressed = True }, [] )
 
         ( 2, True ) ->
             -- The middle button over the paint canvas, or ascii-collab's grid, moves it with the mouse.
@@ -7968,7 +7970,7 @@ pressLeftHelper before =
         Just ( app, _ ) ->
             if
                 -- These clicks only point at something, and don't press it.
-                not model.paint.pickingColor
+                not (isPickingColor model)
                     && not model.showUiBorders
                     && (pressed.uiState.focus == Nothing || pressed.uiState.focus == model.uiState.focus)
                     && appIsOpen app pressed
@@ -7989,7 +7991,7 @@ The focus goes to the app itself, so that no text box shows a cursor too.
 ctrlClickText : Model -> Maybe Model
 ctrlClickText model =
     -- These clicks only point at something.
-    if model.ctrl && not model.paint.pickingColor && not model.showUiBorders then
+    if model.ctrl && not (isPickingColor model) && not model.showUiBorders then
         let
             display : Display
             display =
@@ -8107,19 +8109,10 @@ pressElement model =
         cursor =
             uiMouse model
     in
-    if model.paint.pickingColor then
-        -- The paint program's colour picker: this click, wherever it is, only chooses.
-        ( { model
-            | paint =
-                case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
-                    Just paint ->
-                        paint
-
-                    Nothing ->
-                        Paint.chooseColor (colorUnderMouse model) model.paint
-          }
-        , []
-        )
+    if isPickingColor model then
+        -- A colour picker of Paint or the Vector editor: this click, wherever it is, only
+        -- chooses.
+        ( pickColor model, [] )
 
     else if model.showUiBorders then
         -- The outline mode's UI Source Map: a click on one of its lines opens the
@@ -8163,6 +8156,78 @@ pressElement model =
 
     else
         pressHovered cursor model
+
+
+{-| Paint or the Vector editor waits for a click to take the colour of.
+-}
+isPickingColor : Model -> Bool
+isPickingColor model =
+    model.paint.pickingColor || model.vectorEditor.pickingColor
+
+
+stopPickingColor : Model -> Model
+stopPickingColor model =
+    let
+        paint =
+            model.paint
+
+        vectorEditor =
+            model.vectorEditor
+    in
+    { model
+        | paint = { paint | pickingColor = False }
+        , vectorEditor = { vectorEditor | pickingColor = False }
+    }
+
+
+{-| Gives whoever is picking a colour the one under the mouse.
+-}
+pickColor : Model -> Model
+pickColor model =
+    let
+        painted : Model
+        painted =
+            if model.paint.pickingColor then
+                { model
+                    | paint =
+                        case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                            Just paint ->
+                                paint
+
+                            Nothing ->
+                                Paint.chooseColor (colorUnderMouse model.paint.color model) model.paint
+                }
+
+            else
+                model
+    in
+    if model.vectorEditor.pickingColor then
+        { painted
+            | vectorEditor =
+                VectorEditor.chooseColor
+                    (case vectorColorUnderMouse model of
+                        Just color ->
+                            color
+
+                        Nothing ->
+                            colorUnderMouse Color.white model
+                    )
+                    model.vectorEditor
+        }
+
+    else
+        painted
+
+
+{-| The colour of the Vector editor's shape under the mouse, if it is over one.
+-}
+vectorColorUnderMouse : Model -> Maybe Color
+vectorColorUnderMouse model =
+    vectorCanvasUnderMouse model
+        |> Maybe.andThen
+            (\mouse ->
+                VectorEditor.colorAt (appUiSize UiId.VectorEditorApp model) mouse model.vectorEditor
+            )
 
 
 {-| Presses what the mouse is over. Apart from `pressElement` because the JVM build allows a function

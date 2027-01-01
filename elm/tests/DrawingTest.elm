@@ -9,6 +9,7 @@ import Drawing
 import Expect
 import Image
 import LargeData
+import OneOrGreater
 import Sha256
 import Test exposing (Test)
 import VectorEditor.Shape
@@ -32,6 +33,7 @@ suite =
                                         }
                                       ]
                                     ]
+                              , modifiers = []
                               }
                             ]
                         )
@@ -168,8 +170,11 @@ suite =
                 in
                 -- 4 x 4 pixels of 64 units.
                 VectorEditor.Shape.pixels 4
-                    [ { color = Color.rgb255 255 0 0, paths = [ rectangle 0 0 224 192, rectangle 64 64 128 128 ] }
-                    , { color = Color.rgb255 0 0 255, paths = [ rectangle 0 0 32 64 ] }
+                    [ { color = Color.rgb255 255 0 0
+                      , paths = [ rectangle 0 0 224 192, rectangle 64 64 128 128 ]
+                      , modifiers = []
+                      }
+                    , { color = Color.rgb255 0 0 255, paths = [ rectangle 0 0 32 64 ], modifiers = [] }
                     ]
                     |> Array.toList
                     |> Expect.equal
@@ -211,6 +216,16 @@ suite =
                                   ]
                                 ]
                           , color = Color.rgba255 255 128 0 200
+                          , modifiers =
+                                [ { enabled = True
+                                  , kind = VectorEditor.Shape.Mirror { point = { x = 1, y = 2 }, degrees = 45 }
+                                  }
+                                , { enabled = False
+                                  , kind =
+                                        VectorEditor.Shape.Copy
+                                            { copies = OneOrGreater.atLeastOne 3, offset = { x = -4.5, y = 8 } }
+                                  }
+                                ]
                           }
                         ]
                 in

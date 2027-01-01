@@ -3,12 +3,13 @@ module VectorEditor exposing
     , Layer
     , Model
     , Modifiers
-    , Node
     , NodeId
     , OutMsg(..)
     , Pictures
     , Screen
     , audio
+    , chooseColor
+    , colorAt
     , endPan
     , init
     , mouseDown
@@ -37,9 +38,19 @@ by cubic curves, drawn as flat triangles (VectorEditor.Fill).
 Click on the canvas to add a point to the curve nearest to it, dragging (from outside the
 shapes) to pull out its handles. Drag from inside a shape to move the whole shape. Click on
 a point or handle to select it (Shift adds to the selection) and drag it, or Delete the
-selected points. While dragging a handle, hold Ctrl to move the point's other handle the
-opposite way. While dragging a point, hold Ctrl to leave it where it is and pull out both of
-its handles instead. The wheel zooms and the middle button drags the canvas.
+selected points. The one a press would take is highlighted. While dragging a handle, hold
+Ctrl to move the point's other handle the opposite way. While dragging a point, hold Ctrl to
+leave it where it is and pull out both of its handles instead. The wheel zooms and the
+middle button drags the canvas.
+
+A layer's colour is picked as in Paint (ColorPicker), and the right button picks the colour
+of the shape under the mouse.
+
+A layer has a stack of modifiers (VectorEditor.Shape), applied from the top, which make its
+shape without changing its points. A Mirror leaves out what is on the far side of its line
+(those points are faint) and mirrors the rest across it, and Copy repeats the shape with an
+offset. Each has a point to drag on the canvas: the line's, and the end of the offset. A
+point placed or dragged near a mirror line goes onto it, where the two halves join.
 
 Where a shape overlaps itself an even number of times it's empty (VectorEditor.Fill).
 
@@ -52,6 +63,7 @@ import App
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color exposing (Color)
+import ColorPicker
 import Coord exposing (Coord)
 import Drawing
 import Keyboard
@@ -59,6 +71,8 @@ import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
 import OneOrGreater
+import Paint.ColorSpace
+import Paint.Types
 import Quantity
 import Sprite
 import TextInput
@@ -101,6 +115,16 @@ type alias Model =
 
     -- Load is on: the saved drawings are shown in the canvas' place.
     , picking : Bool
+
+    -- What the colour sliders show, of the current layer's colour (ColorPicker.Picked).
+    , space : Paint.Types.Space
+    , channels : ( Float, Float, Float )
+
+    -- The next click, anywhere, chooses the current layer's colour (Main does it).
+    , pickingColor : Bool
+
+    -- A slider is being dragged, and what it was before is already there to undo.
+    , sliding : Bool
     }
 
 
@@ -119,22 +143,15 @@ type alias EditorState =
 
 
 type alias Layer =
-    { paths : List (List Node)
-    , color : Color
-    }
+    VectorEditor.Shape.Layer
 
 
 type alias Node =
-    { position : VectorEditor.Fill.Point
-
-    -- The handles are where the curve leaves and arrives, from the position.
-    , handlePrevious : VectorEditor.Fill.Point
-    , handleNext : VectorEditor.Fill.Point
-    }
+    VectorEditor.Shape.Node
 
 
 type alias NodeId =
-    { pathIndex : Int, nodeIndex : Int }
+    VectorEditor.Shape.NodeId
 
 
 type DragType
@@ -143,10 +160,19 @@ type DragType
     | PreviousHandle
       -- The whole of the current layer's shape, from inside it.
     | WholeShape
+      -- A modifier's point (`modifierHandles`).
+    | ModifierPoint VectorEditor.Types.ModifierIndex
 
 
 type alias Dragging =
     { offset : VectorEditor.Fill.Point, dragType : DragType }
+
+
+{-| What a press would grab: a node's point or one of its handles, or a modifier's point
+(which has no node).
+-}
+type alias Target =
+    { dragType : DragType, node : Maybe NodeId }
 
 
 type alias Modifiers =
@@ -163,16 +189,19 @@ gap =
     6
 
 
-{-| How near (UI pixels) the mouse must be to a point or its handle to take it.
+{-| How near (UI pixels) the mouse must be to a point, a handle or a modifier's point to
+take it.
 -}
-pointReach : Float
-pointReach =
+grabReach : Float
+grabReach =
+    14
+
+
+{-| How near (UI pixels) to a mirror line a point being placed or dragged goes onto it.
+-}
+snapReach : Float
+snapReach =
     8
-
-
-handleReach : Float
-handleReach =
-    10
 
 
 {-| How far (UI pixels) the mouse moves from where it went down inside a shape before that
@@ -214,6 +243,10 @@ init =
     , saved = []
     , deleting = Nothing
     , picking = False
+    , space = Paint.Types.Rgb
+    , channels = Paint.ColorSpace.toChannels Paint.Types.Rgb initLayer.color
+    , pickingColor = False
+    , sliding = False
     }
 
 
@@ -239,6 +272,7 @@ initLayer =
           ]
         ]
     , color = Color.rgb255 255 0 100
+    , modifiers = []
     }
 
 
@@ -442,49 +476,101 @@ moveLayer up id model =
 -- CURVES
 
 
-{-| The pieces of the outline, one for each curve, with the end of each.
--}
-curves : Float -> List Node -> List (List VectorEditor.Fill.Point)
-curves zoom nodes =
-    case nodes of
-        first :: rest ->
-            List.map2
-                (\a b -> VectorEditor.Shape.curvePoints zoom a b ++ [ b.position ])
-                nodes
-                (rest ++ [ first ])
-
-        [] ->
-            []
-
-
 type alias Nearest =
     { pathIndex : Int, nodeIndex : Int, position : VectorEditor.Fill.Point, distance : Float }
 
 
-{-| The point of the current layer's curves nearest to a point, and which curve it is on
-(`nodeIndex` is the node the curve starts at).
+{-| Where a node added in the curve between two nodes of a shape goes (before the node at
+this place in its path), if either of them is a node that is edited. Nothing for a curve
+that a modifier made.
+-}
+insertion : VectorEditor.Shape.Origin -> VectorEditor.Shape.Origin -> Maybe NodeId
+insertion a b =
+    let
+        after id =
+            { id | nodeIndex = id.nodeIndex + 1 }
+    in
+    case a of
+        VectorEditor.Shape.Original id ->
+            Just (after id)
+
+        VectorEditor.Shape.OnMirrorLine id ->
+            -- The curve from a point on a mirror line to its image is a mirrored one.
+            case b of
+                VectorEditor.Shape.Original other ->
+                    Just other
+
+                VectorEditor.Shape.OnMirrorLine _ ->
+                    Just (after id)
+
+                VectorEditor.Shape.Image ->
+                    Nothing
+
+        VectorEditor.Shape.Image ->
+            case b of
+                VectorEditor.Shape.Original other ->
+                    Just other
+
+                VectorEditor.Shape.OnMirrorLine _ ->
+                    Nothing
+
+                VectorEditor.Shape.Image ->
+                    Nothing
+
+
+{-| The curves of the paths that a node could be added in, each with where it would go.
+-}
+curves : Float -> List (List VectorEditor.Shape.Traced) -> List ( NodeId, List VectorEditor.Fill.Point )
+curves zoom paths =
+    List.concatMap
+        (\path ->
+            List.map2
+                (\a b ->
+                    insertion a.origin b.origin
+                        |> Maybe.map
+                            (\at ->
+                                ( at, VectorEditor.Shape.curvePoints zoom a.node b.node ++ [ b.node.position ] )
+                            )
+                )
+                path
+                (List.drop 1 path ++ List.take 1 path)
+                |> List.filterMap identity
+        )
+        paths
+
+
+{-| The point of the current layer's curves nearest to a point, and where a node added there
+goes. It looks at the curves of the shape as the mirrors make it, or of the nodes' own paths
+if the mirrors leave none of those.
 -}
 nearest : Float -> VectorEditor.Fill.Point -> Layer -> Maybe Nearest
 nearest zoom point layer =
-    List.indexedMap
-        (\pathIndex path ->
-            List.indexedMap
-                (\nodeIndex polyline ->
-                    nearestOnPolyline point polyline
-                        |> Maybe.map
-                            (\found ->
-                                { pathIndex = pathIndex
-                                , nodeIndex = nodeIndex
-                                , position = found.position
-                                , distance = found.distance
-                                }
-                            )
-                )
-                (curves zoom path)
-                |> List.filterMap identity
+    let
+        shown =
+            VectorEditor.Shape.traced layer.modifiers layer.paths
+                |> List.take 1
+                |> List.concatMap (curves zoom)
+
+        candidates =
+            if List.isEmpty shown then
+                VectorEditor.Shape.traced [] layer.paths |> List.concatMap (curves zoom)
+
+            else
+                shown
+    in
+    List.filterMap
+        (\( at, polyline ) ->
+            nearestOnPolyline point polyline
+                |> Maybe.map
+                    (\found ->
+                        { pathIndex = at.pathIndex
+                        , nodeIndex = at.nodeIndex
+                        , position = found.position
+                        , distance = found.distance
+                        }
+                    )
         )
-        layer.paths
-        |> List.concat
+        candidates
         |> List.foldl
             (\found best ->
                 case best of
@@ -557,6 +643,66 @@ nearestOnSegment point a b =
 
 
 
+-- MODIFIERS' POINTS
+
+
+{-| The point of an enabled modifier that is dragged, and what it is drawn from: a Mirror's
+line goes through `at`, and a Copy's offset runs from `from`, the middle of what it copies,
+to `at`.
+-}
+type alias ModifierHandle =
+    { index : VectorEditor.Types.ModifierIndex
+    , from : VectorEditor.Fill.Point
+    , at : VectorEditor.Fill.Point
+    , kind : VectorEditor.Shape.ModifierKind
+    }
+
+
+{-| The middle of the shape that the modifiers before the one at this place make.
+-}
+middleBefore : Int -> Layer -> VectorEditor.Fill.Point
+middleBefore index layer =
+    VectorEditor.Shape.traced (List.take index layer.modifiers) layer.paths
+        |> List.concat
+        |> List.concat
+        |> List.map (\traced -> traced.node.position)
+        |> VectorEditor.Shape.middle
+
+
+modifierHandles : Layer -> List ModifierHandle
+modifierHandles layer =
+    List.indexedMap
+        (\index modifier ->
+            if modifier.enabled then
+                Just
+                    (case modifier.kind of
+                        VectorEditor.Shape.Mirror mirrorLine ->
+                            { index = VectorEditor.Types.ModifierIndex index
+                            , from = mirrorLine.point
+                            , at = mirrorLine.point
+                            , kind = modifier.kind
+                            }
+
+                        VectorEditor.Shape.Copy copy ->
+                            let
+                                from =
+                                    middleBefore index layer
+                            in
+                            { index = VectorEditor.Types.ModifierIndex index
+                            , from = from
+                            , at = add from copy.offset
+                            , kind = modifier.kind
+                            }
+                    )
+
+            else
+                Nothing
+        )
+        layer.modifiers
+        |> List.filterMap identity
+
+
+
 -- DRAGGING
 
 
@@ -565,82 +711,184 @@ isSelected state index =
     List.member index state.selectedNodes
 
 
-{-| The node as it is while dragging, if it is one of the selected.
+{-| One of the selected nodes as it is while its point or a handle is dragged. `place` puts
+a dragged point where it goes (onto a mirror line it is near).
 -}
-dragNode : Bool -> EditorState -> NodeId -> Maybe Dragging -> Node -> Node
-dragNode ctrl state index maybeDragging node =
-    case maybeDragging of
-        Just dragging ->
-            if dragging.dragType == WholeShape then
-                { node | position = add node.position dragging.offset }
-
-            else if isSelected state index then
-                case dragging.dragType of
-                    CenterPoint ->
-                        if ctrl && dragging.offset /= { x = 0, y = 0 } then
-                            -- Like placing a point: the handle it arrives by follows the
-                            -- mouse.
-                            { node | handlePrevious = dragging.offset, handleNext = neg dragging.offset }
-
-                        else
-                            { node | position = add node.position dragging.offset }
-
-                    NextHandle ->
-                        let
-                            handleNext =
-                                add node.handleNext dragging.offset
-                        in
-                        { node
-                            | handleNext = handleNext
-                            , handlePrevious =
-                                if ctrl then
-                                    neg handleNext
-
-                                else
-                                    node.handlePrevious
-                        }
-
-                    PreviousHandle ->
-                        let
-                            handlePrevious =
-                                add node.handlePrevious dragging.offset
-                        in
-                        { node
-                            | handlePrevious = handlePrevious
-                            , handleNext =
-                                if ctrl then
-                                    neg handlePrevious
-
-                                else
-                                    node.handleNext
-                        }
-
-                    WholeShape ->
-                        node
+dragNode : Bool -> (VectorEditor.Fill.Point -> VectorEditor.Fill.Point) -> Dragging -> Node -> Node
+dragNode ctrl place dragging node =
+    case dragging.dragType of
+        CenterPoint ->
+            if ctrl && dragging.offset /= { x = 0, y = 0 } then
+                -- Like placing a point: the handle it arrives by follows the mouse.
+                { node | handlePrevious = dragging.offset, handleNext = neg dragging.offset }
 
             else
-                node
+                { node | position = place (add node.position dragging.offset) }
 
-        Nothing ->
+        NextHandle ->
+            let
+                handleNext =
+                    add node.handleNext dragging.offset
+            in
+            { node
+                | handleNext = handleNext
+                , handlePrevious =
+                    if ctrl then
+                        neg handleNext
+
+                    else
+                        node.handlePrevious
+            }
+
+        PreviousHandle ->
+            let
+                handlePrevious =
+                    add node.handlePrevious dragging.offset
+            in
+            { node
+                | handlePrevious = handlePrevious
+                , handleNext =
+                    if ctrl then
+                        neg handlePrevious
+
+                    else
+                        node.handleNext
+            }
+
+        WholeShape ->
+            node
+
+        ModifierPoint _ ->
             node
 
 
-dragPaths : Bool -> EditorState -> Maybe Dragging -> List (List Node) -> List (List Node)
-dragPaths ctrl state maybeDragging paths =
-    List.indexedMap
-        (\pathIndex path ->
-            List.indexedMap
-                (\nodeIndex node ->
-                    dragNode ctrl state { pathIndex = pathIndex, nodeIndex = nodeIndex } maybeDragging node
+dragModifier : VectorEditor.Fill.Point -> VectorEditor.Shape.Modifier -> VectorEditor.Shape.Modifier
+dragModifier offset modifier =
+    case modifier.kind of
+        VectorEditor.Shape.Mirror mirrorLine ->
+            { modifier | kind = VectorEditor.Shape.Mirror { mirrorLine | point = add mirrorLine.point offset } }
+
+        VectorEditor.Shape.Copy copy ->
+            { modifier | kind = VectorEditor.Shape.Copy { copy | offset = add copy.offset offset } }
+
+
+{-| The current layer as it is while something of it is dragged.
+-}
+dragLayer : Bool -> Float -> EditorState -> Dragging -> Layer -> Layer
+dragLayer ctrl zoom state dragging layer =
+    let
+        -- One point dragged alone goes onto a mirror line it is near.
+        place : VectorEditor.Fill.Point -> VectorEditor.Fill.Point
+        place point =
+            case state.selectedNodes of
+                [ _ ] ->
+                    VectorEditor.Shape.snapToMirrors (snapReach / zoom) layer.modifiers point
+
+                _ ->
+                    point
+
+        dragNodes : () -> Layer
+        dragNodes () =
+            { layer
+                | paths =
+                    List.indexedMap
+                        (\pathIndex path ->
+                            List.indexedMap
+                                (\nodeIndex node ->
+                                    if isSelected state { pathIndex = pathIndex, nodeIndex = nodeIndex } then
+                                        dragNode ctrl place dragging node
+
+                                    else
+                                        node
+                                )
+                                path
+                        )
+                        layer.paths
+            }
+    in
+    case dragging.dragType of
+        WholeShape ->
+            VectorEditor.Shape.move dragging.offset layer
+
+        ModifierPoint (VectorEditor.Types.ModifierIndex index) ->
+            { layer
+                | modifiers =
+                    List.indexedMap
+                        (\i modifier ->
+                            if i == index then
+                                dragModifier dragging.offset modifier
+
+                            else
+                                modifier
+                        )
+                        layer.modifiers
+            }
+
+        CenterPoint ->
+            dragNodes ()
+
+        NextHandle ->
+            dragNodes ()
+
+        PreviousHandle ->
+            dragNodes ()
+
+
+{-| What pressing the button here would grab: a modifier's point, or a node of the current
+layer by its point or a handle, whichever is nearest, if close enough. Where two are as
+near, a modifier's point goes before a node's, and a point before its handles.
+-}
+target : VectorEditor.Fill.Point -> Model -> Maybe Target
+target point model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+
+        reach =
+            grabReach / model.zoom
+
+        modifierPoints : List ( Float, Target )
+        modifierPoints =
+            List.map
+                (\handle ->
+                    ( distance point handle.at, { dragType = ModifierPoint handle.index, node = Nothing } )
                 )
-                path
-        )
-        paths
+                (modifierHandles layer)
+
+        nodePoints : List ( Float, Target )
+        nodePoints =
+            List.indexedMap
+                (\pathIndex path ->
+                    List.indexedMap
+                        (\nodeIndex node ->
+                            let
+                                id =
+                                    Just { pathIndex = pathIndex, nodeIndex = nodeIndex }
+                            in
+                            [ ( distance point node.position, { dragType = CenterPoint, node = id } )
+                            , ( distance point (add node.position node.handleNext)
+                              , { dragType = NextHandle, node = id }
+                              )
+                            , ( distance point (add node.position node.handlePrevious)
+                              , { dragType = PreviousHandle, node = id }
+                              )
+                            ]
+                        )
+                        path
+                )
+                layer.paths
+                |> List.concat
+                |> List.concat
+    in
+    (modifierPoints ++ nodePoints)
+        |> List.filter (\( d, _ ) -> d < reach)
+        |> List.sortBy Tuple.first
+        |> List.head
+        |> Maybe.map Tuple.second
 
 
-{-| What the mouse is dragging: the point or handle of the current layer nearest to where
-the button went down, if it is close enough, or else the current layer's shape if it went
-down inside it, by how far the mouse has moved since.
+{-| What the mouse is dragging: what was where the button went down (`target`), or else the
+current layer's shape if it went down inside it, by how far the mouse has moved since.
 -}
 currentDrag : Coord Units.UiPixels -> Model -> Maybe Dragging
 currentDrag windowSize model =
@@ -652,37 +900,12 @@ currentDrag windowSize model =
 
                 offset =
                     sub (screenToWorld windowSize model mouse) downAt
-
-                candidates =
-                    List.concatMap
-                        (\path ->
-                            List.concatMap
-                                (\node ->
-                                    [ { distance = distance downAt node.position
-                                      , reach = pointReach / model.zoom
-                                      , dragType = CenterPoint
-                                      }
-                                    , { distance = distance downAt (add node.position node.handleNext)
-                                      , reach = handleReach / model.zoom
-                                      , dragType = NextHandle
-                                      }
-                                    , { distance = distance downAt (add node.position node.handlePrevious)
-                                      , reach = handleReach / model.zoom
-                                      , dragType = PreviousHandle
-                                      }
-                                    ]
-                                )
-                                path
-                        )
-                        layer.paths
-                        |> List.filter (\candidate -> candidate.distance < candidate.reach)
-                        |> List.sortBy .distance
             in
-            case candidates of
-                best :: _ ->
-                    Just { offset = offset, dragType = best.dragType }
+            case target downAt model of
+                Just found ->
+                    Just { offset = offset, dragType = found.dragType }
 
-                [] ->
+                Nothing ->
                     -- `placing` is let go once the mouse has moved far enough (mouseMoved).
                     if model.placing == Nothing && insideLayer model.zoom downAt layer then
                         Just { offset = offset, dragType = WholeShape }
@@ -694,17 +917,23 @@ currentDrag windowSize model =
             Nothing
 
 
-{-| Whether a point is in the filled part of a layer (VectorEditor.Fill's even-odd).
+{-| Whether a point is in the filled part of a layer's shape (VectorEditor.Fill's even-odd).
 -}
 insideLayer : Float -> VectorEditor.Fill.Point -> Layer -> Bool
 insideLayer zoom point layer =
-    List.map (VectorEditor.Shape.flattenPath zoom) layer.paths
-        |> VectorEditor.Fill.edges
-        |> List.filter
-            (\edge -> edge.y0 <= point.y && point.y < edge.y1 && VectorEditor.Fill.xAt edge point.y > point.x)
-        |> List.length
-        |> modBy 2
-        |> (==) 1
+    List.any
+        (\piece ->
+            List.map (VectorEditor.Shape.flattenPath zoom) piece
+                |> VectorEditor.Fill.edges
+                |> List.filter
+                    (\edge ->
+                        edge.y0 <= point.y && point.y < edge.y1 && VectorEditor.Fill.xAt edge point.y > point.x
+                    )
+                |> List.length
+                |> modBy 2
+                |> (==) 1
+        )
+        (VectorEditor.Shape.pieces layer)
 
 
 {-| The layer whose shape is at a point: the current one, or else the top one there.
@@ -742,36 +971,6 @@ startShapeDrag windowSize model =
             model
 
 
-{-| The node of the current layer that pressing the button here would drag: the one with
-its point or a handle nearest, if close enough.
--}
-nodeAt : VectorEditor.Fill.Point -> Model -> Maybe NodeId
-nodeAt point model =
-    let
-        ( _, layer ) =
-            getLayer model.state
-    in
-    List.indexedMap
-        (\pathIndex path ->
-            List.indexedMap
-                (\nodeIndex node ->
-                    [ ( distance point node.position, pointReach )
-                    , ( distance point (add node.position node.handleNext), handleReach )
-                    , ( distance point (add node.position node.handlePrevious), handleReach )
-                    ]
-                        |> List.filter (\( d, reach ) -> d < reach / model.zoom)
-                        |> List.map (\( d, _ ) -> ( d, { pathIndex = pathIndex, nodeIndex = nodeIndex } ))
-                )
-                path
-        )
-        layer.paths
-        |> List.concat
-        |> List.concat
-        |> List.sortBy Tuple.first
-        |> List.head
-        |> Maybe.map Tuple.second
-
-
 
 -- MOUSE
 
@@ -791,42 +990,55 @@ mouseDown windowSize modifiers position model =
         pressed =
             { model | mouse = Just screen, mouseDownAt = Just world, ctrl = modifiers.ctrl }
     in
-    case nodeAt world pressed of
-        Just index ->
-            let
-                state =
-                    pressed.state
-            in
-            { pressed
-                | state =
-                    { state
-                        | selectedNodes =
-                            if modifiers.shift then
-                                if isSelected state index then
-                                    List.filter (\other -> other /= index) state.selectedNodes
+    case target world pressed of
+        Just found ->
+            case found.node of
+                Just index ->
+                    let
+                        state =
+                            pressed.state
+                    in
+                    { pressed
+                        | state =
+                            { state
+                                | selectedNodes =
+                                    if modifiers.shift then
+                                        if isSelected state index then
+                                            List.filter (\other -> other /= index) state.selectedNodes
 
-                                else
-                                    index :: state.selectedNodes
+                                        else
+                                            index :: state.selectedNodes
 
-                            else
-                                [ index ]
+                                    else
+                                        [ index ]
+                            }
                     }
-            }
+
+                Nothing ->
+                    -- A modifier's point: it is only dragged.
+                    pressed
 
         Nothing ->
             let
                 ( _, layer ) =
                     getLayer pressed.state
 
-                insertAfter =
+                insertAt =
                     case nearest pressed.zoom world layer of
                         Just found ->
-                            { pathIndex = found.pathIndex, nodeIndex = found.nodeIndex + 1 }
+                            { pathIndex = found.pathIndex, nodeIndex = found.nodeIndex }
 
                         Nothing ->
                             { pathIndex = 0, nodeIndex = 0 }
             in
-            { pressed | placing = Just { index = insertAfter, position = world } }
+            { pressed
+                | placing =
+                    Just
+                        { index = insertAt
+                        , position =
+                            VectorEditor.Shape.snapToMirrors (snapReach / pressed.zoom) layer.modifiers world
+                        }
+            }
 
 
 {-| The left button came up.
@@ -835,12 +1047,12 @@ mouseUp : Coord Units.UiPixels -> Modifiers -> Model -> Model
 mouseUp windowSize modifiers model =
     case model.mouseDownAt of
         Nothing ->
-            model
+            { model | sliding = False }
 
-        Just _ ->
+        Just downAt ->
             let
                 released =
-                    { model | mouseDownAt = Nothing, placing = Nothing, ctrl = modifiers.ctrl }
+                    { model | mouseDownAt = Nothing, placing = Nothing, ctrl = modifiers.ctrl, sliding = False }
 
                 ( _, layer ) =
                     getLayer model.state
@@ -852,46 +1064,48 @@ mouseUp windowSize modifiers model =
 
                     else
                         addState
-                            (setLayer
-                                { layer | paths = dragPaths modifiers.ctrl model.state (Just drag) layer.paths }
-                                model.state
-                            )
+                            (setLayer (dragLayer modifiers.ctrl model.zoom model.state drag layer) model.state)
                             released
 
                 Nothing ->
                     case ( model.placing, model.mouse ) of
                         ( Just { index, position }, Just mouse ) ->
                             let
-                                up =
-                                    screenToWorld windowSize model mouse
+                                pulled =
+                                    sub downAt (screenToWorld windowSize model mouse)
 
                                 node =
                                     { position = position
-                                    , handlePrevious = sub up position
-                                    , handleNext = sub position up
+                                    , handlePrevious = neg pulled
+                                    , handleNext = pulled
                                     }
 
                                 paths =
-                                    if List.isEmpty layer.paths then
-                                        [ [ node ] ]
-
-                                    else
-                                        List.indexedMap
-                                            (\pathIndex path ->
-                                                if pathIndex == index.pathIndex then
-                                                    List.take index.nodeIndex path
-                                                        ++ [ node ]
-                                                        ++ List.drop index.nodeIndex path
-
-                                                else
-                                                    path
-                                            )
-                                            layer.paths
+                                    insertNode index node layer.paths
                             in
                             addState (setLayer { layer | paths = paths } model.state) released
 
                         _ ->
                             released
+
+
+{-| The paths with a node put in at this place.
+-}
+insertNode : NodeId -> Node -> List (List Node) -> List (List Node)
+insertNode index node paths =
+    if List.isEmpty paths then
+        [ [ node ] ]
+
+    else
+        List.indexedMap
+            (\pathIndex path ->
+                if pathIndex == index.pathIndex then
+                    List.take index.nodeIndex path ++ [ node ] ++ List.drop index.nodeIndex path
+
+                else
+                    path
+            )
+            paths
 
 
 {-| The mouse moved. `over` is where, if it is over the canvas; `by` how far it moved in UI
@@ -1072,6 +1286,249 @@ undoOrRedo isRedo model =
         undo model
 
 
+
+-- COLOUR
+
+
+{-| The current layer's colour, as ColorPicker takes it.
+-}
+pickedColor : Model -> ColorPicker.Picked
+pickedColor model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+    in
+    { color = layer.color
+    , space = model.space
+    , channels = ColorPicker.channelsFor model.space model.channels layer.color
+    , pickingColor = model.pickingColor
+    }
+
+
+{-| Makes this the current layer's colour, and ends the colour picking.
+-}
+chooseColor : Color -> Model -> Model
+chooseColor color model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+
+        chosen =
+            { model | pickingColor = False, channels = Paint.ColorSpace.toChannels model.space color }
+    in
+    if layer.color == color then
+        chosen
+
+    else
+        addState (setLayer { layer | color = color } model.state) chosen
+
+
+{-| Changes the drawing as a slider is dragged: all of one drag is one change to undo.
+-}
+slideTo : EditorState -> Model -> Model
+slideTo state model =
+    if state == model.state then
+        model
+
+    else if model.sliding then
+        { model | state = state, redoable = [] }
+
+    else
+        let
+            added =
+                addState state model
+        in
+        { added | sliding = True }
+
+
+setChannel : Int -> Float -> Model -> Model
+setChannel channel level model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+
+        channels =
+            ColorPicker.withChannel channel level (pickedColor model).channels
+
+        color =
+            Paint.ColorSpace.fromChannels model.space 255 channels
+    in
+    slideTo (setLayer { layer | color = color } model.state) { model | channels = channels }
+
+
+{-| The colour of the top layer's shape at this place of the canvas (in UI pixels from its
+top left corner), if there is one.
+-}
+colorAt : Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Maybe Color
+colorAt windowSize position model =
+    let
+        world =
+            screenToWorld windowSize model (toPoint position)
+    in
+    List.reverse model.state.layers
+        |> List.filter (\( _, layer ) -> insideLayer model.zoom world layer)
+        |> List.head
+        |> Maybe.map (\( _, layer ) -> layer.color)
+
+
+
+-- MODIFIERS
+
+
+{-| The current layer's modifiers changed, which can be undone.
+-}
+changeModifiers : (List VectorEditor.Shape.Modifier -> List VectorEditor.Shape.Modifier) -> Model -> Model
+changeModifiers change model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+
+        modifiers =
+            change layer.modifiers
+    in
+    if modifiers == layer.modifiers then
+        model
+
+    else
+        addState (setLayer { layer | modifiers = modifiers } model.state) model
+
+
+changeModifier :
+    VectorEditor.Types.ModifierIndex
+    -> (VectorEditor.Shape.Modifier -> VectorEditor.Shape.Modifier)
+    -> List VectorEditor.Shape.Modifier
+    -> List VectorEditor.Shape.Modifier
+changeModifier (VectorEditor.Types.ModifierIndex index) change modifiers =
+    List.indexedMap
+        (\i modifier ->
+            if i == index then
+                change modifier
+
+            else
+                modifier
+        )
+        modifiers
+
+
+{-| Puts a modifier at the bottom of the stack.
+-}
+addModifier : VectorEditor.Shape.ModifierKind -> Model -> Model
+addModifier kind model =
+    changeModifiers (\modifiers -> modifiers ++ [ { enabled = True, kind = kind } ]) model
+
+
+{-| A mirror down the middle of what the layer's shape is now.
+-}
+newMirror : Model -> VectorEditor.Shape.ModifierKind
+newMirror model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+    in
+    VectorEditor.Shape.Mirror
+        { point = middleBefore (List.length layer.modifiers) layer, degrees = 90 }
+
+
+newCopy : VectorEditor.Shape.ModifierKind
+newCopy =
+    VectorEditor.Shape.Copy { copies = OneOrGreater.one, offset = { x = 60, y = 60 } }
+
+
+{-| Swaps the modifier with the one applied before it, or after it.
+-}
+moveModifier : Bool -> VectorEditor.Types.ModifierIndex -> Model -> Model
+moveModifier earlier (VectorEditor.Types.ModifierIndex index) model =
+    let
+        first =
+            if earlier then
+                index - 1
+
+            else
+                index
+    in
+    changeModifiers
+        (\modifiers ->
+            if first < 0 || first + 1 >= List.length modifiers then
+                modifiers
+
+            else
+                List.take first modifiers
+                    ++ List.reverse (List.take 2 (List.drop first modifiers))
+                    ++ List.drop (first + 2) modifiers
+        )
+        model
+
+
+{-| One more or one fewer copy.
+-}
+addCopies : Int -> VectorEditor.Types.ModifierIndex -> Model -> Model
+addCopies more index model =
+    changeModifiers
+        (changeModifier index
+            (\modifier ->
+                case modifier.kind of
+                    VectorEditor.Shape.Copy copy ->
+                        { modifier
+                            | kind =
+                                VectorEditor.Shape.Copy
+                                    { copy
+                                        | copies =
+                                            OneOrGreater.atLeastOne
+                                                (min VectorEditor.Shape.maxCopies
+                                                    (OneOrGreater.toInt copy.copies + more)
+                                                )
+                                    }
+                        }
+
+                    VectorEditor.Shape.Mirror _ ->
+                        modifier
+            )
+        )
+        model
+
+
+{-| The angle of a mirror line from its slider (0 to 1 for a whole turn), in whole degrees,
+sticking at every 45.
+-}
+sliderDegrees : Float -> Int
+sliderDegrees level =
+    let
+        degrees =
+            round (level * 360)
+
+        eighth =
+            45 * round (toFloat degrees / 45)
+    in
+    if abs (degrees - eighth) <= 4 then
+        eighth
+
+    else
+        degrees
+
+
+setMirrorAngle : VectorEditor.Types.ModifierIndex -> Float -> Model -> Model
+setMirrorAngle index level model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+
+        modifiers =
+            changeModifier index
+                (\modifier ->
+                    case modifier.kind of
+                        VectorEditor.Shape.Mirror mirrorLine ->
+                            { modifier
+                                | kind = VectorEditor.Shape.Mirror { mirrorLine | degrees = sliderDegrees level }
+                            }
+
+                        VectorEditor.Shape.Copy _ ->
+                            modifier
+                )
+                layer.modifiers
+    in
+    slideTo (setLayer { layer | modifiers = modifiers } model.state) model
+
+
 {-| Flips the selected points left to right, about their middle.
 -}
 mirror : Model -> Model
@@ -1148,12 +1605,14 @@ type OutMsg
 
 onAppOpen : App.Event VectorEditor.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
-    ( { model | mouseDownAt = Nothing, placing = Nothing, panning = False }, NoOutMsg )
+    ( { model | mouseDownAt = Nothing, placing = Nothing, panning = False, sliding = False }, NoOutMsg )
 
 
 onAppClose : App.Event VectorEditor.Types.UiId -> Model -> ( Model, OutMsg )
 onAppClose _ model =
-    ( { model | mouseDownAt = Nothing, placing = Nothing, panning = False }, NoOutMsg )
+    ( { model | mouseDownAt = Nothing, placing = Nothing, panning = False, sliding = False, pickingColor = False }
+    , NoOutMsg
+    )
 
 
 {-| It makes no sound.
@@ -1204,8 +1663,8 @@ onClick event id modelBefore =
 
 
 {-| A key: in the name box, Enter saves, and the rest type in it; otherwise Ctrl+Z undoes
-and Ctrl+Y (or Ctrl+Shift+Z) redoes, Delete deletes what is selected, L is Load, and Escape
-goes back to the canvas from the saved drawings.
+and Ctrl+Y (or Ctrl+Shift+Z) redoes, Delete deletes what is selected, L is Load, K picks a
+colour, and Escape goes back to the canvas from the saved drawings.
 -}
 onKey : App.Event VectorEditor.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
@@ -1235,15 +1694,26 @@ onKey event press model =
         -- (Held down, L would switch back and forth.)
         onClick event VectorEditor.Types.LoadButton model
 
+    else if press.key == Keyboard.Character "k" && not press.repeat then
+        onClick event VectorEditor.Types.PickButton model
+
     else
         ( model, NoOutMsg )
 
 
-{-| There are no sliders to move.
+{-| A slider was moved: a channel of the layer's colour, or the angle of a mirror.
 -}
 onSlide : App.Event VectorEditor.Types.UiId -> VectorEditor.Types.UiId -> Float -> Model -> ( Model, OutMsg )
-onSlide _ _ _ model =
-    ( model, NoOutMsg )
+onSlide _ id level model =
+    case id of
+        VectorEditor.Types.ColorSlider channel ->
+            ( setChannel channel level model, NoOutMsg )
+
+        VectorEditor.Types.MirrorAngleSlider index ->
+            ( setMirrorAngle index level model, NoOutMsg )
+
+        _ ->
+            ( model, NoOutMsg )
 
 
 onTextInput : App.Event VectorEditor.Types.UiId -> VectorEditor.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -1347,16 +1817,57 @@ click id model =
                     model
 
         VectorEditor.Types.ColorButton index ->
-            case List.drop index Color.paintPalette |> List.head of
-                Just color ->
-                    let
-                        ( _, layer ) =
-                            getLayer model.state
-                    in
-                    addState (setLayer { layer | color = color } model.state) model
+            case List.drop index Color.paintPalette of
+                color :: _ ->
+                    chooseColor color model
 
-                Nothing ->
+                [] ->
                     model
+
+        VectorEditor.Types.ColorSlider _ ->
+            model
+
+        VectorEditor.Types.SpaceButton space ->
+            let
+                ( _, layer ) =
+                    getLayer model.state
+            in
+            { model | space = space, channels = Paint.ColorSpace.toChannels space layer.color }
+
+        VectorEditor.Types.PickButton ->
+            { model | pickingColor = not model.pickingColor }
+
+        VectorEditor.Types.AddMirrorButton ->
+            addModifier (newMirror model) model
+
+        VectorEditor.Types.AddCopiesButton ->
+            addModifier newCopy model
+
+        VectorEditor.Types.ModifiersViewport ->
+            model
+
+        VectorEditor.Types.ModifierCheckbox index ->
+            changeModifiers
+                (changeModifier index (\modifier -> { modifier | enabled = not modifier.enabled }))
+                model
+
+        VectorEditor.Types.MoveModifierUpButton index ->
+            moveModifier True index model
+
+        VectorEditor.Types.MoveModifierDownButton index ->
+            moveModifier False index model
+
+        VectorEditor.Types.RemoveModifierButton (VectorEditor.Types.ModifierIndex index) ->
+            changeModifiers (\modifiers -> List.take index modifiers ++ List.drop (index + 1) modifiers) model
+
+        VectorEditor.Types.MirrorAngleSlider _ ->
+            model
+
+        VectorEditor.Types.FewerCopiesButton index ->
+            addCopies -1 index model
+
+        VectorEditor.Types.MoreCopiesButton index ->
+            addCopies 1 index model
 
 
 
@@ -1386,13 +1897,13 @@ title model width =
         )
 
 
-{-| The size of the canvas, from the window's: what's left beside the sidebar and under
-the title.
+{-| The size of the canvas, from the window's: what's left between the sidebar and the
+modifiers, under the title.
 -}
 boxSize : Coord Units.UiPixels -> Coord Units.UiPixels
 boxSize windowSize =
     Coord.xy
-        (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
+        (max 1 (Coord.xRaw windowSize - 16 - 2 * (sidebarWidth + gap)))
         (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title init 1000)) - gap))
 
 
@@ -1436,6 +1947,7 @@ view screen windowSize usages pictures model =
 
                   else
                     canvasView windowSize model
+                , modifiersPanel (boxSize windowSize) model
                 ]
             ]
         )
@@ -1450,9 +1962,6 @@ sidebar : Screen -> Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> 
 sidebar screen windowSize usages model =
     let
         ( currentId, _ ) =
-            getLayer model.state
-
-        ( _, currentLayer ) =
             getLayer model.state
 
         layerRow ( id, _ ) =
@@ -1472,21 +1981,20 @@ sidebar screen windowSize usages model =
                     (Ui.text "×")
                 ]
 
-        colorButton index color =
-            Ui.selectableButton
-                { id = UiId.VectorEditor (VectorEditor.Types.ColorButton index), pad = Ui.padXY 3 3 }
-                (color == currentLayer.color)
-                (Ui.triangles
-                    { size = Coord.xy 20 20
-                    , triangles = rectangle color 20 20
+        colors : List (Ui.Element UiId)
+        colors =
+            ColorPicker.view
+                { ids =
+                    { space = \space -> UiId.VectorEditor (VectorEditor.Types.SpaceButton space)
+                    , slider = \channel -> UiId.VectorEditor (VectorEditor.Types.ColorSlider channel)
+                    , swatch = \index -> UiId.VectorEditor (VectorEditor.Types.ColorButton index)
+                    , pick = UiId.VectorEditor VectorEditor.Types.PickButton
                     }
-                )
-
-        colorRows =
-            Color.paintPalette
-                |> List.indexedMap colorButton
-                |> OneOrGreater.chunksOf (OneOrGreater.atLeastOne 7)
-                |> List.map (Ui.row 4)
+                , sliderWidth = 160
+                , perRow = OneOrGreater.atLeastOne 7
+                , extra = []
+                }
+                (pickedColor model)
     in
     Ui.left
         (Units.ui sidebarWidth)
@@ -1506,11 +2014,11 @@ sidebar screen windowSize usages model =
                 ]
              , Ui.text "Colour of the layer"
              ]
-                ++ colorRows
+                ++ colors
                 ++ [ Ui.lazy3 screen.lazyCache previews screen.uiScale model.iconSize (shownLayers windowSize model)
                    , Ui.button
                         { id = UiId.VectorEditor VectorEditor.Types.MirrorButton, pad = Ui.padXY 8 3 }
-                        (Ui.text "Mirror selected points")
+                        (Ui.text "Flip selected points")
                    ]
                 ++ (case usages of
                         Just box ->
@@ -1520,6 +2028,116 @@ sidebar screen windowSize usages model =
                             []
                    )
             )
+        )
+
+
+{-| The current layer's modifiers, in the order they are applied, and buttons to add more.
+-}
+modifiersPanel : Coord Units.UiPixels -> Model -> Ui.Element UiId
+modifiersPanel box model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+
+        header : Ui.Element UiId
+        header =
+            Ui.column gap
+                [ Ui.text "Modifiers of the layer"
+                , Ui.row 4
+                    [ Ui.button
+                        { id = UiId.VectorEditor VectorEditor.Types.AddMirrorButton, pad = Ui.padXY 8 3 }
+                        (Ui.text "Add mirror")
+                    , Ui.button
+                        { id = UiId.VectorEditor VectorEditor.Types.AddCopiesButton, pad = Ui.padXY 8 3 }
+                        (Ui.text "Add copies")
+                    ]
+                ]
+    in
+    Ui.left
+        (Units.ui sidebarWidth)
+        (Ui.column
+            gap
+            [ header
+            , Ui.viewport
+                { id = UiId.VectorEditor VectorEditor.Types.ModifiersViewport
+                , viewportHeight = Units.ui (max 1 (Coord.yRaw box - Coord.yRaw (Ui.size header) - gap))
+                }
+                (Ui.column gap
+                    (if List.isEmpty layer.modifiers then
+                        [ Ui.colorText Color.dimTextColor "Mirror or copy the shape."
+                        , Ui.colorText Color.dimTextColor "Applied from the top down."
+                        ]
+
+                     else
+                        List.indexedMap modifierView layer.modifiers
+                    )
+                )
+            ]
+        )
+
+
+modifierView : Int -> VectorEditor.Shape.Modifier -> Ui.Element UiId
+modifierView place modifier =
+    let
+        index =
+            VectorEditor.Types.ModifierIndex place
+
+        button : VectorEditor.Types.UiId -> String -> Ui.Element UiId
+        button id label =
+            Ui.button { id = UiId.VectorEditor id, pad = Ui.padXY 6 3 } (Ui.text label)
+
+        ( name, color, body ) =
+            case modifier.kind of
+                VectorEditor.Shape.Mirror mirrorLine ->
+                    ( "Mirror"
+                    , Color.mirrorLineColor
+                    , Ui.row 6
+                        [ Ui.text "Angle"
+                        , Ui.slider
+                            { id = UiId.VectorEditor (VectorEditor.Types.MirrorAngleSlider index)
+                            , width = Units.ui 120
+                            , level = toFloat mirrorLine.degrees / 360
+                            }
+                        , Ui.text (String.fromInt mirrorLine.degrees ++ "°")
+                        ]
+                    )
+
+                VectorEditor.Shape.Copy copy ->
+                    ( "Copy"
+                    , Color.copyOffsetColor
+                    , Ui.row 6
+                        [ Ui.text "Copies"
+                        , button (VectorEditor.Types.FewerCopiesButton index) "-"
+                        , Ui.text (String.fromInt (OneOrGreater.toInt copy.copies))
+                        , button (VectorEditor.Types.MoreCopiesButton index) "+"
+                        , Ui.colorText Color.dimTextColor
+                            ("by "
+                                ++ String.fromInt (round copy.offset.x)
+                                ++ ", "
+                                ++ String.fromInt (round copy.offset.y)
+                            )
+                        ]
+                    )
+    in
+    Ui.el
+        { pad = Ui.padXY 4 4, style = Ui.defaultElBorderAndFill }
+        (Ui.column 4
+            [ Ui.leftAndRight (Units.ui (sidebarWidth - 12))
+                (Ui.checkbox
+                    { id = UiId.VectorEditor (VectorEditor.Types.ModifierCheckbox index)
+                    , pad = Ui.padXY 6 3
+                    , isChecked = modifier.enabled
+                    }
+                    (Ui.colorText color name)
+                )
+                (Ui.row 4
+                    [ button (VectorEditor.Types.MoveModifierUpButton index) "Up"
+                    , button (VectorEditor.Types.MoveModifierDownButton index) "Down"
+                    , button (VectorEditor.Types.RemoveModifierButton index) "×"
+                    ]
+                )
+            , body
+            ]
         )
 
 
@@ -1641,13 +2259,16 @@ iconFrame =
 shownLayers : Coord Units.UiPixels -> Model -> List Layer
 shownLayers windowSize model =
     let
-        ( currentId, _ ) =
+        ( currentId, current ) =
             getLayer model.state
+
+        shown =
+            shownLayer windowSize model current
     in
     List.map
         (\( id, layer ) ->
             if id == currentId then
-                { layer | paths = shownPaths windowSize model layer }
+                shown
 
             else
                 layer
@@ -1665,15 +2286,15 @@ previews uiScale iconSize layers =
         picture width =
             Drawing.smoothLayers { width = width, tint = Color.white, uiScale = uiScale } layers
 
-        -- As tall as a line of the text.
-        beside : Sprite.FontSize -> Ui.Element UiId -> Ui.Element UiId
-        beside fontSize text =
-            Ui.row 4 [ picture (Quantity.unwrap (Sprite.lineHeight fontSize)), text ]
+        -- Between two words, as tall as a line of the text.
+        between : Sprite.FontSize -> Ui.Element UiId -> Ui.Element UiId -> Ui.Element UiId
+        between fontSize before after =
+            Ui.row 4 [ before, picture (Quantity.unwrap (Sprite.lineHeight fontSize)), after ]
     in
     Ui.column gap
         [ Ui.text "Preview"
-        , beside Sprite.Small (Ui.text "Small text")
-        , beside Sprite.Big (Ui.bigText "Big text")
+        , between Sprite.Small (Ui.text "Small") (Ui.text "text")
+        , between Sprite.Big (Ui.bigText "Big") (Ui.bigText "text")
         , Ui.row 4 [ Ui.text "Tiled", Ui.radioRow (Ui.padXY 8 3) (List.map (iconSizeOption iconSize) iconSizes) ]
         , tiled iconSize (picture iconSize)
         ]
@@ -1731,13 +2352,18 @@ canvasView windowSize model =
         )
 
 
-{-| The paths of the layer as they are now: dragged, with the point being placed in.
+{-| The current layer as it is now: dragged, with the point being placed in.
 -}
-shownPaths : Coord Units.UiPixels -> Model -> Layer -> List (List Node)
-shownPaths windowSize model layer =
+shownLayer : Coord Units.UiPixels -> Model -> Layer -> Layer
+shownLayer windowSize model layer =
     let
         dragged =
-            dragPaths model.ctrl model.state (currentDrag windowSize model) layer.paths
+            case currentDrag windowSize model of
+                Just drag ->
+                    dragLayer model.ctrl model.zoom model.state drag layer
+
+                Nothing ->
+                    layer
     in
     case ( model.placing, model.mouse, model.mouseDownAt ) of
         ( Just { index, position }, Just mouse, Just downAt ) ->
@@ -1748,40 +2374,26 @@ shownPaths windowSize model layer =
                 node =
                     { position = position, handleNext = pulled, handlePrevious = neg pulled }
             in
-            if List.isEmpty dragged then
-                [ [ node ] ]
-
-            else
-                List.indexedMap
-                    (\pathIndex path ->
-                        if pathIndex == index.pathIndex then
-                            List.take index.nodeIndex path ++ [ node ] ++ List.drop index.nodeIndex path
-
-                        else
-                            path
-                    )
-                    dragged
+            { dragged | paths = insertNode index node dragged.paths }
 
         _ ->
             dragged
 
 
-layerTriangles : a -> Coord Units.UiPixels -> Model -> ( a, Layer ) -> List (Sprite.Triangle units)
-layerTriangles currentId windowSize model ( id, layer ) =
-    let
-        size =
-            canvasWidthAndHeight windowSize
-
-        drawn =
-            if id == currentId then
-                shownPaths windowSize model layer
-
-            else
-                layer.paths
-    in
-    List.map (\path -> VectorEditor.Shape.flattenPath model.zoom path |> List.map (worldToScreen size model)) drawn
-        |> VectorEditor.Fill.fill
-        |> List.map (\( a, b, c ) -> Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
+layerTriangles :
+    Float
+    -> (VectorEditor.Fill.Point -> VectorEditor.Fill.Point)
+    -> Color
+    -> List (List (List Node))
+    -> List (Sprite.Triangle units)
+layerTriangles zoom toScreen color shape =
+    List.concatMap
+        (\piece ->
+            List.map (\path -> VectorEditor.Shape.flattenPath zoom path |> List.map toScreen) piece
+                |> VectorEditor.Fill.fill
+                |> List.map (\( a, b, c ) -> Sprite.triangle color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
+        )
+        shape
 
 
 canvasTriangles : Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
@@ -1796,49 +2408,172 @@ canvasTriangles windowSize model =
         ( currentId, currentLayer ) =
             getLayer model.state
 
-        paths =
-            shownPaths windowSize model currentLayer
+        shown =
+            shownLayer windowSize model currentLayer
+
+        shape =
+            VectorEditor.Shape.pieces shown
+
+        -- What a press would grab, or while dragging, what it grabbed.
+        grabbed : Maybe Target
+        grabbed =
+            case model.mouseDownAt of
+                Just downAt ->
+                    target downAt model
+
+                Nothing ->
+                    case model.mouse of
+                        Just mouse ->
+                            target (screenToWorld windowSize model mouse) model
+
+                        Nothing ->
+                            Nothing
 
         indicator =
             case ( model.mouse, model.mouseDownAt ) of
                 ( Just mouse, Nothing ) ->
-                    let
-                        world =
-                            screenToWorld windowSize model mouse
-                    in
-                    if nodeAt world model == Nothing then
-                        nearest model.zoom world currentLayer
+                    if grabbed == Nothing then
+                        nearest model.zoom (screenToWorld windowSize model mouse) currentLayer
                             |> Maybe.map (\found -> square Color.successColor 3 (toScreen found.position))
                             |> Maybe.withDefault []
 
                     else
-                        -- A press here drags that point instead of adding one.
+                        -- A press here drags what is there instead of adding a point.
                         []
 
                 _ ->
                     []
+
+        nodes =
+            List.concat
+                (List.indexedMap
+                    (\pathIndex path ->
+                        List.concat
+                            (List.indexedMap
+                                (\nodeIndex node ->
+                                    let
+                                        id =
+                                            { pathIndex = pathIndex, nodeIndex = nodeIndex }
+                                    in
+                                    nodeTriangles
+                                        toScreen
+                                        (nodeColor
+                                            (VectorEditor.Shape.isMirroredAway shown.modifiers node.position)
+                                            (isSelected model.state id)
+                                        )
+                                        (grabbedPart id grabbed)
+                                        node
+                                )
+                                path
+                            )
+                    )
+                    shown.paths
+                )
     in
     grid size model
-        ++ List.concatMap (layerTriangles currentId windowSize model) model.state.layers
-        ++ frameOutline toScreen
-        ++ List.concatMap (outline model.zoom toScreen) paths
-        ++ List.concat
-            (List.indexedMap
-                (\pathIndex path ->
-                    List.concat
-                        (List.indexedMap
-                            (\nodeIndex node ->
-                                nodeTriangles
-                                    toScreen
-                                    (isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
-                                    node
-                            )
-                            path
-                        )
-                )
-                paths
+        ++ List.concatMap
+            (\( id, layer ) ->
+                layerTriangles
+                    model.zoom
+                    toScreen
+                    layer.color
+                    (if id == currentId then
+                        shape
+
+                     else
+                        VectorEditor.Shape.pieces layer
+                    )
             )
+            model.state.layers
+        ++ frameOutline toScreen
+        ++ leftOutCurves model.zoom toScreen shown
+        ++ List.concatMap (List.concatMap (outline model.zoom toScreen)) shape
+        ++ nodes
+        ++ List.concatMap (modifierHandleTriangles size toScreen grabbed) (modifierHandles shown)
         ++ indicator
+
+
+{-| The curves of the nodes' own paths that a mirror leaves out, faintly, to see what the
+faint points are joined to.
+-}
+leftOutCurves :
+    Float
+    -> (VectorEditor.Fill.Point -> VectorEditor.Fill.Point)
+    -> Layer
+    -> List (Sprite.Triangle Units.UiPixels)
+leftOutCurves zoom toScreen layer =
+    let
+        isLeftOut : Node -> Bool
+        isLeftOut node =
+            VectorEditor.Shape.isMirroredAway layer.modifiers node.position
+    in
+    List.concatMap
+        (\path ->
+            List.map2
+                (\a b ->
+                    if isLeftOut a || isLeftOut b then
+                        polylineTriangles
+                            Color.faintNodeColor
+                            (List.map toScreen (VectorEditor.Shape.curvePoints zoom a b ++ [ b.position ]))
+
+                    else
+                        []
+                )
+                path
+                (List.drop 1 path ++ List.take 1 path)
+                |> List.concat
+        )
+        layer.paths
+
+
+polylineTriangles : Color -> List VectorEditor.Fill.Point -> List (Sprite.Triangle Units.UiPixels)
+polylineTriangles color points =
+    List.map2 (line color 1) points (List.drop 1 points) |> List.concat
+
+
+{-| A mirror's line and point, or a copy's offset, in their colours.
+-}
+modifierHandleTriangles :
+    ( Float, Float )
+    -> (VectorEditor.Fill.Point -> VectorEditor.Fill.Point)
+    -> Maybe Target
+    -> ModifierHandle
+    -> List (Sprite.Triangle Units.UiPixels)
+modifierHandleTriangles ( width, height ) toScreen grabbed handle =
+    let
+        at =
+            toScreen handle.at
+
+        radius : Float
+        radius =
+            if grabbed == Just { dragType = ModifierPoint handle.index, node = Nothing } then
+                10
+
+            else
+                6
+
+        ring color =
+            square color radius at ++ square Color.fillColor3 (radius - 3) at
+    in
+    case handle.kind of
+        VectorEditor.Shape.Mirror mirrorLine ->
+            let
+                direction =
+                    VectorEditor.Shape.mirrorDirection mirrorLine.degrees
+
+                -- Past the edges of the canvas, wherever the point is.
+                far =
+                    abs at.x + abs at.y + width + height
+
+                end sign =
+                    { x = at.x + sign * far * direction.x, y = at.y + sign * far * direction.y }
+            in
+            line Color.mirrorLineColor 1 (end -1) (end 1) ++ ring Color.mirrorLineColor
+
+        VectorEditor.Shape.Copy _ ->
+            line Color.copyOffsetColor 1 (toScreen handle.from) at
+                ++ square Color.copyOffsetColor 2 (toScreen handle.from)
+                ++ ring Color.copyOffsetColor
 
 
 {-| The edge of the icon's frame.
@@ -1886,20 +2621,48 @@ outline zoom toScreen path =
             []
 
 
-nodeTriangles :
-    (VectorEditor.Fill.Point -> VectorEditor.Fill.Point)
-    -> Bool
-    -> Node
-    -> List (Sprite.Triangle Units.UiPixels)
-nodeTriangles toScreen selected node =
-    let
-        color =
-            if selected then
-                Color.rgb255 0 204 26
+{-| Green while selected, and faint where a mirror leaves the node out.
+-}
+nodeColor : Bool -> Bool -> Color
+nodeColor isLeftOut selected =
+    if isLeftOut then
+        if selected then
+            Color.faintSelectedNodeColor
+
+        else
+            Color.faintNodeColor
+
+    else if selected then
+        Color.rgb255 0 204 26
+
+    else
+        Color.textColor
+
+
+{-| Which of this node's points the mouse has.
+-}
+grabbedPart : NodeId -> Maybe Target -> Maybe DragType
+grabbedPart id grabbed =
+    case grabbed of
+        Just found ->
+            if found.node == Just id then
+                Just found.dragType
 
             else
-                Color.textColor
+                Nothing
 
+        Nothing ->
+            Nothing
+
+
+nodeTriangles :
+    (VectorEditor.Fill.Point -> VectorEditor.Fill.Point)
+    -> Color
+    -> Maybe DragType
+    -> Node
+    -> List (Sprite.Triangle Units.UiPixels)
+nodeTriangles toScreen color highlighted node =
+    let
         center =
             toScreen node.position
 
@@ -1908,12 +2671,20 @@ nodeTriangles toScreen selected node =
 
         previous =
             toScreen (add node.position node.handlePrevious)
+
+        mark : DragType -> VectorEditor.Fill.Point -> List (Sprite.Triangle Units.UiPixels)
+        mark part point =
+            if highlighted == Just part then
+                square Color.nodeHighlightColor 9 point ++ square color 5 point
+
+            else
+                square color 3 point
     in
     line color 1 center next
         ++ line color 1 center previous
-        ++ square color 3 center
-        ++ square color 3 next
-        ++ square color 3 previous
+        ++ mark NextHandle next
+        ++ mark PreviousHandle previous
+        ++ mark CenterPoint center
 
 
 square : Color -> Float -> VectorEditor.Fill.Point -> List (Sprite.Triangle Units.UiPixels)

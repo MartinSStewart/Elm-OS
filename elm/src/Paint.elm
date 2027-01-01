@@ -69,6 +69,7 @@ import App
 import Array exposing (Array)
 import Bytes exposing (Bytes)
 import Color exposing (Color)
+import ColorPicker
 import Coord exposing (Coord)
 import Dict exposing (Dict)
 import Drawing
@@ -1842,19 +1843,8 @@ pickAt mouse model =
 setChannel : Int -> Float -> Model -> Model
 setChannel channel value model =
     let
-        ( a, b, c ) =
-            model.channels
-
         channels =
-            case channel of
-                0 ->
-                    ( value, b, c )
-
-                1 ->
-                    ( a, value, c )
-
-                _ ->
-                    ( a, b, value )
+            ColorPicker.withChannel channel value model.channels
     in
     { model | channels = channels, color = Paint.ColorSpace.fromChannels model.space 255 channels }
 
@@ -2138,34 +2128,32 @@ checkerSize =
 sidebar : Maybe (Ui.Element UiId) -> String -> Model -> Ui.Element UiId
 sidebar usages typedSize model =
     let
-        sliders =
-            List.range 0 2 |> List.map (colorSlider model)
-
-        swatches =
-            List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]
+        colors : List (Ui.Element UiId)
+        colors =
+            ColorPicker.view
+                { ids =
+                    { space = \space -> UiId.Paint (Paint.Types.SpaceButton space)
+                    , slider = \channel -> UiId.Paint (Paint.Types.ColorSlider channel)
+                    , swatch = \index -> UiId.Paint (Paint.Types.ColorButton index)
+                    , pick = UiId.Paint Paint.Types.PickButton
+                    }
+                , sliderWidth = 108
+                , perRow = OneOrGreater.atLeastOne 6
+                , extra = [ transparentButton model ]
+                }
+                { color = model.color
+                , space = model.space
+                , channels = model.channels
+                , pickingColor = model.pickingColor
+                }
 
         sizeIsValid =
             parseSize typedSize /= Nothing
     in
     Ui.left (Units.ui sidebarWidth)
         (Ui.column gap
-            ([ preview model
-             , Ui.radioRow (Ui.padXY 6 3)
-                (List.map
-                    (spaceOption model)
-                    [ ( Paint.Types.Rgb, "RGB" )
-                    , ( Paint.Types.Hsl, "HSL" )
-                    , ( Paint.Types.Hsv, "HSV" )
-                    , ( Paint.Types.Lab, "Lab" )
-                    ]
-                )
-             ]
-                ++ sliders
-                ++ List.map (Ui.row 4) (OneOrGreater.chunksOf (OneOrGreater.atLeastOne 6) swatches)
-                ++ [ Ui.checkbox
-                        { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3, isChecked = model.pickingColor }
-                        (App.hotkeyLabel "Pic" "k" " a colour")
-                   , Ui.radioRow (Ui.padXY 6 3)
+            (colors
+                ++ [ Ui.radioRow (Ui.padXY 6 3)
                         (List.map
                             (toolOption model)
                             [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" )
@@ -2204,133 +2192,6 @@ sidebar usages typedSize model =
                    )
             )
         )
-
-
-{-| The colour that's chosen, as a swatch and its hex code.
--}
-preview : Model -> Ui.Element UiId
-preview model =
-    let
-        n =
-            Color.toInt model.color // 256
-
-        hex =
-            "#" ++ String.padLeft 6 '0' (Hex.toString n)
-    in
-    Ui.row 8
-        [ Ui.triangles
-            { size = Coord.xy 56 28
-            , triangles =
-                if model.color == Color.transparent then
-                    checkeredRectangle 56 28
-
-                else
-                    rectangle model.color 56 28
-            }
-        , Ui.text
-            (if model.pickingColor then
-                "Click a colour"
-
-             else if model.color == Color.transparent then
-                "Transparent"
-
-             else
-                hex
-            )
-        ]
-
-
-rectangle : Color -> Float -> Float -> List (Sprite.Triangle units)
-rectangle color w h =
-    [ Sprite.triangle color ( 0, 0 ) ( w, 0 ) ( w, h )
-    , Sprite.triangle color ( 0, 0 ) ( w, h ) ( 0, h )
-    ]
-
-
-{-| Two rows of grey squares, for a transparent colour.
--}
-checkeredRectangle : Int -> Int -> List (Sprite.Triangle units)
-checkeredRectangle w h =
-    let
-        s =
-            h // 2
-    in
-    List.concatMap
-        (\i ->
-            let
-                topLeft =
-                    Coord.xy (modBy (w // s) i * s) (i // (w // s) * s)
-            in
-            Sprite.rectangle
-                (Color.checkerColor (modBy 2 (modBy (w // s) i + i // (w // s)) == 0))
-                { topLeft = Coord.origin, bottomRight = Coord.xy w h }
-                topLeft
-                (Coord.xy s s)
-        )
-        (List.range 0 (2 * (w // s) - 1))
-
-
-spaceOption : Model -> ( Paint.Types.Space, String ) -> Ui.RadioOption UiId
-spaceOption model ( space, name ) =
-    { id = UiId.Paint (Paint.Types.SpaceButton space), isSelected = space == model.space, label = Ui.text name }
-
-
-{-| A slider for one channel: its name, a track showing the colours the channel runs
-through (the others as they are), a mark where it is, and its number.
--}
-colorSlider : Model -> Int -> Ui.Element UiId
-colorSlider model channel =
-    let
-        ( nameA, nameB, nameC ) =
-            Paint.ColorSpace.channelNames model.space
-
-        ( a, b, c ) =
-            model.channels
-
-        value =
-            case channel of
-                0 ->
-                    a
-
-                1 ->
-                    b
-
-                _ ->
-                    c
-
-        at v =
-            case channel of
-                0 ->
-                    ( v, b, c )
-
-                1 ->
-                    ( a, v, c )
-
-                _ ->
-                    ( a, b, v )
-    in
-    Ui.row 6
-        [ Ui.left (Units.ui 14)
-            (Ui.text
-                (case channel of
-                    0 ->
-                        nameA
-
-                    1 ->
-                        nameB
-
-                    _ ->
-                        nameC
-                )
-            )
-        , Ui.colorSlider
-            { id = UiId.Paint (Paint.Types.ColorSlider channel)
-            , width = Units.ui 108
-            , level = value
-            , colorAt = \level -> Paint.ColorSpace.fromChannels model.space 255 (at level)
-            }
-        , Ui.text (Paint.ColorSpace.channelText model.space channel value)
-        ]
 
 
 {-| The pictures to list (Drawing.listed), and whether code uses the one whose Delete button
@@ -2529,24 +2390,13 @@ swatchSize =
     20
 
 
-colorButton : Model -> Int -> Color -> Ui.Element UiId
-colorButton model index color =
-    Ui.selectableButton { id = UiId.Paint (Paint.Types.ColorButton index), pad = Ui.padXY 3 3 }
-        (color == model.color)
-        (Ui.triangles
-            { size = Coord.xy swatchSize swatchSize
-            , triangles = rectangle color (toFloat swatchSize) (toFloat swatchSize)
-            }
-        )
-
-
 transparentButton : Model -> Ui.Element UiId
 transparentButton model =
     Ui.selectableButton { id = UiId.Paint Paint.Types.TransparentButton, pad = Ui.padXY 3 3 }
         (model.color == Color.transparent)
         (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
-            , triangles = checkeredRectangle swatchSize swatchSize
+            , triangles = ColorPicker.checkeredRectangle swatchSize swatchSize
             }
         )
 

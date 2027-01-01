@@ -1438,7 +1438,7 @@ stoneView uiScale width tint side =
                     ( Color.goWhiteStoneEdgeColor, Color.goWhiteStoneColor, Color.goWhiteStoneShineColor )
 
         circle color ( cx, cy ) radius =
-            { color = color, paths = [ circleNodes cx cy radius ] }
+            { color = color, paths = [ circleNodes cx cy radius ], modifiers = [] }
     in
     Drawing.smoothLayers { width = width, tint = tint, uiScale = uiScale }
         [ circle edge ( 128, 128 ) 127
@@ -1452,7 +1452,7 @@ stoneView uiScale width tint side =
 hintView : Units.UiScale -> Int -> Color -> Ui.Element UiId
 hintView uiScale width color =
     Drawing.smoothLayers { width = width, tint = Color.white, uiScale = uiScale }
-        [ { color = color, paths = [ circleNodes 128 128 127 ] } ]
+        [ { color = color, paths = [ circleNodes 128 128 127 ], modifiers = [] } ]
 
 
 {-| A circle as the four curves that come closest to it, in a drawing's 256 units.
