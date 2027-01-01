@@ -8136,10 +8136,19 @@ suggestionsTyped typeCheck uiState model =
 completions : TypeCheck.TypeCheckCache -> CodeEditor.Model -> String -> Model -> List Code.Suggest.Item
 completions typeCheck input open model =
     let
-        -- The open module's as it is now, the others' as last checked.
+        -- The open module's as it is now, the others' as last checked. Not the one being typed:
+        -- it would count as already typed, leaving only the names that start with it.
         fieldNames : () -> List String
         fieldNames () =
-            (List.map .name (Code.Locals.find syntax).fields
+            (List.filterMap
+                (\field ->
+                    if Code.Locals.within ( line + 1, column + 1 ) field.region then
+                        Nothing
+
+                    else
+                        Just field.name
+                )
+                (Code.Locals.find syntax).fields
                 ++ List.concatMap
                     (\known ->
                         if known.module_ == open then

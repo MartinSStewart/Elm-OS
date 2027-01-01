@@ -1547,7 +1547,7 @@ autocomplete : Test
 autocomplete =
     let
         counter =
-            "module Counter exposing (marks)\n\nmarks : Int\nmarks =\n    1\n\n\nother : Int\nother =\n    \n"
+            "module Counter exposing (marks)\n\ntype alias Tally =\n    { amount : Int }\n\n\nmarks : Int\nmarks =\n    1\n\n\nother : Int\nother =\n    \n"
 
         start =
             Code.init |> (\init -> { init | saved = modulesOf [ ( "Counter", counter ) ] })
@@ -1634,6 +1634,10 @@ autocomplete =
     Test.describe "Code autocomplete"
         [ Test.test "Tab takes a suggestion for what was typed"
             (\_ -> opened |> typeText "mar" |> press Keyboard.Tab |> lastWord |> Expect.equal (Just "marks"))
+        , Test.test "a field typed with a letter left out"
+            (\_ ->
+                opened |> typeText "tally.amnt" |> press Keyboard.Tab |> lastWord |> Expect.equal (Just "tally.amount")
+            )
         , Test.test "none after a click"
             (\_ -> opened |> typeText "mar" |> click |> press Keyboard.Tab |> lastWord |> Expect.equal (Just "mar"))
         , Test.test "Ctrl+Space asks for them again"
