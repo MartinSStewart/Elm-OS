@@ -129,7 +129,13 @@ suite =
                 (\_ ->
                     Sprite.wrapSegments Sprite.Small
                         (Units.ui 40)
-                        [ { text = "abc😀def", color = Color.white, font = Sprite.Mono, decorations = [], link = Nothing } ]
+                        [ { text = "abc😀def"
+                          , color = Color.white
+                          , font = Sprite.Mono
+                          , decorations = []
+                          , link = Nothing
+                          }
+                        ]
                         |> List.map .text
                         |> String.concat
                         |> Expect.equal "abc\n└😀d\n└ef"
@@ -139,12 +145,20 @@ suite =
                     Sprite.wrapWords
                         Sprite.Small
                         50
-                        [ { text = technician ++ technician ++ technician, shown = Nothing, font = Sprite.Sans Sprite.Regular } ]
+                        [ { text = technician ++ technician ++ technician
+                          , shown = Nothing
+                          , font = Sprite.Sans Sprite.Regular
+                          }
+                        ]
                         |> Expect.equal [ ( 0, 14 ), ( 14, 21 ) ]
                 )
             , Test.test "an ellipsis leaves out whole emoji"
                 (\_ ->
-                    Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui 50) (technician ++ technician ++ technician)
+                    Sprite.ellipsis
+                        Sprite.Small
+                        (Sprite.Sans Sprite.Regular)
+                        (Units.ui 50)
+                        (technician ++ technician ++ technician)
                         |> Expect.equal (technician ++ "…")
                 )
             ]

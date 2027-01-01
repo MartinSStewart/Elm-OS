@@ -164,7 +164,10 @@ but the runs are only rebuilt once instead of once per value, which matters when
 loading something like the thread starters of a channel that has a lot of
 threads. If the same index appears twice, the value later in the list wins.
 -}
-setMany : List ( Id messageId, Message messageId userId channelId ) -> MessageArray messageId userId channelId -> MessageArray messageId userId channelId
+setMany :
+    List ( Id messageId, Message messageId userId channelId )
+    -> MessageArray messageId userId channelId
+    -> MessageArray messageId userId channelId
 setMany entries (MessageArray array) =
     case
         List.filterMap

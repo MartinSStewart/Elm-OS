@@ -111,7 +111,13 @@ type alias Piece =
 
 empty : Stepper
 empty =
-    Stepper { shown = Nothing, about = nothingAbout, program = Interpreter.Program.program source, levels = [], search = Nothing }
+    Stepper
+        { shown = Nothing
+        , about = nothingAbout
+        , program = Interpreter.Program.program source
+        , levels = []
+        , search = Nothing
+        }
 
 
 nothingAbout : About
@@ -177,7 +183,10 @@ step wanted (Stepper before) =
                         else
                             { searching
                                 | shown = Just ( shown.entry.number, shown.start )
-                                , about = { displayCount = List.length (displays shown.entry), changes = Inspect.refine (shown.entry.changes ()) }
+                                , about =
+                                    { displayCount = List.length (displays shown.entry)
+                                    , changes = Inspect.refine (shown.entry.changes ())
+                                    }
                                 , levels = []
                             }
                 in
@@ -209,7 +218,13 @@ keepSearch before wanted =
                 jobs =
                     wanted.jobs ()
             in
-            { for = wanted.for, jobCount = List.length jobs, jobsLeft = jobs, running = Nothing, found = [], problem = Nothing }
+            { for = wanted.for
+            , jobCount = List.length jobs
+            , jobsLeft = jobs
+            , running = Nothing
+            , found = []
+            , problem = Nothing
+            }
     in
     case before of
         Just search ->
@@ -272,7 +287,10 @@ stepSearch stepper =
                     in
                     case after.status of
                         Interpreter.Machine.Running _ ->
-                            { stepper | program = after.program, search = Just { search | running = Just { job = job, machine = after } } }
+                            { stepper
+                                | program = after.program
+                                , search = Just { search | running = Just { job = job, machine = after } }
+                            }
 
                         Interpreter.Machine.Finished _ ->
                             ended Nothing
@@ -283,11 +301,28 @@ stepSearch stepper =
                 Nothing ->
                     case search.jobsLeft of
                         job :: rest ->
-                            case ( whyNotCalled search.for.function stepper.program, rootCall job.entry job.root stepper.program ) of
+                            case
+                                ( whyNotCalled search.for.function stepper.program
+                                , rootCall job.entry job.root stepper.program
+                                )
+                            of
                                 ( Nothing, Just ( program, call ) ) ->
                                     { stepper
                                         | program = program
-                                        , search = Just { search | jobsLeft = rest, running = Just { job = job, machine = Interpreter.Machine.find search.for.function program call } }
+                                        , search =
+                                            Just
+                                                { search
+                                                    | jobsLeft = rest
+                                                    , running =
+                                                        Just
+                                                            { job = job
+                                                            , machine =
+                                                                Interpreter.Machine.find
+                                                                    search.for.function
+                                                                    program
+                                                                    call
+                                                            }
+                                                }
                                     }
 
                                 ( Nothing, Nothing ) ->
@@ -338,7 +373,12 @@ allFound search =
             search.found
 
 
-stepLevel : { a | entry : MsgHistory.Entry, start : Replay.Types.Start, places : List Replay.Types.Place } -> Level -> List Level -> Stepping -> Stepping
+stepLevel :
+    { a | entry : MsgHistory.Entry, start : Replay.Types.Start, places : List Replay.Types.Place }
+    -> Level
+    -> List Level
+    -> Stepping
+    -> Stepping
 stepLevel shown level around stepper =
     let
         -- A call can be stepped into as soon as it is made. The one around it goes on when it is shown again.
@@ -360,7 +400,9 @@ stepLevel shown level around stepper =
             in
             { stepper
                 | program = machine.program
-                , levels = { level | machine = machine, differences = compareWith shown.entry shown.start level machine } :: around
+                , levels =
+                    { level | machine = machine, differences = compareWith shown.entry shown.start level machine }
+                        :: around
             }
 
         ( Nothing, _ ) ->
@@ -403,7 +445,11 @@ notFunction value =
             Just value
 
 
-startCall : MsgHistory.Entry -> Replay.Types.Start -> Stepping -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
+startCall :
+    MsgHistory.Entry
+    -> Replay.Types.Start
+    -> Stepping
+    -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
 startCall entry start stepper =
     case start of
         Replay.Types.AtRoot root ->
@@ -417,7 +463,11 @@ startCall entry start stepper =
 
 {-| The call that runs all of it.
 -}
-rootCall : MsgHistory.Entry -> Replay.Types.Root -> Interpreter.Program.Program -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
+rootCall :
+    MsgHistory.Entry
+    -> Replay.Types.Root
+    -> Interpreter.Program.Program
+    -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
 rootCall entry root start =
     let
         ( before, model ) =
@@ -481,7 +531,10 @@ startingValues =
     ]
 
 
-withStartingValues : Inspect.Value -> Interpreter.Program.Program -> ( Interpreter.Program.Program, Interpreter.Types.Value )
+withStartingValues :
+    Inspect.Value
+    -> Interpreter.Program.Program
+    -> ( Interpreter.Program.Program, Interpreter.Types.Value )
 withStartingValues model start =
     case Interpreter.Native.look (Interpreter.Types.Shared (Inspect.At [] model)) of
         Interpreter.Types.Record fields ->
@@ -522,7 +575,12 @@ displays entry =
         |> List.map Tuple.second
 
 
-open : Interpreter.Program.Program -> Maybe Replay.Types.Place -> Maybe Interpreter.Types.Value -> Interpreter.Machine.Call -> Level
+open :
+    Interpreter.Program.Program
+    -> Maybe Replay.Types.Place
+    -> Maybe Interpreter.Types.Value
+    -> Interpreter.Machine.Call
+    -> Level
 open program openedFrom known call =
     let
         spots : Spots
@@ -534,7 +592,10 @@ open program openedFrom known call =
     , machine = Interpreter.Machine.open program call
     , known = known
     , spots = spots
-    , lines = codeOf call |> Maybe.map (\code -> linesOf (source code.module_ |> Maybe.withDefault "") code spots) |> Maybe.withDefault []
+    , lines =
+        codeOf call
+            |> Maybe.map (\code -> linesOf (source code.module_ |> Maybe.withDefault "") code spots)
+            |> Maybe.withDefault []
     , differences = Nothing
     }
 
@@ -582,7 +643,12 @@ callAt wanted seen =
 
 {-| Whether the interpreter got the Model the program got: only the parts that either of the two changed.
 -}
-compareWith : MsgHistory.Entry -> Replay.Types.Start -> Level -> Interpreter.Machine.Machine -> Maybe (List Inspect.Change)
+compareWith :
+    MsgHistory.Entry
+    -> Replay.Types.Start
+    -> Level
+    -> Interpreter.Machine.Machine
+    -> Maybe (List Inspect.Change)
 compareWith entry start level machine =
     case ( start == Replay.Types.AtRoot Replay.Types.UpdateRoot && level.place == Nothing, machine.status ) of
         ( True, Interpreter.Machine.Finished result ) ->
@@ -612,7 +678,13 @@ compareWith entry start level machine =
                     in
                     Dict.keys (Dict.union real interpreted)
                         |> List.filter (\name -> not (List.any (\starting -> starting.field == name) startingValues))
-                        |> List.map (\name -> Inspect.changed name (field name (Interpreter.Types.Shared entry.after)) (field name after))
+                        |> List.map
+                            (\name ->
+                                Inspect.changed
+                                    name
+                                    (field name (Interpreter.Types.Shared entry.after))
+                                    (field name after)
+                            )
                         |> Inspect.refineAll
                         |> Just
 
@@ -664,7 +736,12 @@ foundCalls (Stepper stepper) =
                                 0
                           )
             in
-            { calls = allFound search, done = search.jobCount - left, total = search.jobCount, isDone = left == 0, problem = search.problem }
+            { calls = allFound search
+            , done = search.jobCount - left
+            , total = search.jobCount
+            , isDone = left == 0
+            , problem = search.problem
+            }
         )
         stepper.search
 
@@ -773,7 +850,11 @@ moveTo position here =
 piecesOf : Int -> List ( ElmSyntax.Kind, String ) -> Here -> ( List Piece, Here )
 piecesOf row runs start =
     let
-        add : ElmSyntax.Kind -> String -> { column : Int, here : Here, pieces : List Piece } -> { column : Int, here : Here, pieces : List Piece }
+        add :
+            ElmSyntax.Kind
+            -> String
+            -> { column : Int, here : Here, pieces : List Piece }
+            -> { column : Int, here : Here, pieces : List Piece }
         add kind text { column, here, pieces } =
             let
                 now : Here
@@ -878,7 +959,10 @@ spotsOf code =
 
 Takes and gives the last one first.
 -}
-addSpots : Interpreter.Types.Expression -> List ( ( Int, Int ), Replay.Types.Spot ) -> List ( ( Int, Int ), Replay.Types.Spot )
+addSpots :
+    Interpreter.Types.Expression
+    -> List ( ( Int, Int ), Replay.Types.Spot )
+    -> List ( ( Int, Int ), Replay.Types.Spot )
 addSpots expression before =
     let
         ( start, _ ) =
@@ -888,7 +972,9 @@ addSpots expression before =
         whole =
             case expression.node of
                 Interpreter.Types.Lambda code ->
-                    Replay.Types.FunctionAt (Interpreter.Machine.keyOf expression.region) (Interpreter.Machine.keyOf code.body.region)
+                    Replay.Types.FunctionAt
+                        (Interpreter.Machine.keyOf expression.region)
+                        (Interpreter.Machine.keyOf code.body.region)
 
                 _ ->
                     Replay.Types.ValueAt (Interpreter.Machine.keyOf expression.region)
@@ -965,7 +1051,11 @@ partsIn expression =
     case expression.node of
         Interpreter.Types.Call called arguments ->
             -- An operator that is called has the place of the call or of what is before it.
-            if called.region == expression.region || List.any (\argument -> argument.region == called.region) arguments then
+            if
+                called.region
+                    == expression.region
+                    || List.any (\argument -> argument.region == called.region) arguments
+            then
                 inOrder arguments
 
             else
@@ -1004,7 +1094,8 @@ partsIn expression =
                 :: (List.foldl
                         (\( _, body ) ( after, found ) ->
                             ( endOf body
-                            , Part (After after (Replay.Types.ValueAt (Interpreter.Machine.keyOf value.region))) body :: found
+                            , Part (After after (Replay.Types.ValueAt (Interpreter.Machine.keyOf value.region))) body
+                                :: found
                             )
                         )
                         ( endOf value, [] )
@@ -1099,7 +1190,8 @@ callsAt spot level =
             Dict.toList level.machine.opened.calls
                 |> List.filter
                     (\( called, call ) ->
-                        Interpreter.Machine.canOpen call && (called == wanted || spotAt (Tuple.first called) level == Just spot)
+                        Interpreter.Machine.canOpen call
+                            && (called == wanted || spotAt (Tuple.first called) level == Just spot)
                     )
                 |> List.map (\( called, call ) -> ( Replay.Types.CallAt called, call ))
 
@@ -1129,13 +1221,20 @@ skippedRows : Level -> List { from : Int, to : Int }
 skippedRows level =
     case codeOf level.call of
         Just code ->
-            skipped (\expression -> Set.member (Interpreter.Machine.keyOf expression.region) level.machine.opened.branches) code.body []
+            skipped
+                (\expression -> Set.member (Interpreter.Machine.keyOf expression.region) level.machine.opened.branches)
+                code.body
+                []
 
         Nothing ->
             []
 
 
-skipped : (Interpreter.Types.Expression -> Bool) -> Interpreter.Types.Expression -> List { from : Int, to : Int } -> List { from : Int, to : Int }
+skipped :
+    (Interpreter.Types.Expression -> Bool)
+    -> Interpreter.Types.Expression
+    -> List { from : Int, to : Int }
+    -> List { from : Int, to : Int }
 skipped hasTaken expression found =
     let
         all : List Interpreter.Types.Expression -> List { from : Int, to : Int }
@@ -1217,7 +1316,12 @@ skipped hasTaken expression found =
             found
 
 
-branchesSkipped : (Interpreter.Types.Expression -> Bool) -> Interpreter.Types.Expression -> List Interpreter.Types.Expression -> List { from : Int, to : Int } -> List { from : Int, to : Int }
+branchesSkipped :
+    (Interpreter.Types.Expression -> Bool)
+    -> Interpreter.Types.Expression
+    -> List Interpreter.Types.Expression
+    -> List { from : Int, to : Int }
+    -> List { from : Int, to : Int }
 branchesSkipped hasTaken decides branches found =
     List.foldl
         (\body ( previousEnd, soFar ) ->

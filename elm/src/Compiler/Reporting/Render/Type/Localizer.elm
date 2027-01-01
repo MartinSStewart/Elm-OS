@@ -177,7 +177,9 @@ adding to it, and `Maybe` is then printed as `Maybe.Maybe`.
 -}
 fromModule : Src.Module -> Localizer
 fromModule ((Src.Module srcData) as modul) =
-    (( Src.getName modul, { alias = Nothing, exposing_ = All } ) :: List.map toPair srcData.imports) |> Dict.fromList |> Localizer
+    (( Src.getName modul, { alias = Nothing, exposing_ = All } ) :: List.map toPair srcData.imports)
+        |> Dict.fromList
+        |> Localizer
 
 
 {-| Returns the name of the module an import brings in, paired with its alias

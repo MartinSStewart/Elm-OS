@@ -69,12 +69,18 @@ load others name text =
 
                 missing : List String
                 missing =
-                    List.filter (\import_ -> (needsModule import_.exposing_ || isBesideCore import_) && others import_.module_ == Nothing) imports
+                    List.filter
+                        (\import_ ->
+                            (needsModule import_.exposing_ || isBesideCore import_) && others import_.module_ == Nothing
+                        )
+                        imports
                         |> List.map .module_
 
                 values : Dict String Compiler.IR.Source.ValueData
                 values =
-                    List.map (\value -> at value |> (\(Compiler.IR.Source.Value v) -> ( at (Tuple.second v.name), v ))) data.values
+                    List.map
+                        (\value -> at value |> (\(Compiler.IR.Source.Value v) -> ( at (Tuple.second v.name), v )))
+                        data.values
                         |> Dict.fromList
 
                 constructors : Dict String Constructor
@@ -135,7 +141,9 @@ besideCore : (String -> Maybe Module) -> { a | module_ : String, alias_ : Maybe 
 besideCore others import_ =
     case others import_.module_ of
         Just module_ ->
-            List.map (\name -> ( Maybe.withDefault "" import_.alias_ ++ "." ++ name, import_.module_ )) (Set.toList module_.exposed)
+            List.map
+                (\name -> ( Maybe.withDefault "" import_.alias_ ++ "." ++ name, import_.module_ ))
+                (Set.toList module_.exposed)
 
         Nothing ->
             []
@@ -202,7 +210,11 @@ aliasConstructor located =
             Nothing
 
 
-exposedNames : Set String -> List (Compiler.Core.Annotation.Located Compiler.IR.Source.Union) -> Compiler.IR.Source.Exposing -> Set String
+exposedNames :
+    Set String
+    -> List (Compiler.Core.Annotation.Located Compiler.IR.Source.Union)
+    -> Compiler.IR.Source.Exposing
+    -> Set String
 exposedNames own unions exposing_ =
     case exposing_ of
         Compiler.IR.Source.Open _ _ ->
@@ -244,7 +256,10 @@ exposedItem variants item =
             []
 
 
-importedNames : (String -> Maybe Module) -> { a | module_ : String, exposing_ : Compiler.IR.Source.Exposing } -> List ( String, String )
+importedNames :
+    (String -> Maybe Module)
+    -> { a | module_ : String, exposing_ : Compiler.IR.Source.Exposing }
+    -> List ( String, String )
 importedNames others import_ =
     case import_.exposing_ of
         Compiler.IR.Source.Open _ _ ->
@@ -264,7 +279,8 @@ importedNames others import_ =
                             -- type, but a name the module uses is one of the type's.
                             case others import_.module_ of
                                 Just module_ ->
-                                    Dict.keys module_.constructors |> List.filter (\name -> Set.member name module_.exposed)
+                                    Dict.keys module_.constructors
+                                        |> List.filter (\name -> Set.member name module_.exposed)
 
                                 Nothing ->
                                     []
@@ -291,7 +307,13 @@ rowOf (Compiler.Core.Annotation.At place _) =
     (region place).row
 
 
-function : Module -> Int -> Set String -> List (Compiler.IR.Source.C1 Compiler.IR.Source.Pattern) -> Compiler.IR.Source.Expr -> Interpreter.Types.Code
+function :
+    Module
+    -> Int
+    -> Set String
+    -> List (Compiler.IR.Source.C1 Compiler.IR.Source.Pattern)
+    -> Compiler.IR.Source.Expr
+    -> Interpreter.Types.Code
 function module_ row locals arguments body =
     let
         parameters : List Interpreter.Types.Pattern
@@ -355,7 +377,8 @@ pattern located =
             Interpreter.Types.Anything
 
         Compiler.IR.Source.PTuple ( _, first ) ( _, second ) rest ->
-            Interpreter.Types.TuplePattern (pattern first :: pattern second :: List.map (\( _, item ) -> pattern item) rest)
+            Interpreter.Types.TuplePattern
+                (pattern first :: pattern second :: List.map (\( _, item ) -> pattern item) rest)
 
         Compiler.IR.Source.PCtor _ name arguments ->
             variantPattern name arguments
@@ -456,7 +479,10 @@ unescapeParts parts found =
                             low :: afterLow ->
                                 unescapeParts afterLow
                                     (String.dropLeft 5 low
-                                        :: String.fromChar (Char.fromCode (0x00010000 + (unit part - 0xD800) * 0x0400 + (unit low - 0xDC00)))
+                                        :: String.fromChar
+                                            (Char.fromCode
+                                                (0x00010000 + (unit part - 0xD800) * 0x0400 + (unit low - 0xDC00))
+                                            )
                                         :: found
                                     )
 
@@ -464,7 +490,9 @@ unescapeParts parts found =
                                 unescapeParts [] found
 
                     else
-                        unescapeParts rest (String.dropLeft 5 part :: String.fromChar (Char.fromCode (unit part)) :: found)
+                        unescapeParts
+                            rest
+                            (String.dropLeft 5 part :: String.fromChar (Char.fromCode (unit part)) :: found)
 
                 _ ->
                     -- A quote
@@ -476,14 +504,24 @@ expression module_ locals (Compiler.Core.Annotation.At place node) =
     { region = region place, node = expressionNode module_ locals place node }
 
 
-expressionNode : Module -> Set String -> Compiler.Core.Annotation.Region -> Compiler.IR.Source.Expr_ -> Interpreter.Types.Node
+expressionNode :
+    Module
+    -> Set String
+    -> Compiler.Core.Annotation.Region
+    -> Compiler.IR.Source.Expr_
+    -> Interpreter.Types.Node
 expressionNode module_ locals place node =
     let
         inner : Compiler.IR.Source.Expr -> Interpreter.Types.Expression
         inner =
             expression module_ locals
 
-        field_ : Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 Compiler.IR.Source.Expr ) -> ( String, Interpreter.Types.Expression )
+        field_ :
+            Compiler.IR.Source.C2Eol
+                ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String)
+                , Compiler.IR.Source.C1 Compiler.IR.Source.Expr
+                )
+            -> ( String, Interpreter.Types.Expression )
         field_ ( _, ( ( _, name ), ( _, value ) ) ) =
             ( at name, inner value )
     in
@@ -571,7 +609,10 @@ expressionNode module_ locals place node =
                 , parameters = [ Interpreter.Types.Named "record" ]
                 , body =
                     { region = region place
-                    , node = Interpreter.Types.Access { region = region place, node = Interpreter.Types.Local "record" } field
+                    , node =
+                        Interpreter.Types.Access
+                            { region = region place, node = Interpreter.Types.Local "record" }
+                            field
                     }
                 }
 
@@ -671,7 +712,11 @@ let_ module_ outer definitions body =
                                 made =
                                     function module_ (rowOf name) locals arguments value
                             in
-                            Just { names = Set.singleton (at name), uses = mentions made.body Set.empty, definition = LetFunction (at name) made }
+                            Just
+                                { names = Set.singleton (at name)
+                                , uses = mentions made.body Set.empty
+                                , definition = LetFunction (at name) made
+                                }
 
                         Compiler.IR.Source.Destruct destructured ( _, value ) ->
                             Just (valuePart (pattern destructured) (expression module_ locals value))
@@ -729,7 +774,12 @@ inOrder stepsLeft parts =
                                     let
                                         new : List Part
                                         new =
-                                            List.filter (\other -> isUsedBy part other && not (List.any (\known -> known.names == other.names) found)) parts
+                                            List.filter
+                                                (\other ->
+                                                    isUsedBy part other
+                                                        && not (List.any (\known -> known.names == other.names) found)
+                                                )
+                                                parts
                                     in
                                     needs (needsLeft - 1) (new ++ rest) (new ++ found)
 
@@ -744,9 +794,18 @@ inOrder stepsLeft parts =
                                 let
                                     needed : List Part
                                     needed =
-                                        needs (List.length parts + 1) [ part ] [] |> List.filter (\other -> other.names /= part.names)
+                                        needs (List.length parts + 1) [ part ] []
+                                            |> List.filter (\other -> other.names /= part.names)
                                 in
-                                if List.all (\other -> List.any (\back -> back.names == part.names) (needs (List.length parts + 1) [ other ] [])) needed then
+                                if
+                                    List.all
+                                        (\other ->
+                                            List.any
+                                                (\back -> back.names == part.names)
+                                                (needs (List.length parts + 1) [ other ] [])
+                                        )
+                                        needed
+                                then
                                     Just (part :: needed)
 
                                 else
@@ -754,7 +813,10 @@ inOrder stepsLeft parts =
                 in
                 case first parts of
                     Just group ->
-                        letParts group ++ inOrder (stepsLeft - 1) (List.filter (\part -> not (List.any (\done -> done.names == part.names) group)) parts)
+                        letParts group
+                            ++ inOrder
+                                (stepsLeft - 1)
+                                (List.filter (\part -> not (List.any (\done -> done.names == part.names) group)) parts)
 
                     Nothing ->
                         -- Only in code that doesn't compile.
@@ -896,11 +958,20 @@ binops operands last =
                 ( operand, symbol ) :: after ->
                     push after operand symbol waiting
 
-        push : List ( Interpreter.Types.Expression, String ) -> Interpreter.Types.Expression -> String -> List Operands -> Interpreter.Types.Expression
+        push :
+            List ( Interpreter.Types.Expression, String )
+            -> Interpreter.Types.Expression
+            -> String
+            -> List Operands
+            -> Interpreter.Types.Expression
         push after operand symbol waiting =
             case waiting of
                 top :: rest ->
-                    if precedence top.symbol > precedence symbol || (precedence top.symbol == precedence symbol && not (isToTheRight symbol)) then
+                    if
+                        precedence top.symbol
+                            > precedence symbol
+                            || (precedence top.symbol == precedence symbol && not (isToTheRight symbol))
+                    then
                         push after (join top.symbol top.left operand) symbol rest
 
                     else
@@ -987,7 +1058,12 @@ isToTheRight symbol =
 
 join : String -> Interpreter.Types.Expression -> Interpreter.Types.Expression -> Interpreter.Types.Expression
 join symbol left right =
-    { region = { row = left.region.row, column = left.region.column, endRow = right.region.endRow, endColumn = right.region.endColumn }
+    { region =
+        { row = left.region.row
+        , column = left.region.column
+        , endRow = right.region.endRow
+        , endColumn = right.region.endColumn
+        }
     , node =
         case symbol of
             "|>" ->

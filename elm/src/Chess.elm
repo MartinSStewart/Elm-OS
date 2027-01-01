@@ -269,7 +269,13 @@ connectGame now model =
         Just game ->
             let
                 ( connection, model2, effect ) =
-                    connect now { method = "GET", path = "/api/board/game/stream/" ++ Chess.GameId.toString game.id, body = Nothing } model
+                    connect
+                        now
+                        { method = "GET"
+                        , path = "/api/board/game/stream/" ++ Chess.GameId.toString game.id
+                        , body = Nothing
+                        }
+                        model
             in
             ( { model2 | game = Just { game | connection = Just connection } }, [ effect ] )
 
@@ -469,7 +475,10 @@ dropSilent now model =
             case model.waiting of
                 Just current ->
                     if silent now current.connection then
-                        ( Nothing, [ Effect.TlsClose current.connection.id ], Just "Lost the connection while waiting." )
+                        ( Nothing
+                        , [ Effect.TlsClose current.connection.id ]
+                        , Just "Lost the connection while waiting."
+                        )
 
                     else
                         ( model.waiting, [], model.error )
@@ -695,7 +704,9 @@ gotEventLine now line model =
                 ( model, [] )
 
             else
-                ( { model | challenges = List.filter (\c -> c.id /= challenge.id) model.challenges ++ [ challenge ] }, [] )
+                ( { model | challenges = List.filter (\c -> c.id /= challenge.id) model.challenges ++ [ challenge ] }
+                , []
+                )
 
         Just (Chess.Api.ChallengeCanceled id) ->
             ( { model | challenges = List.filter (\c -> c.id /= id) model.challenges }, [] )
@@ -719,7 +730,13 @@ gotGameStart now summary model =
             Maybe.map .id model.game == Just summary.id
 
         wanted =
-            model.expecting || (model.game == Nothing && not (Chess.Computer.isShown model.computer) && summary.speed /= "correspondence")
+            model.expecting
+                || (model.game
+                        == Nothing
+                        && not (Chess.Computer.isShown model.computer)
+                        && summary.speed
+                        /= "correspondence"
+                   )
     in
     if not current && wanted then
         openGame now summary.id model
@@ -992,7 +1009,9 @@ httpResponse tag result model =
             else
                 ( requestFailed
                     tag
-                    (Chess.Api.errorText text |> Maybe.withDefault ("Lichess refused (HTTP " ++ String.fromInt response.status ++ ")."))
+                    (Chess.Api.errorText text
+                        |> Maybe.withDefault ("Lichess refused (HTTP " ++ String.fromInt response.status ++ ").")
+                    )
                     model
                 , []
                 )
@@ -1014,7 +1033,9 @@ requestFailed tag error model =
                 model.token
         , game =
             if tag == "move" then
-                Maybe.map (\game -> { game | pending = Nothing, selected = Nothing, promoting = Nothing, premove = Nothing }) model.game
+                Maybe.map
+                    (\game -> { game | pending = Nothing, selected = Nothing, promoting = Nothing, premove = Nothing })
+                    model.game
 
             else
                 model.game
@@ -1124,7 +1145,9 @@ findOpponent now model =
             model
 
     else
-        ( { model | error = Just "Lichess only finds random opponents for 10+0 or slower. Use these for challenges." }, [] )
+        ( { model | error = Just "Lichess only finds random opponents for 10+0 or slower. Use these for challenges." }
+        , []
+        )
 
 
 sendChallenge : Int -> Model -> ( Model, List Effect )
@@ -1181,7 +1204,13 @@ playMove now move game model =
         | game = Just { game | pending = Just uci, sounds = Chess.Sounds.play now sound game.sounds }
         , error = Nothing
       }
-    , [ httpRequest "move" "POST" ("/api/board/game/" ++ Chess.GameId.toString game.id ++ "/move/" ++ uci) Nothing model.token ]
+    , [ httpRequest
+            "move"
+            "POST"
+            ("/api/board/game/" ++ Chess.GameId.toString game.id ++ "/move/" ++ uci)
+            Nothing
+            model.token
+      ]
     )
 
 
@@ -1238,7 +1267,9 @@ onBoard now toPress model =
             else
                 case toPress { selected = game.selected, position = shownPosition game, side = mySide model game } of
                     Chess.Board.Hold selected ->
-                        ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }, [] )
+                        ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }
+                        , []
+                        )
 
                     Chess.Board.AskPromotion promoting ->
                         ( { model | game = Just { game | promoting = Just promoting } }, [] )
@@ -1799,7 +1830,9 @@ loginView model =
         [ Chess.Board.paragraph Color.textColor "Log in with a personal access token."
         , Chess.Board.paragraph Color.dimTextColor "On your phone or another computer, open"
         , Chess.Board.paragraph Color.textColor "lichess.org/account/oauth/token"
-        , Chess.Board.paragraph Color.dimTextColor "Make a new token with \"Play games with the board API\" and \"Create, accept, decline challenges\" ticked, and type it here."
+        , Chess.Board.paragraph
+            Color.dimTextColor
+            "Make a new token with \"Play games with the board API\" and \"Create, accept, decline challenges\" ticked, and type it here."
         , Ui.textInput { id = UiId.Chess Chess.Types.TokenBox, style = tokenStyle, isValid = True }
         , if model.loggingIn then
             Chess.Board.paragraph Color.dimTextColor "Logging in..."
@@ -1830,9 +1863,14 @@ lobbyView account model =
             List.indexedMap timeOption timeControls
     in
     Ui.column 6
-        [ Ui.leftAndRight (Units.ui Chess.Board.panelWidth) (Ui.text account.username) (Chess.Board.button Chess.Types.LogOut "Log out")
+        [ Ui.leftAndRight
+            (Units.ui Chess.Board.panelWidth)
+            (Ui.text account.username)
+            (Chess.Board.button Chess.Types.LogOut "Log out")
         , Ui.radioRows (Ui.padXY 6 3) [ List.take 4 times, List.drop 4 times ]
-        , Ui.checkbox { id = UiId.Chess Chess.Types.ToggleRated, pad = Ui.padXY 8 3, isChecked = model.rated } (Ui.text "Rated game")
+        , Ui.checkbox
+            { id = UiId.Chess Chess.Types.ToggleRated, pad = Ui.padXY 8 3, isChecked = model.rated }
+            (Ui.text "Rated game")
         , case model.waiting of
             Just waiting ->
                 Ui.column 4
@@ -1884,7 +1922,9 @@ challengeView challenge =
                 " casual"
     in
     Ui.column 2
-        [ Chess.Board.paragraph Color.textColor (challenge.challenger ++ rating ++ " challenges you: " ++ challenge.time ++ kind)
+        [ Chess.Board.paragraph
+            Color.textColor
+            (challenge.challenger ++ rating ++ " challenges you: " ++ challenge.time ++ kind)
         , Ui.row 6
             [ if playable then
                 Chess.Board.button (Chess.Types.AcceptChallenge challenge.id) "Accept"
@@ -2102,7 +2142,9 @@ gameButtons now model game =
                                     claimAfter - (now - at) // 1000
                             in
                             if wait > 0 then
-                                Chess.Board.paragraph Color.dimTextColor ("They left. You can claim the win in " ++ String.fromInt wait ++ " s.")
+                                Chess.Board.paragraph
+                                    Color.dimTextColor
+                                    ("They left. You can claim the win in " ++ String.fromInt wait ++ " s.")
 
                             else
                                 Chess.Board.button Chess.Types.ClaimWin "Claim the win"

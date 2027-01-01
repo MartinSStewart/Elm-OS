@@ -37,7 +37,12 @@ type alias E2eeEnabledData =
 type alias DiscordFrontendDmChannel =
     { messages : MessageArray ChannelMessageId (Discord.Id Discord.UserId) (Discord.Id Discord.ChannelId)
     , visibleMessages : VisibleMessages ChannelMessageId
-    , lastTypedAt : SeqDict (Discord.Id Discord.UserId) { time : Time.Posix, messageIndex : Maybe (Id ChannelMessageId) }
+    , lastTypedAt :
+        SeqDict
+            (Discord.Id Discord.UserId)
+            { time : Time.Posix
+            , messageIndex : Maybe (Id ChannelMessageId)
+            }
     , members : NonemptyDict (Discord.Id Discord.UserId) { messagesSent : Int }
     , dateDividerDrawings : SeqDict Date (Drawing (Discord.Id Discord.UserId))
     }

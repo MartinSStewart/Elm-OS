@@ -119,7 +119,11 @@ save { address, description } model =
 
         start : ( Model, List Effect )
         start =
-            ( { saves = SeqDict.insert address { number = model.count, description = description, state = Fetching from } model.saves
+            ( { saves =
+                    SeqDict.insert
+                        address
+                        { number = model.count, description = description, state = Fetching from }
+                        model.saves
               , count = model.count + 1
               }
             , [ Fetch model.count from ]
@@ -173,7 +177,9 @@ gotHttpRequest number result model =
                     case result of
                         Ok response ->
                             if response.status >= 200 && response.status < 300 then
-                                ( setState shownAt (Studying address response.body) model, [ Study number response.body ] )
+                                ( setState shownAt (Studying address response.body) model
+                                , [ Study number response.body ]
+                                )
 
                             else
                                 failed number shownAt address model
@@ -196,7 +202,12 @@ gotHttpRequest number result model =
 
 {-| A worker's answer to a `Study`, with the time: the picture, if it is one.
 -}
-gotStudied : Time.Posix -> Int -> Result String WebViewer.Picture.Studied -> Model -> ( Model, List Effect, Maybe SavedPicture )
+gotStudied :
+    Time.Posix
+    -> Int
+    -> Result String WebViewer.Picture.Studied
+    -> Model
+    -> ( Model, List Effect, Maybe SavedPicture )
 gotStudied now number result model =
     case find number model of
         Just ( shownAt, { state, description } ) ->
@@ -300,7 +311,10 @@ fullSizeAddress address =
         [ "https:", "", "preview.redd.it", file ] ->
             if isPictureName file then
                 -- A name may start with the post's title, as in some-title-v0-abc.jpg.
-                Just ("https://i.redd.it/" ++ (String.split "-" file |> List.reverse |> List.head |> Maybe.withDefault file))
+                Just
+                    ("https://i.redd.it/"
+                        ++ (String.split "-" file |> List.reverse |> List.head |> Maybe.withDefault file)
+                    )
 
             else
                 Nothing
@@ -350,7 +364,10 @@ decodePercent text =
                             (\part ->
                                 case Hex.fromString (String.toLower (String.left 2 part)) of
                                     Ok byte ->
-                                        Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 byte, Bytes.Encode.string (String.dropLeft 2 part) ]
+                                        Bytes.Encode.sequence
+                                            [ Bytes.Encode.unsignedInt8 byte
+                                            , Bytes.Encode.string (String.dropLeft 2 part)
+                                            ]
 
                                     Err _ ->
                                         Bytes.Encode.string ("%" ++ part)

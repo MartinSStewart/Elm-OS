@@ -430,7 +430,13 @@ blockLinesIterator env x y func world =
 
 {-| P\_BlockLinesIterator with an extra value threaded through the calls.
 -}
-blockLinesFold : Env -> Int -> Int -> (LineId -> ( a, World ) -> ( Bool, ( a, World ) )) -> ( a, World ) -> ( Bool, ( a, World ) )
+blockLinesFold :
+    Env
+    -> Int
+    -> Int
+    -> (LineId -> ( a, World ) -> ( Bool, ( a, World ) ))
+    -> ( a, World )
+    -> ( Bool, ( a, World ) )
 blockLinesFold env x y func acc =
     let
         bm =
@@ -487,7 +493,13 @@ blockThingsIterator env x y func world =
 
 {-| P\_BlockThingsIterator with an extra value threaded through the calls.
 -}
-blockThingsFold : Env -> Int -> Int -> (ThinkerId -> ( a, World ) -> ( Bool, ( a, World ) )) -> ( a, World ) -> ( Bool, ( a, World ) )
+blockThingsFold :
+    Env
+    -> Int
+    -> Int
+    -> (ThinkerId -> ( a, World ) -> ( Bool, ( a, World ) ))
+    -> ( a, World )
+    -> ( Bool, ( a, World ) )
 blockThingsFold env x y func ( a0, world0 ) =
     let
         bm =
@@ -873,7 +885,16 @@ also writes over the variables the DOS executable has after the array, see
 `interceptsOverrun`.
 
 -}
-pathTraverse : Env -> Fixed -> Fixed -> Fixed -> Fixed -> Int -> (Intercept -> World -> ( Bool, World )) -> World -> ( Bool, World )
+pathTraverse :
+    Env
+    -> Fixed
+    -> Fixed
+    -> Fixed
+    -> Fixed
+    -> Int
+    -> (Intercept -> World -> ( Bool, World ))
+    -> World
+    -> ( Bool, World )
 pathTraverse env x1in y1in x2in y2in flags trav world0 =
     let
         bm =

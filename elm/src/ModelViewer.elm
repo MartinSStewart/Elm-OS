@@ -191,7 +191,12 @@ audio =
 
 {-| A click in the viewer. Takes the whole Model, as a tree, to show and edit.
 -}
-onClick : ModelTree.Node root -> App.Event ModelViewer.Types.UiId -> ModelViewer.Types.UiId -> Model -> ( Model, OutMsg root )
+onClick :
+    ModelTree.Node root
+    -> App.Event ModelViewer.Types.UiId
+    -> ModelViewer.Types.UiId
+    -> Model
+    -> ( Model, OutMsg root )
 onClick root event id model =
     case id of
         ModelViewer.Types.Row path ->
@@ -278,7 +283,9 @@ view root model size =
         "Model"
         (\target ->
             Ui.columnFromBottom 8
-                [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children (Coord.xRaw size - 40) model 0 [] root)))
+                [ Ui.viewport2
+                    (UiId.ModelViewer ModelViewer.Types.ListViewport)
+                    (Ui.fixed2 (Ui.column 0 (children (Coord.xRaw size - 40) model 0 [] root)))
 
                 -- Below the rows, so starting to edit doesn't move the one clicked.
                 , Ui.fixed2 (editBar root model size)
@@ -310,7 +317,10 @@ editBar root model size =
                     )
                 , Ui.row 4
                     [ Ui.textInput
-                        { id = UiId.ModelViewer ModelViewer.Types.EditInput, style = editStyle size, isValid = not editing.refused }
+                        { id = UiId.ModelViewer ModelViewer.Types.EditInput
+                        , style = editStyle size
+                        , isValid = not editing.refused
+                        }
                     , Ui.button { id = UiId.ModelViewer ModelViewer.Types.SaveButton, pad = small } (Ui.text "Save")
                     , Ui.button { id = UiId.ModelViewer ModelViewer.Types.CancelButton, pad = small } (Ui.text "Cancel")
                     ]
@@ -379,7 +389,9 @@ children : Int -> Model -> Int -> List Int -> ModelTree.Node root -> List (Ui.El
 children width model depth path node =
     case ModelTree.show node of
         ModelTree.BranchNode branch ->
-            List.indexedMap (\i ( label, child ) -> rows width model depth (path ++ [ i ]) label (child ())) (branch.children ())
+            List.indexedMap
+                (\i ( label, child ) -> rows width model depth (path ++ [ i ]) label (child ()))
+                (branch.children ())
                 |> List.concat
 
         ModelTree.LeafNode _ ->
@@ -431,7 +443,9 @@ rows width model depth path label node =
                             (line "  " label Color.linkColor (shortened width depth label leaf.text))
 
                     Nothing ->
-                        Ui.el { pad = small, style = Ui.NoBorderOrFill } (line "  " label Color.textColor (shortened width depth label leaf.text))
+                        Ui.el
+                            { pad = small, style = Ui.NoBorderOrFill }
+                            (line "  " label Color.textColor (shortened width depth label leaf.text))
                 )
             ]
 

@@ -32,7 +32,11 @@ suite =
                         (Bytes.Encode.encode
                             (Bytes.Encode.sequence
                                 (List.map Bytes.Encode.unsignedInt8
-                                    (pairs (String.toList "60fda8cebf8ad86fc38266340abde908d349799a4a7e90e4cb5b16c0fea56765"))
+                                    (pairs
+                                        (String.toList
+                                            "60fda8cebf8ad86fc38266340abde908d349799a4a7e90e4cb5b16c0fea56765"
+                                        )
+                                    )
                                 )
                             )
                         )
@@ -55,7 +59,8 @@ suite =
                 Syncthing.Protocol.readList (String.endsWith ".mp3")
                     (listBody
                         [ info { path = "a.zip", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "zip" ] }
-                        , info { path = "b.mp3", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc", "de" ] }
+                        , info
+                            { path = "b.mp3", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc", "de" ] }
                         , info { path = "c.mp3", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "fgh" ] }
                         ]
                     )
@@ -76,7 +81,12 @@ suite =
                     |> Expect.equal
                         (Just
                             ( 7
-                            , [ ( "b.mp3", False, [ { offset = 0, size = 3, sha256 = sha256 "abc" }, { offset = 3, size = 2, sha256 = sha256 "de" } ] )
+                            , [ ( "b.mp3"
+                                , False
+                                , [ { offset = 0, size = 3, sha256 = sha256 "abc" }
+                                  , { offset = 3, size = 2, sha256 = sha256 "de" }
+                                  ]
+                                )
                               , ( "c.mp3", False, [ { offset = 0, size = 3, sha256 = sha256 "fgh" } ] )
                               ]
                             )
@@ -84,7 +94,9 @@ suite =
             )
         , Test.test "files in hidden folders aren't for any app"
             (\_ ->
-                List.filter (\path -> Syncthing.Types.kindOf path /= Nothing) [ "a.txt", ".a.txt", "b/a.txt", ".git/a.txt", "b/.git/a.txt", "a.b/a.txt" ]
+                List.filter
+                    (\path -> Syncthing.Types.kindOf path /= Nothing)
+                    [ "a.txt", ".a.txt", "b/a.txt", ".git/a.txt", "b/.git/a.txt", "a.b/a.txt" ]
                     |> Expect.equal [ "a.txt", "b/a.txt", "a.b/a.txt" ]
             )
         , Test.test "an announcement gives the device and its port"
@@ -121,7 +133,11 @@ suite =
                 List.map
                     (\number ->
                         let
-                            read : { model : Syncthing.Model, file : Maybe Syncthing.File, actions : List Syncthing.Action }
+                            read :
+                                { model : Syncthing.Model
+                                , file : Maybe Syncthing.File
+                                , actions : List Syncthing.Action
+                                }
                             read =
                                 Syncthing.fileRead 4000 number (Ok ()) changed
                         in
@@ -152,7 +168,8 @@ suite =
                     |> Tuple.second
                     |> Expect.equal [ "show Songs/a.mp3" ]
             )
-        , Test.test "a song deleted in its app is fetched again only when it is restored, or changed on the other device"
+        , Test.test
+            "a song deleted in its app is fetched again only when it is restored, or changed on the other device"
             (\_ ->
                 let
                     removed : Syncthing.Model
@@ -160,9 +177,20 @@ suite =
                         Syncthing.fileRemoved "syncthing/music-1/Songs/a.mp3" (songGiven ())
                 in
                 ( receive [ index 2 [ songInfo 2 ] ] removed |> Tuple.second |> Syncthing.Actions |> asked
-                , Syncthing.onClick TestEvent.event (Syncthing.Types.FetchButton folderId "Songs/a.mp3") removed |> Tuple.second |> asked
+                , Syncthing.onClick TestEvent.event (Syncthing.Types.FetchButton folderId "Songs/a.mp3") removed
+                    |> Tuple.second
+                    |> asked
                 , receive
-                    [ index 2 [ info { path = "Songs/a.mp3", version = [ ( ( 0, 1 ), 2 ) ], deleted = False, blocks = [ "abc", "xyz" ] } ] ]
+                    [ index
+                        2
+                        [ info
+                            { path = "Songs/a.mp3"
+                            , version = [ ( ( 0, 1 ), 2 ) ]
+                            , deleted = False
+                            , blocks = [ "abc", "xyz" ]
+                            }
+                        ]
+                    ]
                     removed
                     |> Tuple.second
                     |> Syncthing.Actions
@@ -181,7 +209,9 @@ suite =
                 in
                 ( List.member "close" actions
                 , [ configs paused, configs resumed ]
-                , List.map (\model -> SeqDict.values model.folders |> List.map (\folder -> SeqDict.keys folder.files.given)) [ paused, resumed ]
+                , List.map
+                    (\model -> SeqDict.values model.folders |> List.map (\folder -> SeqDict.keys folder.files.given))
+                    [ paused, resumed ]
                 )
                     |> Expect.equal ( True, [ 0, 1 ], [ [ [ "Songs/a.mp3" ] ], [ [ "Songs/a.mp3" ] ] ] )
             )
@@ -209,7 +239,12 @@ suite =
             )
         , Test.test "files no app opens aren't fetched"
             (\_ ->
-                receive [ index 1 [ info { path = "a.zip", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc" ] } ] ] (syncing ())
+                receive
+                    [ index
+                        1
+                        [ info { path = "a.zip", version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc" ] } ]
+                    ]
+                    (syncing ())
                     |> Tuple.second
                     |> Expect.equal []
             )
@@ -251,7 +286,13 @@ suite =
                 -- The greeting and the ClusterConfig were the first two, and the ping is the third.
                 ( done actions
                 , List.length lists
-                , List.concatMap (\number -> Syncthing.listRead 3000 number (readList (listBody [ songInfo 1 ])) model |> Tuple.second |> done) lists
+                , List.concatMap
+                    (\number ->
+                        Syncthing.listRead 3000 number (readList (listBody [ songInfo 1 ])) model
+                            |> Tuple.second
+                            |> done
+                    )
+                    lists
                 )
                     |> Expect.equal ( [ 3 ], 1, [ 4 ] )
             )
@@ -261,7 +302,10 @@ suite =
                     ( model, actions ) =
                         Tuple.first (gotSongActions ()) |> receive songParts
                 in
-                List.foldl (\{ id } sofar -> Syncthing.partsJoined 3000 id (Err "a part is gone") sofar |> Tuple.first) model (joins actions)
+                List.foldl
+                    (\{ id } sofar -> Syncthing.partsJoined 3000 id (Err "a part is gone") sofar |> Tuple.first)
+                    model
+                    (joins actions)
                     |> Syncthing.onClick TestEvent.event (Syncthing.Types.FetchButton folderId "Songs/a.mp3")
                     |> Tuple.second
                     |> asked
@@ -276,14 +320,25 @@ suite =
 
                     songs : List (List Bytes.Encode.Encoder)
                     songs =
-                        List.map (\path -> info { path = path, version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc" ] }) names
+                        List.map
+                            (\path ->
+                                info { path = path, version = [ ( ( 0, 1 ), 1 ) ], deleted = False, blocks = [ "abc" ] }
+                            )
+                            names
 
                     -- Answers each request, for as long as there are any.
-                    go : Int -> ( Syncthing.Model, List Syncthing.Action ) -> List Syncthing.Action -> List Syncthing.Action
+                    go :
+                        Int
+                        -> ( Syncthing.Model, List Syncthing.Action )
+                        -> List Syncthing.Action
+                        -> List Syncthing.Action
                     go steps ( model, actions ) sofar =
                         case ( steps > 0, asked (Syncthing.Actions actions) ) of
                             ( True, 1 ) ->
-                                go (steps - 1) (receive [ cameBlock (model.count - 1) "part" 3 ] model) (sofar ++ actions)
+                                go
+                                    (steps - 1)
+                                    (receive [ cameBlock (model.count - 1) "part" 3 ] model)
+                                    (sofar ++ actions)
 
                             _ ->
                                 sofar ++ actions
@@ -389,7 +444,9 @@ readList body =
     Syncthing.Protocol.readList (\path -> Syncthing.Types.kindOf path /= Nothing) body |> Result.fromMaybe "broken"
 
 
-info : { path : String, version : Syncthing.Protocol.Version, deleted : Bool, blocks : List String } -> List Bytes.Encode.Encoder
+info :
+    { path : String, version : Syncthing.Protocol.Version, deleted : Bool, blocks : List String }
+    -> List Bytes.Encode.Encoder
 info { path, version, deleted, blocks } =
     [ Syncthing.Protobuf.string 1 path
     , Syncthing.Protobuf.int 3 (List.map String.length blocks |> List.sum)
@@ -402,7 +459,9 @@ info { path, version, deleted, blocks } =
         )
     , Syncthing.Protobuf.message 9
         (List.map
-            (\( device, value ) -> Syncthing.Protobuf.message 1 [ Syncthing.Protobuf.long 1 device, Syncthing.Protobuf.int 2 value ])
+            (\( device, value ) ->
+                Syncthing.Protobuf.message 1 [ Syncthing.Protobuf.long 1 device, Syncthing.Protobuf.int 2 value ]
+            )
             version
         )
     , Syncthing.Protobuf.int 10 7
@@ -494,7 +553,8 @@ receive messages model =
         (\action ( sofar, actions ) ->
             case action of
                 Syncthing.ReadList number body ->
-                    Syncthing.listRead 3000 number (readList (LargeData.get body)) sofar |> Tuple.mapSecond (\more -> actions ++ more)
+                    Syncthing.listRead 3000 number (readList (LargeData.get body)) sofar
+                        |> Tuple.mapSecond (\more -> actions ++ more)
 
                 _ ->
                     ( sofar, actions ++ [ action ] )

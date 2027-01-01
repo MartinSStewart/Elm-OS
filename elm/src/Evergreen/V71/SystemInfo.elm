@@ -44,7 +44,10 @@ type alias Model =
 
 init : Model
 init =
-    { tab = Evergreen.V71.SystemInfo.Types.ComputerTab, period = Evergreen.V71.SystemInfo.Types.OneDay, lastDay = Nothing }
+    { tab = Evergreen.V71.SystemInfo.Types.ComputerTab
+    , period = Evergreen.V71.SystemInfo.Types.OneDay
+    , lastDay = Nothing
+    }
 
 
 

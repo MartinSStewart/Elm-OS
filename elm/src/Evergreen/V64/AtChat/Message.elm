@@ -133,7 +133,10 @@ type ThreadRouteWithRepliedTo
 
 
 type alias MessageContent userId channelId =
-    { content : Nonempty (RichText userId channelId), embeds : Array Embed, attachedFiles : SeqDict (Id FileId) Attachment }
+    { content : Nonempty (RichText userId channelId)
+    , embeds : Array Embed
+    , attachedFiles : SeqDict (Id FileId) Attachment
+    }
 
 
 type alias EncryptedUserTextMessageData messageId userId =

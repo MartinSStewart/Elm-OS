@@ -483,11 +483,26 @@ startSoundAt gametic hearing origin sfx source ((Model m) as model) =
                             lump =
                                 Array.get sfxId got.lumps |> Maybe.withDefault { lump = "DSPISTOL", tics = 0 }
                         in
-                        ( Model { got | channels = Array.set cnum (Just { sfx = sfx, origin = origin, ends = gametic + lump.tics }) got.channels }
+                        ( Model
+                            { got
+                                | channels =
+                                    Array.set
+                                        cnum
+                                        (Just { sfx = sfx, origin = origin, ends = gametic + lump.tics })
+                                        got.channels
+                            }
                         , rng2
                         , stops
                             ++ evictions
-                            ++ [ StartSound { channel = cnum, lump = lump.lump, volume = volume, separation = sep, pitch = pitch, priority = priority } ]
+                            ++ [ StartSound
+                                    { channel = cnum
+                                    , lump = lump.lump
+                                    , volume = volume
+                                    , separation = sep
+                                    , pitch = pitch
+                                    , priority = priority
+                                    }
+                               ]
                         )
 
                     ( none, evictions, Nothing ) ->
@@ -673,7 +688,11 @@ adjust sfxVol map listener x y =
                     sfxVol
 
                 else if map == 8 then
-                    15 + Int32.mul (sfxVol - 15) (Int32.shiftRight Fixed.fracbits (clippingDist - min approxDist clippingDist)) // attenuator
+                    15
+                        + Int32.mul
+                            (sfxVol - 15)
+                            (Int32.shiftRight Fixed.fracbits (clippingDist - min approxDist clippingDist))
+                        // attenuator
 
                 else
                     Int32.mul sfxVol (Int32.shiftRight Fixed.fracbits (Int32.sub clippingDist approxDist)) // attenuator
@@ -735,7 +754,11 @@ updateChannel gametic hearing c ((Model m) as model) =
                                     ( Just listener, Just ( x, y ) ) ->
                                         case adjust m.sfxVolume h.map listener x y of
                                             Just ( v, sep ) ->
-                                                ( model, [ UpdateSound { channel = c, volume = v, separation = sep, pitch = pitch } ] )
+                                                ( model
+                                                , [ UpdateSound
+                                                        { channel = c, volume = v, separation = sep, pitch = pitch }
+                                                  ]
+                                                )
 
                                             Nothing ->
                                                 stopChannel gametic c model

@@ -134,7 +134,11 @@ rewrite file source =
                             |> Maybe.withDefault 0
 
                     importLineBlank =
-                        importRow > 0 && String.trim (String.lines source |> List.drop (importRow - 1) |> List.head |> Maybe.withDefault "x") == ""
+                        importRow
+                            > 0
+                            && String.trim
+                                (String.lines source |> List.drop (importRow - 1) |> List.head |> Maybe.withDefault "x")
+                            == ""
 
                     edits =
                         file.declarations
@@ -171,7 +175,9 @@ rewrite file source =
 
                 else
                     applyEdits
-                        ({ range = { start = { row = importRow, column = 1 }, end = { row = importRow, column = 1 } }, text = "import UiSource" }
+                        ({ range = { start = { row = importRow, column = 1 }, end = { row = importRow, column = 1 } }
+                         , text = "import UiSource"
+                         }
                             :: edits
                         )
                         (String.lines source

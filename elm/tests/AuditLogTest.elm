@@ -78,7 +78,8 @@ run messages =
 
 displays : HostMessage.ToElm
 displays =
-    HostMessage.Displays [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+    HostMessage.Displays
+        [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
 
 
 suite : Test
@@ -111,7 +112,8 @@ suite =
             (\_ ->
                 search "" (long ())
                     |> List.map (\entry -> String.split "." entry.text |> List.head)
-                    |> Expect.equal (List.range 0 2999 |> List.reverse |> List.map (\n -> Just ("line " ++ String.fromInt n)))
+                    |> Expect.equal
+                        (List.range 0 2999 |> List.reverse |> List.map (\n -> Just ("line " ++ String.fromInt n)))
             )
         , Test.test "a search finds words in the old parts"
             (\_ ->
@@ -119,7 +121,10 @@ suite =
             )
         , Test.test "a date gives what came until the end of that day"
             (\_ ->
-                search "1970-01-02" (long ()) |> List.head |> Maybe.map .from |> Expect.equal (Just (Just (Time.millisToPosix (47 * 3600 * 1000))))
+                search "1970-01-02" (long ())
+                    |> List.head
+                    |> Maybe.map .from
+                    |> Expect.equal (Just (Just (Time.millisToPosix (47 * 3600 * 1000))))
             )
         , Test.test "what comes before the program is told the time gets the time it is told"
             (\_ ->
@@ -144,7 +149,8 @@ suite =
                     , maxBytes = Nothing
                     }
                     |> AuditLog.asked
-                    |> Expect.equal (Just { source = AuditLog.Asked, text = "POST https://reddit.com/api (reddit_1)", bytes = 5 })
+                    |> Expect.equal
+                        (Just { source = AuditLog.Asked, text = "POST https://reddit.com/api (reddit_1)", bytes = 5 })
             )
         , Test.test "the program says where was typed, not what, and nothing of frames and mouse moves"
             (\_ ->
@@ -162,6 +168,10 @@ suite =
                     |> search ""
                     |> List.filter (\entry -> entry.source /= AuditLog.Asked)
                     |> List.map (\entry -> ( entry.text, entry.count, Maybe.map Time.posixToMillis entry.from ))
-                    |> Expect.equal [ ( "Pressed Enter", 1, Just 5000 ), ( "Typed", 2, Just 5000 ), ( "Elm OS started", 1, Just 5000 ) ]
+                    |> Expect.equal
+                        [ ( "Pressed Enter", 1, Just 5000 )
+                        , ( "Typed", 2, Just 5000 )
+                        , ( "Elm OS started", 1, Just 5000 )
+                        ]
             )
         ]

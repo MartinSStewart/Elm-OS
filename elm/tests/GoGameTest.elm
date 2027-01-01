@@ -59,7 +59,8 @@ rules =
         [ Test.test "a stone with no free point beside it is taken"
             (\() ->
                 after [ at 1 0, at 0 0, at 0 1 ]
-                    |> Result.map (\position -> ( GoGame.Rules.stoneAt (GoGame.Rules.point 0 0) position, position.blackTook ))
+                    |> Result.map
+                        (\position -> ( GoGame.Rules.stoneAt (GoGame.Rules.point 0 0) position, position.blackTook ))
                     |> Expect.equal (Ok ( Nothing, 1 ))
             )
         , Test.test "a stone can't be put where it would have no free point"
@@ -83,7 +84,9 @@ rules =
                 after (walls ++ [ GoGame.Rules.Pass, at 0 0 ])
                     |> Result.map
                         (\position ->
-                            ( counted GoGame.Rules.Chinese [] [] position, counted GoGame.Rules.Chinese [ 0 ] [] position )
+                            ( counted GoGame.Rules.Chinese [] [] position
+                            , counted GoGame.Rules.Chinese [ 0 ] [] position
+                            )
                         )
                     |> Expect.equal (Ok ( ( 13, 92 ), ( 78, 91 ) ))
             )
@@ -96,13 +99,25 @@ rules =
         , Test.test "Japanese rules count no point that is nobody's, as in a seki"
             (\() ->
                 after walls
-                    |> Result.map (\position -> ( counted GoGame.Rules.Japanese [] [ 1, 2 ] position, counted GoGame.Rules.Chinese [] [ 1, 2 ] position ))
+                    |> Result.map
+                        (\position ->
+                            ( counted GoGame.Rules.Japanese [] [ 1, 2 ] position
+                            , counted GoGame.Rules.Chinese [] [ 1, 2 ] position
+                            )
+                        )
                     |> Expect.equal (Ok ( ( 63, 78 ), ( 78, 91 ) ))
             )
         , Test.test "Japanese rules count a stone taken during the game"
             (\() ->
                 after koShape
-                    |> Result.map (\position -> (GoGame.Rules.score GoGame.Rules.Japanese { dead = Set.empty, open = Set.empty } position).blackPrisoners)
+                    |> Result.map
+                        (\position ->
+                            (GoGame.Rules.score
+                                GoGame.Rules.Japanese
+                                { dead = Set.empty, open = Set.empty }
+                                position
+                            ).blackPrisoners
+                        )
                     |> Expect.equal (Ok 1)
             )
         , Test.test "a head start puts Black's stones down and White moves first"
@@ -283,7 +298,10 @@ game =
                     phaseOf ( model, _ ) =
                         Maybe.map .phase model.game
                 in
-                ( phaseOf marked == phaseOf over, phaseOf (click (point 3 3) marked) == phaseOf over, movesOf marked == movesOf over )
+                ( phaseOf marked == phaseOf over
+                , phaseOf (click (point 3 3) marked) == phaseOf over
+                , movesOf marked == movesOf over
+                )
                     |> Expect.equal ( False, True, True )
             )
         , Test.test "the network is told the rules that were chosen"
@@ -336,7 +354,11 @@ saying moves =
 
 {-| The job asked for in `asked` is answered now, with this.
 -}
-answersTo : ( GoGame.Model, GoGame.OutMsg ) -> GoGame.Bot.Analysis -> ( GoGame.Model, GoGame.OutMsg ) -> ( GoGame.Model, GoGame.OutMsg )
+answersTo :
+    ( GoGame.Model, GoGame.OutMsg )
+    -> GoGame.Bot.Analysis
+    -> ( GoGame.Model, GoGame.OutMsg )
+    -> ( GoGame.Model, GoGame.OutMsg )
 answersTo ( _, asked ) said ( model, _ ) =
     case asked of
         GoGame.Judge id _ ->
@@ -531,7 +553,9 @@ keys =
                         Maybe.map .browsing model.game
                 in
                 ( ( askedFor (letter "w" played), askedFor (letter "h" played) )
-                , ( browsingOf (press Keyboard.Home played), browsingOf (played |> press Keyboard.ArrowLeft |> press Keyboard.End) )
+                , ( browsingOf (press Keyboard.Home played)
+                  , browsingOf (played |> press Keyboard.ArrowLeft |> press Keyboard.End)
+                  )
                 )
                     |> Expect.equal
                         ( ( Just [ at 3 3, at 9 9 ], Just [ at 3 3, at 9 9 ] )

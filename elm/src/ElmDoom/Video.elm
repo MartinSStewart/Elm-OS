@@ -603,6 +603,8 @@ fromBytes bytes =
                     in
                     Internal.Framebuffer
                         (Array.initialize width
-                            (\x -> Array.initialize height (\y -> Array.get (y * width + x) flat |> Maybe.withDefault 0))
+                            (\x ->
+                                Array.initialize height (\y -> Array.get (y * width + x) flat |> Maybe.withDefault 0)
+                            )
                         )
                 )

@@ -30,13 +30,37 @@ suite =
             (\_ ->
                 runs [ "type alias Model = Maybe Int -> a" ]
                     |> Expect.equal
-                        [ [ ( ElmSyntax.Keyword, "type" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.Keyword, "alias" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.TypeName, "Model" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.Operator, "=" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.TypeName, "Maybe" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.TypeName, "Int" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.Operator, "->" ), ( ElmSyntax.Plain, " a" ) ] ]
+                        [ [ ( ElmSyntax.Keyword, "type" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.Keyword, "alias" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.TypeName, "Model" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.Operator, "=" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.TypeName, "Maybe" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.TypeName, "Int" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.Operator, "->" )
+                          , ( ElmSyntax.Plain, " a" )
+                          ]
+                        ]
             )
         , Test.test "strings, characters, numbers and line comments"
             (\_ ->
                 runs [ "f \"a \\\" b\" 'c' 12 -- done" ]
                     |> Expect.equal
-                        [ [ ( ElmSyntax.Plain, "f " ), ( ElmSyntax.StringLiteral, "\"a \\\" b\"" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.StringLiteral, "'c'" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.NumberLiteral, "12" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.Comment, "-- done" ) ] ]
+                        [ [ ( ElmSyntax.Plain, "f " )
+                          , ( ElmSyntax.StringLiteral, "\"a \\\" b\"" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.StringLiteral, "'c'" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.NumberLiteral, "12" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.Comment, "-- done" )
+                          ]
+                        ]
             )
         , Test.test "a nested block comment over several lines"
             (\_ ->
@@ -50,8 +74,16 @@ suite =
             (\_ ->
                 runs [ "s = \"\"\"one", "two\"\"\" ++ t" ]
                     |> Expect.equal
-                        [ [ ( ElmSyntax.Plain, "s " ), ( ElmSyntax.Operator, "=" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.StringLiteral, "\"\"\"one" ) ]
-                        , [ ( ElmSyntax.StringLiteral, "two\"\"\"" ), ( ElmSyntax.Plain, " " ), ( ElmSyntax.Operator, "++" ), ( ElmSyntax.Plain, " t" ) ]
+                        [ [ ( ElmSyntax.Plain, "s " )
+                          , ( ElmSyntax.Operator, "=" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.StringLiteral, "\"\"\"one" )
+                          ]
+                        , [ ( ElmSyntax.StringLiteral, "two\"\"\"" )
+                          , ( ElmSyntax.Plain, " " )
+                          , ( ElmSyntax.Operator, "++" )
+                          , ( ElmSyntax.Plain, " t" )
+                          ]
                         ]
             )
         , Test.test "stateAt skips to a line inside a comment"

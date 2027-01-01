@@ -104,7 +104,9 @@ lift { wrapHeader, unwrapHeader, wrapDeclaration, unwrapDeclaration } rule =
                                 , { header = header
                                   , declarations =
                                         List.filterMap
-                                            (\( declaration, found ) -> Maybe.map (Tuple.pair declaration) (unwrapDeclaration found))
+                                            (\( declaration, found ) ->
+                                                Maybe.map (Tuple.pair declaration) (unwrapDeclaration found)
+                                            )
                                             collected.declarations
                                   }
                                 )

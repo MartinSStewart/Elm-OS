@@ -315,7 +315,13 @@ headingToString hasLeadingLineBreak level inner =
         ++ inner
 
 
-toString : Time.Zone -> Bool -> SeqDict userId { a | name : PersonName } -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String } -> Nonempty (RichText userId channelId) -> String
+toString :
+    Time.Zone
+    -> Bool
+    -> SeqDict userId { a | name : PersonName }
+    -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String }
+    -> Nonempty (RichText userId channelId)
+    -> String
 toString timezone emojisForStickersAndAttachments users channels nonempty =
     toStringHelper
         timezone
@@ -326,7 +332,14 @@ toString timezone emojisForStickersAndAttachments users channels nonempty =
         (Nonempty.toList nonempty)
 
 
-toStringHelper : Time.Zone -> (a -> String) -> Bool -> SeqDict userId a -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String } -> List (RichText userId channelId) -> String
+toStringHelper :
+    Time.Zone
+    -> (a -> String)
+    -> Bool
+    -> SeqDict userId a
+    -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String }
+    -> List (RichText userId channelId)
+    -> String
 toStringHelper timezone userToString emojisForStickersAndAttachments users channels list =
     List.map
         (\richText ->
@@ -352,27 +365,57 @@ toStringHelper timezone userToString emojisForStickersAndAttachments users chann
 
                 Bold a ->
                     "*"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
+                        ++ toStringHelper
+                            timezone
+                            userToString
+                            emojisForStickersAndAttachments
+                            users
+                            channels
+                            (Nonempty.toList a)
                         ++ "*"
 
                 Italic a ->
                     "_"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
+                        ++ toStringHelper
+                            timezone
+                            userToString
+                            emojisForStickersAndAttachments
+                            users
+                            channels
+                            (Nonempty.toList a)
                         ++ "_"
 
                 Underline a ->
                     "__"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
+                        ++ toStringHelper
+                            timezone
+                            userToString
+                            emojisForStickersAndAttachments
+                            users
+                            channels
+                            (Nonempty.toList a)
                         ++ "__"
 
                 Strikethrough a ->
                     "~~"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
+                        ++ toStringHelper
+                            timezone
+                            userToString
+                            emojisForStickersAndAttachments
+                            users
+                            channels
+                            (Nonempty.toList a)
                         ++ "~~"
 
                 Spoiler a ->
                     "||"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
+                        ++ toStringHelper
+                            timezone
+                            userToString
+                            emojisForStickersAndAttachments
+                            users
+                            channels
+                            (Nonempty.toList a)
                         ++ "||"
 
                 BlockQuote hasLeadingLineBreak a ->
@@ -384,7 +427,14 @@ toStringHelper timezone userToString emojisForStickersAndAttachments users chann
                     headingToString
                         hasLeadingLineBreak
                         level
-                        (toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a))
+                        (toStringHelper
+                            timezone
+                            userToString
+                            emojisForStickersAndAttachments
+                            users
+                            channels
+                            (Nonempty.toList a)
+                        )
 
                 Hyperlink data ->
                     Url.toString data
@@ -438,7 +488,14 @@ toStringHelper timezone userToString emojisForStickersAndAttachments users chann
                         ++ (Nonempty.toList items
                                 |> List.map
                                     (\item ->
-                                        "* " ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels item
+                                        "* "
+                                            ++ toStringHelper
+                                                timezone
+                                                userToString
+                                                emojisForStickersAndAttachments
+                                                users
+                                                channels
+                                                item
                                     )
                                 |> String.join "\n"
                            )
@@ -464,15 +521,25 @@ fromNonemptyString timezone users channels string =
         ( startIndex, startRevNodes ) =
             case extractBlockQuote source 0 of
                 Just ( content, endIndex ) ->
-                    ( endIndex, [ BlockQuote NoLeadingLineBreak (parseBlockQuoteContent timezone users channels content) ] )
+                    ( endIndex
+                    , [ BlockQuote NoLeadingLineBreak (parseBlockQuoteContent timezone users channels content) ]
+                    )
 
                 Nothing ->
                     case extractHeading source 0 of
                         Just ( level, content, endIndex ) ->
-                            ( endIndex, [ Heading level NoLeadingLineBreak (parseHeadingContent timezone users channels content) ] )
+                            ( endIndex
+                            , [ Heading level NoLeadingLineBreak (parseHeadingContent timezone users channels content) ]
+                            )
 
                         Nothing ->
-                            case extractBulletPoint starBulletMarker (parseBlockQuoteContent timezone users channels) source 0 of
+                            case
+                                extractBulletPoint
+                                    starBulletMarker
+                                    (parseBlockQuoteContent timezone users channels)
+                                    source
+                                    0
+                            of
                                 Just bullet ->
                                     ( bullet.endIndex
                                     , bulletRevNodes (BulletPoint NoLeadingLineBreak bullet.items) bullet.trailing []
@@ -492,7 +559,12 @@ fromNonemptyString timezone users channels string =
             Nonempty (normalTextFromNonempty string) []
 
 
-parseBlockQuoteContent : Time.Zone -> SeqDict userId { a | name : PersonName } -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String } -> String -> List (RichText userId channelId)
+parseBlockQuoteContent :
+    Time.Zone
+    -> SeqDict userId { a | name : PersonName }
+    -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String }
+    -> String
+    -> List (RichText userId channelId)
 parseBlockQuoteContent timezone users channels content =
     case parseLoop timezone content 0 users channels [] "" [] |> .nodes |> Nonempty.fromList of
         Just nonempty ->
@@ -502,9 +574,18 @@ parseBlockQuoteContent timezone users channels content =
             []
 
 
-parseHeadingContent : Time.Zone -> SeqDict userId { a | name : PersonName } -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String } -> NonemptyString -> Nonempty (RichText userId channelId)
+parseHeadingContent :
+    Time.Zone
+    -> SeqDict userId { a | name : PersonName }
+    -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String }
+    -> NonemptyString
+    -> Nonempty (RichText userId channelId)
 parseHeadingContent timezone users channels content =
-    case parseLoop timezone (NonemptyString.toString content) 0 users channels [] "" [] |> .nodes |> Nonempty.fromList of
+    case
+        parseLoop timezone (NonemptyString.toString content) 0 users channels [] "" []
+            |> .nodes
+            |> Nonempty.fromList
+    of
         Just nonempty ->
             normalize nonempty
 
@@ -691,7 +772,11 @@ extractBulletPoint matchMarker parseContent source index =
 
 {-| Prepends a bullet point node (and any leftover trailing text) to the reversed node list.
 -}
-bulletRevNodes : RichText userId channelId -> String -> List (RichText userId channelId) -> List (RichText userId channelId)
+bulletRevNodes :
+    RichText userId channelId
+    -> String
+    -> List (RichText userId channelId)
+    -> List (RichText userId channelId)
 bulletRevNodes bulletNode trailing flushed =
     case NonemptyString.fromString trailing of
         Just t ->
@@ -703,7 +788,10 @@ bulletRevNodes bulletNode trailing flushed =
 
 {-| Applies a function to the contents of a single bullet item, preserving empty items.
 -}
-mapBulletItem : (Nonempty (RichText userId channelId) -> Nonempty (RichText userId channelId)) -> List (RichText userId channelId) -> List (RichText userId channelId)
+mapBulletItem :
+    (Nonempty (RichText userId channelId) -> Nonempty (RichText userId channelId))
+    -> List (RichText userId channelId)
+    -> List (RichText userId channelId)
 mapBulletItem f item =
     case Nonempty.fromList item of
         Just nonempty ->
@@ -977,7 +1065,13 @@ finalizeResult modifierToString accText revNodes modifiers index =
     }
 
 
-closeModifier : Int -> String -> List (RichText userId channelId) -> (Nonempty (RichText userId channelId) -> RichText userId channelId) -> NonemptyString -> { nodes : List (RichText userId channelId), nextIndex : Int }
+closeModifier :
+    Int
+    -> String
+    -> List (RichText userId channelId)
+    -> (Nonempty (RichText userId channelId) -> RichText userId channelId)
+    -> NonemptyString
+    -> { nodes : List (RichText userId channelId), nextIndex : Int }
 closeModifier afterSymbol accText revNodes container symbol =
     let
         flushed =
@@ -1160,7 +1254,15 @@ parseLoop timezone source index users channels modifiers accText revNodes =
             "❓" ->
                 case parseCustomEmojiId (index + 1) source of
                     ( index2, Just customEmojiId ) ->
-                        parseLoop timezone source index2 users channels modifiers "" (CustomEmoji customEmojiId :: flushText accText revNodes)
+                        parseLoop
+                            timezone
+                            source
+                            index2
+                            users
+                            channels
+                            modifiers
+                            ""
+                            (CustomEmoji customEmojiId :: flushText accText revNodes)
 
                     ( _, Nothing ) ->
                         parseLoop timezone source (index + 1) users channels modifiers (accText ++ "❓") revNodes
@@ -1200,7 +1302,13 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                                         )
 
                                 Nothing ->
-                                    case extractBulletPoint starBulletMarker (parseBlockQuoteContent timezone users channels) source (index + 1) of
+                                    case
+                                        extractBulletPoint
+                                            starBulletMarker
+                                            (parseBlockQuoteContent timezone users channels)
+                                            source
+                                            (index + 1)
+                                    of
                                         Just bullet ->
                                             parseLoop timezone
                                                 source
@@ -1218,10 +1326,26 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                                         Nothing ->
                                             case parseStickerId (index + 1) source of
                                                 ( index2, Just stickerId ) ->
-                                                    parseLoop timezone source index2 users channels modifiers "" (Sticker stickerId :: flushText accText revNodes)
+                                                    parseLoop
+                                                        timezone
+                                                        source
+                                                        index2
+                                                        users
+                                                        channels
+                                                        modifiers
+                                                        ""
+                                                        (Sticker stickerId :: flushText accText revNodes)
 
                                                 ( _, Nothing ) ->
-                                                    parseLoop timezone source (index + 1) users channels modifiers (accText ++ "\n") revNodes
+                                                    parseLoop
+                                                        timezone
+                                                        source
+                                                        (index + 1)
+                                                        users
+                                                        channels
+                                                        modifiers
+                                                        (accText ++ "\n")
+                                                        revNodes
 
                 else
                     -- A line break doesn't close an open modifier, so `*bold\nstill bold*` stays bold
@@ -1253,7 +1377,15 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                     Just nextChar ->
                         case Dict.get nextChar charToEscaped of
                             Just escaped ->
-                                parseLoop timezone source (afterBackslash + 1) users channels modifiers "" (EscapedChar escaped :: flushText accText revNodes)
+                                parseLoop
+                                    timezone
+                                    source
+                                    (afterBackslash + 1)
+                                    users
+                                    channels
+                                    modifiers
+                                    ""
+                                    (EscapedChar escaped :: flushText accText revNodes)
 
                             Nothing ->
                                 -- The backslash isn't escaping anything, so only it is taken and
@@ -1261,7 +1393,15 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                                 -- would have been without it. Taking that character too meant
                                 -- `\http://a.com` never reached the code that spots an address,
                                 -- so a backslash in front of one quietly stopped it being a link.
-                                parseLoop timezone source afterBackslash users channels modifiers (accText ++ "\\") revNodes
+                                parseLoop
+                                    timezone
+                                    source
+                                    afterBackslash
+                                    users
+                                    channels
+                                    modifiers
+                                    (accText ++ "\\")
+                                    revNodes
 
                     Nothing ->
                         parseLoop timezone source afterBackslash users channels modifiers (accText ++ "\\") revNodes
@@ -1276,7 +1416,15 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                 in
                 case tryMatchUser users remaining of
                     Just ( userId, matchLen ) ->
-                        parseLoop timezone source (afterAt + matchLen) users channels modifiers "" (UserMention userId :: flushText accText revNodes)
+                        parseLoop
+                            timezone
+                            source
+                            (afterAt + matchLen)
+                            users
+                            channels
+                            modifiers
+                            ""
+                            (UserMention userId :: flushText accText revNodes)
 
                     Nothing ->
                         parseLoop timezone source afterAt users channels modifiers (accText ++ "@") revNodes
@@ -1459,10 +1607,26 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                         in
                         case NonemptyString.fromString codeContent of
                             Just _ ->
-                                parseLoop timezone source (closeIndex + 3) users channels modifiers "" (CodeBlock language codeContent :: flushText accText revNodes)
+                                parseLoop
+                                    timezone
+                                    source
+                                    (closeIndex + 3)
+                                    users
+                                    channels
+                                    modifiers
+                                    ""
+                                    (CodeBlock language codeContent :: flushText accText revNodes)
 
                             Nothing ->
-                                parseLoop timezone source (closeIndex + 3) users channels modifiers (accText ++ "``````") revNodes
+                                parseLoop
+                                    timezone
+                                    source
+                                    (closeIndex + 3)
+                                    users
+                                    channels
+                                    modifiers
+                                    (accText ++ "``````")
+                                    revNodes
 
                     _ ->
                         case findSingleBacktick source (index + 1) of
@@ -1473,10 +1637,28 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                                 in
                                 case ( NonemptyString.fromString content, String.contains "\n" content ) of
                                     ( Just a, False ) ->
-                                        parseLoop timezone source (closeIndex + 1) users channels modifiers "" (InlineCode (NonemptyString.head a) (NonemptyString.tail a) :: flushText accText revNodes)
+                                        parseLoop
+                                            timezone
+                                            source
+                                            (closeIndex + 1)
+                                            users
+                                            channels
+                                            modifiers
+                                            ""
+                                            (InlineCode (NonemptyString.head a) (NonemptyString.tail a)
+                                                :: flushText accText revNodes
+                                            )
 
                                     _ ->
-                                        parseLoop timezone source (index + 1) users channels modifiers (accText ++ "`") revNodes
+                                        parseLoop
+                                            timezone
+                                            source
+                                            (index + 1)
+                                            users
+                                            channels
+                                            modifiers
+                                            (accText ++ "`")
+                                            revNodes
 
                             Nothing ->
                                 parseLoop timezone source (index + 1) users channels modifiers (accText ++ "`") revNodes
@@ -1507,7 +1689,15 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                 if String.slice index (index + 2) source == "[!" then
                     case parseFileId source (index + 2) of
                         Just ( fileId, nextIndex ) ->
-                            parseLoop timezone source nextIndex users channels modifiers "" (AttachedFile (Id.fromInt fileId) :: flushText accText revNodes)
+                            parseLoop
+                                timezone
+                                source
+                                nextIndex
+                                users
+                                channels
+                                modifiers
+                                ""
+                                (AttachedFile (Id.fromInt fileId) :: flushText accText revNodes)
 
                         Nothing ->
                             parseLoop timezone source (index + 1) users channels modifiers (accText ++ "[") revNodes
@@ -1515,7 +1705,15 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                 else
                     case parseMarkdownLink False source (index + 1) of
                         Just ( alias, url, nextIndex ) ->
-                            parseLoop timezone source nextIndex users channels modifiers "" (MarkdownLink alias url :: flushText accText revNodes)
+                            parseLoop
+                                timezone
+                                source
+                                nextIndex
+                                users
+                                channels
+                                modifiers
+                                ""
+                                (MarkdownLink alias url :: flushText accText revNodes)
 
                         Nothing ->
                             parseLoop timezone source (index + 1) users channels modifiers (accText ++ "[") revNodes
@@ -1527,14 +1725,30 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                 -- loop back here often enough for this to get a look at them.
                 case tryParseTimestamp timezone source index of
                     Just ( time, timeEndIndex ) ->
-                        parseLoop timezone source timeEndIndex users channels modifiers "" (Timestamp time :: flushText accText revNodes)
+                        parseLoop
+                            timezone
+                            source
+                            timeEndIndex
+                            users
+                            channels
+                            modifiers
+                            ""
+                            (Timestamp time :: flushText accText revNodes)
 
                     Nothing ->
                         let
                             nextIndex =
                                 skipNormalChars source (index + 1)
                         in
-                        parseLoop timezone source nextIndex users channels modifiers (accText ++ String.slice index nextIndex source) revNodes
+                        parseLoop
+                            timezone
+                            source
+                            nextIndex
+                            users
+                            channels
+                            modifiers
+                            (accText ++ String.slice index nextIndex source)
+                            revNodes
 
 
 {-| at-chat's own timestamp syntax, which is just how a timestamp reads:
@@ -1674,7 +1888,10 @@ tryMatchUser users remaining =
         |> List.head
 
 
-tryMatchChannel : SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { a | name : String } -> String -> Maybe ( ( channelId, Maybe (Id ChannelMessageId) ), Int )
+tryMatchChannel :
+    SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { a | name : String }
+    -> String
+    -> Maybe ( ( channelId, Maybe (Id ChannelMessageId) ), Int )
 tryMatchChannel channels remaining =
     SeqDict.toList channels
         |> List.sortBy (\( _, channel ) -> String.length channel.name |> negate)
@@ -1756,7 +1973,19 @@ parseUrlBody startedWithAngleBracket modifierToString modifiers index source =
                                 else
                                     ( idx, parenTrims, True )
 
-                            else if char == '.' || char == ']' || char == ',' || char == '"' || char == ':' || Set.member char modifierChars then
+                            else if
+                                char
+                                    == '.'
+                                    || char
+                                    == ']'
+                                    || char
+                                    == ','
+                                    || char
+                                    == '"'
+                                    || char
+                                    == ':'
+                                    || Set.member char modifierChars
+                            then
                                 ( idx - 1, parenTrims, False )
 
                             else if startedWithAngleBracket && char == '>' then
@@ -1994,7 +2223,35 @@ skipNormalChars source index =
             c =
                 String.slice index (index + 1) source
         in
-        if c == "[" || c == "@" || c == "#" || c == "h" || c == "`" || c == "\\" || c == "*" || c == "_" || c == "~" || c == "|" || c == "\n" || c == "❓" || c == "¯" || isMonthStart c then
+        if
+            c
+                == "["
+                || c
+                == "@"
+                || c
+                == "#"
+                || c
+                == "h"
+                || c
+                == "`"
+                || c
+                == "\\"
+                || c
+                == "*"
+                || c
+                == "_"
+                || c
+                == "~"
+                || c
+                == "|"
+                || c
+                == "\n"
+                || c
+                == "❓"
+                || c
+                == "¯"
+                || isMonthStart c
+        then
             index
 
         else

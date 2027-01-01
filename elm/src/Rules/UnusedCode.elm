@@ -85,7 +85,9 @@ collectHeader header =
                             Just
                                 { region = import_.region
                                 , moduleName = import_.moduleName
-                                , names = Maybe.withDefault import_.moduleName import_.alias_ :: List.map exposedName exposed
+                                , names =
+                                    Maybe.withDefault import_.moduleName import_.alias_
+                                        :: List.map exposedName exposed
                                 }
             )
             header.imports
@@ -142,7 +144,14 @@ collectDeclaration declaration =
         unqualified ofTypes =
             List.filterMap
                 (\{ kind, reference } ->
-                    if reference.qualifier == "" && (kind == Rules.Ast.TypeUse) == ofTypes && reference.name /= ownName then
+                    if
+                        reference.qualifier
+                            == ""
+                            && (kind == Rules.Ast.TypeUse)
+                            == ofTypes
+                            && reference.name
+                            /= ownName
+                    then
                         Just reference.name
 
                     else
@@ -211,7 +220,10 @@ walkFunction functions definition walk =
     let
         after : Walk
         after =
-            walkExpr (Dict.insert definition.name (List.map variableName definition.arguments) functions) definition.body walk
+            walkExpr
+                (Dict.insert definition.name (List.map variableName definition.arguments) functions)
+                definition.body
+                walk
     in
     leave
         (\bind ->
@@ -397,7 +409,8 @@ walkLet functions definitions walk =
                             soFar.problems
 
                         else
-                            { region = definition.region, name = definition.name, kind = UnusedDefinition } :: soFar.problems
+                            { region = definition.region, name = definition.name, kind = UnusedDefinition }
+                                :: soFar.problems
                     }
 
                 Rules.Ast.LetDestructuring { pattern } ->
@@ -523,14 +536,22 @@ check ( moduleName, { header, declarations } ) =
         inHeader =
             List.filterMap
                 (\import_ ->
-                    if List.any (\name -> Dict.member name modules || Dict.member name values || Dict.member name types) import_.names then
+                    if
+                        List.any
+                            (\name -> Dict.member name modules || Dict.member name values || Dict.member name types)
+                            import_.names
+                    then
                         Nothing
 
                     else
                         Just
                             { moduleName = moduleName
                             , declaration = Nothing
-                            , error = { region = import_.region, message = "`" ++ import_.moduleName ++ "` is imported but not used", details = [] }
+                            , error =
+                                { region = import_.region
+                                , message = "`" ++ import_.moduleName ++ "` is imported but not used"
+                                , details = []
+                                }
                             , fix = Just (Rules.Rule.FixModule (withoutImport import_.moduleName))
                             }
                 )
@@ -541,13 +562,23 @@ check ( moduleName, { header, declarations } ) =
             (\( name, declaration ) ->
                 (case declaration.region of
                     Just region ->
-                        if header.exposesAll || Set.member name exposed || name == "main" || isUsed name declaration then
+                        if
+                            header.exposesAll
+                                || Set.member name exposed
+                                || name
+                                == "main"
+                                || isUsed name declaration
+                        then
                             []
 
                         else
                             [ { moduleName = moduleName
                               , declaration = Just name
-                              , error = { region = region, message = "`" ++ name ++ "` isn't used", details = [ "Remove it, or expose it if another module is to use it." ] }
+                              , error =
+                                    { region = region
+                                    , message = "`" ++ name ++ "` isn't used"
+                                    , details = [ "Remove it, or expose it if another module is to use it." ]
+                                    }
                               , fix = Nothing
                               }
                             ]
@@ -584,10 +615,14 @@ toFound moduleName declaration problem =
                     )
 
                 OnlyPassedOn ->
-                    ( "The argument `" ++ problem.name ++ "` is only passed on when the function calls itself", [ "Nothing reads it. Remove it." ] )
+                    ( "The argument `" ++ problem.name ++ "` is only passed on when the function calls itself"
+                    , [ "Nothing reads it. Remove it." ]
+                    )
 
                 UnusedInPattern ->
-                    ( "`" ++ problem.name ++ "` isn't used", [ "Write `_` in its place, or leave it out if it is a record's field or after `as`." ] )
+                    ( "`" ++ problem.name ++ "` isn't used"
+                    , [ "Write `_` in its place, or leave it out if it is a record's field or after `as`." ]
+                    )
 
                 SaysNothing ->
                     ( "This pattern gives nothing a name", [ "Write `_`, or the name alone." ] )

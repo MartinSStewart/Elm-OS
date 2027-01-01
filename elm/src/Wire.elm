@@ -180,7 +180,9 @@ fromBytes =
 
 encodeInt : Int -> Value
 encodeInt i =
-    encodeIntWith (\_ -> Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 255, Bytes.Encode.float64 Bytes.LE (toFloat i) ]) i
+    encodeIntWith
+        (\_ -> Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 255, Bytes.Encode.float64 Bytes.LE (toFloat i) ])
+        i
 
 
 {-| An Int in a snapshot: as `encodeInt`, apart from one past 32 bits, which is 255
@@ -470,7 +472,10 @@ decodeIntWith big =
                     Bytes.Decode.map unzigzag (Bytes.Decode.unsignedInt16 Bytes.BE)
 
                 else if n0 == 253 then
-                    Bytes.Decode.map2 (\high low -> unzigzag (high * 65536 + low)) Bytes.Decode.unsignedInt8 (Bytes.Decode.unsignedInt16 Bytes.BE)
+                    Bytes.Decode.map2
+                        (\high low -> unzigzag (high * 65536 + low))
+                        Bytes.Decode.unsignedInt8
+                        (Bytes.Decode.unsignedInt16 Bytes.BE)
 
                 else if n0 == 254 then
                     Bytes.Decode.map unzigzag (Bytes.Decode.unsignedInt32 Bytes.BE)
@@ -614,7 +619,9 @@ decodeLargeData typeName format older dec =
                                 else
                                     case upgrades keyFormat of
                                         Just upgrade ->
-                                            ( False, \bytes -> upgrade bytes |> Maybe.andThen (Bytes.Decode.decode dec) )
+                                            ( False
+                                            , \bytes -> upgrade bytes |> Maybe.andThen (Bytes.Decode.decode dec)
+                                            )
 
                                         Nothing ->
                                             ( False, \_ -> Nothing )
@@ -752,7 +759,9 @@ encodeInterner enc interner =
 -}
 decodeInterner : Decoder a -> Decoder (Interned.Interner a)
 decodeInterner dec =
-    Bytes.Decode.map (List.foldl (\a interner -> Tuple.second (Interned.intern a interner)) Interned.empty) (decodeList dec)
+    Bytes.Decode.map
+        (List.foldl (\a interner -> Tuple.second (Interned.intern a interner)) Interned.empty)
+        (decodeList dec)
 
 
 decodeKv : Decoder k -> Decoder v -> Decoder (Kv k v)
@@ -901,7 +910,14 @@ map4 =
     Bytes.Decode.map4
 
 
-map5 : (a -> b -> c -> d -> e -> value) -> Decoder a -> Decoder b -> Decoder c -> Decoder d -> Decoder e -> Decoder value
+map5 :
+    (a -> b -> c -> d -> e -> value)
+    -> Decoder a
+    -> Decoder b
+    -> Decoder c
+    -> Decoder d
+    -> Decoder e
+    -> Decoder value
 map5 =
     Bytes.Decode.map5
 

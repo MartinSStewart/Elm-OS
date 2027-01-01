@@ -237,7 +237,9 @@ onClick event id before =
             case List.drop index model.games |> List.head of
                 Just game ->
                     if before.removing == Just game.address then
-                        ( { model | games = List.filter (\other -> other.address /= game.address) model.games }, NoOutMsg )
+                        ( { model | games = List.filter (\other -> other.address /= game.address) model.games }
+                        , NoOutMsg
+                        )
 
                     else
                         ( { model | removing = Just game.address }, NoOutMsg )
@@ -248,7 +250,9 @@ onClick event id before =
         Doom.Types.DownloadButton index ->
             case List.drop index Doom.Wads.offers |> List.head of
                 Just offer ->
-                    download { name = offer.name, address = offer.address, file = offer.file, patches = offer.patches } model
+                    download
+                        { name = offer.name, address = offer.address, file = offer.file, patches = offer.patches }
+                        model
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -545,13 +549,21 @@ isRunning model =
 {-| Each frame, while the window is open. The game waits while the window doesn't have the focus. `fullScreen` is the
 size of the display, if the game covers it.
 -}
-onFrame : { elapsed : Duration, now : Time.Posix, isFocused : Bool, fullScreen : Maybe (Coord Units.UiPixels) } -> Model -> Model
+onFrame :
+    { elapsed : Duration, now : Time.Posix, isFocused : Bool, fullScreen : Maybe (Coord Units.UiPixels) }
+    -> Model
+    -> Model
 onFrame frame before =
     let
         model : Model
         model =
             if frame.isFocused && before.fullScreenNotice /= Quantity.zero then
-                { before | fullScreenNotice = Quantity.max Quantity.zero (Quantity.minus frame.elapsed before.fullScreenNotice) }
+                { before
+                    | fullScreenNotice =
+                        Quantity.max
+                            Quantity.zero
+                            (Quantity.minus frame.elapsed before.fullScreenNotice)
+                }
 
             else
                 before
@@ -587,7 +599,9 @@ onFrame frame before =
 -}
 wait : Time.Posix -> Model -> Model
 wait time model =
-    updatePlayed (\game -> { game | machine = Doom.Machine.wait game.machine, sounds = Doom.Sounds.wait time game.sounds }) model
+    updatePlayed
+        (\game -> { game | machine = Doom.Machine.wait game.machine, sounds = Doom.Sounds.wait time game.sounds })
+        model
 
 
 gotNews : Doom.Machine.News -> Model -> Model
@@ -661,7 +675,9 @@ download { name, address, file, patches } model =
 
     else
         ( { model
-            | download = Just { number = model.requestCount, name = name, address = address, file = file, patches = patches }
+            | download =
+                Just
+                    { number = model.requestCount, name = name, address = address, file = file, patches = patches }
             , requestCount = model.requestCount + 1
             , notice = NoNotice
           }
@@ -686,7 +702,12 @@ gotDownload number result model =
                         )
 
                     else
-                        ( failed wanted ("the website answered with error " ++ String.fromInt response.status ++ ".") model, [] )
+                        ( failed
+                            wanted
+                            ("the website answered with error " ++ String.fromInt response.status ++ ".")
+                            model
+                        , []
+                        )
 
                 Err error ->
                     ( failed wanted (Effect.httpErrorToString error ++ ".") model, [] )
@@ -731,7 +752,13 @@ gotWad number result model =
                         | download = Nothing
                         , notice = Downloaded wanted.name
                         , games =
-                            { name = wanted.name, address = wanted.address, wad = LargeData.set wad, saves = Dict.empty, machine = Doom.Machine.empty, sounds = Doom.Sounds.none }
+                            { name = wanted.name
+                            , address = wanted.address
+                            , wad = LargeData.set wad
+                            , saves = Dict.empty
+                            , machine = Doom.Machine.empty
+                            , sounds = Doom.Sounds.none
+                            }
                                 :: model.games
                     }
 
@@ -842,7 +869,10 @@ fullScreenView size model =
         wayOut =
             Ui.el
                 { pad = Ui.padXY 4 4, style = Ui.FillOnly Color.fillColor }
-                (Ui.button { id = UiId.Doom Doom.Types.FullScreenButton, pad = Ui.padXY 6 0 } (Ui.text "Leave full screen (Alt+Enter)"))
+                (Ui.button
+                    { id = UiId.Doom Doom.Types.FullScreenButton, pad = Ui.padXY 6 0 }
+                    (Ui.text "Leave full screen (Alt+Enter)")
+                )
     in
     Ui.inFront
         [ ( Coord.origin, screenButton size (pictureView picture model) )
@@ -1012,8 +1042,17 @@ gamesView model =
                            , Ui.rowFromLeft
                                 gap
                                 [ Ui.fixed2
-                                    (Ui.textInput { id = UiId.Doom Doom.Types.AddressInput, style = textInputStyle, isValid = True })
-                                , \_ -> textButton Doom.Types.DownloadAddressButton "Download" { width = Nothing, height = Nothing }
+                                    (Ui.textInput
+                                        { id = UiId.Doom Doom.Types.AddressInput
+                                        , style = textInputStyle
+                                        , isValid = True
+                                        }
+                                    )
+                                , \_ ->
+                                    textButton
+                                        Doom.Types.DownloadAddressButton
+                                        "Download"
+                                        { width = Nothing, height = Nothing }
                                 ]
                            ]
                     )

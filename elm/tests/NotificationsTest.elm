@@ -59,7 +59,11 @@ suite =
                 let
                     frames : List HostMessage.ToElm
                     frames =
-                        List.range 0 8 |> List.map (\second -> HostMessage.Frame (toFloat second * 1000) (Time.millisToPosix (second * 1000)))
+                        List.range 0 8
+                            |> List.map
+                                (\second ->
+                                    HostMessage.Frame (toFloat second * 1000) (Time.millisToPosix (second * 1000))
+                                )
 
                     switched : List HostMessage.ToElm
                     switched =

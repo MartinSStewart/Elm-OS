@@ -58,7 +58,12 @@ windowSizes =
 
 {-| The window, this tall (UI pixels): the days scroll inside it.
 -}
-view : Ui.LazyCache UiId -> Quantity Int Units.UiPixels -> Quantity Int Units.UiPixels -> News.Types.NewsState -> Ui.Element UiId
+view :
+    Ui.LazyCache UiId
+    -> Quantity Int Units.UiPixels
+    -> Quantity Int Units.UiPixels
+    -> News.Types.NewsState
+    -> Ui.Element UiId
 view lazyCache windowWidth height news =
     let
         -- Inside the window's border.
@@ -449,7 +454,12 @@ page =
                 content
         )
         (Json.Decode.field "title" Json.Decode.string)
-        (Json.Decode.maybe (Json.Decode.at [ "revisions" ] (Json.Decode.index 0 (Json.Decode.at [ "slots", "main", "content" ] Json.Decode.string))))
+        (Json.Decode.maybe
+            (Json.Decode.at
+                [ "revisions" ]
+                (Json.Decode.index 0 (Json.Decode.at [ "slots", "main", "content" ] Json.Decode.string))
+            )
+        )
 
 
 {-| "Portal:Current events/2026 November 8"
@@ -740,7 +750,11 @@ inlines stepsLeft chars text done =
                         continue afterQuotes [ News.Types.Toggle News.Types.ToggleBold ]
 
                     2 ->
-                        inlines (stepsLeft - 1) afterQuotes [] (News.Types.Toggle News.Types.ToggleBold :: News.Types.Text "'" :: flush)
+                        inlines
+                            (stepsLeft - 1)
+                            afterQuotes
+                            []
+                            (News.Types.Toggle News.Types.ToggleBold :: News.Types.Text "'" :: flush)
 
                     _ ->
                         continue afterQuotes [ News.Types.Toggle News.Types.ToggleBoldItalic ]
@@ -914,7 +928,9 @@ ship : String -> List String -> List News.Types.Inline
 ship prefix args =
     case args of
         name :: id :: _ ->
-            [ News.Types.WikiLink { article = prefix ++ " " ++ name ++ " (" ++ id ++ ")", label = prefix ++ " " ++ name } ]
+            [ News.Types.WikiLink
+                { article = prefix ++ " " ++ name ++ " (" ++ id ++ ")", label = prefix ++ " " ++ name }
+            ]
 
         [ name ] ->
             [ News.Types.WikiLink { article = prefix ++ " " ++ name, label = prefix ++ " " ++ name } ]
@@ -1189,11 +1205,21 @@ onKey _ _ model =
 
 {-| There are no sliders to move.
 -}
-onSlide : App.Event News.Types.UiId -> News.Types.UiId -> Float -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onSlide :
+    App.Event News.Types.UiId
+    -> News.Types.UiId
+    -> Float
+    -> News.Types.NewsState
+    -> ( News.Types.NewsState, OutMsg )
 onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-onTextInput : App.Event News.Types.UiId -> News.Types.UiId -> String -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onTextInput :
+    App.Event News.Types.UiId
+    -> News.Types.UiId
+    -> String
+    -> News.Types.NewsState
+    -> ( News.Types.NewsState, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )

@@ -515,7 +515,10 @@ replyToMaybe repliedTo2 =
             Nothing
 
 
-toDecrypted : MessageContent userId (Id ChannelId) -> Message messageId userId (Id ChannelId) -> Message messageId userId (Id ChannelId)
+toDecrypted :
+    MessageContent userId (Id ChannelId)
+    -> Message messageId userId (Id ChannelId)
+    -> Message messageId userId (Id ChannelId)
 toDecrypted content message =
     case message of
         EncryptedUserTextMessage data ->
@@ -581,7 +584,10 @@ toEncrypted fileHashes encryptedData message =
 
 
 type alias MessageContent userId channelId =
-    { content : Nonempty (RichText userId channelId), embeds : Array Embed, attachedFiles : SeqDict (Id FileId) Attachment }
+    { content : Nonempty (RichText userId channelId)
+    , embeds : Array Embed
+    , attachedFiles : SeqDict (Id FileId) Attachment
+    }
 
 
 type alias EncryptedUserTextMessageData messageId userId =
@@ -632,7 +638,11 @@ createdAt message =
             gameStarted.startedAt
 
 
-addReactionEmoji : userId -> EmojiOrCustomEmoji -> Message messageId userId channelId -> Message messageId userId channelId
+addReactionEmoji :
+    userId
+    -> EmojiOrCustomEmoji
+    -> Message messageId userId channelId
+    -> Message messageId userId channelId
 addReactionEmoji userId emoji message =
     case message of
         UserTextMessage message2 ->
@@ -654,7 +664,11 @@ addReactionEmoji userId emoji message =
             GameStarted { gameStarted | reactions = addReactionEmojiHelper userId emoji gameStarted.reactions }
 
 
-addReactionEmojiHelper : userId -> EmojiOrCustomEmoji -> SeqDict EmojiOrCustomEmoji (NonemptySet userId) -> SeqDict EmojiOrCustomEmoji (NonemptySet userId)
+addReactionEmojiHelper :
+    userId
+    -> EmojiOrCustomEmoji
+    -> SeqDict EmojiOrCustomEmoji (NonemptySet userId)
+    -> SeqDict EmojiOrCustomEmoji (NonemptySet userId)
 addReactionEmojiHelper userId emoji reactions =
     if SeqDict.size reactions > maxReactionEmojis then
         reactions
@@ -668,14 +682,19 @@ maxReactionEmojis =
     100
 
 
-removeReactionEmoji : userId -> EmojiOrCustomEmoji -> Message messageId userId channelId -> Message messageId userId channelId
+removeReactionEmoji :
+    userId
+    -> EmojiOrCustomEmoji
+    -> Message messageId userId channelId
+    -> Message messageId userId channelId
 removeReactionEmoji userId emoji message =
     case message of
         UserTextMessage message2 ->
             UserTextMessage { message2 | reactions = removeReactionEmojiHelper userId emoji message2.reactions }
 
         EncryptedUserTextMessage message2 ->
-            EncryptedUserTextMessage { message2 | reactions = removeReactionEmojiHelper userId emoji message2.reactions }
+            EncryptedUserTextMessage
+                { message2 | reactions = removeReactionEmojiHelper userId emoji message2.reactions }
 
         UserJoinedMessage time userJoinedId reactions drawings ->
             UserJoinedMessage time userJoinedId (removeReactionEmojiHelper userId emoji reactions) drawings

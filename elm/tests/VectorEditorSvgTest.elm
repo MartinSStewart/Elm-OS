@@ -22,7 +22,10 @@ suite =
                         [ { color = Color.rgba255 255 128 0 255
                           , paths =
                                 [ [ corner 0 0
-                                  , { position = { x = 10, y = 0 }, handlePrevious = { x = 0, y = 0 }, handleNext = { x = 0, y = 5 } }
+                                  , { position = { x = 10, y = 0 }
+                                    , handlePrevious = { x = 0, y = 0 }
+                                    , handleNext = { x = 0, y = 5 }
+                                    }
                                   , corner 0 10
                                   ]
                                 ]

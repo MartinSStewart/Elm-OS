@@ -115,13 +115,19 @@ file scale name =
                     ( Assets.Sprites.cursor_resize_east_west_1x_webp, Assets.Sprites.cursor_resize_east_west_2x_webp )
 
                 CursorResizeNorthSouth ->
-                    ( Assets.Sprites.cursor_resize_north_south_1x_webp, Assets.Sprites.cursor_resize_north_south_2x_webp )
+                    ( Assets.Sprites.cursor_resize_north_south_1x_webp
+                    , Assets.Sprites.cursor_resize_north_south_2x_webp
+                    )
 
                 CursorResizeNortheastSouthwest ->
-                    ( Assets.Sprites.cursor_resize_northeast_southwest_1x_webp, Assets.Sprites.cursor_resize_northeast_southwest_2x_webp )
+                    ( Assets.Sprites.cursor_resize_northeast_southwest_1x_webp
+                    , Assets.Sprites.cursor_resize_northeast_southwest_2x_webp
+                    )
 
                 CursorResizeNorthwestSoutheast ->
-                    ( Assets.Sprites.cursor_resize_northwest_southeast_1x_webp, Assets.Sprites.cursor_resize_northwest_southeast_2x_webp )
+                    ( Assets.Sprites.cursor_resize_northwest_southeast_1x_webp
+                    , Assets.Sprites.cursor_resize_northwest_southeast_2x_webp
+                    )
 
                 CursorText ->
                     ( Assets.Sprites.cursor_text_1x_webp, Assets.Sprites.cursor_text_2x_webp )
@@ -260,7 +266,11 @@ layers =
                 (\scale ->
                     let
                         layer isFill =
-                            { sprite = 2 * i + scale - 1, isFill = isFill, width = scale * s.width, height = scale * s.height }
+                            { sprite = 2 * i + scale - 1
+                            , isFill = isFill
+                            , width = scale * s.width
+                            , height = scale * s.height
+                            }
                     in
                     if s.outline then
                         [ layer True, layer False ]
@@ -353,7 +363,9 @@ atlasWrites () =
         pictures =
             Array.fromList
                 (List.concatMap
-                    (\( name, _ ) -> [ WebP.decode (LargeData.get (file 1 name)), WebP.decode (LargeData.get (file 2 name)) ])
+                    (\( name, _ ) ->
+                        [ WebP.decode (LargeData.get (file 1 name)), WebP.decode (LargeData.get (file 2 name)) ]
+                    )
                     all
                 )
     in
@@ -397,7 +409,13 @@ atlasWrites () =
                         (List.concatMap
                             (\row ->
                                 List.map
-                                    (\column -> GlyphDraw.whitePixel (cover (clamp 0 (l.width - 1) (column - 1)) (clamp 0 (l.height - 1) (row - 1))))
+                                    (\column ->
+                                        GlyphDraw.whitePixel
+                                            (cover
+                                                (clamp 0 (l.width - 1) (column - 1))
+                                                (clamp 0 (l.height - 1) (row - 1))
+                                            )
+                                    )
                                     (List.range 0 (w - 1))
                             )
                             (List.range 0 (h - 1))

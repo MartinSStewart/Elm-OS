@@ -55,7 +55,11 @@ sourceData source =
             data
 
         Audio.File _ ->
-            { id = Audio.SourceId.fromInt 0, sampleRate = 0, channels = 0, samples = Bytes.Encode.encode (Bytes.Encode.sequence []) }
+            { id = Audio.SourceId.fromInt 0
+            , sampleRate = 0
+            , channels = 0
+            , samples = Bytes.Encode.encode (Bytes.Encode.sequence [])
+            }
 
 
 left : Int -> Bytes -> List Int
@@ -67,7 +71,10 @@ left frames bytes =
                     Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
 
                 else
-                    Bytes.Decode.map2 (\l _ -> Bytes.Decode.Loop ( n - 1, l :: acc )) (Bytes.Decode.signedInt16 Bytes.LE) (Bytes.Decode.signedInt16 Bytes.LE)
+                    Bytes.Decode.map2
+                        (\l _ -> Bytes.Decode.Loop ( n - 1, l :: acc ))
+                        (Bytes.Decode.signedInt16 Bytes.LE)
+                        (Bytes.Decode.signedInt16 Bytes.LE)
             )
         )
         bytes
@@ -89,14 +96,19 @@ suite =
             (\() -> play (Audio.audio half (at 1000)) 1098 4 |> Expect.equal [ halfSample, halfSample, 0, 0 ])
         , Test.test "startAt starts it partway in"
             (\() ->
-                play (Audio.audioWithConfig { loop = Nothing, startAt = Duration.milliseconds 50 } ramp (at 1000)) 1000 2
+                play
+                    (Audio.audioWithConfig { loop = Nothing, startAt = Duration.milliseconds 50 } ramp (at 1000))
+                    1000
+                    2
                     |> Expect.equal (List.map rampSample [ 50, 51 ])
             )
         , Test.test "a loop goes back to loopStart at loopEnd"
             (\() ->
                 play
                     (Audio.audioWithConfig
-                        { loop = Just { loopStart = Duration.milliseconds 10, loopEnd = Duration.milliseconds 20 }, startAt = Duration.milliseconds 0 }
+                        { loop = Just { loopStart = Duration.milliseconds 10, loopEnd = Duration.milliseconds 20 }
+                        , startAt = Duration.milliseconds 0
+                        }
                         ramp
                         (at 0)
                     )
@@ -108,7 +120,9 @@ suite =
             (\() ->
                 play
                     (Audio.audioWithConfig
-                        { loop = Just { loopStart = Duration.milliseconds 0, loopEnd = Duration.milliseconds 100 }, startAt = Duration.milliseconds 0 }
+                        { loop = Just { loopStart = Duration.milliseconds 0, loopEnd = Duration.milliseconds 100 }
+                        , startAt = Duration.milliseconds 0
+                        }
                         ramp
                         (at 0)
                     )
@@ -126,20 +140,38 @@ suite =
                     |> Expect.equal [ 0, 0, 0, 0 ]
             )
         , Test.test "scaleVolumeAt halfway"
-            (\() -> play (Audio.scaleVolumeAt [ ( at 10, 0 ), ( at 20, 1 ) ] (Audio.audio half (at 0))) 15 1 |> Expect.equal [ scaled 0.25 ])
+            (\() ->
+                play (Audio.scaleVolumeAt [ ( at 10, 0 ), ( at 20, 1 ) ] (Audio.audio half (at 0))) 15 1
+                    |> Expect.equal [ scaled 0.25 ]
+            )
         , Test.test "offsetBy delays the sound and its volume points"
             (\() ->
-                play (Audio.offsetBy (Duration.milliseconds 100) (Audio.scaleVolumeAt [ ( at 10, 0 ), ( at 20, 1 ) ] (Audio.audio half (at 0)))) 98 18
-                    |> Expect.equal ([ 0, 0 ] ++ List.repeat 10 0 ++ List.map (\i -> scaled (0.05 * toFloat i)) (List.range 0 5))
+                play
+                    (Audio.offsetBy
+                        (Duration.milliseconds 100)
+                        (Audio.scaleVolumeAt [ ( at 10, 0 ), ( at 20, 1 ) ] (Audio.audio half (at 0)))
+                    )
+                    98
+                    18
+                    |> Expect.equal
+                        ([ 0, 0 ] ++ List.repeat 10 0 ++ List.map (\i -> scaled (0.05 * toFloat i)) (List.range 0 5))
             )
         , Test.test "two sounds add up"
-            (\() -> play (Audio.group [ Audio.audio half (at 0), Audio.audio half (at 1) ]) 0 2 |> Expect.equal [ halfSample, 32767 ])
+            (\() ->
+                play (Audio.group [ Audio.audio half (at 0), Audio.audio half (at 1) ]) 0 2
+                    |> Expect.equal [ halfSample, 32767 ]
+            )
         , Test.test "audio is audioWithConfig with the default config"
-            (\() -> play (Audio.audioWithConfig Audio.audioDefaultConfig half (at 0)) 99 2 |> Expect.equal [ halfSample, 0 ])
+            (\() ->
+                play (Audio.audioWithConfig Audio.audioDefaultConfig half (at 0)) 99 2 |> Expect.equal [ halfSample, 0 ]
+            )
         , Test.test "a source's length"
             (\() -> Audio.length half |> Duration.inMilliseconds |> Expect.within (Expect.Absolute 0.001) 100)
         , Test.test "at playback rate 2, 10 ms in is 20 ms into the source"
-            (\() -> play (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0))) 10 2 |> Expect.equal [ rampSample 20, rampSample 22 ])
+            (\() ->
+                play (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0))) 10 2
+                    |> Expect.equal [ rampSample 20, rampSample 22 ]
+            )
         , Test.test "a rate jumping at today's wall-clock time (about 1.8e12 ms) jumps exactly there"
             (\() ->
                 -- Doubles step by 0.0002 ms there, so the rate just after the jump can't be
@@ -159,12 +191,16 @@ suite =
         , Test.test "after a rate change, the sound carries on from where it was"
             (\() ->
                 -- 2 for 10 ms (20 ms of the source), then 0.5: 10 ms later, 25 ms in.
-                play (rate [ ( 0, 2, 0 ), ( 10, 0.5, 0 ) ] (Audio.audio ramp (at 0))) 20 1 |> Expect.equal [ rampSample 25 ]
+                play (rate [ ( 0, 2, 0 ), ( 10, 0.5, 0 ) ] (Audio.audio ramp (at 0))) 20 1
+                    |> Expect.equal [ rampSample 25 ]
             )
         , Test.test "nested rates multiply, and offsetBy moves them along"
             (\() ->
                 ( play (rate [ ( 0, 0.5, 0 ) ] (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0)))) 10 1
-                , play (Audio.offsetBy (Duration.milliseconds 100) (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0)))) 110 1
+                , play
+                    (Audio.offsetBy (Duration.milliseconds 100) (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0))))
+                    110
+                    1
                 )
                     |> Expect.equal ( [ rampSample 10 ], [ rampSample 20 ] )
             )
@@ -179,7 +215,14 @@ suite =
                         Audio.voices
                             (Audio.group
                                 [ Audio.scaleVolumeAt [ ( at 10, 0 ), ( at 20, 1 ) ] (Audio.audio half (at 1000))
-                                , Audio.audioWithConfig { loop = Just { loopStart = Duration.milliseconds 1, loopEnd = Duration.milliseconds 2 }, startAt = Duration.milliseconds 3 } ramp (at 5)
+                                , Audio.audioWithConfig
+                                    { loop =
+                                        Just
+                                            { loopStart = Duration.milliseconds 1, loopEnd = Duration.milliseconds 2 }
+                                    , startAt = Duration.milliseconds 3
+                                    }
+                                    ramp
+                                    (at 5)
                                 , rate [ ( 3, 1.5, 4 ) ] (Audio.audio half (at 2))
                                 ]
                             )
@@ -210,8 +253,15 @@ suite =
             (\() -> Audio.fromWav (Bytes.Encode.encode (Bytes.Encode.string "hello")) |> Expect.err)
         , Test.test "the same samples get the same id, and others another"
             (\() ->
-                [ sourceData half |> .id, sourceData (Audio.fromSamples 1000 (List.repeat 100 0.5)) |> .id, sourceData ramp |> .id ]
-                    |> (\ids -> ( List.head ids == List.head (List.drop 1 ids), List.head ids == List.head (List.drop 2 ids) ))
+                [ sourceData half |> .id
+                , sourceData (Audio.fromSamples 1000 (List.repeat 100 0.5)) |> .id
+                , sourceData ramp |> .id
+                ]
+                    |> (\ids ->
+                            ( List.head ids == List.head (List.drop 1 ids)
+                            , List.head ids == List.head (List.drop 2 ids)
+                            )
+                       )
                     |> Expect.equal ( True, False )
             )
         ]
@@ -221,7 +271,13 @@ suite =
 -}
 rate : List ( Int, Float, Float ) -> Audio -> Audio
 rate points =
-    Audio.playbackRateAt (List.map (\( start, target, ms ) -> { startAt = at start, targetPlaybackRate = target, duration = Duration.milliseconds ms }) points)
+    Audio.playbackRateAt
+        (List.map
+            (\( start, target, ms ) ->
+                { startAt = at start, targetPlaybackRate = target, duration = Duration.milliseconds ms }
+            )
+            points
+        )
 
 
 scaled : Float -> Int

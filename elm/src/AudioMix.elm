@@ -75,7 +75,10 @@ setGraph graph newSources mixer =
 
         sources : SeqDict Audio.SourceId.SourceId Source
         sources =
-            List.foldl (\file -> SeqDict.insert (AudioFile.id file) (File (AudioStream.open file))) withSamples graph.files
+            List.foldl
+                (\file -> SeqDict.insert (AudioFile.id file) (File (AudioStream.open file)))
+                withSamples
+                graph.files
     in
     { sources = SeqDict.filter (\id _ -> SeqSet.member id used) sources, voices = graph.voices }
 
@@ -90,7 +93,10 @@ format : Source -> Format
 format source =
     case source of
         Samples data ->
-            { sampleRate = max 1 data.sampleRate, channels = max 1 data.channels, frames = Bytes.width data.samples // (2 * max 1 data.channels) }
+            { sampleRate = max 1 data.sampleRate
+            , channels = max 1 data.channels
+            , frames = Bytes.width data.samples // (2 * max 1 data.channels)
+            }
 
         File stream ->
             let
@@ -98,7 +104,10 @@ format source =
                 file =
                     AudioStream.file stream
             in
-            { sampleRate = max 1 (AudioFile.sampleRate file), channels = AudioFile.channels file, frames = AudioFile.sampleCount file }
+            { sampleRate = max 1 (AudioFile.sampleRate file)
+            , channels = AudioFile.channels file
+            , frames = AudioFile.sampleCount file
+            }
 
 
 lengthMs : Format -> Float
@@ -144,14 +153,24 @@ mix request mixer =
     in
     ( case List.reverse playing of
         [] ->
-            Bytes.Encode.encode (Bytes.Encode.sequence (List.repeat (2 * request.frames) (Bytes.Encode.signedInt16 Bytes.LE 0)))
+            Bytes.Encode.encode
+                (Bytes.Encode.sequence (List.repeat (2 * request.frames) (Bytes.Encode.signedInt16 Bytes.LE 0)))
 
         first :: rest ->
             Bytes.Encode.encode
                 (Bytes.Encode.sequence
                     (List.map
-                        (\( l, r ) -> Bytes.Encode.sequence [ Bytes.Encode.signedInt16 Bytes.LE (toSample l), Bytes.Encode.signedInt16 Bytes.LE (toSample r) ])
-                        (List.foldl (List.map2 (\( leftA, rightA ) ( leftB, rightB ) -> ( leftA + leftB, rightA + rightB ))) first rest)
+                        (\( l, r ) ->
+                            Bytes.Encode.sequence
+                                [ Bytes.Encode.signedInt16 Bytes.LE (toSample l)
+                                , Bytes.Encode.signedInt16 Bytes.LE (toSample r)
+                                ]
+                        )
+                        (List.foldl
+                            (List.map2 (\( leftA, rightA ) ( leftB, rightB ) -> ( leftA + leftB, rightA + rightB )))
+                            first
+                            rest
+                        )
                     )
                 )
     , { mixer | sources = sources }
@@ -273,8 +292,19 @@ neededBlock voice stream t =
         streamFormat =
             format (File stream)
     in
-    position voice (lengthMs streamFormat) (voiceLoop voice (lengthMs streamFormat)) t (sourceMs voice (max voice.startTime t))
-        |> Maybe.map (\ms -> AudioStream.file stream |> AudioFile.blockAt (min (streamFormat.frames - 1) (floor (ms * toFloat streamFormat.sampleRate / 1000))) |> .block)
+    position
+        voice
+        (lengthMs streamFormat)
+        (voiceLoop voice (lengthMs streamFormat))
+        t
+        (sourceMs voice (max voice.startTime t))
+        |> Maybe.map
+            (\ms ->
+                AudioStream.file stream
+                    |> AudioFile.blockAt
+                        (min (streamFormat.frames - 1) (floor (ms * toFloat streamFormat.sampleRate / 1000)))
+                    |> .block
+            )
 
 
 {-| Whether any voice plays at or after wall-clock time `t` (ms): one that loops, or
@@ -320,7 +350,12 @@ playsDuring request voice sourceFormat =
                 endMs =
                     request.startMs + toFloat request.frames * 1000 / toFloat (max 1 request.sampleRate)
             in
-            endMs > voice.startTime && sourceMs voice endMs > 0 && sourceMs voice (max voice.startTime request.startMs) < lengthMs sourceFormat
+            endMs
+                > voice.startTime
+                && sourceMs voice endMs
+                > 0
+                && sourceMs voice (max voice.startTime request.startMs)
+                < lengthMs sourceFormat
 
 
 {-| Where in the source (ms, before looping) a voice is at wall-clock time t: its
@@ -350,7 +385,10 @@ played voice a b =
                     cuts : List Float
                     cuts =
                         a
-                            :: (List.concatMap (List.map Tuple.first) voice.rateAt |> List.filter (\time -> time > a && time < b) |> List.sort)
+                            :: (List.concatMap (List.map Tuple.first) voice.rateAt
+                                    |> List.filter (\time -> time > a && time < b)
+                                    |> List.sort
+                               )
                             ++ [ b ]
                 in
                 List.map2
@@ -459,7 +497,11 @@ position voice length loop t p =
 {-| One voice's left and right samples, and its source with what had to be decoded for them;
 or Nothing when it is silent all through.
 -}
-voiceSamples : { startMs : Float, frames : Int, sampleRate : Int } -> Audio.Voice -> Source -> Maybe ( List ( Float, Float ), Source )
+voiceSamples :
+    { startMs : Float, frames : Int, sampleRate : Int }
+    -> Audio.Voice
+    -> Source
+    -> Maybe ( List ( Float, Float ), Source )
 voiceSamples request voice source =
     let
         msPerFrame : Float
@@ -547,7 +589,10 @@ voiceSamples request voice source =
         frames : List (Maybe Float)
         frames =
             List.map2
-                (\i p -> position voice length loop (frameTime i) p |> Maybe.map (\at -> at * toFloat sourceFormat.sampleRate / 1000))
+                (\i p ->
+                    position voice length loop (frameTime i) p
+                        |> Maybe.map (\at -> at * toFloat sourceFormat.sampleRate / 1000)
+                )
                 (List.range 0 (request.frames - 1))
                 unlooped
 
@@ -636,7 +681,10 @@ sampleReader source sourceFormat from to =
         window =
             readFrames source.samples sourceFormat.channels first (last - first + 1)
     in
-    \channel frame -> FlatArray.get ((clamp first last frame - first) * sourceFormat.channels + channel) window |> Maybe.withDefault 0 |> toFloat
+    \channel frame ->
+        FlatArray.get ((clamp first last frame - first) * sourceFormat.channels + channel) window
+            |> Maybe.withDefault 0
+            |> toFloat
 
 
 {-| The same for a file, of these frames and the one after each, decoding the parts of it
@@ -759,9 +807,15 @@ encodeVoice voice =
         , Postcard.float64 voice.startTime
         , Postcard.float64 voice.startAt
         , Postcard.float64 voice.volume
-        , Postcard.list (Postcard.list (\( t, v ) -> Bytes.Encode.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.volumeAt
-        , Postcard.list (Postcard.list (\( t, v ) -> Bytes.Encode.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.rateAt
-        , Postcard.maybe (\l -> Bytes.Encode.sequence [ Postcard.float64 l.loopStart, Postcard.float64 l.loopEnd ]) voice.loop
+        , Postcard.list
+            (Postcard.list (\( t, v ) -> Bytes.Encode.sequence [ Postcard.float64 t, Postcard.float64 v ]))
+            voice.volumeAt
+        , Postcard.list
+            (Postcard.list (\( t, v ) -> Bytes.Encode.sequence [ Postcard.float64 t, Postcard.float64 v ]))
+            voice.rateAt
+        , Postcard.maybe
+            (\l -> Bytes.Encode.sequence [ Postcard.float64 l.loopStart, Postcard.float64 l.loopEnd ])
+            voice.loop
         ]
 
 
@@ -776,12 +830,17 @@ decodeGraph =
 
 decodeVoice : Bytes.Decode.Decoder Audio.Voice
 decodeVoice =
-    Bytes.Decode.map5 (\( source, startTime ) startAt volume ( timelines, rates ) loop -> Audio.Voice source startTime startAt volume timelines rates loop)
+    Bytes.Decode.map5
+        (\( source, startTime ) startAt volume ( timelines, rates ) loop ->
+            Audio.Voice source startTime startAt volume timelines rates loop
+        )
         (Postcard.decodeTuple (Bytes.Decode.map Audio.SourceId.fromInt Postcard.decodeUnsigned) Postcard.decodeFloat64)
         Postcard.decodeFloat64
         Postcard.decodeFloat64
         (Postcard.decodeTuple decodeLines decodeLines)
-        (Postcard.decodeMaybe (Bytes.Decode.map2 (\s e -> { loopStart = s, loopEnd = e }) Postcard.decodeFloat64 Postcard.decodeFloat64))
+        (Postcard.decodeMaybe
+            (Bytes.Decode.map2 (\s e -> { loopStart = s, loopEnd = e }) Postcard.decodeFloat64 Postcard.decodeFloat64)
+        )
 
 
 decodeLines : Bytes.Decode.Decoder (List (List ( Float, Float )))
@@ -803,4 +862,9 @@ encodeSource source =
 
 decodeSource : Bytes.Decode.Decoder Audio.SourceData
 decodeSource =
-    Bytes.Decode.map4 Audio.SourceData (Bytes.Decode.map Audio.SourceId.fromInt Postcard.decodeUnsigned) Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeBytes
+    Bytes.Decode.map4
+        Audio.SourceData
+        (Bytes.Decode.map Audio.SourceId.fromInt Postcard.decodeUnsigned)
+        Postcard.decodeUnsigned
+        Postcard.decodeUnsigned
+        Postcard.decodeBytes

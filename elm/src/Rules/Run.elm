@@ -120,7 +120,10 @@ fixAll rounds module_ text project =
                     Nothing
 
                 else
-                    Just (fixAll (rounds - 1) module_ fixed (Rules.Project.add fixed project).project |> Maybe.withDefault fixed)
+                    Just
+                        (fixAll (rounds - 1) module_ fixed (Rules.Project.add fixed project).project
+                            |> Maybe.withDefault fixed
+                        )
 
             _ ->
                 Nothing

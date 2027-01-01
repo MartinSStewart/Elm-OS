@@ -300,7 +300,10 @@ srcToDoc context (A.At _ tipe) =
             apply context (D.fromName name) (List.map (Src.c1Value >> srcToDoc App) args)
 
         Src.TTypeQual _ home name args ->
-            apply context (D.fromName home |> D.a (D.fromChars ".") |> D.a (D.fromName name)) (List.map (Src.c1Value >> srcToDoc App) args)
+            apply
+                context
+                (D.fromName home |> D.a (D.fromChars ".") |> D.a (D.fromName name))
+                (List.map (Src.c1Value >> srcToDoc App) args)
 
         Src.TRecord fields _ ->
             record (List.map srcFieldToDocs fields) Nothing

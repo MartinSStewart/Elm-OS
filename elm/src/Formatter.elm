@@ -120,7 +120,12 @@ breakLongLines roundsLeft text =
     else
         -- positions on the text's own rows (the parse for the tree counts only the rows
         -- between tokens, not those inside a block comment or a """ string)
-        case Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule Rules.FromSource.projectType) Compiler.Parse.Error.ModuleBadEnd text of
+        case
+            Compiler.Lexer.Primitives.fromByteStringWithRows
+                (Compiler.Parse.Module.chompModule Rules.FromSource.projectType)
+                Compiler.Parse.Error.ModuleBadEnd
+                text
+        of
             Ok modu ->
                 let
                     breaks : Dict Int Int
@@ -254,7 +259,13 @@ endRow (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region _ (Compiler
 
 {-| A break before the second of `items`, after the first's `end`.
 -}
-secondItemBreak : Set Int -> (item -> Int) -> (item -> Compiler.Core.Annotation.Position) -> List item -> Dict Int Int -> Dict Int Int
+secondItemBreak :
+    Set Int
+    -> (item -> Int)
+    -> (item -> Compiler.Core.Annotation.Position)
+    -> List item
+    -> Dict Int Int
+    -> Dict Int Int
 secondItemBreak longRows end start items breaks =
     case items of
         first :: second :: _ ->
@@ -266,7 +277,11 @@ secondItemBreak longRows end start items breaks =
 
 {-| A break before the second of `fields` (name and value or type), after the first's value.
 -}
-secondFieldBreak : Set Int -> List ( Compiler.Core.Annotation.Located String, Compiler.Core.Annotation.Located value ) -> Dict Int Int -> Dict Int Int
+secondFieldBreak :
+    Set Int
+    -> List ( Compiler.Core.Annotation.Located String, Compiler.Core.Annotation.Located value )
+    -> Dict Int Int
+    -> Dict Int Int
 secondFieldBreak longRows fields breaks =
     secondItemBreak longRows (\( _, value ) -> endRow value) (\( name, _ ) -> startOf name) fields breaks
 
@@ -295,7 +310,11 @@ declBreaks longRows decl breaks =
             breaks
 
 
-annotationBreaks : Set Int -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type)) -> Dict Int Int -> Dict Int Int
+annotationBreaks :
+    Set Int
+    -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type))
+    -> Dict Int Int
+    -> Dict Int Int
 annotationBreaks longRows annotation breaks =
     case annotation of
         Just ( _, ( _, tipe ) ) ->
@@ -364,10 +383,16 @@ exprBreaks longRows (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Regio
                 (condition :: then_ :: List.concatMap (\( _, ( ( _, c ), ( _, t ) ) ) -> [ c, t ]) elseIfs ++ [ else_ ])
 
         Compiler.IR.Source.Let defs _ body ->
-            exprBreaks longRows body (List.foldl (\( _, Compiler.Core.Annotation.At _ def ) -> defBreaks longRows def) breaks defs)
+            exprBreaks
+                longRows
+                body
+                (List.foldl (\( _, Compiler.Core.Annotation.At _ def ) -> defBreaks longRows def) breaks defs)
 
         Compiler.IR.Source.Case _ ( _, subject ) branches ->
-            List.foldl (\( _, ( _, branch ) ) -> exprBreaks longRows branch) (exprBreaks longRows subject breaks) branches
+            List.foldl
+                (\( _, ( _, branch ) ) -> exprBreaks longRows branch)
+                (exprBreaks longRows subject breaks)
+                branches
 
         Compiler.IR.Source.Accessor _ ->
             breaks
@@ -418,7 +443,12 @@ exprBreaks longRows (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Regio
             breaks
 
 
-fieldParts : Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 value ) -> ( Compiler.Core.Annotation.Located String, value )
+fieldParts :
+    Compiler.IR.Source.C2Eol
+        ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String)
+        , Compiler.IR.Source.C1 value
+        )
+    -> ( Compiler.Core.Annotation.Located String, value )
 fieldParts ( _, ( ( _, name ), ( _, value ) ) ) =
     ( name, value )
 

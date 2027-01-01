@@ -114,7 +114,9 @@ lines text =
                 { number = soFar.number + 1
                 , start = soFar.start + String.length piece + 1
                 , header = header
-                , lines = { number = soFar.number, start = soFar.start, text = piece, state = state, header = header } :: soFar.lines
+                , lines =
+                    { number = soFar.number, start = soFar.start, text = piece, state = state, header = header }
+                        :: soFar.lines
                 }
             )
             { number = 0, start = 0, header = False, lines = [] }
@@ -561,7 +563,13 @@ declarationsHelp block depth previous toks acc =
                         declarationsHelp Outside 0 Nothing rest declared
 
                     CustomType ->
-                        if depth == 0 && (previous == Just '=' || previous == Just '|') && isUpperName word.name && List.isEmpty word.qualifier then
+                        if
+                            depth
+                                == 0
+                                && (previous == Just '=' || previous == Just '|')
+                                && isUpperName word.name
+                                && List.isEmpty word.qualifier
+                        then
                             declarationsHelp block depth Nothing rest declared
 
                         else
@@ -573,7 +581,26 @@ declarationsHelp block depth previous toks acc =
 
 isKeyword : String -> Bool
 isKeyword name =
-    List.member name [ "module", "import", "type", "alias", "port", "let", "in", "if", "then", "else", "case", "of", "where", "exposing", "as", "infix", "effect" ]
+    List.member
+        name
+        [ "module"
+        , "import"
+        , "type"
+        , "alias"
+        , "port"
+        , "let"
+        , "in"
+        , "if"
+        , "then"
+        , "else"
+        , "case"
+        , "of"
+        , "where"
+        , "exposing"
+        , "as"
+        , "infix"
+        , "effect"
+        ]
 
 
 isLowerName : String -> Bool

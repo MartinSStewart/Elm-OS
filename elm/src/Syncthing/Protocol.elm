@@ -104,7 +104,10 @@ type alias FileList =
 each one's list of files.
 -}
 type alias OfferedFolder =
-    { id : Syncthing.FolderId.FolderId, label : String, devices : List ( Syncthing.DeviceId.DeviceId, Syncthing.Protobuf.Long ) }
+    { id : Syncthing.FolderId.FolderId
+    , label : String
+    , devices : List ( Syncthing.DeviceId.DeviceId, Syncthing.Protobuf.Long )
+    }
 
 
 {-| A folder in ours. `indexId` and `sequence` say how far into the other device's list of
@@ -224,7 +227,8 @@ magic =
 
 submessages : (List ( Int, Syncthing.Protobuf.Value ) -> a) -> Int -> List ( Int, Syncthing.Protobuf.Value ) -> List a
 submessages convert field fields =
-    Syncthing.Protobuf.getMany field fields |> List.filterMap (\bytes -> Maybe.map convert (Syncthing.Protobuf.decode bytes))
+    Syncthing.Protobuf.getMany field fields
+        |> List.filterMap (\bytes -> Maybe.map convert (Syncthing.Protobuf.decode bytes))
 
 
 folderIn : Int -> List ( Int, Syncthing.Protobuf.Value ) -> Syncthing.FolderId.FolderId
@@ -238,7 +242,11 @@ offeredFolder fields =
     , label = Syncthing.Protobuf.getString 2 fields
     , devices =
         submessages
-            (\device -> ( Syncthing.DeviceId.fromBytes (Syncthing.Protobuf.getBytes 1 device), Syncthing.Protobuf.getLong 8 device ))
+            (\device ->
+                ( Syncthing.DeviceId.fromBytes (Syncthing.Protobuf.getBytes 1 device)
+                , Syncthing.Protobuf.getLong 8 device
+                )
+            )
             16
             fields
     }
@@ -264,7 +272,9 @@ readList wanted body =
 
                     hashes : LargeData Bytes
                     hashes =
-                        List.concatMap (\( _, blocks ) -> List.map (\block -> Bytes.Encode.bytes block.sha256) blocks) files
+                        List.concatMap
+                            (\( _, blocks ) -> List.map (\block -> Bytes.Encode.bytes block.sha256) blocks)
+                            files
                             |> encode
                             |> LargeData.set
                 in
@@ -273,7 +283,9 @@ readList wanted body =
                 , files =
                     List.foldl
                         (\( file, blocks ) ( start, sofar ) ->
-                            ( start + sha256Width * List.length blocks, fileInfo { hashes = hashes, start = start } file blocks :: sofar )
+                            ( start + sha256Width * List.length blocks
+                            , fileInfo { hashes = hashes, start = start } file blocks :: sofar
+                            )
                         )
                         ( 0, [] )
                         files
@@ -297,7 +309,11 @@ sha256Width =
     32
 
 
-fileInfo : { hashes : LargeData Bytes, start : Int } -> List ( Int, Syncthing.Protobuf.Value ) -> List BlockInfo -> FileInfo
+fileInfo :
+    { hashes : LargeData Bytes, start : Int }
+    -> List ( Int, Syncthing.Protobuf.Value )
+    -> List BlockInfo
+    -> FileInfo
 fileInfo { hashes, start } fields blockInfos =
     let
         size : Int
@@ -306,7 +322,10 @@ fileInfo { hashes, start } fields blockInfos =
 
         blocks : Blocks
         blocks =
-            { blockSize = List.head blockInfos |> Maybe.map .size |> Maybe.withDefault 0, hashes = hashes, start = start }
+            { blockSize = List.head blockInfos |> Maybe.map .size |> Maybe.withDefault 0
+            , hashes = hashes
+            , start = start
+            }
     in
     { path = Syncthing.Protobuf.getString 1 fields
     , isFile = Syncthing.Protobuf.getInt 2 fields == 0
@@ -319,7 +338,11 @@ fileInfo { hashes, start } fields blockInfos =
             || List.any (\block -> Bytes.width block.sha256 /= sha256Width) blockInfos
     , version =
         submessages identity 9 fields
-            |> List.concatMap (submessages (\counter -> ( Syncthing.Protobuf.getLong 1 counter, Syncthing.Protobuf.getInt 2 counter )) 1)
+            |> List.concatMap
+                (submessages
+                    (\counter -> ( Syncthing.Protobuf.getLong 1 counter, Syncthing.Protobuf.getInt 2 counter ))
+                    1
+                )
     , sequence = Syncthing.Protobuf.getInt 10 fields
     , blocks = blocks
     }
@@ -488,10 +511,12 @@ announcement bytes =
                     in
                     if Bytes.width id == 32 then
                         Syncthing.Protobuf.getMany 2 fields
-                            |> List.filterMap (\address -> Bytes.Decode.decode (Bytes.Decode.string (Bytes.width address)) address)
+                            |> List.filterMap
+                                (\address -> Bytes.Decode.decode (Bytes.Decode.string (Bytes.width address)) address)
                             |> List.filterMap tcpPort
                             |> List.head
-                            |> Maybe.map (\portNumber -> { id = Syncthing.DeviceId.fromBytes id, portNumber = portNumber })
+                            |> Maybe.map
+                                (\portNumber -> { id = Syncthing.DeviceId.fromBytes id, portNumber = portNumber })
 
                     else
                         Nothing

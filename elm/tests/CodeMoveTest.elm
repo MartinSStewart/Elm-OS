@@ -292,22 +292,38 @@ x =
             (\_ ->
                 Code.Move.move { from = "History", name = "Page", to = "History.Page" } modules
                     |> changed "History.Page"
-                    |> Expect.equal (Just (format "module History.Page exposing (Page(..))\n\n\ntype Page\n    = Overview\n    | Diff String\n"))
+                    |> Expect.equal
+                        (Just
+                            (format
+                                "module History.Page exposing (Page(..))\n\n\ntype Page\n    = Overview\n    | Diff String\n"
+                            )
+                        )
             )
         , Test.test "qualifiers follow the target's imports"
             (\_ ->
                 Code.Move.move { from = "A", name = "f", to = "B" }
-                    [ ( "A", "module A exposing (f, h)\n\nimport Ui as U\n\n\nf : U.Element msg\nf =\n    U.text \"\"\n\n\nh : Int\nh =\n    1\n" )
+                    [ ( "A"
+                      , "module A exposing (f, h)\n\nimport Ui as U\n\n\nf : U.Element msg\nf =\n    U.text \"\"\n\n\nh : Int\nh =\n    1\n"
+                      )
                     , ( "B", "module B exposing (g)\n\nimport Ui\n\n\ng : Int\ng =\n    1\n" )
                     , ( "Ui", ui )
                     ]
                     |> Result.map (List.filter (\( n, _ ) -> n == "B"))
-                    |> Expect.equal (Ok [ ( "B", format "module B exposing (g, f)\n\nimport Ui\n\n\ng : Int\ng =\n    1\n\n\nf : Ui.Element msg\nf =\n    Ui.text \"\"\n" ) ])
+                    |> Expect.equal
+                        (Ok
+                            [ ( "B"
+                              , format
+                                    "module B exposing (g, f)\n\nimport Ui\n\n\ng : Int\ng =\n    1\n\n\nf : Ui.Element msg\nf =\n    Ui.text \"\"\n"
+                              )
+                            ]
+                        )
             )
         , Test.test "refuses an import cycle"
             (\_ ->
                 Code.Move.move { from = "A", name = "f", to = "B" }
-                    [ ( "A", "module A exposing (f, h)\n\nimport C\n\n\nf : Int\nf =\n    C.c\n\n\nh : Int\nh =\n    f\n" )
+                    [ ( "A"
+                      , "module A exposing (f, h)\n\nimport C\n\n\nf : Int\nf =\n    C.c\n\n\nh : Int\nh =\n    f\n"
+                      )
                     , ( "B", "module B exposing (g)\n\n\ng : Int\ng =\n    1\n" )
                     , ( "C", "module C exposing (c)\n\nimport B\n\n\nc : Int\nc =\n    B.g\n" )
                     ]
@@ -321,7 +337,12 @@ x =
                     , ( "B", "module B exposing (g)\n\nimport A\n\n\ng : Int\ng =\n    A.f + A.h\n" )
                     ]
                     |> changed "B"
-                    |> Expect.equal (Just (format "module B exposing (g, f)\n\nimport A\n\n\ng : Int\ng =\n    f + A.h\n\n\nf : Int\nf =\n    1\n"))
+                    |> Expect.equal
+                        (Just
+                            (format
+                                "module B exposing (g, f)\n\nimport A\n\n\ng : Int\ng =\n    f + A.h\n\n\nf : Int\nf =\n    1\n"
+                            )
+                        )
             )
         , Test.test "renames a type everywhere, keeping its constructors"
             (\_ ->
@@ -333,20 +354,35 @@ x =
             (\_ ->
                 Code.Tree.renameTexts { module_ = "History", name = "Model", newName = "State" } modules
                     |> Result.map List.sort
-                    |> Result.map (List.map (\( name, text ) -> ( name, List.length (String.indexes "State" text), List.length (String.indexes "Model" text) )))
+                    |> Result.map
+                        (List.map
+                            (\( name, text ) ->
+                                ( name
+                                , List.length (String.indexes "State" text)
+                                , List.length (String.indexes "Model" text)
+                                )
+                            )
+                        )
                     |> Expect.equal (Ok [ ( "History", 6, 0 ), ( "Main", 1, 2 ), ( "Other", 2, 0 ) ])
             )
         , Test.test "renames a function, qualified and exposed uses"
             (\_ ->
                 Code.Tree.renameTexts { module_ = "A", name = "f", newName = "g" }
-                    [ ( "A", "module A exposing (f, h)\n\n\n{-| f -}\nf : Int\nf =\n    1\n\n\nh : Int\nh =\n    f + 1\n" )
+                    [ ( "A"
+                      , "module A exposing (f, h)\n\n\n{-| f -}\nf : Int\nf =\n    1\n\n\nh : Int\nh =\n    f + 1\n"
+                      )
                     , ( "B", "module B exposing (b)\n\nimport A exposing (f)\n\n\nb : Int\nb =\n    f + A.f\n" )
                     , ( "C", "module C exposing (c)\n\nimport A as X\n\n\nc : Int\nc =\n    X.f\n" )
                     ]
                     |> Expect.equal
                         (Ok
-                            [ ( "A", format "module A exposing (g, h)\n\n\n{-| f -}\ng : Int\ng =\n    1\n\n\nh : Int\nh =\n    g + 1\n" )
-                            , ( "B", format "module B exposing (b)\n\nimport A exposing (g)\n\n\nb : Int\nb =\n    g + A.g\n" )
+                            [ ( "A"
+                              , format
+                                    "module A exposing (g, h)\n\n\n{-| f -}\ng : Int\ng =\n    1\n\n\nh : Int\nh =\n    g + 1\n"
+                              )
+                            , ( "B"
+                              , format "module B exposing (b)\n\nimport A exposing (g)\n\n\nb : Int\nb =\n    g + A.g\n"
+                              )
                             , ( "C", format "module C exposing (c)\n\nimport A as X\n\n\nc : Int\nc =\n    X.g\n" )
                             ]
                         )
@@ -360,10 +396,29 @@ x =
 
                     source : String -> String
                     source name =
-                        "module A exposing (" ++ name ++ ", h)\n\n\n" ++ name ++ " : Int\n" ++ name ++ " =\n    1\n\n\nh : List Int\nh =\n    [ " ++ name ++ ", " ++ name ++ " ]\n"
+                        "module A exposing ("
+                            ++ name
+                            ++ ", h)\n\n\n"
+                            ++ name
+                            ++ " : Int\n"
+                            ++ name
+                            ++ " =\n    1\n\n\nh : List Int\nh =\n    [ "
+                            ++ name
+                            ++ ", "
+                            ++ name
+                            ++ " ]\n"
                 in
                 Code.Tree.renameTexts { module_ = "A", name = "f", newName = newName } [ ( "A", source "f" ) ]
-                    |> Expect.equal (Ok [ ( "A", String.replace (", " ++ newName ++ " ]") ("\n    , " ++ newName ++ "\n    ]") (source newName) ) ])
+                    |> Expect.equal
+                        (Ok
+                            [ ( "A"
+                              , String.replace
+                                    (", " ++ newName ++ " ]")
+                                    ("\n    , " ++ newName ++ "\n    ]")
+                                    (source newName)
+                              )
+                            ]
+                        )
             )
         , Test.test "refuses a name the module has"
             (\_ ->

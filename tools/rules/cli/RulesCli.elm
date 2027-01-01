@@ -88,7 +88,10 @@ decodeCommand =
             (\command ->
                 case command of
                     "add" ->
-                        Json.Decode.map3 (\name text importsChanged -> Add { name = name, text = text, importsChanged = importsChanged })
+                        Json.Decode.map3
+                            (\name text importsChanged ->
+                                Add { name = name, text = text, importsChanged = importsChanged }
+                            )
                             (Json.Decode.field "name" Json.Decode.string)
                             (Json.Decode.field "text" Json.Decode.string)
                             (Json.Decode.field "importsChanged" Json.Decode.bool)
@@ -117,7 +120,9 @@ update msg model =
             let
                 before : Dict String TypeCheck.Saved.Module
                 before =
-                    Wire.fromBytes WireCodecs.decodeCheckedModules bytes |> Maybe.map .modules |> Maybe.withDefault Dict.empty
+                    Wire.fromBytes WireCodecs.decodeCheckedModules bytes
+                        |> Maybe.map .modules
+                        |> Maybe.withDefault Dict.empty
             in
             ( { model | before = before }
             , fromElm (Json.Encode.list Json.Encode.string (Dict.keys before))
@@ -152,13 +157,19 @@ update msg model =
                     ( model, fromElm (Json.Encode.list encodeReport (Rules.Project.reports model.project)) )
 
                 Ok (Fix modules) ->
-                    ( model, fromElm (Json.Encode.list encodeFixed (Rules.Project.fix (Just (Set.fromList modules)) model.project)) )
+                    ( model
+                    , fromElm
+                        (Json.Encode.list encodeFixed (Rules.Project.fix (Just (Set.fromList modules)) model.project))
+                    )
 
                 Ok Save ->
                     ( model
                     , { version = TypeCheck.Saved.version
                       , stamps = List.length model.checked
-                      , modules = List.reverse model.checked |> List.indexedMap (\index ( name, found ) -> ( name, { found | stamp = index + 1 } )) |> Dict.fromList
+                      , modules =
+                            List.reverse model.checked
+                                |> List.indexedMap (\index ( name, found ) -> ( name, { found | stamp = index + 1 } ))
+                                |> Dict.fromList
                       }
                         |> WireCodecs.encodeCheckedModules
                         |> Wire.toBytes
@@ -166,7 +177,9 @@ update msg model =
                     )
 
                 Err error ->
-                    ( model, fromElm (Json.Encode.object [ ( "error", Json.Encode.string (Json.Decode.errorToString error) ) ]) )
+                    ( model
+                    , fromElm (Json.Encode.object [ ( "error", Json.Encode.string (Json.Decode.errorToString error) ) ])
+                    )
 
 
 {-| Adds a module by what was found in it the last time, if that still holds.
@@ -183,7 +196,13 @@ unchanged { name, text, importsChanged } model =
                 savedText =
                     textToSave name text
             in
-            if importsChanged || before.length /= String.length savedText || before.hash /= TypeCheck.Run.textHash savedText then
+            if
+                importsChanged
+                    || before.length
+                    /= String.length savedText
+                    || before.hash
+                    /= TypeCheck.Run.textHash savedText
+            then
                 Nothing
 
             else
@@ -191,7 +210,12 @@ unchanged { name, text, importsChanged } model =
                     (\interface collected ->
                         { model =
                             { model
-                                | project = Rules.Project.addChecked name text { interface = interface, collected = collected } model.project
+                                | project =
+                                    Rules.Project.addChecked
+                                        name
+                                        text
+                                        { interface = interface, collected = collected }
+                                        model.project
                                 , checked = ( name, before ) :: model.checked
                             }
                         , problems = []
@@ -211,7 +235,11 @@ check :
     -> { model : Model, problems : List Rules.Check.Problem, interfaceChanged : Bool }
 check { name, text } model =
     let
-        added : { project : Rules.Project.Project Rules.Config.FromHeader Rules.Config.FromDeclaration, problems : List Rules.Check.Problem, interfaceChanged : Bool }
+        added :
+            { project : Rules.Project.Project Rules.Config.FromHeader Rules.Config.FromDeclaration
+            , problems : List Rules.Check.Problem
+            , interfaceChanged : Bool
+            }
         added =
             Rules.Project.add text model.project
 

@@ -405,7 +405,10 @@ fetch now counter (Player player) =
                 |> List.take (mostAtOnce - List.length asked)
                 |> List.indexedMap (\index request -> ( counter + index, request ))
     in
-    ( Player { player | waitingFor = List.foldl (\( number, ( what, _ ) ) -> SeqDict.insert number what) player.waitingFor new }
+    ( Player
+        { player
+            | waitingFor = List.foldl (\( number, ( what, _ ) ) -> SeqDict.insert number what) player.waitingFor new
+        }
     , List.map (\( number, ( _, request ) ) -> ( number, request )) new
     )
 
@@ -424,7 +427,10 @@ wantedNow now (Player player) =
                                     []
 
                                 Nothing ->
-                                    [ ( StartWanted track, YouTube.Api.startRequest (formatOf track player.quality known) ) ]
+                                    [ ( StartWanted track
+                                      , YouTube.Api.startRequest (formatOf track player.quality known)
+                                      )
+                                    ]
                     in
                     startOf Streamed.Pictures starts.pictures ++ startOf Streamed.Sound starts.sound
 
@@ -523,7 +529,11 @@ gotAnswer now number result (Player before) =
                     else
                         -- An address that is too old gives 403.
                         failed now
-                            (siteName player.id ++ " answered with an error (" ++ String.fromInt response.status ++ ").")
+                            (siteName player.id
+                                ++ " answered with an error ("
+                                ++ String.fromInt response.status
+                                ++ ")."
+                            )
                             (Player { player | isStale = True, asking = AskedNothing })
 
                 Err httpError ->
@@ -573,7 +583,13 @@ gotBytes now wanted body (Player player) =
                         { player
                             | stage =
                                 Started
-                                    (Streamed.gotPiece (Duration.milliseconds (toFloat (position now (Player player)))) track piece body ready)
+                                    (Streamed.gotPiece
+                                        (Duration.milliseconds (toFloat (position now (Player player))))
+                                        track
+                                        piece
+                                        body
+                                        ready
+                                    )
                         }
 
                 Starting _ ->
@@ -619,7 +635,12 @@ gotInfo body (Player player) =
 
         notUnderstood : Player
         notUnderstood =
-            Player { player | error = Just (siteName player.id ++ "'s answer wasn't understood: it may have changed how it works.") }
+            Player
+                { player
+                    | error =
+                        Just
+                            (siteName player.id ++ "'s answer wasn't understood: it may have changed how it works.")
+                }
 
         done : YouTube.Api.Info -> Player
         done known =
@@ -651,10 +672,14 @@ gotInfo body (Player player) =
         YouTube.Types.BilibiliVideo _ ->
             case player.asking of
                 AskedNothing ->
-                    read YouTube.Bilibili.decodeVisitor (\visitor -> Player { player | asking = HasBilibiliVisitor visitor })
+                    read
+                        YouTube.Bilibili.decodeVisitor
+                        (\visitor -> Player { player | asking = HasBilibiliVisitor visitor })
 
                 HasBilibiliVisitor _ ->
-                    read YouTube.Bilibili.decodeDetails (\details -> Player { player | asking = HasBilibiliDetails details })
+                    read
+                        YouTube.Bilibili.decodeDetails
+                        (\details -> Player { player | asking = HasBilibiliDetails details })
 
                 HasBilibiliDetails details ->
                     read (YouTube.Bilibili.decodeStreams details) done

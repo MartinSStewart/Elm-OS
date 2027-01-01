@@ -122,7 +122,11 @@ check ( moduleName, { header, declarations } ) =
     let
         found : Maybe String -> Rules.Ast.Region -> String -> String -> Rules.Rule.Found region info
         found declaration region message detail =
-            { moduleName = moduleName, declaration = declaration, error = { region = region, message = message, details = [ detail ] }, fix = Nothing }
+            { moduleName = moduleName
+            , declaration = declaration
+            , error = { region = region, message = message, details = [ detail ] }
+            , fix = Nothing
+            }
 
         exposed : Set String
         exposed =
@@ -135,12 +139,20 @@ check ( moduleName, { header, declarations } ) =
         hiddenTypes : Set String
         hiddenTypes =
             Set.diff
-                (List.filter (\( _, { isCustomType } ) -> isCustomType) declarations |> List.map Tuple.first |> Set.fromList)
+                (List.filter (\( _, { isCustomType } ) -> isCustomType) declarations
+                    |> List.map Tuple.first
+                    |> Set.fromList
+                )
                 exposed
     in
     (case header.exposesAll of
         Just region ->
-            [ found Nothing region "List what the module exposes" "With `exposing (..)` nothing shows what is for other modules to use." ]
+            [ found
+                Nothing
+                region
+                "List what the module exposes"
+                "With `exposing (..)` nothing shows what is for other modules to use."
+            ]
 
         Nothing ->
             []
@@ -149,7 +161,12 @@ check ( moduleName, { header, declarations } ) =
             (\( name, declaration ) ->
                 (case declaration.unannotated of
                     Just region ->
-                        [ found (Just name) region ("`" ++ name ++ "` has no type annotation") "In the Code app, Alt+Enter on the name adds it." ]
+                        [ found
+                            (Just name)
+                            region
+                            ("`" ++ name ++ "` has no type annotation")
+                            "In the Code app, Alt+Enter on the name adds it."
+                        ]
 
                     Nothing ->
                         []
@@ -171,7 +188,12 @@ check ( moduleName, { header, declarations } ) =
                                 (\tipe ->
                                     found (Just name)
                                         tipe.region
-                                        ("`" ++ name ++ "` is exposed, but its type names `" ++ tipe.name ++ "`, which isn't")
+                                        ("`"
+                                            ++ name
+                                            ++ "` is exposed, but its type names `"
+                                            ++ tipe.name
+                                            ++ "`, which isn't"
+                                        )
                                         ("Expose `" ++ tipe.name ++ "` too, so that other modules can write the type.")
                                 )
                        )
@@ -184,6 +206,10 @@ check ( moduleName, { header, declarations } ) =
                 List.filter (\{ name } -> not (List.member name header.documented)) header.exposes
                     |> List.map
                         (\{ region, name } ->
-                            found Nothing region ("`" ++ name ++ "` isn't after `@docs` in the module's comment") "That comment lists what the module exposes with `@docs`: add it."
+                            found
+                                Nothing
+                                region
+                                ("`" ++ name ++ "` isn't after `@docs` in the module's comment")
+                                "That comment lists what the module exposes with `@docs`: add it."
                         )
            )

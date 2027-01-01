@@ -32,7 +32,9 @@ main =
                         Code.NewApp.create
                             { main = request.main
                             , uiId = request.uiId
-                            , moduleNames = request.moduleNames ++ List.map Tuple.first Generated.PackageInterfaces.interfaces
+                            , moduleNames =
+                                request.moduleNames
+                                    ++ List.map Tuple.first Generated.PackageInterfaces.interfaces
                             , changedHere = []
                             }
                             request.name

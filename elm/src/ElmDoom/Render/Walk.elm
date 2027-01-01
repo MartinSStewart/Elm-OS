@@ -193,7 +193,12 @@ silTop =
 
 {-| R\_RenderPlayerView for the options' player.
 -}
-walk : RenderData -> Env -> World -> { screenblocks : Int, detailshift : Int, player : Int, skytexture : Int, screenWidth : Int } -> Maybe Frame
+walk :
+    RenderData
+    -> Env
+    -> World
+    -> { screenblocks : Int, detailshift : Int, player : Int, skytexture : Int, screenWidth : Int }
+    -> Maybe Frame
 walk (RenderData static cache0) env world options =
     case ( World.player options.player world, World.playerMobj options.player world ) of
         ( Just player, Just mo ) ->
@@ -207,7 +212,14 @@ walk (RenderData static cache0) env world options =
                 vs =
                     case cache0.view of
                         Just v ->
-                            if v.blocks == blocks && v.detailshift == detail && v.screenWidth == options.screenWidth then
+                            if
+                                v.blocks
+                                    == blocks
+                                    && v.detailshift
+                                    == detail
+                                    && v.screenWidth
+                                    == options.screenWidth
+                            then
                                 v
 
                             else
@@ -294,7 +306,14 @@ walk (RenderData static cache0) env world options =
                 { columns = { solid = solidOps, masked = masked.ops }
                 , fuzzmap = colormap static 6
                 , mapped = st1.mapped
-                , renderData = RenderData static { cache2 | fuzzpos = masked.fuzzpos, lumps = masked.cache.lumps, textures = masked.cache.textures }
+                , renderData =
+                    RenderData
+                        static
+                        { cache2
+                            | fuzzpos = masked.fuzzpos
+                            , lumps = masked.cache.lumps
+                            , textures = masked.cache.textures
+                        }
                 }
 
         _ ->
@@ -650,7 +669,11 @@ addLine ctx front segIndex st =
                     at (Angle.toFine (Angle.add a2 ang90)) ctx.vs.viewangletox
 
                 wall =
-                    { seg = seg, front = front, back = Maybe.map (\b -> World.sector b ctx.world) seg.backsector, angle1 = angle1 }
+                    { seg = seg
+                    , front = front
+                    , back = Maybe.map (\b -> World.sector b ctx.world) seg.backsector
+                    , angle1 = angle1
+                    }
             in
             if x1 == x2 then
                 st
@@ -758,10 +781,14 @@ solidRanges first last segs =
                             merge before startFirst nl after2 storesRev2
 
                     else
-                        ( List.reverse before ++ (( startFirst, last ) :: after), List.reverse (( nextLast + 1, last ) :: storesRev) )
+                        ( List.reverse before ++ (( startFirst, last ) :: after)
+                        , List.reverse (( nextLast + 1, last ) :: storesRev)
+                        )
 
                 [] ->
-                    ( List.reverse before ++ [ ( startFirst, last ) ], List.reverse (( nextLast + 1, last ) :: storesRev) )
+                    ( List.reverse before ++ [ ( startFirst, last ) ]
+                    , List.reverse (( nextLast + 1, last ) :: storesRev)
+                    )
     in
     go [] segs
 
@@ -848,7 +875,10 @@ findPlane ctx height0 picnum lightlevel0 st =
             in
             ( i
             , { st
-                | planes = Array.push (newPlane ctx.vs.screenWidth height picnum lightlevel ctx.vs.screenWidth -1) st.planes
+                | planes =
+                    Array.push
+                        (newPlane ctx.vs.screenWidth height picnum lightlevel ctx.vs.screenWidth -1)
+                        st.planes
                 , planeIndex = Dict.insert key i st.planeIndex
               }
             )
@@ -900,7 +930,9 @@ checkPlane index start stop planes =
                 ( index, Array.set index { pl | minx = unionl, maxx = unionh } planes )
 
             else
-                ( Array.length planes, Array.push (newPlane (Array.length pl.top) pl.height pl.picnum pl.lightlevel start stop) planes )
+                ( Array.length planes
+                , Array.push (newPlane (Array.length pl.top) pl.height pl.picnum pl.lightlevel start stop) planes
+                )
 
 
 setPlaneColumn : Int -> Int -> Int -> Int -> Array Plane -> Array Plane
@@ -1014,7 +1046,11 @@ storeWallRange ctx wall start stop st =
                 if stop > start then
                     let
                         s2 =
-                            scaleFromGlobalAngle ctx normalangle distance (Angle.add ctx.viewangle (at stop vs.xtoviewangle))
+                            scaleFromGlobalAngle
+                                ctx
+                                normalangle
+                                distance
+                                (Angle.add ctx.viewangle (at stop vs.xtoviewangle))
                     in
                     ( s2, (s2 - scale1) // (stop - start) )
 
@@ -1045,7 +1081,9 @@ storeWallRange ctx wall start stop st =
                         , midtexturemid =
                             Int32.add side.rowoffset
                                 (if dontPegBottom then
-                                    Int32.sub (Int32.add front.floorheight (textureHeight ctx side.midtexture)) ctx.viewz
+                                    Int32.sub
+                                        (Int32.add front.floorheight (textureHeight ctx side.midtexture))
+                                        ctx.viewz
 
                                  else
                                     worldtop0
@@ -1135,9 +1173,21 @@ storeWallRange ctx wall start stop st =
                                 0
                         , masked = side.midtexture /= 0
                         , markfloor =
-                            closed || low /= worldbottom || back.floorpic /= front.floorpic || back.lightlevel /= front.lightlevel
+                            closed
+                                || low
+                                /= worldbottom
+                                || back.floorpic
+                                /= front.floorpic
+                                || back.lightlevel
+                                /= front.lightlevel
                         , markceiling =
-                            closed || high /= top || back.ceilingpic /= front.ceilingpic || back.lightlevel /= front.lightlevel
+                            closed
+                                || high
+                                /= top
+                                || back.ceilingpic
+                                /= front.ceilingpic
+                                || back.lightlevel
+                                /= front.lightlevel
                         , midtexturemid = 0
                         , toptexturemid =
                             Int32.add side.rowoffset
@@ -1145,7 +1195,9 @@ storeWallRange ctx wall start stop st =
                                     top
 
                                  else
-                                    Int32.sub (Int32.add back.ceilingheight (textureHeight ctx side.toptexture)) ctx.viewz
+                                    Int32.sub
+                                        (Int32.add back.ceilingheight (textureHeight ctx side.toptexture))
+                                        ctx.viewz
                                 )
                         , bottomtexturemid =
                             Int32.add side.rowoffset
@@ -1443,7 +1495,17 @@ type alias SegAcc =
 
 {-| R\_RenderSegLoop: the seg's columns, left to right.
 -}
-segLoop : Ctx -> Wall -> Int -> Int -> Int -> Int -> Int -> Int -> SegAcc -> { acc : SegAcc, pixhigh : Int, pixlow : Int }
+segLoop :
+    Ctx
+    -> Wall
+    -> Int
+    -> Int
+    -> Int
+    -> Int
+    -> Int
+    -> Int
+    -> SegAcc
+    -> { acc : SegAcc, pixhigh : Int, pixlow : Int }
 segLoop ctx w x scale topfrac bottomfrac pixhigh pixlow acc =
     if x > w.stop then
         { acc = acc, pixhigh = pixhigh, pixlow = pixlow }
@@ -1521,7 +1583,8 @@ segLoop ctx w x scale topfrac bottomfrac pixhigh pixlow acc =
                             Angle.toFine (Angle.add w.centerangle (at x ctx.vs.xtoviewangle))
                     in
                     ( Int32.shiftRight 16 (Int32.sub w.offset (Fixed.mul (finetangentAny angle) w.distance))
-                    , Array.get (lightIndex Internal.maxLightScale (Int32.shiftRight 12 scale)) w.walllights |> Maybe.withDefault Array.empty
+                    , Array.get (lightIndex Internal.maxLightScale (Int32.shiftRight 12 scale)) w.walllights
+                        |> Maybe.withDefault Array.empty
                     , invScale scale
                     )
 
@@ -1568,7 +1631,19 @@ segLoop ctx w x scale topfrac bottomfrac pixhigh pixlow acc =
                                             mid0
                                 in
                                 if mid >= yl then
-                                    ( mid, drawColumn ctx x yl mid w.toptexturemid iscale (column tex texturecolumn) cmap acc.ops, Int32.add pixhigh w.pixhighstep )
+                                    ( mid
+                                    , drawColumn
+                                        ctx
+                                        x
+                                        yl
+                                        mid
+                                        w.toptexturemid
+                                        iscale
+                                        (column tex texturecolumn)
+                                        cmap
+                                        acc.ops
+                                    , Int32.add pixhigh w.pixhighstep
+                                    )
 
                                 else
                                     ( yl - 1, acc.ops, Int32.add pixhigh w.pixhighstep )
@@ -1595,7 +1670,19 @@ segLoop ctx w x scale topfrac bottomfrac pixhigh pixlow acc =
                                             mid0
                                 in
                                 if mid <= yh then
-                                    ( mid, drawColumn ctx x mid yh w.bottomtexturemid iscale (column tex texturecolumn) cmap ops1, Int32.add pixlow w.pixlowstep )
+                                    ( mid
+                                    , drawColumn
+                                        ctx
+                                        x
+                                        mid
+                                        yh
+                                        w.bottomtexturemid
+                                        iscale
+                                        (column tex texturecolumn)
+                                        cmap
+                                        ops1
+                                    , Int32.add pixlow w.pixlowstep
+                                    )
 
                                 else
                                     ( yh + 1, ops1, Int32.add pixlow w.pixlowstep )
@@ -1761,7 +1848,17 @@ drawMaskedRun ctx colfunc x yl yh texturemid iscale source ms =
                     frac0 =
                         Int32.add texturemid (Int32.mul (yl - ctx.vs.centery) iscale)
                 in
-                { ms | ops = pushView ctx x (Run (ctx.wy + yl) (translatedRun source.mem source.offset cmap table frac0 iscale count [])) ms.ops }
+                { ms
+                    | ops =
+                        pushView
+                            ctx
+                            x
+                            (Run
+                                (ctx.wy + yl)
+                                (translatedRun source.mem source.offset cmap table frac0 iscale count [])
+                            )
+                            ms.ops
+                }
 
         Shadow ->
             let
@@ -1836,12 +1933,33 @@ drawMaskedColumn ctx colfunc x mem ofs texturemid sprtopscreen spryscale iscale 
 
             ms2 =
                 if yl <= yh then
-                    drawMaskedRun ctx colfunc x yl yh (Int32.sub texturemid (topdelta * Fixed.fracunit)) iscale { mem = mem, offset = ofs + 3 } ms
+                    drawMaskedRun
+                        ctx
+                        colfunc
+                        x
+                        yl
+                        yh
+                        (Int32.sub texturemid (topdelta * Fixed.fracunit))
+                        iscale
+                        { mem = mem, offset = ofs + 3 }
+                        ms
 
                 else
                     ms
         in
-        drawMaskedColumn ctx colfunc x mem (ofs + length + 4) texturemid sprtopscreen spryscale iscale floorclip ceilingclip ms2
+        drawMaskedColumn
+            ctx
+            colfunc
+            x
+            mem
+            (ofs + length + 4)
+            texturemid
+            sprtopscreen
+            spryscale
+            iscale
+            floorclip
+            ceilingclip
+            ms2
 
 
 
@@ -2015,7 +2133,9 @@ drawFlat ctx flat pl ops pc =
                             fixed
 
                         Nothing ->
-                            colormap ctx.static (at (lightIndex Internal.maxLightZ (Int32.shiftRight 20 distance)) planezlight)
+                            colormap
+                                ctx.static
+                                (at (lightIndex Internal.maxLightZ (Int32.shiftRight 20 distance)) planezlight)
             in
             ( { x1 = x1
               , position =
@@ -2255,7 +2375,9 @@ projectSprite ctx spritelights thing st =
                     let
                         rot =
                             if sprframe.rotate then
-                                Int32.shiftRightUnsigned 29 (Angle.wrap (pointToAngle ctx thing.x thing.y - thing.angle + 0x10000000 * 9))
+                                Int32.shiftRightUnsigned
+                                    29
+                                    (Angle.wrap (pointToAngle ctx thing.x thing.y - thing.angle + 0x10000000 * 9))
 
                             else
                                 0
@@ -2339,7 +2461,13 @@ projectSprite ctx spritelights thing st =
                                                 else
                                                     Just
                                                         (colormap ctx.static
-                                                            (at (lightIndex Internal.maxLightScale (Int32.shiftRight (12 - vs.detailshift) xscale)) spritelights)
+                                                            (at
+                                                                (lightIndex
+                                                                    Internal.maxLightScale
+                                                                    (Int32.shiftRight (12 - vs.detailshift) xscale)
+                                                                )
+                                                                spritelights
+                                                            )
                                                         )
                                 , mobjflags = thing.flags
                                 }
@@ -2476,7 +2604,9 @@ renderMaskedSegRange ctx dsIndex x1 x2 phase =
                         texturemid =
                             Int32.add side.rowoffset
                                 (if Bitwise.and line.flags Flags.mlDontPegBottom /= 0 then
-                                    Int32.sub (Int32.add (max front.floorheight back.floorheight) (textureHeight ctx texnum)) ctx.viewz
+                                    Int32.sub
+                                        (Int32.add (max front.floorheight back.floorheight) (textureHeight ctx texnum))
+                                        ctx.viewz
 
                                  else
                                     Int32.sub (min front.ceilingheight back.ceilingheight) ctx.viewz
@@ -2499,7 +2629,15 @@ renderMaskedSegRange ctx dsIndex x1 x2 phase =
                                                     fixed
 
                                                 Nothing ->
-                                                    colormap ctx.static (at (lightIndex Internal.maxLightScale (Int32.shiftRight 12 spryscale)) walllights)
+                                                    colormap
+                                                        ctx.static
+                                                        (at
+                                                            (lightIndex
+                                                                Internal.maxLightScale
+                                                                (Int32.shiftRight 12 spryscale)
+                                                            )
+                                                            walllights
+                                                        )
 
                                         sprtopscreen =
                                             Int32.sub ctx.vs.centeryfrac (Fixed.mul texturemid spryscale)
@@ -2521,13 +2659,19 @@ renderMaskedSegRange ctx dsIndex x1 x2 phase =
                                                 (clipAt ctx ds.sprtopclip ds.x1 x)
                                                 ms
                                     in
-                                    go (x + 1) (Int32.add spryscale ds.scalestep) ( Array.set (x - ds.x1) 32767 colsAcc, ms2 )
+                                    go
+                                        (x + 1)
+                                        (Int32.add spryscale ds.scalestep)
+                                        ( Array.set (x - ds.x1) 32767 colsAcc, ms2 )
 
                                 else
                                     go (x + 1) (Int32.add spryscale ds.scalestep) ( colsAcc, ms )
 
                         ( newCols, msDone ) =
-                            go x1 (Int32.add ds.scale1 (Int32.mul (x1 - ds.x1) ds.scalestep)) ( cols, { ops = phase.ops, fuzzpos = phase.fuzzpos } )
+                            go
+                                x1
+                                (Int32.add ds.scale1 (Int32.mul (x1 - ds.x1) ds.scalestep))
+                                ( cols, { ops = phase.ops, fuzzpos = phase.fuzzpos } )
                     in
                     { phase
                         | ops = msDone.ops
@@ -2613,7 +2757,10 @@ drawSprite ctx spr phase0 =
                                     ( bots, fillClip r1 r2 ds.sprtopclip ds.x1 tops, phase )
 
                                 3 ->
-                                    ( fillClip r1 r2 ds.sprbottomclip ds.x1 bots, fillClip r1 r2 ds.sprtopclip ds.x1 tops, phase )
+                                    ( fillClip r1 r2 ds.sprbottomclip ds.x1 bots
+                                    , fillClip r1 r2 ds.sprtopclip ds.x1 tops
+                                    , phase
+                                    )
 
                                 _ ->
                                     ( bots, tops, phase )
@@ -2622,7 +2769,10 @@ drawSprite ctx spr phase0 =
             Array.length phase0.drawsegs
 
         ( bot, top, phase1 ) =
-            List.foldl step ( Array.repeat width -2, Array.repeat width -2, phase0 ) (List.range 0 (n - 1) |> List.reverse)
+            List.foldl
+                step
+                ( Array.repeat width -2, Array.repeat width -2, phase0 )
+                (List.range 0 (n - 1) |> List.reverse)
 
         clipbot =
             Array.map
@@ -2688,7 +2838,11 @@ drawVisSprite ctx vis floorclip ceilingclip phase =
                 Just cmap ->
                     if Bitwise.and vis.mobjflags Flags.mfTranslation /= 0 then
                         Translated cmap
-                            (case Bitwise.shiftRightBy Flags.mfTransShift (Bitwise.and vis.mobjflags Flags.mfTranslation) of
+                            (case
+                                Bitwise.shiftRightBy
+                                    Flags.mfTransShift
+                                    (Bitwise.and vis.mobjflags Flags.mfTranslation)
+                             of
                                 1 ->
                                     0x60
 
@@ -2722,7 +2876,20 @@ drawVisSprite ctx vis floorclip ceilingclip phase =
                 in
                 go (x + 1)
                     (Int32.add frac vis.xiscale)
-                    (drawMaskedColumn ctx colfunc x mem ofs vis.texturemid sprtopscreen vis.scale iscale (floorclip x) (ceilingclip x) ms)
+                    (drawMaskedColumn
+                        ctx
+                        colfunc
+                        x
+                        mem
+                        ofs
+                        vis.texturemid
+                        sprtopscreen
+                        vis.scale
+                        iscale
+                        (floorclip x)
+                        (ceilingclip x)
+                        ms
+                    )
 
         done =
             go vis.x1 vis.startfrac { ops = phase.ops, fuzzpos = phase.fuzzpos }
@@ -2821,7 +2988,9 @@ drawPSprite ctx player spritelights psp phase =
                                 , scale = Int32.shiftLeft vs.detailshift vs.pspritescale
                                 , xiscale = xiscale
                                 , texturemid =
-                                    Int32.sub (100 * Fixed.fracunit + Fixed.fracunit // 2) (Int32.sub psp.sy lump.topoffset)
+                                    Int32.sub
+                                        (100 * Fixed.fracunit + Fixed.fracunit // 2)
+                                        (Int32.sub psp.sy lump.topoffset)
                                 , patch = lumpNum
                                 , colormap =
                                     if invisibility > 4 * 32 || Bitwise.and invisibility 8 /= 0 then
@@ -2837,7 +3006,11 @@ drawPSprite ctx player spritelights psp phase =
                                                     Just (colormap ctx.static 0)
 
                                                 else
-                                                    Just (colormap ctx.static (at (Internal.maxLightScale - 1) spritelights))
+                                                    Just
+                                                        (colormap
+                                                            ctx.static
+                                                            (at (Internal.maxLightScale - 1) spritelights)
+                                                        )
                                 , mobjflags = 0
                                 }
                         in

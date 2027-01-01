@@ -131,18 +131,33 @@ term =
                                                                     [ P.word1 '|' E.TRecordColon
                                                                         |> P.andThen
                                                                             (\_ ->
-                                                                                Space.chompAndCheckIndent E.TRecordSpace E.TRecordIndentField
+                                                                                Space.chompAndCheckIndent
+                                                                                    E.TRecordSpace
+                                                                                    E.TRecordIndentField
                                                                                     |> P.andThen
                                                                                         (\preFieldComments ->
                                                                                             chompField
                                                                                                 |> P.andThen
                                                                                                     (\( postFieldComments, ( eol, field ) ) ->
-                                                                                                        chompRecordEnd postFieldComments []
+                                                                                                        chompRecordEnd
+                                                                                                            postFieldComments
+                                                                                                            []
                                                                                                             |> P.andThen
                                                                                                                 (\( trailingComments, fields ) ->
-                                                                                                                    P.addEnd start
-                                                                                                                        (Src.TRecordExt ( ( initialComments, postNameComments ), name )
-                                                                                                                            ( ( [], preFieldComments, eol ), field )
+                                                                                                                    P.addEnd
+                                                                                                                        start
+                                                                                                                        (Src.TRecordExt
+                                                                                                                            ( ( initialComments
+                                                                                                                              , postNameComments
+                                                                                                                              )
+                                                                                                                            , name
+                                                                                                                            )
+                                                                                                                            ( ( []
+                                                                                                                              , preFieldComments
+                                                                                                                              , eol
+                                                                                                                              )
+                                                                                                                            , field
+                                                                                                                            )
                                                                                                                             fields
                                                                                                                             trailingComments
                                                                                                                         )
@@ -153,29 +168,61 @@ term =
                                                                     , P.word1 ':' E.TRecordColon
                                                                         |> P.andThen
                                                                             (\_ ->
-                                                                                Space.chompAndCheckIndent E.TRecordSpace E.TRecordIndentType
+                                                                                Space.chompAndCheckIndent
+                                                                                    E.TRecordSpace
+                                                                                    E.TRecordIndentType
                                                                                     |> P.andThen
                                                                                         (\preTypeComments ->
-                                                                                            P.specialize E.TRecordType (expression [])
+                                                                                            P.specialize
+                                                                                                E.TRecordType
+                                                                                                (expression [])
                                                                                                 |> P.andThen
                                                                                                     (\( ( ( _, postExpressionComments, _ ), tipe ), end ) ->
-                                                                                                        Space.checkIndent end E.TRecordIndentEnd
-                                                                                                            |> P.andThen (\_ -> Space.eolAfter end postExpressionComments)
+                                                                                                        Space.checkIndent
+                                                                                                            end
+                                                                                                            E.TRecordIndentEnd
+                                                                                                            |> P.andThen
+                                                                                                                (\_ ->
+                                                                                                                    Space.eolAfter
+                                                                                                                        end
+                                                                                                                        postExpressionComments
+                                                                                                                )
                                                                                                             |> P.andThen
                                                                                                                 (\( eol, afterEol ) ->
-                                                                                                                    chompRecordEnd afterEol []
-                                                                                                                        |> P.map (Tuple.pair eol)
+                                                                                                                    chompRecordEnd
+                                                                                                                        afterEol
+                                                                                                                        []
+                                                                                                                        |> P.map
+                                                                                                                            (Tuple.pair
+                                                                                                                                eol
+                                                                                                                            )
                                                                                                                 )
                                                                                                             |> P.andThen
                                                                                                                 (\( eol, ( trailingComments, fields ) ) ->
                                                                                                                     let
                                                                                                                         firstField : Src.C2Eol Field
                                                                                                                         firstField =
-                                                                                                                            ( ( [], initialComments, eol )
-                                                                                                                            , ( ( postNameComments, name ), ( preTypeComments, tipe ) )
+                                                                                                                            ( ( []
+                                                                                                                              , initialComments
+                                                                                                                              , eol
+                                                                                                                              )
+                                                                                                                            , ( ( postNameComments
+                                                                                                                                , name
+                                                                                                                                )
+                                                                                                                              , ( preTypeComments
+                                                                                                                                , tipe
+                                                                                                                                )
+                                                                                                                              )
                                                                                                                             )
                                                                                                                     in
-                                                                                                                    P.addEnd start (Src.TRecord (firstField :: fields) trailingComments)
+                                                                                                                    P.addEnd
+                                                                                                                        start
+                                                                                                                        (Src.TRecord
+                                                                                                                            (firstField
+                                                                                                                                :: fields
+                                                                                                                            )
+                                                                                                                            trailingComments
+                                                                                                                        )
                                                                                                                 )
                                                                                                     )
                                                                                         )
@@ -241,9 +288,27 @@ expression trailingComments =
                                                                                 let
                                                                                     tipe : Src.Type
                                                                                     tipe =
-                                                                                        A.at start end2 (Src.TLambda ( Nothing, tipe1 ) ( ( postTipe1comments, preTipe2Comments, tipe2Eol ), tipe2 ))
+                                                                                        A.at
+                                                                                            start
+                                                                                            end2
+                                                                                            (Src.TLambda
+                                                                                                ( Nothing, tipe1 )
+                                                                                                ( ( postTipe1comments
+                                                                                                  , preTipe2Comments
+                                                                                                  , tipe2Eol
+                                                                                                  )
+                                                                                                , tipe2
+                                                                                                )
+                                                                                            )
                                                                                 in
-                                                                                ( ( ( trailingComments, postTipe2Comments, Nothing ), tipe ), end2 )
+                                                                                ( ( ( trailingComments
+                                                                                    , postTipe2Comments
+                                                                                    , Nothing
+                                                                                    )
+                                                                                  , tipe
+                                                                                  )
+                                                                                , end2
+                                                                                )
                                                                             )
                                                                 )
                                                     )
@@ -313,7 +378,11 @@ before it, and the comments read after the last one are returned with the list,
 along with the end of the last argument, or `end` when there is none.
 
 -}
-chompArgs : Src.FComments -> List (Src.C1 Src.Type) -> A.Position -> Space.Parser E.Type (Src.C1 (List (Src.C1 Src.Type)))
+chompArgs :
+    Src.FComments
+    -> List (Src.C1 Src.Type)
+    -> A.Position
+    -> Space.Parser E.Type (Src.C1 (List (Src.C1 Src.Type)))
 chompArgs preComments args end =
     P.oneOfWithFallback
         [ Space.checkIndent end E.TIndentStart
@@ -365,7 +434,10 @@ chompTupleEnd start ( firstTimeComments, firstType ) revTypes =
                                             Space.checkIndent end E.TTupleIndentEnd
                                                 |> P.andThen
                                                     (\_ ->
-                                                        chompTupleEnd start ( firstTimeComments, firstType ) (tipe :: revTypes)
+                                                        chompTupleEnd
+                                                            start
+                                                            ( firstTimeComments, firstType )
+                                                            (tipe :: revTypes)
                                                     )
                                         )
                             )
@@ -381,7 +453,12 @@ chompTupleEnd start ( firstTimeComments, firstType ) revTypes =
                                     P.pure firstType
 
                                 ( startParensComments, endParensComments, _ ) ->
-                                    P.pure (A.at start end (Src.TParens ( ( startParensComments, endParensComments ), firstType )))
+                                    P.pure
+                                        (A.at
+                                            start
+                                            end
+                                            (Src.TParens ( ( startParensComments, endParensComments ), firstType ))
+                                        )
 
                         secondType :: otherTypes ->
                             P.addEnd start (Src.TTuple ( firstTimeComments, firstType ) secondType otherTypes)
@@ -424,7 +501,9 @@ chompRecordEnd comments fields =
                                 chompField
                                     |> P.andThen
                                         (\( postFieldComments, ( eol, field ) ) ->
-                                            chompRecordEnd postFieldComments (( ( comments, preNameComments, eol ), field ) :: fields)
+                                            chompRecordEnd
+                                                postFieldComments
+                                                (( ( comments, preNameComments, eol ), field ) :: fields)
                                         )
                             )
                 )
@@ -455,7 +534,16 @@ chompField =
                                                             (\( ( ( _, x1, _ ), tipe ), end ) ->
                                                                 Space.checkIndent end E.TRecordIndentEnd
                                                                     |> P.andThen (\_ -> Space.eolAfter end x1)
-                                                                    |> P.map (\( eol, trailing ) -> ( trailing, ( eol, ( ( postNameComments, name ), ( preTypeComments, tipe ) ) ) ))
+                                                                    |> P.map
+                                                                        (\( eol, trailing ) ->
+                                                                            ( trailing
+                                                                            , ( eol
+                                                                              , ( ( postNameComments, name )
+                                                                                , ( preTypeComments, tipe )
+                                                                                )
+                                                                              )
+                                                                            )
+                                                                        )
                                                             )
                                                 )
                                     )
@@ -489,7 +577,10 @@ variant trailingComments =
                                 |> P.andThen
                                     (\( ( postArgsComments, args ), end ) ->
                                         Space.eolAfter end postArgsComments
-                                            |> P.map (\( eol, rest ) -> ( ( ( trailingComments, rest, eol ), ( name, args ) ), end ))
+                                            |> P.map
+                                                (\( eol, rest ) ->
+                                                    ( ( ( trailingComments, rest, eol ), ( name, args ) ), end )
+                                                )
                                     )
                         )
             )

@@ -198,7 +198,10 @@ scan stepsLeft pieces state =
                 else if String.startsWith "/" piece then
                     case tagAndText (String.dropLeft 1 piece) rest of
                         Just ( tag, text, rest2 ) ->
-                            scan (stepsLeft - 1) rest2 (addText text (closeTag (String.trim tag |> String.toLower) state))
+                            scan
+                                (stepsLeft - 1)
+                                rest2
+                                (addText text (closeTag (String.trim tag |> String.toLower) state))
 
                         Nothing ->
                             scan (stepsLeft - 1) rest (addText ("<" ++ piece) state)
@@ -385,7 +388,9 @@ openTag tag text rest state =
         )
 
     else
-        ( rest, addText text { state2 | stack = { name = name, attributes = attributes, children = [] } :: state2.stack } )
+        ( rest
+        , addText text { state2 | stack = { name = name, attributes = attributes, children = [] } :: state2.stack }
+        )
 
 
 rawText : String -> List String -> List String -> ( String, List String )
@@ -467,7 +472,9 @@ closeTagHelper stepsLeft name state =
                 let
                     state2 : Scan
                     state2 =
-                        addNode (Element open.name open.attributes (List.reverse open.children)) { state | stack = rest }
+                        addNode
+                            (Element open.name open.attributes (List.reverse open.children))
+                            { state | stack = rest }
                 in
                 if open.name == name then
                     state2
@@ -492,7 +499,9 @@ closeAll stepsLeft state =
     else
         case state.stack of
             open :: rest ->
-                closeAll (stepsLeft - 1) (addNode (Element open.name open.attributes (List.reverse open.children)) { state | stack = rest })
+                closeAll
+                    (stepsLeft - 1)
+                    (addNode (Element open.name open.attributes (List.reverse open.children)) { state | stack = rest })
 
             [] ->
                 List.reverse state.top
@@ -645,7 +654,15 @@ readAttributes stepsLeft text acc =
         else
             case ( firstIndex "=" trimmed, firstIndex " " trimmed ) of
                 ( Just equals, space ) ->
-                    if Maybe.withDefault equals space < equals && not (String.startsWith "=" (String.trimLeft (String.dropLeft (Maybe.withDefault equals space) trimmed))) then
+                    if
+                        Maybe.withDefault equals space
+                            < equals
+                            && not
+                                (String.startsWith
+                                    "="
+                                    (String.trimLeft (String.dropLeft (Maybe.withDefault equals space) trimmed))
+                                )
+                    then
                         -- `name other=...`: an attribute with no value first.
                         noValue (stepsLeft - 1) (Maybe.withDefault equals space) trimmed acc
 

@@ -57,7 +57,9 @@ fromBytes bytes =
                         tail acc
 
                     else
-                        D.map (\w -> D.Loop ( left - 1, Bitwise.shiftRightZfBy 16 w :: Bitwise.and 0xFFFF w :: acc )) (D.unsignedInt32 LE)
+                        D.map
+                            (\w -> D.Loop ( left - 1, Bitwise.shiftRightZfBy 16 w :: Bitwise.and 0xFFFF w :: acc ))
+                            (D.unsignedInt32 LE)
                 )
     in
     D.decode decoder bytes

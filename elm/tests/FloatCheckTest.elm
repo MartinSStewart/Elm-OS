@@ -17,7 +17,10 @@ suite =
                             List.member calculation.name
                                 [ "arithmetic", "multiply then subtract", "tiny numbers", "sqrt" ]
                         )
-                    |> List.map (\calculation -> List.head calculation.expected == Just (FloatCheck.checksum calculation.results))
+                    |> List.map
+                        (\calculation ->
+                            List.head calculation.expected == Just (FloatCheck.checksum calculation.results)
+                        )
                     |> Expect.equal [ True, True, True, True ]
             )
         , Test.test "the checksum changes with the last bit of a number"

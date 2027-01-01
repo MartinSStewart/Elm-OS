@@ -68,7 +68,13 @@ suite =
                     |> open "A"
                     |> undo
                     |> texts
-                    |> Expect.equal [ ( "A", a ), ( "B", "module B exposing (b)\n\nimport A\n\n\nb : Int\nb =\n    A.f + 2 + A.f\n\n\nc : Int\nc =\n    A.f\n" ), ( "C", c ) ]
+                    |> Expect.equal
+                        [ ( "A", a )
+                        , ( "B"
+                          , "module B exposing (b)\n\nimport A\n\n\nb : Int\nb =\n    A.f + 2 + A.f\n\n\nc : Int\nc =\n    A.f\n"
+                          )
+                        , ( "C", c )
+                        ]
             )
         , Test.test "and an edit made since in another module can still be undone"
             (\() ->
@@ -136,7 +142,10 @@ suite =
                             |> open "A"
                             |> undo
                 in
-                ( List.map (String.contains "100") (List.map Tuple.second (texts asked)), message asked, asked |> undo |> texts )
+                ( List.map (String.contains "100") (List.map Tuple.second (texts asked))
+                , message asked
+                , asked |> undo |> texts
+                )
                     |> Expect.equal
                         ( [ False, False, True ]
                         , "Undoing moving f to C would lose what changed in the same place since, in C. Ctrl+Z again undoes it anyway."
@@ -150,7 +159,9 @@ suite =
                     twice =
                         start |> rename "f" "g" |> rename "g" "k"
                 in
-                ( twice |> undo |> texts |> List.map (\( _, text ) -> String.contains "g :" text), twice |> undo |> undo |> texts )
+                ( twice |> undo |> texts |> List.map (\( _, text ) -> String.contains "g :" text)
+                , twice |> undo |> undo |> texts
+                )
                     |> Expect.equal ( [ True, False, False ], original )
             )
         ]
@@ -187,7 +198,18 @@ start =
         init =
             Code.init
     in
-    open "A" { code = { init | head = { commit = Git.CommitHash.none, branch = "main", files = Code.Module.fromTexts SeqDict.empty (SeqDict.fromList original) } }, ui = Ui.init }
+    open
+        "A"
+        { code =
+            { init
+                | head =
+                    { commit = Git.CommitHash.none
+                    , branch = "main"
+                    , files = Code.Module.fromTexts SeqDict.empty (SeqDict.fromList original)
+                    }
+            }
+        , ui = Ui.init
+        }
 
 
 {-| Every module's text, the open one's as its text box has it.
@@ -238,7 +260,11 @@ ctrl : String -> Opened -> Opened
 ctrl letter app =
     let
         ( code, outMsg ) =
-            Code.onKey TypeCheck.emptyCache { event | ctrl = True, focus = Just Code.Types.Input, uiState = app.ui.uiState } { key = Keyboard.Character letter, repeat = False } app.code
+            Code.onKey
+                TypeCheck.emptyCache
+                { event | ctrl = True, focus = Just Code.Types.Input, uiState = app.ui.uiState }
+                { key = Keyboard.Character letter, repeat = False }
+                app.code
 
         event : App.Event Code.Types.UiId
         event =
@@ -247,7 +273,10 @@ ctrl letter app =
     case outMsg of
         Code.NoOutMsg ->
             withEditor
-                (\editor -> CodeEditor.keyMsg (Code.style event.size code) True False (Keyboard.Character letter) editor |> Tuple.first)
+                (\editor ->
+                    CodeEditor.keyMsg (Code.style event.size code) True False (Keyboard.Character letter) editor
+                        |> Tuple.first
+                )
                 { app | code = code }
 
         _ ->
@@ -276,7 +305,13 @@ typed name step input text app =
         ui : Ui.Model UiId
         ui =
             Ui.insertElement (UiId.Code input)
-                (Ui.TextInputState { current = { text = text, cursorPosition = 0, cursorSize = 0 }, undoHistory = [], redoHistory = [], lastClick = Nothing })
+                (Ui.TextInputState
+                    { current = { text = text, cursorPosition = 0, cursorSize = 0 }
+                    , undoHistory = []
+                    , redoHistory = []
+                    , lastClick = Nothing
+                    }
+                )
                 app.ui
 
         event : App.Event Code.Types.UiId
@@ -286,7 +321,15 @@ typed name step input text app =
     Code.onKey TypeCheck.emptyCache
         { event | focus = Just input, uiState = ui.uiState }
         { key = Keyboard.Enter, repeat = False }
-        { code | actions = Just { module_ = Maybe.withDefault "" code.module_, declaration = name, unannotated = False, step = step } }
+        { code
+            | actions =
+                Just
+                    { module_ = Maybe.withDefault "" code.module_
+                    , declaration = name
+                    , unannotated = False
+                    , step = step
+                    }
+        }
         |> after { app | ui = ui }
 
 
@@ -307,7 +350,8 @@ open name app =
         event =
             TestEvent.event
     in
-    Code.onClick [] TypeCheck.emptyCache { event | uiState = app.ui.uiState } (Code.Types.ModuleButton name) app.code |> after app
+    Code.onClick [] TypeCheck.emptyCache { event | uiState = app.ui.uiState } (Code.Types.ModuleButton name) app.code
+        |> after app
 
 
 after : Opened -> ( Code.Model, Code.OutMsg ) -> Opened

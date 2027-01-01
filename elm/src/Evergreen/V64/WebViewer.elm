@@ -71,7 +71,14 @@ type Mode
 type Page
     = NoPage
     | Loading String
-    | Loaded { url : String, status : Int, html : String, blocks : List Evergreen.V64.WebViewer.Types.Block, article : Maybe { first : Int, count : Int }, images : Array PageImage }
+    | Loaded
+        { url : String
+        , status : Int
+        , html : String
+        , blocks : List Evergreen.V64.WebViewer.Types.Block
+        , article : Maybe { first : Int, count : Int }
+        , images : Array PageImage
+        }
     | -- A link to a sound file itself.
       SoundPage Sound
     | Failed { url : String, error : String }

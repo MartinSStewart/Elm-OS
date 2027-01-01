@@ -451,7 +451,9 @@ get i a =
 
 plyr : Int -> WbStart -> WbPlayer
 plyr i wbs =
-    Array.get i wbs.plyr |> Maybe.withDefault { in_ = False, skills = 0, sitems = 0, ssecret = 0, stime = 0, frags = Array.repeat Defs.maxPlayers 0 }
+    Array.get i wbs.plyr
+        |> Maybe.withDefault
+            { in_ = False, skills = 0, sitems = 0, ssecret = 0, stime = 0, frags = Array.repeat Defs.maxPlayers 0 }
 
 
 {-| WI\_fragSum: a player's frags of the others, less the times they killed
@@ -926,7 +928,13 @@ updateDeathmatchStats ctx wi0 =
             Array.get i w.dmFrags |> Maybe.map (get j) |> Maybe.withDefault 0
 
         setDmFrag i j v w =
-            { w | dmFrags = Array.set i (Array.set j v (Array.get i w.dmFrags |> Maybe.withDefault Array.empty)) w.dmFrags }
+            { w
+                | dmFrags =
+                    Array.set
+                        i
+                        (Array.set j v (Array.get i w.dmFrags |> Maybe.withDefault Array.empty))
+                        w.dmFrags
+            }
 
         clamp99 =
             clamp -99 99

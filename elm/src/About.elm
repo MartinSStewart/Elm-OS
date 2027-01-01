@@ -48,7 +48,13 @@ view windowSize info =
         (\size ->
             Ui.column
                 4
-                [ Ui.text (Sprite.wrap App.bodySize App.sans (Coord.x size) "A Linux kernel that boots straight into one Elm program.")
+                [ Ui.text
+                    (Sprite.wrap
+                        App.bodySize
+                        App.sans
+                        (Coord.x size)
+                        "A Linux kernel that boots straight into one Elm program."
+                    )
                 , Ui.text ""
                 , line "Version" (orUnknown info.commit) size
                 , line "Kernel" (orUnknown info.kernel) size

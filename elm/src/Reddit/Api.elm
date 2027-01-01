@@ -178,7 +178,11 @@ refusal status body =
     else
         case Json.Decode.decodeString (Json.Decode.field "error" Json.Decode.string) body of
             Ok reason ->
-                "Reddit refused (" ++ String.fromInt status ++ ", " ++ reason ++ "): the login may have run out, or you can't see this."
+                "Reddit refused ("
+                    ++ String.fromInt status
+                    ++ ", "
+                    ++ reason
+                    ++ "): the login may have run out, or you can't see this."
 
             Err _ ->
                 "Reddit refused (" ++ String.fromInt status ++ "): the login may have run out, or you can't see this."
@@ -323,7 +327,8 @@ elements tag nodes =
     in
     HtmlParser.findAll (\node -> withTag node /= Nothing) nodes
         |> List.filterMap withTag
-        |> List.map (\( attributes, children ) -> { attributes = HtmlParser.attributeList attributes, children = children })
+        |> List.map
+            (\( attributes, children ) -> { attributes = HtmlParser.attributeList attributes, children = children })
 
 
 attribute : String -> PageElement -> Maybe String
@@ -570,7 +575,11 @@ isCookieChar char =
 
 isName : String -> Bool
 isName name =
-    String.length name >= 2 && String.length name <= 21 && String.all (\char -> Char.isAlphaNum char || char == '_') name
+    String.length name
+        >= 2
+        && String.length name
+        <= 21
+        && String.all (\char -> Char.isAlphaNum char || char == '_') name
 
 
 {-| The screen for what was typed in the subreddit box: "elm", "r/elm" or a reddit.com
@@ -697,7 +706,11 @@ closedReason name body =
             Just ("r/" ++ name ++ " is only for Reddit Premium members.")
 
         Ok "quarantined" ->
-            Just ("r/" ++ name ++ " is quarantined: Reddit wants you to agree to see it first. Open it once in a browser where you are logged in, then refresh here.")
+            Just
+                ("r/"
+                    ++ name
+                    ++ " is quarantined: Reddit wants you to agree to see it first. Open it once in a browser where you are logged in, then refresh here."
+                )
 
         Ok reason ->
             Just ("Reddit doesn't show r/" ++ name ++ " (" ++ reason ++ ").")
@@ -753,7 +766,12 @@ decodeReply depth =
                     (if kind == "more" then
                         Json.Decode.map2
                             (\count parent ->
-                                [ MoreReplies { count = count, parent = Reddit.CommentId.fromString (String.dropLeft 3 parent), depth = depth } ]
+                                [ MoreReplies
+                                    { count = count
+                                    , parent = Reddit.CommentId.fromString (String.dropLeft 3 parent)
+                                    , depth = depth
+                                    }
+                                ]
                             )
                             (Json.Decode.field "count" Json.Decode.int)
                             (Json.Decode.field "parent_id" Json.Decode.string)

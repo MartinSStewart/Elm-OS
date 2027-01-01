@@ -28,7 +28,36 @@ import Wire
 isCoreModule : String -> Bool
 isCoreModule name =
     String.startsWith "Elm.Kernel." name
-        || List.member name [ "Array", "Basics", "Bitwise", "Bytes", "Bytes.Decode", "Bytes.Encode", "Char", "Debug", "Dict", "FlatArray", "Hash", "Interned", "Json.Decode", "Json.Encode", "Kv", "LargeData", "List", "Maybe", "Parser", "Parser.Advanced", "Result", "SeqDict", "SeqSet", "Set", "String", "Time", "Tuple" ]
+        || List.member
+            name
+            [ "Array"
+            , "Basics"
+            , "Bitwise"
+            , "Bytes"
+            , "Bytes.Decode"
+            , "Bytes.Encode"
+            , "Char"
+            , "Debug"
+            , "Dict"
+            , "FlatArray"
+            , "Hash"
+            , "Interned"
+            , "Json.Decode"
+            , "Json.Encode"
+            , "Kv"
+            , "LargeData"
+            , "List"
+            , "Maybe"
+            , "Parser"
+            , "Parser.Advanced"
+            , "Result"
+            , "SeqDict"
+            , "SeqSet"
+            , "Set"
+            , "String"
+            , "Time"
+            , "Tuple"
+            ]
 
 
 
@@ -67,7 +96,8 @@ look value =
                     Interpreter.Types.Tuple (List.map Interpreter.Types.Shared items)
 
                 Inspect.RecordValue fields ->
-                    Interpreter.Types.Record (List.map (\( name, field ) -> ( name, fieldOf name shared field )) fields |> Dict.fromList)
+                    Interpreter.Types.Record
+                        (List.map (\( name, field ) -> ( name, fieldOf name shared field )) fields |> Dict.fromList)
 
                 Inspect.VariantValue "Date" [ Inspect.StringValue iso ] ->
                     Date.fromIsoString iso |> Result.map dateValue |> Result.withDefault value
@@ -83,15 +113,32 @@ look value =
 
                 Inspect.EntriesValue Inspect.SeqDictEntries pairs ->
                     Interpreter.Types.Variant seqDictName
-                        [ Interpreter.Types.List (List.map (\( key, item ) -> Interpreter.Types.Tuple [ Interpreter.Types.Shared key, Interpreter.Types.Shared item ]) pairs) ]
+                        [ Interpreter.Types.List
+                            (List.map
+                                (\( key, item ) ->
+                                    Interpreter.Types.Tuple
+                                        [ Interpreter.Types.Shared key, Interpreter.Types.Shared item ]
+                                )
+                                pairs
+                            )
+                        ]
 
                 Inspect.ItemsValue "Set" items ->
                     Interpreter.Types.Variant setName
-                        [ dictFromSorted (List.map (\item -> ( Interpreter.Types.Shared item, Interpreter.Types.Unit )) items) ]
+                        [ dictFromSorted
+                            (List.map (\item -> ( Interpreter.Types.Shared item, Interpreter.Types.Unit )) items)
+                        ]
 
                 Inspect.ItemsValue "SeqSet" items ->
                     Interpreter.Types.Variant seqDictName
-                        [ Interpreter.Types.List (List.map (\item -> Interpreter.Types.Tuple [ Interpreter.Types.Shared item, Interpreter.Types.Unit ]) items) ]
+                        [ Interpreter.Types.List
+                            (List.map
+                                (\item ->
+                                    Interpreter.Types.Tuple [ Interpreter.Types.Shared item, Interpreter.Types.Unit ]
+                                )
+                                items
+                            )
+                        ]
 
                 Inspect.ItemsValue _ items ->
                     Interpreter.Types.Array (List.map Interpreter.Types.Shared items |> Array.fromList)
@@ -254,7 +301,10 @@ dictFromSorted pairs =
 
 {-| SkipHaltCheck: a value has only so many inside each other, and `look` doesn't add any.
 -}
-dictPairs : Interpreter.Types.Value -> List ( Interpreter.Types.Value, Interpreter.Types.Value ) -> List ( Interpreter.Types.Value, Interpreter.Types.Value )
+dictPairs :
+    Interpreter.Types.Value
+    -> List ( Interpreter.Types.Value, Interpreter.Types.Value )
+    -> List ( Interpreter.Types.Value, Interpreter.Types.Value )
 dictPairs tree after =
     case look tree of
         Interpreter.Types.Variant _ [ _, key, value, left, right ] ->
@@ -338,7 +388,10 @@ toInspect value =
             else if name == "RD" then
                 Inspect.VariantValue "Date"
                     (List.map
-                        (\days -> Inspect.StringValue (toInt days |> Result.withDefault 0 |> Date.fromRataDie |> Date.toIsoString))
+                        (\days ->
+                            Inspect.StringValue
+                                (toInt days |> Result.withDefault 0 |> Date.fromRataDie |> Date.toIsoString)
+                        )
                         arguments
                     )
 
@@ -584,7 +637,9 @@ operator symbol =
 operators : Dict String Interpreter.Types.Native
 operators =
     List.filterMap
-        (\( symbol, name ) -> Dict.get name natives |> Maybe.map (\found -> ( symbol, { found | name = "(" ++ symbol ++ ")" } )))
+        (\( symbol, name ) ->
+            Dict.get name natives |> Maybe.map (\found -> ( symbol, { found | name = "(" ++ symbol ++ ")" } ))
+        )
         [ ( "+", "Elm.Kernel.Basics.add" )
         , ( "-", "Elm.Kernel.Basics.sub" )
         , ( "*", "Elm.Kernel.Basics.mul" )
@@ -612,7 +667,18 @@ native name =
 
 natives : Dict String Interpreter.Types.Native
 natives =
-    (basics ++ utils ++ bitwise ++ strings ++ chars ++ lists ++ arrays ++ pairsOfKeys ++ bytesFunctions ++ jsonFunctions ++ others)
+    (basics
+        ++ utils
+        ++ bitwise
+        ++ strings
+        ++ chars
+        ++ lists
+        ++ arrays
+        ++ pairsOfKeys
+        ++ bytesFunctions
+        ++ jsonFunctions
+        ++ others
+    )
         |> List.map (\item -> ( item.name, item ))
         |> Dict.fromList
 
@@ -637,7 +703,10 @@ one name run =
     }
 
 
-two : String -> (Interpreter.Types.Value -> Interpreter.Types.Value -> Result String Interpreter.Types.Value) -> Interpreter.Types.Native
+two :
+    String
+    -> (Interpreter.Types.Value -> Interpreter.Types.Value -> Result String Interpreter.Types.Value)
+    -> Interpreter.Types.Native
 two name run =
     { name = name
     , arity = 2
@@ -652,7 +721,15 @@ two name run =
     }
 
 
-three : String -> (Interpreter.Types.Value -> Interpreter.Types.Value -> Interpreter.Types.Value -> Result String Interpreter.Types.Value) -> Interpreter.Types.Native
+three :
+    String
+    ->
+        (Interpreter.Types.Value
+         -> Interpreter.Types.Value
+         -> Interpreter.Types.Value
+         -> Result String Interpreter.Types.Value
+        )
+    -> Interpreter.Types.Native
 three name run =
     { name = name
     , arity = 3
@@ -759,7 +836,11 @@ all convert values =
     allHelp convert values []
 
 
-allHelp : (Interpreter.Types.Value -> Result String a) -> List Interpreter.Types.Value -> List a -> Result String (List a)
+allHelp :
+    (Interpreter.Types.Value -> Result String a)
+    -> List Interpreter.Types.Value
+    -> List a
+    -> Result String (List a)
 allHelp convert values found =
     case values of
         value :: rest ->
@@ -839,7 +920,9 @@ basics =
     , arithmetic "sub" (-) (-)
     , arithmetic "mul" (*) (*)
     , arithmetic "pow" (^) (^)
-    , two "Elm.Kernel.Basics.fdiv" (\a b -> Result.map2 (\x y -> Interpreter.Types.Float (x / y)) (number_ a) (number_ b))
+    , two
+        "Elm.Kernel.Basics.fdiv"
+        (\a b -> Result.map2 (\x y -> Interpreter.Types.Float (x / y)) (number_ a) (number_ b))
     , two "Elm.Kernel.Basics.idiv" (\a b -> Result.map2 (\x y -> Interpreter.Types.Int (x // y)) (toInt a) (toInt b))
     , two "Elm.Kernel.Basics.modBy"
         (\a b ->
@@ -853,7 +936,9 @@ basics =
                 _ ->
                     wrong "an Int"
         )
-    , two "Elm.Kernel.Basics.remainderBy" (\a b -> Result.map2 (\x y -> Interpreter.Types.Int (remainderBy x y)) (toInt a) (toInt b))
+    , two
+        "Elm.Kernel.Basics.remainderBy"
+        (\a b -> Result.map2 (\x y -> Interpreter.Types.Int (remainderBy x y)) (toInt a) (toInt b))
     , one "Basics.negate"
         (\value ->
             case value of
@@ -880,7 +965,9 @@ basics =
     , ofFloat "acos" (float acos)
     , ofFloat "asin" (float asin)
     , ofFloat "atan" (float atan)
-    , two "Elm.Kernel.Basics.atan2" (\a b -> Result.map2 (\x y -> Interpreter.Types.Float (atan2 x y)) (number_ a) (number_ b))
+    , two
+        "Elm.Kernel.Basics.atan2"
+        (\a b -> Result.map2 (\x y -> Interpreter.Types.Float (atan2 x y)) (number_ a) (number_ b))
     , ofFloat "isNaN" (\number -> Interpreter.Types.Bool (isNaN number))
     , ofFloat "isInfinite" (\number -> Interpreter.Types.Bool (isInfinite number))
     , { name = "Elm.Kernel.Basics.e", arity = 0, run = \_ -> Ok (Interpreter.Types.Float e) }
@@ -934,7 +1021,9 @@ utils =
 
 bits : String -> (Int -> Int -> Int) -> Interpreter.Types.Native
 bits name run =
-    two ("Elm.Kernel.Bitwise." ++ name) (\a b -> Result.map2 (\x y -> Interpreter.Types.Int (run x y)) (toInt a) (toInt b))
+    two
+        ("Elm.Kernel.Bitwise." ++ name)
+        (\a b -> Result.map2 (\x y -> Interpreter.Types.Int (run x y)) (toInt a) (toInt b))
 
 
 bitwise : List Interpreter.Types.Native
@@ -945,7 +1034,9 @@ bitwise =
     , bits "shiftLeftBy" Bitwise.shiftLeftBy
     , bits "shiftRightBy" Bitwise.shiftRightBy
     , bits "shiftRightZfBy" Bitwise.shiftRightZfBy
-    , one "Elm.Kernel.Bitwise.complement" (\value -> Result.map (\number -> Interpreter.Types.Int (Bitwise.complement number)) (toInt value))
+    , one
+        "Elm.Kernel.Bitwise.complement"
+        (\value -> Result.map (\number -> Interpreter.Types.Int (Bitwise.complement number)) (toInt value))
     ]
 
 
@@ -970,15 +1061,34 @@ strings =
     , ofText "Elm.Kernel.String.reverse" (\text -> Interpreter.Types.String (String.reverse text))
     , ofTexts "Elm.Kernel.String.append" (\a b -> Interpreter.Types.String (a ++ b))
     , ofTexts "String.split" (\separator text -> textList (String.split separator text))
-    , two "String.join" (\separator texts -> Result.map2 (\a b -> Interpreter.Types.String (String.join a b)) (toText separator) (Result.andThen (all toText) (toItems texts)))
-    , one "String.concat" (\texts -> Result.map (\parts -> Interpreter.Types.String (String.concat parts)) (Result.andThen (all toText) (toItems texts)))
+    , two
+        "String.join"
+        (\separator texts ->
+            Result.map2
+                (\a b -> Interpreter.Types.String (String.join a b))
+                (toText separator)
+                (Result.andThen (all toText) (toItems texts))
+        )
+    , one
+        "String.concat"
+        (\texts ->
+            Result.map
+                (\parts -> Interpreter.Types.String (String.concat parts))
+                (Result.andThen (all toText) (toItems texts))
+        )
     , ofText "Elm.Kernel.String.words" (\text -> textList (String.words text))
     , ofText "Elm.Kernel.String.lines" (\text -> textList (String.lines text))
-    , three "Elm.Kernel.String.slice" (\from to text -> Result.map3 (\a b c -> Interpreter.Types.String (String.slice a b c)) (toInt from) (toInt to) (toText text))
+    , three
+        "Elm.Kernel.String.slice"
+        (\from to text ->
+            Result.map3 (\a b c -> Interpreter.Types.String (String.slice a b c)) (toInt from) (toInt to) (toText text)
+        )
     , ofTexts "Elm.Kernel.String.contains" (\a b -> Interpreter.Types.Bool (String.contains a b))
     , ofTexts "Elm.Kernel.String.startsWith" (\a b -> Interpreter.Types.Bool (String.startsWith a b))
     , ofTexts "Elm.Kernel.String.endsWith" (\a b -> Interpreter.Types.Bool (String.endsWith a b))
-    , ofTexts "Elm.Kernel.String.indexes" (\a b -> Interpreter.Types.List (List.map Interpreter.Types.Int (String.indexes a b)))
+    , ofTexts
+        "Elm.Kernel.String.indexes"
+        (\a b -> Interpreter.Types.List (List.map Interpreter.Types.Int (String.indexes a b)))
     , ofText "Elm.Kernel.String.toUpper" (\text -> Interpreter.Types.String (String.toUpper text))
     , ofText "Elm.Kernel.String.toLower" (\text -> Interpreter.Types.String (String.toLower text))
     , ofText "Elm.Kernel.String.trim" (\text -> Interpreter.Types.String (String.trim text))
@@ -995,41 +1105,91 @@ strings =
                 _ ->
                     Result.map (\number -> Interpreter.Types.String (String.fromFloat number)) (number_ value)
         )
-    , one "Elm.Kernel.String.fromList" (\items -> Result.map (\characters -> Interpreter.Types.String (String.fromList characters)) (Result.andThen (all toChar) (toItems items)))
+    , one
+        "Elm.Kernel.String.fromList"
+        (\items ->
+            Result.map
+                (\characters -> Interpreter.Types.String (String.fromList characters))
+                (Result.andThen (all toChar) (toItems items))
+        )
     , ofText "String.toList" (\text -> Interpreter.Types.List (List.map Interpreter.Types.Char (String.toList text)))
-    , two "Elm.Kernel.String.cons" (\first rest -> Result.map2 (\a b -> Interpreter.Types.String (String.cons a b)) (toChar first) (toText rest))
+    , two
+        "Elm.Kernel.String.cons"
+        (\first rest -> Result.map2 (\a b -> Interpreter.Types.String (String.cons a b)) (toChar first) (toText rest))
     , ofText "Elm.Kernel.String.uncons"
         (\text ->
             String.uncons text
-                |> Maybe.map (\( first, rest ) -> Interpreter.Types.Tuple [ Interpreter.Types.Char first, Interpreter.Types.String rest ])
+                |> Maybe.map
+                    (\( first, rest ) ->
+                        Interpreter.Types.Tuple [ Interpreter.Types.Char first, Interpreter.Types.String rest ]
+                    )
                 |> maybe
         )
-    , two "String.repeat" (\count text -> Result.map2 (\a b -> Interpreter.Types.String (String.repeat a b)) (toInt count) (toText text))
+    , two
+        "String.repeat"
+        (\count text -> Result.map2 (\a b -> Interpreter.Types.String (String.repeat a b)) (toInt count) (toText text))
     ]
 
 
 chars : List Interpreter.Types.Native
 chars =
-    [ one "Elm.Kernel.Char.toCode" (\value -> Result.map (\char -> Interpreter.Types.Int (Char.toCode char)) (toChar value))
-    , one "Elm.Kernel.Char.fromCode" (\value -> Result.map (\code -> Interpreter.Types.Char (Char.fromCode code)) (toInt value))
-    , one "Elm.Kernel.Char.toUpper" (\value -> Result.map (\char -> Interpreter.Types.Char (Char.toUpper char)) (toChar value))
-    , one "Elm.Kernel.Char.toLower" (\value -> Result.map (\char -> Interpreter.Types.Char (Char.toLower char)) (toChar value))
-    , one "Elm.Kernel.Char.toLocaleUpper" (\value -> Result.map (\char -> Interpreter.Types.Char (Char.toUpper char)) (toChar value))
-    , one "Elm.Kernel.Char.toLocaleLower" (\value -> Result.map (\char -> Interpreter.Types.Char (Char.toLower char)) (toChar value))
+    [ one
+        "Elm.Kernel.Char.toCode"
+        (\value -> Result.map (\char -> Interpreter.Types.Int (Char.toCode char)) (toChar value))
+    , one
+        "Elm.Kernel.Char.fromCode"
+        (\value -> Result.map (\code -> Interpreter.Types.Char (Char.fromCode code)) (toInt value))
+    , one
+        "Elm.Kernel.Char.toUpper"
+        (\value -> Result.map (\char -> Interpreter.Types.Char (Char.toUpper char)) (toChar value))
+    , one
+        "Elm.Kernel.Char.toLower"
+        (\value -> Result.map (\char -> Interpreter.Types.Char (Char.toLower char)) (toChar value))
+    , one
+        "Elm.Kernel.Char.toLocaleUpper"
+        (\value -> Result.map (\char -> Interpreter.Types.Char (Char.toUpper char)) (toChar value))
+    , one
+        "Elm.Kernel.Char.toLocaleLower"
+        (\value -> Result.map (\char -> Interpreter.Types.Char (Char.toLower char)) (toChar value))
     ]
 
 
 lists : List Interpreter.Types.Native
 lists =
-    [ two "Elm.Kernel.List.cons" (\first rest -> Result.map (\items -> Interpreter.Types.List (first :: items)) (toItems rest))
+    [ two
+        "Elm.Kernel.List.cons"
+        (\first rest -> Result.map (\items -> Interpreter.Types.List (first :: items)) (toItems rest))
     , one "List.length" (\value -> Result.map (\items -> Interpreter.Types.Int (List.length items)) (toItems value))
     , one "List.reverse" (\value -> Result.map (\items -> Interpreter.Types.List (List.reverse items)) (toItems value))
-    , two "List.take" (\count value -> Result.map2 (\n items -> Interpreter.Types.List (List.take n items)) (toInt count) (toItems value))
-    , two "List.drop" (\count value -> Result.map2 (\n items -> Interpreter.Types.List (List.drop n items)) (toInt count) (toItems value))
-    , two "List.range" (\from to -> Result.map2 (\a b -> Interpreter.Types.List (List.map Interpreter.Types.Int (List.range a b))) (toInt from) (toInt to))
+    , two
+        "List.take"
+        (\count value ->
+            Result.map2 (\n items -> Interpreter.Types.List (List.take n items)) (toInt count) (toItems value)
+        )
+    , two
+        "List.drop"
+        (\count value ->
+            Result.map2 (\n items -> Interpreter.Types.List (List.drop n items)) (toInt count) (toItems value)
+        )
+    , two
+        "List.range"
+        (\from to ->
+            Result.map2
+                (\a b -> Interpreter.Types.List (List.map Interpreter.Types.Int (List.range a b)))
+                (toInt from)
+                (toInt to)
+        )
     , two "List.repeat" (\count value -> Result.map (\n -> Interpreter.Types.List (List.repeat n value)) (toInt count))
-    , two "List.member" (\item value -> Result.map (\items -> Interpreter.Types.Bool (List.any (equal item) items)) (toItems value))
-    , one "List.concat" (\value -> Result.map (\parts -> Interpreter.Types.List (List.concat parts)) (Result.andThen (all toItems) (toItems value)))
+    , two
+        "List.member"
+        (\item value -> Result.map (\items -> Interpreter.Types.Bool (List.any (equal item) items)) (toItems value))
+    , one
+        "List.concat"
+        (\value ->
+            Result.map
+                (\parts -> Interpreter.Types.List (List.concat parts))
+                (Result.andThen (all toItems) (toItems value))
+        )
 
     -- Pairs of a key and an item, by their keys: what List.sortBy needs.
     , one "Elm.Kernel.Shim.sortPairs"
@@ -1049,14 +1209,38 @@ lists =
 -}
 arrays : List Interpreter.Types.Native
 arrays =
-    [ one "Elm.Kernel.Shim.arrayFromList" (\value -> Result.map (\items -> Interpreter.Types.Array (Array.fromList items)) (toItems value))
-    , one "Elm.Kernel.Shim.arrayToList" (\value -> Result.map (\items -> Interpreter.Types.List (Array.toList items)) (toArray value))
-    , one "Elm.Kernel.Shim.arrayLength" (\value -> Result.map (\items -> Interpreter.Types.Int (Array.length items)) (toArray value))
-    , two "Elm.Kernel.Shim.arrayGet" (\index value -> Result.map2 (\i items -> maybe (Array.get i items)) (toInt index) (toArray value))
-    , three "Elm.Kernel.Shim.arraySet" (\index item value -> Result.map2 (\i items -> Interpreter.Types.Array (Array.set i item items)) (toInt index) (toArray value))
-    , two "Elm.Kernel.Shim.arrayPush" (\item value -> Result.map (\items -> Interpreter.Types.Array (Array.push item items)) (toArray value))
-    , two "Elm.Kernel.Shim.arrayAppend" (\a b -> Result.map2 (\x y -> Interpreter.Types.Array (Array.append x y)) (toArray a) (toArray b))
-    , three "Elm.Kernel.Shim.arraySlice" (\from to value -> Result.map3 (\a b items -> Interpreter.Types.Array (Array.slice a b items)) (toInt from) (toInt to) (toArray value))
+    [ one
+        "Elm.Kernel.Shim.arrayFromList"
+        (\value -> Result.map (\items -> Interpreter.Types.Array (Array.fromList items)) (toItems value))
+    , one
+        "Elm.Kernel.Shim.arrayToList"
+        (\value -> Result.map (\items -> Interpreter.Types.List (Array.toList items)) (toArray value))
+    , one
+        "Elm.Kernel.Shim.arrayLength"
+        (\value -> Result.map (\items -> Interpreter.Types.Int (Array.length items)) (toArray value))
+    , two
+        "Elm.Kernel.Shim.arrayGet"
+        (\index value -> Result.map2 (\i items -> maybe (Array.get i items)) (toInt index) (toArray value))
+    , three
+        "Elm.Kernel.Shim.arraySet"
+        (\index item value ->
+            Result.map2 (\i items -> Interpreter.Types.Array (Array.set i item items)) (toInt index) (toArray value)
+        )
+    , two
+        "Elm.Kernel.Shim.arrayPush"
+        (\item value -> Result.map (\items -> Interpreter.Types.Array (Array.push item items)) (toArray value))
+    , two
+        "Elm.Kernel.Shim.arrayAppend"
+        (\a b -> Result.map2 (\x y -> Interpreter.Types.Array (Array.append x y)) (toArray a) (toArray b))
+    , three
+        "Elm.Kernel.Shim.arraySlice"
+        (\from to value ->
+            Result.map3
+                (\a b items -> Interpreter.Types.Array (Array.slice a b items))
+                (toInt from)
+                (toInt to)
+                (toArray value)
+        )
     ]
 
 
@@ -1149,9 +1333,22 @@ pairsOfKeys =
                 )
                 (toItems value)
         )
-    , two "Elm.Kernel.Shim.pairsRemove" (\key value -> Result.map (\pairs -> Interpreter.Types.List (List.filter (\pair -> not (hasKey key pair)) pairs)) (toItems value))
+    , two
+        "Elm.Kernel.Shim.pairsRemove"
+        (\key value ->
+            Result.map
+                (\pairs -> Interpreter.Types.List (List.filter (\pair -> not (hasKey key pair)) pairs))
+                (toItems value)
+        )
     , two "Dict.get" findInDict
-    , one "Dict.toList" (\value -> Ok (Interpreter.Types.List (dictPairs value [] |> List.map (\( key, item ) -> Interpreter.Types.Tuple [ key, item ]))))
+    , one
+        "Dict.toList"
+        (\value ->
+            Ok
+                (Interpreter.Types.List
+                    (dictPairs value [] |> List.map (\( key, item ) -> Interpreter.Types.Tuple [ key, item ]))
+                )
+        )
     ]
 
 
@@ -1181,11 +1378,22 @@ bytesFunctions =
 
         write : String -> (Interpreter.Types.Value -> Result String Bytes.Encode.Encoder) -> Interpreter.Types.Native
         write name encoder =
-            one ("Elm.Kernel.Shim.write" ++ name) (\value -> Result.map (\made -> Interpreter.Types.Bytes (Bytes.Encode.encode made)) (encoder value))
+            one
+                ("Elm.Kernel.Shim.write" ++ name)
+                (\value -> Result.map (\made -> Interpreter.Types.Bytes (Bytes.Encode.encode made)) (encoder value))
 
-        writeEndian : String -> (Bytes.Endianness -> Interpreter.Types.Value -> Result String Bytes.Encode.Encoder) -> Interpreter.Types.Native
+        writeEndian :
+            String
+            -> (Bytes.Endianness -> Interpreter.Types.Value -> Result String Bytes.Encode.Encoder)
+            -> Interpreter.Types.Native
         writeEndian name encoder =
-            two ("Elm.Kernel.Shim.write" ++ name) (\order_ value -> Result.map (\made -> Interpreter.Types.Bytes (Bytes.Encode.encode made)) (encoder (endian order_) value))
+            two
+                ("Elm.Kernel.Shim.write" ++ name)
+                (\order_ value ->
+                    Result.map
+                        (\made -> Interpreter.Types.Bytes (Bytes.Encode.encode made))
+                        (encoder (endian order_) value)
+                )
 
         read : String -> (Bytes.Endianness -> Bytes.Decode.Decoder Interpreter.Types.Value) -> Interpreter.Types.Native
         read name decoder =
@@ -1195,7 +1403,10 @@ bytesFunctions =
                 \arguments ->
                     case arguments of
                         [ order_, bytes, offset ] ->
-                            Result.map2 (\data from -> maybe (at from (decoder (endian order_)) data)) (toBytes bytes) (toInt offset)
+                            Result.map2
+                                (\data from -> maybe (at from (decoder (endian order_)) data))
+                                (toBytes bytes)
+                                (toInt offset)
 
                         _ ->
                             wrong "3 arguments"
@@ -1205,8 +1416,12 @@ bytesFunctions =
         int =
             Bytes.Decode.map Interpreter.Types.Int
     in
-    [ one "Elm.Kernel.Bytes.width" (\value -> Result.map (\bytes -> Interpreter.Types.Int (Bytes.width bytes)) (toBytes value))
-    , one "Bytes.Encode.getStringWidth" (\value -> Result.map (\text -> Interpreter.Types.Int (Bytes.Encode.getStringWidth text)) (toText value))
+    [ one
+        "Elm.Kernel.Bytes.width"
+        (\value -> Result.map (\bytes -> Interpreter.Types.Int (Bytes.width bytes)) (toBytes value))
+    , one
+        "Bytes.Encode.getStringWidth"
+        (\value -> Result.map (\text -> Interpreter.Types.Int (Bytes.Encode.getStringWidth text)) (toText value))
     , write "I8" (\value -> Result.map Bytes.Encode.signedInt8 (toInt value))
     , write "U8" (\value -> Result.map Bytes.Encode.unsignedInt8 (toInt value))
     , writeEndian "I16" (\order_ value -> Result.map (Bytes.Encode.signedInt16 order_) (toInt value))
@@ -1216,7 +1431,13 @@ bytesFunctions =
     , writeEndian "F32" (\order_ value -> Result.map (Bytes.Encode.float32 order_) (number_ value))
     , writeEndian "F64" (\order_ value -> Result.map (Bytes.Encode.float64 order_) (number_ value))
     , write "String" (\value -> Result.map Bytes.Encode.string (toText value))
-    , write "All" (\value -> Result.map (\parts -> Bytes.Encode.sequence (List.map Bytes.Encode.bytes parts)) (Result.andThen (all toBytes) (toItems value)))
+    , write
+        "All"
+        (\value ->
+            Result.map
+                (\parts -> Bytes.Encode.sequence (List.map Bytes.Encode.bytes parts))
+                (Result.andThen (all toBytes) (toItems value))
+        )
     , read "I8" (\_ -> int Bytes.Decode.signedInt8)
     , read "U8" (\_ -> int Bytes.Decode.unsignedInt8)
     , read "I16" (\order_ -> int (Bytes.Decode.signedInt16 order_))
@@ -1226,9 +1447,25 @@ bytesFunctions =
     , read "F32" (\order_ -> Bytes.Decode.map Interpreter.Types.Float (Bytes.Decode.float32 order_))
     , read "F64" (\order_ -> Bytes.Decode.map Interpreter.Types.Float (Bytes.Decode.float64 order_))
     , three "Elm.Kernel.Shim.readBytes"
-        (\count bytes offset -> Result.map3 (\length data from -> maybe (Maybe.map Interpreter.Types.Bytes (at from (Bytes.Decode.bytes length) data))) (toInt count) (toBytes bytes) (toInt offset))
+        (\count bytes offset ->
+            Result.map3
+                (\length data from ->
+                    maybe (Maybe.map Interpreter.Types.Bytes (at from (Bytes.Decode.bytes length) data))
+                )
+                (toInt count)
+                (toBytes bytes)
+                (toInt offset)
+        )
     , three "Elm.Kernel.Shim.readString"
-        (\count bytes offset -> Result.map3 (\length data from -> maybe (Maybe.map Interpreter.Types.String (at from (Bytes.Decode.string length) data))) (toInt count) (toBytes bytes) (toInt offset))
+        (\count bytes offset ->
+            Result.map3
+                (\length data from ->
+                    maybe (Maybe.map Interpreter.Types.String (at from (Bytes.Decode.string length) data))
+                )
+                (toInt count)
+                (toBytes bytes)
+                (toInt offset)
+        )
     ]
 
 
@@ -1242,16 +1479,31 @@ isJson name =
 fromJson : Json.Decode.Decoder Interpreter.Types.Value
 fromJson =
     Json.Decode.oneOf
-        [ Json.Decode.map (\text -> Interpreter.Types.Variant "JsonString" [ Interpreter.Types.String text ]) Json.Decode.string
-        , Json.Decode.map (\number -> Interpreter.Types.Variant "JsonNumber" [ Interpreter.Types.Int number ]) Json.Decode.int
-        , Json.Decode.map (\number -> Interpreter.Types.Variant "JsonNumber" [ Interpreter.Types.Float number ]) Json.Decode.float
-        , Json.Decode.map (\bool -> Interpreter.Types.Variant "JsonBool" [ Interpreter.Types.Bool bool ]) Json.Decode.bool
+        [ Json.Decode.map
+            (\text -> Interpreter.Types.Variant "JsonString" [ Interpreter.Types.String text ])
+            Json.Decode.string
+        , Json.Decode.map
+            (\number -> Interpreter.Types.Variant "JsonNumber" [ Interpreter.Types.Int number ])
+            Json.Decode.int
+        , Json.Decode.map
+            (\number -> Interpreter.Types.Variant "JsonNumber" [ Interpreter.Types.Float number ])
+            Json.Decode.float
+        , Json.Decode.map
+            (\bool -> Interpreter.Types.Variant "JsonBool" [ Interpreter.Types.Bool bool ])
+            Json.Decode.bool
         , Json.Decode.null (Interpreter.Types.Variant "JsonNull" [])
-        , Json.Decode.map (\items -> Interpreter.Types.Variant "JsonArray" [ Interpreter.Types.List items ]) (Json.Decode.list (Json.Decode.lazy (\() -> fromJson)))
+        , Json.Decode.map
+            (\items -> Interpreter.Types.Variant "JsonArray" [ Interpreter.Types.List items ])
+            (Json.Decode.list (Json.Decode.lazy (\() -> fromJson)))
         , Json.Decode.map
             (\pairs ->
                 Interpreter.Types.Variant "JsonObject"
-                    [ Interpreter.Types.List (List.map (\( key, item ) -> Interpreter.Types.Tuple [ Interpreter.Types.String key, item ]) pairs) ]
+                    [ Interpreter.Types.List
+                        (List.map
+                            (\( key, item ) -> Interpreter.Types.Tuple [ Interpreter.Types.String key, item ])
+                            pairs
+                        )
+                    ]
             )
             (Json.Decode.keyValuePairs (Json.Decode.lazy (\() -> fromJson)))
         ]
@@ -1321,7 +1573,11 @@ jsonFunctions =
                 _ ->
                     Ok value
         )
-    , two "Elm.Kernel.Shim.encodeJson" (\indent value -> Result.map (\spaces -> Interpreter.Types.String (Json.Encode.encode spaces (toJson value))) (toInt indent))
+    , two
+        "Elm.Kernel.Shim.encodeJson"
+        (\indent value ->
+            Result.map (\spaces -> Interpreter.Types.String (Json.Encode.encode spaces (toJson value))) (toInt indent)
+        )
     ]
 
 
@@ -1342,15 +1598,34 @@ others =
         )
     , one "Elm.Kernel.Shim.largeDataSet" (\value -> Ok (Interpreter.Types.Variant "LargeData" [ value ]))
     , ofText "Elm.Kernel.Shim.assetBytes"
-        (\key -> Interpreter.Types.Shared (Inspect.Lazy (\() -> Inspect.BytesValue (LargeData.get (Wire.assetAsSaved key)))))
+        (\key ->
+            Interpreter.Types.Shared (Inspect.Lazy (\() -> Inspect.BytesValue (LargeData.get (Wire.assetAsSaved key))))
+        )
     , { name = "SourceCode.sourceCode"
       , arity = 0
-      , run = \_ -> Ok (Interpreter.Types.Shared (Inspect.seqDict (Inspect.Show Inspect.string) (Inspect.Show Inspect.string) SourceCode.sourceCode))
+      , run =
+            \_ ->
+                Ok
+                    (Interpreter.Types.Shared
+                        (Inspect.seqDict
+                            (Inspect.Show Inspect.string)
+                            (Inspect.Show Inspect.string)
+                            SourceCode.sourceCode
+                        )
+                    )
       }
-    , two "Fonts.sized" (\file size -> Result.map2 (\file_ size_ -> sizedValue (Fonts.sized file_ size_)) (toFontFile file) (toInt size))
-    , two "Fonts.glyph" (\font code -> Result.map2 (\font_ code_ -> glyphValue (Fonts.glyph font_ code_)) (toSized font) (toInt code))
+    , two
+        "Fonts.sized"
+        (\file size ->
+            Result.map2 (\file_ size_ -> sizedValue (Fonts.sized file_ size_)) (toFontFile file) (toInt size)
+        )
+    , two
+        "Fonts.glyph"
+        (\font code -> Result.map2 (\font_ code_ -> glyphValue (Fonts.glyph font_ code_)) (toSized font) (toInt code))
     , one "Fonts.advances" (\file -> Result.map (\file_ -> flatArrayValue (Fonts.advances file_)) (toFontFile file))
-    , one "Fonts.asciiKerning" (\file -> Result.map (\file_ -> flatArrayValue (Fonts.asciiKerning file_)) (toFontFile file))
+    , one
+        "Fonts.asciiKerning"
+        (\file -> Result.map (\file_ -> flatArrayValue (Fonts.asciiKerning file_)) (toFontFile file))
     , one "Fonts.has"
         (\value ->
             case value of
@@ -1376,7 +1651,9 @@ others =
     , one "Debug.toString" (\value -> Ok (Interpreter.Types.String (Inspect.preview (toInspect value))))
     , two "Debug.log" (\_ value -> Ok value)
     , one "Debug.todo" (\_ -> Err "Debug.todo stops the program")
-    , one "Eco.Crash.crash" (\value -> Result.andThen (\text -> Err ("The program stops itself: " ++ text)) (toText value))
+    , one
+        "Eco.Crash.crash"
+        (\value -> Result.andThen (\text -> Err ("The program stops itself: " ++ text)) (toText value))
     ]
 
 
@@ -1442,7 +1719,8 @@ fontFileValue file =
 -}
 sizedValue : Fonts.Sized -> Interpreter.Types.Value
 sizedValue font =
-    Interpreter.Types.Record (Dict.fromList [ ( "file", fontFileValue font.file ), ( "size", Interpreter.Types.Int font.size ) ])
+    Interpreter.Types.Record
+        (Dict.fromList [ ( "file", fontFileValue font.file ), ( "size", Interpreter.Types.Int font.size ) ])
 
 
 toSized : Interpreter.Types.Value -> Result String Fonts.Sized
@@ -1480,4 +1758,6 @@ flatArrayValue numbers =
 
 numbersValue : List ( String, Int ) -> Interpreter.Types.Value
 numbersValue fields =
-    List.map (\( name, number ) -> ( name, Interpreter.Types.Int number )) fields |> Dict.fromList |> Interpreter.Types.Record
+    List.map (\( name, number ) -> ( name, Interpreter.Types.Int number )) fields
+        |> Dict.fromList
+        |> Interpreter.Types.Record

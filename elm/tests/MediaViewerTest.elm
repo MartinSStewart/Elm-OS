@@ -33,7 +33,10 @@ takes a snapshot drops the large data made before it.
 screenshots : () -> List MediaViewer.Item
 screenshots () =
     List.map
-        (\word -> MediaViewer.Recording (LargeData.set (Ui.startRecording (Time.millisToPosix 0) scale Ui.init (Ui.text word))))
+        (\word ->
+            MediaViewer.Recording
+                (LargeData.set (Ui.startRecording (Time.millisToPosix 0) scale Ui.init (Ui.text word)))
+        )
         [ "three", "two", "one" ]
 
 
@@ -78,7 +81,8 @@ suite =
                     ]
                     [ delete 0, delete 2 ]
             )
-        , Test.test "opens on the newest, and the arrow keys go through the list and the texture atlas after it, no further than its ends"
+        , Test.test
+            "opens on the newest, and the arrow keys go through the list and the texture atlas after it, no further than its ends"
             (\_ ->
                 let
                     press key ( model, _ ) =
@@ -205,7 +209,11 @@ suite =
                 withVideo
                     (\video ->
                         let
-                            asked : List MediaViewer.Item -> String -> MediaViewer.Model -> ( MediaViewer.Model, MediaViewer.OutMsg )
+                            asked :
+                                List MediaViewer.Item
+                                -> String
+                                -> MediaViewer.Model
+                                -> ( MediaViewer.Model, MediaViewer.OutMsg )
                             asked =
                                 MediaViewer.openVideo scale (Coord.xy 1000 800) Nothing
 
@@ -214,11 +222,16 @@ suite =
                                 screenshots ()
 
                             ( waiting, first ) =
-                                MediaViewer.onAppOpen scale items TestEvent.event MediaViewer.init |> Tuple.first |> asked items clipUrl
+                                MediaViewer.onAppOpen scale items TestEvent.event MediaViewer.init
+                                    |> Tuple.first
+                                    |> asked items clipUrl
 
                             shown : MediaViewer.Model
                             shown =
-                                MediaViewer.itemAdded { isOpen = True, scale = scale, window = Coord.xy 1000 800 } (video :: items) waiting
+                                MediaViewer.itemAdded
+                                    { isOpen = True, scale = scale, window = Coord.xy 1000 800 }
+                                    (video :: items)
+                                    waiting
                         in
                         Expect.equal
                             [ ( ( True, Just 0 ), MediaViewer.Download 1 clipUrl )
@@ -248,7 +261,8 @@ suite =
 
                     zoomed : MediaViewer.Model
                     zoomed =
-                        MediaViewer.onClick scale items TestEvent.event MediaViewer.Types.ZoomInButton fitted |> Tuple.first
+                        MediaViewer.onClick scale items TestEvent.event MediaViewer.Types.ZoomInButton fitted
+                            |> Tuple.first
 
                     smaller : MediaViewer.Model -> Bool
                     smaller model =
@@ -256,7 +270,8 @@ suite =
                 in
                 Expect.equal ( True, False ) ( smaller fitted, smaller zoomed )
             )
-        , Test.test "at 100% a screenshot is sampled as it was drawn, and what was enlarged on the screen stays in blocks"
+        , Test.test
+            "at 100% a screenshot is sampled as it was drawn, and what was enlarged on the screen stays in blocks"
             (\_ ->
                 let
                     letter : List (Sprite.Triangle Units.DevicePixels)
@@ -273,7 +288,8 @@ suite =
 
                     byNearestPixel : List (Sprite.Triangle Units.DevicePixels) -> List Float -> List Bool
                     byNearestPixel triangles =
-                        List.map (\zoom -> Sprite.sampledForZoom zoom triangles == Sprite.sampled Sprite.Nearest triangles)
+                        List.map
+                            (\zoom -> Sprite.sampledForZoom zoom triangles == Sprite.sampled Sprite.Nearest triangles)
                 in
                 [ byNearestPixel letter [ 0.5, 1, 1.25, 2 ]
                 , byNearestPixel gameBoyScreen [ 0.25, 0.5, 1, 1.25 ]
@@ -294,9 +310,17 @@ suite =
 
                     items : List MediaViewer.Item
                     items =
-                        List.repeat 20 (saved (LargeData.set (picture 1 64 32))) ++ List.repeat 3 (saved (unreadable ()))
+                        List.repeat 20 (saved (LargeData.set (picture 1 64 32)))
+                            ++ List.repeat 3 (saved (unreadable ()))
                 in
-                MediaViewer.view Ui.noLazyCache Nothing scale Nothing (Coord.xy 900 600) items { viewer | selected = Just 0 }
+                MediaViewer.view
+                    Ui.noLazyCache
+                    Nothing
+                    scale
+                    Nothing
+                    (Coord.xy 900 600)
+                    items
+                    { viewer | selected = Just 0 }
                     |> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing (Coord.xy 900 600)
                     |> List.isEmpty
                     |> Expect.equal False
@@ -317,12 +341,19 @@ suite =
                     , \_ ->
                         Ui.inFront
                             [ ( Coord.xy 0 10
-                              , Ui.image { size = Coord.xy 160 80, scale = 2.5, image = (picture 1 64 32).image, sampling = Sprite.Nearest }
+                              , Ui.image
+                                    { size = Coord.xy 160 80
+                                    , scale = 2.5
+                                    , image = (picture 1 64 32).image
+                                    , sampling = Sprite.Nearest
+                                    }
                               )
                             ]
                             |> drawn
                             |> Expect.equal (drawn shown)
-                    , \_ -> Ui.screenshotView (Ui.elementToScreenshot (Time.millisToPosix 0) scale Ui.init shown) |> Expect.equal (drawn shown)
+                    , \_ ->
+                        Ui.screenshotView (Ui.elementToScreenshot (Time.millisToPosix 0) scale Ui.init shown)
+                            |> Expect.equal (drawn shown)
                     ]
                     ()
             )
@@ -352,12 +383,18 @@ suite =
                             ( next, placed, writes ) =
                                 ImageCache.place cache [ triangles ]
                         in
-                        ( next, ( List.length triangles - List.length (List.concat placed), List.length writes ) :: done )
+                        ( next
+                        , ( List.length triangles - List.length (List.concat placed), List.length writes ) :: done
+                        )
                 in
-                List.foldl frame ( ImageCache.empty, [] ) [ [ 1 ], [ 2 ], [ 3, 2 ], [ 2, 3 ], [ 1 ], [ 3 ], [ 1, 2, 3 ] ]
+                List.foldl
+                    frame
+                    ( ImageCache.empty, [] )
+                    [ [ 1 ], [ 2 ], [ 3, 2 ], [ 2, 3 ], [ 1 ], [ 3 ], [ 1, 2, 3 ] ]
                     |> Tuple.second
                     |> List.reverse
-                    |> Expect.equal [ ( 0, 2048 ), ( 0, 2048 ), ( 0, 2048 ), ( 0, 0 ), ( 0, 2048 ), ( 0, 0 ), ( 4096, 2048 ) ]
+                    |> Expect.equal
+                        [ ( 0, 2048 ), ( 0, 2048 ), ( 0, 2048 ), ( 0, 0 ), ( 0, 2048 ), ( 0, 0 ), ( 4096, 2048 ) ]
             )
         ]
 
@@ -373,7 +410,12 @@ unreadable () =
 
         key : String
         key =
-            LargeData.store "MediaViewerTest" 0 (\byte -> Bytes.Encode.encode (Bytes.Encode.unsignedInt8 byte)) Bytes.Decode.unsignedInt8 number
+            LargeData.store
+                "MediaViewerTest"
+                0
+                (\byte -> Bytes.Encode.encode (Bytes.Encode.unsignedInt8 byte))
+                Bytes.Decode.unsignedInt8
+                number
     in
     if String.isEmpty key then
         LargeData.set (picture 1 64 32)

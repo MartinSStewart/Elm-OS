@@ -38,7 +38,10 @@ type alias Inferred =
 {-| The annotations the top level values of `modul` without one get, by name, from what the
 type check worked out (`annotations`, every top level value's type).
 -}
-inferred : Compiler.IR.Source.Module -> Dict Compiler.Core.Name.Name (Compiler.IR.Canonical.Annotation Compiler.Core.Name.Name) -> Dict String Inferred
+inferred :
+    Compiler.IR.Source.Module
+    -> Dict Compiler.Core.Name.Name (Compiler.IR.Canonical.Annotation Compiler.Core.Name.Name)
+    -> Dict String Inferred
 inferred ((Compiler.IR.Source.Module data) as modul) annotations =
     let
         localizer : Compiler.Reporting.Render.Type.Localizer.Localizer
@@ -117,7 +120,11 @@ type Context
     | TypeArgument
 
 
-toString : Compiler.Reporting.Render.Type.Localizer.Localizer -> Context -> Compiler.IR.Canonical.Type Compiler.Core.Name.Name -> String
+toString :
+    Compiler.Reporting.Render.Type.Localizer.Localizer
+    -> Context
+    -> Compiler.IR.Canonical.Type Compiler.Core.Name.Name
+    -> String
 toString localizer context tipe =
     case tipe of
         Compiler.IR.Canonical.TLambda _ argument result ->
@@ -131,14 +138,20 @@ toString localizer context tipe =
             applied localizer context (Compiler.Reporting.Render.Type.Localizer.toChars localizer home name) arguments
 
         Compiler.IR.Canonical.TAlias home name arguments _ ->
-            applied localizer context (Compiler.Reporting.Render.Type.Localizer.toChars localizer home name) (List.map Tuple.second arguments)
+            applied
+                localizer
+                context
+                (Compiler.Reporting.Render.Type.Localizer.toChars localizer home name)
+                (List.map Tuple.second arguments)
 
         Compiler.IR.Canonical.TRecord fields extension ->
             let
                 written : List String
                 written =
                     List.map
-                        (\( field, Compiler.IR.Canonical.FieldType _ fieldType ) -> field ++ " : " ++ toString localizer Top fieldType)
+                        (\( field, Compiler.IR.Canonical.FieldType _ fieldType ) ->
+                            field ++ " : " ++ toString localizer Top fieldType
+                        )
                         (List.sortBy (\( _, Compiler.IR.Canonical.FieldType index _ ) -> index) (Dict.toList fields))
             in
             case ( extension, written ) of
@@ -169,7 +182,12 @@ toString localizer context tipe =
                 ++ " )"
 
 
-applied : Compiler.Reporting.Render.Type.Localizer.Localizer -> Context -> String -> List (Compiler.IR.Canonical.Type Compiler.Core.Name.Name) -> String
+applied :
+    Compiler.Reporting.Render.Type.Localizer.Localizer
+    -> Context
+    -> String
+    -> List (Compiler.IR.Canonical.Type Compiler.Core.Name.Name)
+    -> String
 applied localizer context name arguments =
     case arguments of
         [] ->
@@ -207,7 +225,10 @@ homes tipe found =
             List.foldl homes (Set.insert home found) (List.map Tuple.second arguments)
 
         Compiler.IR.Canonical.TRecord fields _ ->
-            List.foldl homes found (List.map (\(Compiler.IR.Canonical.FieldType _ fieldType) -> fieldType) (Dict.values fields))
+            List.foldl
+                homes
+                found
+                (List.map (\(Compiler.IR.Canonical.FieldType _ fieldType) -> fieldType) (Dict.values fields))
 
         Compiler.IR.Canonical.TUnit ->
             found

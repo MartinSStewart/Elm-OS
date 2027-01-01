@@ -2027,7 +2027,9 @@ fetchPictures model =
         -- Those the filter hides are kept, but only asked for once they show.
         allWanted : SeqSet PictureAddress
         allWanted =
-            List.concatMap (\visit -> picturesOf visit (allItemsOf model visit)) (model.visit :: model.back ++ model.forward)
+            List.concatMap
+                (\visit -> picturesOf visit (allItemsOf model visit))
+                (model.visit :: model.back ++ model.forward)
                 ++ subscribed
                 |> addresses
                 |> SeqSet.fromList
@@ -2040,7 +2042,10 @@ fetchPictures model =
             else
                 ( { model2
                     | pictures =
-                        SeqDict.insert (PictureAddress url) { number = model2.counter, state = PictureLoading } model2.pictures
+                        SeqDict.insert
+                            (PictureAddress url)
+                            { number = model2.counter, state = PictureLoading }
+                            model2.pictures
                     , counter = model2.counter + 1
                   }
                 , Fetch

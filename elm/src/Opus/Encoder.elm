@@ -327,7 +327,11 @@ putBits count value writer =
             bits // 8
     in
     { writer
-        | back = List.foldl (\i done -> modBy 256 (Opus.over window (Opus.pow2 (8 * i))) :: done) writer.back (List.range 0 (full - 1))
+        | back =
+            List.foldl
+                (\i done -> modBy 256 (Opus.over window (Opus.pow2 (8 * i))) :: done)
+                writer.back
+                (List.range 0 (full - 1))
         , backWindow = Opus.over window (Opus.pow2 (8 * full))
         , backBits = bits - 8 * full
         , totalBits = writer.totalBits + count
@@ -466,7 +470,10 @@ putCoarseEnergy isFirst energies old writer =
             else
                 lm * 84
 
-        step : Float -> { i : Int, done : List BandEnergy, previous : Float, writer : Writer } -> { i : Int, done : List BandEnergy, previous : Float, writer : Writer }
+        step :
+            Float
+            -> { i : Int, done : List BandEnergy, previous : Float, writer : Writer }
+            -> { i : Int, done : List BandEnergy, previous : Float, writer : Writer }
         step energy state =
             let
                 before : Float
@@ -596,7 +603,9 @@ putFineEnergy fineBits bands before =
                     value =
                         clamp 0 (Opus.pow2 bits - 1) (floor ((band.missing + 0.5) * toFloat (Opus.pow2 bits)))
                 in
-                ( moved ((toFloat value + 0.5) / toFloat (Opus.pow2 bits) - 0.5) band :: done, putBits bits value writer )
+                ( moved ((toFloat value + 0.5) / toFloat (Opus.pow2 bits) - 0.5) band :: done
+                , putBits bits value writer
+                )
         )
         ( [], before )
         (List.indexedMap Tuple.pair bands)
@@ -622,7 +631,15 @@ putRestOfEnergy allocation bands before =
                         bits =
                             Opus.getI i allocation.fineQuant
                     in
-                    if packetBits - tell writer < 1 || bits >= 8 || (Array.get i allocation.finePriority |> Maybe.withDefault False) /= late then
+                    if
+                        packetBits
+                            - tell writer
+                            < 1
+                            || bits
+                            >= 8
+                            || (Array.get i allocation.finePriority |> Maybe.withDefault False)
+                            /= late
+                    then
                         ( band :: done, writer )
 
                     else if band.missing < 0 then
@@ -801,7 +818,15 @@ putPart i bits level shape state =
 {-| How loud the second half of a part is next to the first, as an angle: 0 is all in the first, 16384 all in the
 second (compute_theta).
 -}
-putAngle : Int -> Int -> Int -> Int -> Array Float -> Array Float -> Writer -> { angle : Int, used : Int, writer : Writer }
+putAngle :
+    Int
+    -> Int
+    -> Int
+    -> Int
+    -> Array Float
+    -> Array Float
+    -> Writer
+    -> { angle : Int, used : Int, writer : Writer }
 putAngle i half bits level first second writer =
     let
         pulseCap : Int
@@ -823,7 +848,9 @@ putAngle i half bits level first second writer =
         let
             step : Int
             step =
-                Bitwise.shiftRightBy 14 (floor (0.5 + 16384 * 2 / pi * atan2 (amplitude second) (amplitude first)) * steps + 8192)
+                Bitwise.shiftRightBy
+                    14
+                    (floor (0.5 + 16384 * 2 / pi * atan2 (amplitude second) (amplitude first)) * steps + 8192)
 
             middle : Int
             middle =

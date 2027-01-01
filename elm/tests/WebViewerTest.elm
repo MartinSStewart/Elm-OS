@@ -27,29 +27,40 @@ suite =
                 (\_ -> WebViewer.Page.text "<p>a <b>bold</b> and <i>it</i>alic</p>" |> Expect.equal "a bold and italic")
             , Test.test "scripts, styles and comments are dropped"
                 (\_ ->
-                    WebViewer.Page.text "<style>p { color: red }</style><script>var a = '<b>';</script><!-- hi --><p>shown</p>"
+                    WebViewer.Page.text
+                        "<style>p { color: red }</style><script>var a = '<b>';</script><!-- hi --><p>shown</p>"
                         |> Expect.equal "shown"
                 )
             , Test.test "character references are decoded"
-                (\_ -> WebViewer.Page.text "<p>Tom &amp; Jerry &lt;3 &#39;x&#39;</p>" |> Expect.equal "Tom & Jerry <3 'x'")
+                (\_ ->
+                    WebViewer.Page.text "<p>Tom &amp; Jerry &lt;3 &#39;x&#39;</p>" |> Expect.equal "Tom & Jerry <3 'x'"
+                )
             , Test.test "paragraphs have a blank line between them"
                 (\_ -> WebViewer.Page.text "<h1>Title</h1><p>one</p><p>two</p>" |> Expect.equal "Title\n\none\n\ntwo")
             , Test.test "br ends a line and divs start one"
                 (\_ -> WebViewer.Page.text "<div>a<br>b</div><div>c</div>" |> Expect.equal "a\nb\nc")
             , Test.test "table cells are separated"
-                (\_ -> WebViewer.Page.text "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>" |> Expect.equal "a b\nc")
+                (\_ ->
+                    WebViewer.Page.text "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>"
+                        |> Expect.equal "a b\nc"
+                )
             , Test.test "list items get bullets"
                 (\_ -> WebViewer.Page.text "<ul><li>one</li><li>two</li></ul>" |> Expect.equal "• one\n• two")
             , Test.test "the title in the head is shown, scripts there aren't"
                 (\_ ->
-                    WebViewer.Page.text "<html><head><title>T</title><meta charset=utf-8><script>x()</script></head><body>B</body></html>"
+                    WebViewer.Page.text
+                        "<html><head><title>T</title><meta charset=utf-8><script>x()</script></head><body>B</body></html>"
                         |> Expect.equal "T\n\nB"
                 )
             , Test.test "an ordered list has numbers, and an item's text is beside its marker"
-                (\_ -> WebViewer.Page.text "<ol><li><div>one</div></li><li><p>two</p></li></ol>" |> Expect.equal "1. one\n2. two")
+                (\_ ->
+                    WebViewer.Page.text "<ol><li><div>one</div></li><li><p>two</p></li></ol>"
+                        |> Expect.equal "1. one\n2. two"
+                )
             , Test.test "hidden parts and controls are left out"
                 (\_ ->
-                    WebViewer.Page.text "<p>a</p><div hidden>b</div><div style=\"display: none\">c</div><button>d</button><p>e</p>"
+                    WebViewer.Page.text
+                        "<p>a</p><div hidden>b</div><div style=\"display: none\">c</div><button>d</button><p>e</p>"
                         |> Expect.equal "a\n\ne"
                 )
             , Test.test "line breaks in the source are spaces"
@@ -58,7 +69,9 @@ suite =
         , Test.describe "blocks"
             [ Test.test "links, styles and headings"
                 (\_ ->
-                    WebViewer.Page.read "https://example.com/a/b" "<h1>T</h1><p>x <a href='c?d=1&amp;e=2#f'>y <b>z</b></a> <a href='#top'>top</a> <code>w</code></p>"
+                    WebViewer.Page.read
+                        "https://example.com/a/b"
+                        "<h1>T</h1><p>x <a href='c?d=1&amp;e=2#f'>y <b>z</b></a> <a href='#top'>top</a> <code>w</code></p>"
                         |> .blocks
                         |> Expect.equal
                             [ WebViewer.Types.TextBlock
@@ -68,8 +81,14 @@ suite =
                                 , spaceBefore = True
                                 , spans =
                                     [ plain "x "
-                                    , { text = "y ", style = WebViewer.Types.Plain, link = Just "https://example.com/a/c?d=1&e=2" }
-                                    , { text = "z", style = WebViewer.Types.Bold, link = Just "https://example.com/a/c?d=1&e=2" }
+                                    , { text = "y "
+                                      , style = WebViewer.Types.Plain
+                                      , link = Just "https://example.com/a/c?d=1&e=2"
+                                      }
+                                    , { text = "z"
+                                      , style = WebViewer.Types.Bold
+                                      , link = Just "https://example.com/a/c?d=1&e=2"
+                                      }
                                     , plain " top "
                                     , { text = "w", style = WebViewer.Types.Code, link = Nothing }
                                     ]
@@ -81,19 +100,32 @@ suite =
                     WebViewer.Page.read "https://example.com" "<p>a</p><pre>if x\n  then  y\n</pre>"
                         |> .blocks
                         |> Expect.equal
-                            [ WebViewer.Types.TextBlock { kind = WebViewer.Types.Paragraph, spaceBefore = False, spans = [ plain "a" ] }
-                            , WebViewer.Types.TextBlock { kind = WebViewer.Types.Preformatted, spaceBefore = True, spans = [ plain "if x\n  then  y" ] }
+                            [ WebViewer.Types.TextBlock
+                                { kind = WebViewer.Types.Paragraph, spaceBefore = False, spans = [ plain "a" ] }
+                            , WebViewer.Types.TextBlock
+                                { kind = WebViewer.Types.Preformatted
+                                , spaceBefore = True
+                                , spans = [ plain "if x\n  then  y" ]
+                                }
                             ]
                 )
             , Test.test "a text file is shown as it is"
                 (\_ ->
                     WebViewer.Page.read "https://example.com/a.txt" "a  b\nc"
                         |> .blocks
-                        |> Expect.equal [ WebViewer.Types.TextBlock { kind = WebViewer.Types.Preformatted, spaceBefore = False, spans = [ plain "a  b\nc" ] } ]
+                        |> Expect.equal
+                            [ WebViewer.Types.TextBlock
+                                { kind = WebViewer.Types.Preformatted
+                                , spaceBefore = False
+                                , spans = [ plain "a  b\nc" ]
+                                }
+                            ]
                 )
             , Test.test "the article is what's in <main>"
                 (\_ ->
-                    WebViewer.Page.read "https://example.com" "<nav><p>menu</p></nav><main><h1>T</h1><p>x</p></main><footer><p>end</p></footer>"
+                    WebViewer.Page.read
+                        "https://example.com"
+                        "<nav><p>menu</p></nav><main><h1>T</h1><p>x</p></main><footer><p>end</p></footer>"
                         |> .article
                         |> Expect.equal (Just { first = 1, count = 2 })
                 )
@@ -107,7 +139,11 @@ suite =
         , Test.describe "resolveUrl"
             (List.map
                 (\( address, expected ) ->
-                    Test.test address (\_ -> WebViewer.Page.resolveUrl "https://example.com/a/b/c?q=1#f" address |> Expect.equal expected)
+                    Test.test
+                        address
+                        (\_ ->
+                            WebViewer.Page.resolveUrl "https://example.com/a/b/c?q=1#f" address |> Expect.equal expected
+                        )
                 )
                 [ ( "https://other.example/x", "https://other.example/x" )
                 , ( "//other.example/x", "https://other.example/x" )
@@ -171,7 +207,12 @@ suite =
             ]
         , Test.describe "pictures"
             [ Test.test "a picture shown twice is fetched once"
-                (\_ -> loadedPage |> Tuple.second |> List.map nextToString |> Expect.equal [ "fetch 1_0 https://example.com/a.png", "fetch 1_1 https://example.com/b.png" ])
+                (\_ ->
+                    loadedPage
+                        |> Tuple.second
+                        |> List.map nextToString
+                        |> Expect.equal [ "fetch 1_0 https://example.com/a.png", "fetch 1_1 https://example.com/b.png" ]
+                )
             , Test.test "its decoded picture fills every place it is in"
                 (\_ ->
                     loadedPage
@@ -184,7 +225,13 @@ suite =
                 (\_ ->
                     loadedPage
                         |> Tuple.first
-                        |> WebViewer.gotHttpRequest (WebViewer.ImageRequest 1 1) (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1)) })
+                        |> WebViewer.gotHttpRequest
+                            (WebViewer.ImageRequest 1 1)
+                            (Ok
+                                { status = 200
+                                , body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1))
+                                }
+                            )
                         |> Tuple.second
                         |> List.map nextToString
                         |> Expect.equal [ "decode 1_1" ]
@@ -193,19 +240,29 @@ suite =
                 (\_ ->
                     loadedPage
                         |> Tuple.first
-                        |> WebViewer.gotHttpRequest (WebViewer.ImageRequest 1 0) (Ok { status = 404, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.sequence [])) })
+                        |> WebViewer.gotHttpRequest
+                            (WebViewer.ImageRequest 1 0)
+                            (Ok { status = 404, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.sequence [])) })
                         |> Tuple.first
                         |> imageStates
                         |> Expect.equal [ "failed", "loading", "failed" ]
                 )
             , Test.test "something that isn't a picture doesn't decode"
-                (\_ -> WebViewer.Picture.decode WebViewer.Picture.maxSize (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1)) |> Result.map .width |> Expect.equal (Err "not a PNG, JPEG or WebP"))
+                (\_ ->
+                    WebViewer.Picture.decode
+                        WebViewer.Picture.maxSize
+                        (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1))
+                        |> Result.map .width
+                        |> Expect.equal (Err "not a PNG, JPEG or WebP")
+                )
             ]
         , Test.describe "sound files"
             [ Test.test "a link to an MP3 file is silent until Play is pressed"
                 (\_ -> soundPage |> playingFrom |> Expect.equal [])
             , Test.test "Play plays it from the start"
-                (\_ -> soundPage |> pressAt 1000 WebViewer.Types.PlayButton |> playingFrom |> Expect.equal [ ( 1000, 0 ) ])
+                (\_ ->
+                    soundPage |> pressAt 1000 WebViewer.Types.PlayButton |> playingFrom |> Expect.equal [ ( 1000, 0 ) ]
+                )
             , Test.test "paused, it goes on from there"
                 (\_ ->
                     soundPage
@@ -237,7 +294,14 @@ suite =
                         |> pressAt 1000 WebViewer.Types.PlayButton
                         |> WebViewer.go (Just (Time.millisToPosix 1400)) "2.example"
                         |> Tuple.first
-                        |> (\left -> ( playingFrom left, left |> pressAt 7000 WebViewer.Types.BackButton |> pressAt 8000 WebViewer.Types.PlayButton |> playingFrom ))
+                        |> (\left ->
+                                ( playingFrom left
+                                , left
+                                    |> pressAt 7000 WebViewer.Types.BackButton
+                                    |> pressAt 8000 WebViewer.Types.PlayButton
+                                    |> playingFrom
+                                )
+                           )
                         |> Expect.equal ( [], [ ( 8000, 400 ) ] )
                 )
             , Test.test "the address of a video goes to the Media viewer, and the page stays"
@@ -305,7 +369,9 @@ loadedPage =
             "<p>x</p><img src=\"/a.png\"><img src=\"b.png\"><img src=\"a.png\">"
     in
     go "example.com" WebViewer.init
-        |> WebViewer.gotHttpRequest (WebViewer.PageRequest 1) (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string html)) })
+        |> WebViewer.gotHttpRequest
+            (WebViewer.PageRequest 1)
+            (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string html)) })
 
 
 plain : String -> WebViewer.Types.Span

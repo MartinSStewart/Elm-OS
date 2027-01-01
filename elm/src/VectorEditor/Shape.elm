@@ -136,7 +136,10 @@ flattenPath zoom nodes =
 {-| The layers filled, in order, as triangles (corners and colour) with the frame's top
 left corner at (0, 0) and `scale` pixels to a unit, the curves smooth enough for that size.
 -}
-triangles : Float -> List Layer -> List ( Color, ( VectorEditor.Fill.Point, VectorEditor.Fill.Point, VectorEditor.Fill.Point ) )
+triangles :
+    Float
+    -> List Layer
+    -> List ( Color, ( VectorEditor.Fill.Point, VectorEditor.Fill.Point, VectorEditor.Fill.Point ) )
 triangles scale layers =
     List.concatMap
         (\layer ->
@@ -265,7 +268,9 @@ encode : List Layer -> String
 encode layers =
     let
         node n =
-            Json.Encode.list Json.Encode.float [ n.position.x, n.position.y, n.handlePrevious.x, n.handlePrevious.y, n.handleNext.x, n.handleNext.y ]
+            Json.Encode.list
+                Json.Encode.float
+                [ n.position.x, n.position.y, n.handlePrevious.x, n.handlePrevious.y, n.handleNext.x, n.handleNext.y ]
 
         layer l =
             Json.Encode.object
@@ -273,7 +278,10 @@ encode layers =
                 , ( "paths", Json.Encode.list (Json.Encode.list node) l.paths )
                 ]
     in
-    Json.Encode.encode 0 (Json.Encode.object [ ( "version", Json.Encode.int 2 ), ( "layers", Json.Encode.list layer layers ) ]) ++ "\n"
+    Json.Encode.encode
+        0
+        (Json.Encode.object [ ( "version", Json.Encode.int 2 ), ( "layers", Json.Encode.list layer layers ) ])
+        ++ "\n"
 
 
 decode : String -> Maybe (List Layer)
@@ -285,7 +293,11 @@ decode text =
                     (\numbers ->
                         case numbers of
                             [ x, y, px, py, nx, ny ] ->
-                                Json.Decode.succeed { position = { x = x, y = y }, handlePrevious = { x = px, y = py }, handleNext = { x = nx, y = ny } }
+                                Json.Decode.succeed
+                                    { position = { x = x, y = y }
+                                    , handlePrevious = { x = px, y = py }
+                                    , handleNext = { x = nx, y = ny }
+                                    }
 
                             _ ->
                                 Json.Decode.fail "a node is 6 numbers"
@@ -297,14 +309,23 @@ decode text =
                     (\hex ->
                         case Hex.fromString (String.toLower hex) of
                             Ok n ->
-                                Json.Decode.succeed (Color.rgba255 (n // 16777216) (modBy 256 (n // 65536)) (modBy 256 (n // 256)) (modBy 256 n))
+                                Json.Decode.succeed
+                                    (Color.rgba255
+                                        (n // 16777216)
+                                        (modBy 256 (n // 65536))
+                                        (modBy 256 (n // 256))
+                                        (modBy 256 n)
+                                    )
 
                             Err _ ->
                                 Json.Decode.fail "not a colour"
                     )
 
         layer =
-            Json.Decode.map2 Layer (Json.Decode.field "paths" (Json.Decode.list (Json.Decode.list node))) (Json.Decode.field "color" color)
+            Json.Decode.map2
+                Layer
+                (Json.Decode.field "paths" (Json.Decode.list (Json.Decode.list node)))
+                (Json.Decode.field "color" color)
 
         layers =
             Json.Decode.field "layers" (Json.Decode.list layer)

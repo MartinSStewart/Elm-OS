@@ -140,11 +140,31 @@ programs =
             ]
             "( area (Box { w = 3, h = 4 }), third [ 1, 2, 3 ], third [ 1 ] )"
             "( 12, Just 3, Nothing )"
-        , gives "record updates and accessors" [] "let point = { x = 1, y = 2 } in ( { point | x = 5 }, .y point )" "( { x = 5, y = 2 }, 2 )"
-        , gives "dictionaries" [] "Dict.fromList [ ( \"b\", 2 ), ( \"a\", 1 ) ] |> Dict.insert \"c\" 3 |> Dict.remove \"a\" |> Dict.toList" "[ ( \"b\", 2 ), ( \"c\", 3 ) ]"
-        , gives "records as keys, whatever the order of their fields" [] "SeqDict.fromList [ ( { w = 1, h = 2 }, \"found\" ) ] |> SeqDict.get { h = 2, w = 1 }" "Just \"found\""
-        , gives "arrays and sets" [] "( Array.fromList [ 1, 2, 3 ] |> Array.set 1 9 |> Array.toList, Set.fromList [ 3, 1, 3 ] |> Set.toList )" "( [ 1, 9, 3 ], [ 1, 3 ] )"
-        , gives "bytes" [] "Bytes.Encode.unsignedInt16 Bytes.BE 513 |> Bytes.Encode.encode |> Bytes.Decode.decode (Bytes.Decode.unsignedInt16 Bytes.LE)" "Just 258"
+        , gives
+            "record updates and accessors"
+            []
+            "let point = { x = 1, y = 2 } in ( { point | x = 5 }, .y point )"
+            "( { x = 5, y = 2 }, 2 )"
+        , gives
+            "dictionaries"
+            []
+            "Dict.fromList [ ( \"b\", 2 ), ( \"a\", 1 ) ] |> Dict.insert \"c\" 3 |> Dict.remove \"a\" |> Dict.toList"
+            "[ ( \"b\", 2 ), ( \"c\", 3 ) ]"
+        , gives
+            "records as keys, whatever the order of their fields"
+            []
+            "SeqDict.fromList [ ( { w = 1, h = 2 }, \"found\" ) ] |> SeqDict.get { h = 2, w = 1 }"
+            "Just \"found\""
+        , gives
+            "arrays and sets"
+            []
+            "( Array.fromList [ 1, 2, 3 ] |> Array.set 1 9 |> Array.toList, Set.fromList [ 3, 1, 3 ] |> Set.toList )"
+            "( [ 1, 9, 3 ], [ 1, 3 ] )"
+        , gives
+            "bytes"
+            []
+            "Bytes.Encode.unsignedInt16 Bytes.BE 513 |> Bytes.Encode.encode |> Bytes.Decode.decode (Bytes.Decode.unsignedInt16 Bytes.LE)"
+            "Just 258"
         , gives "JSON" [] "Json.Decode.decodeString (Json.Decode.field \"x\" Json.Decode.int) \"{\\\"x\\\":7}\"" "Ok 7"
         , gives "JSON made of parts"
             [ "optional field decoder = Json.Decode.maybe (Json.Decode.field field decoder)"
@@ -161,7 +181,11 @@ programs =
             ]
             "Json.Decode.decodeString (Json.Decode.map8 sum (at 0) (at 1) (at 2) (at 3) (at 4) (at 5) (at 6) (at 7)) \"[1,2,3,4,5,6,7,8]\""
             "Ok [ 1, 2, 3, 4, 5, 6, 7, 8 ]"
-        , gives "other packages" [] "( Date.fromPosix Time.utc (Time.millisToPosix 1766500000000) |> Date.toIsoString, Hex.toString 255 )" "( \"2025-12-23\", \"ff\" )"
+        , gives
+            "other packages"
+            []
+            "( Date.fromPosix Time.utc (Time.millisToPosix 1766500000000) |> Date.toIsoString, Hex.toString 255 )"
+            "( \"2025-12-23\", \"ff\" )"
         , gives "a name that isn't there stops it" [] "List.nothing 1" "stuck: The debugger can't run List.nothing"
         ]
 
@@ -175,10 +199,20 @@ session =
         tap code =
             [ HostMessage.Key code True False, HostMessage.Key code False False ]
     in
-    HostMessage.Displays [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+    HostMessage.Displays
+        [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
         :: List.concatMap tap [ 46, 30, 38, 46, 28 ]
-        ++ [ HostMessage.Mouse 60 490, HostMessage.Button 0 True, HostMessage.Button 0 False, HostMessage.Wheel 1, HostMessage.Gesture 22.5 -140.75 1 ]
-        |> List.foldl (\message model -> Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model |> Tuple.first) Main.persistConfig.init
+        ++ [ HostMessage.Mouse 60 490
+           , HostMessage.Button 0 True
+           , HostMessage.Button 0 False
+           , HostMessage.Wheel 1
+           , HostMessage.Gesture 22.5 -140.75 1
+           ]
+        |> List.foldl
+            (\message model ->
+                Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model |> Tuple.first
+            )
+            Main.persistConfig.init
         |> .msgHistory
         |> MsgHistory.entries
         |> List.reverse
@@ -186,7 +220,10 @@ session =
 
 stepInto : MsgHistory.Entry -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
 stepInto entry =
-    Replay.Stepper.step { search = Nothing, call = Just { entry = entry, start = Replay.Types.AtRoot Replay.Types.UpdateRoot, places = [] } }
+    Replay.Stepper.step
+        { search = Nothing
+        , call = Just { entry = entry, start = Replay.Types.AtRoot Replay.Types.UpdateRoot, places = [] }
+        }
 
 
 finish : Int -> MsgHistory.Entry -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
@@ -233,7 +270,9 @@ openedAnswer declarations =
     in
     case Interpreter.Program.global "Test" "answer" (Interpreter.Program.program source) of
         Interpreter.Program.Known program function ->
-            Interpreter.Machine.open program { function = function, arguments = [ Interpreter.Types.Int 1, Interpreter.Types.Int 2 ] }
+            Interpreter.Machine.open
+                program
+                { function = function, arguments = [ Interpreter.Types.Int 1, Interpreter.Types.Int 2 ] }
                 |> advanceFar 100
                 |> .opened
 
@@ -260,11 +299,23 @@ unavailable =
     Test.describe "goes on without LargeData that is gone"
         [ goesOn "reading it" "( LargeData.get given, 1 )" "( ?, 1 )"
         , goesOn "a case" "( case LargeData.get given of\n        Dot -> 1\n        _ -> 2, 1 )" "( ?, 1 )"
-        , goesOn "a case of something it is in" "case Just (LargeData.get given) of\n        Just (Box size) -> size\n        _ -> 2" "?"
-        , goesOn "a case that doesn't need it" "case ( 1, LargeData.get given ) of\n        ( 2, Dot ) -> 1\n        _ -> 2" "2"
+        , goesOn
+            "a case of something it is in"
+            "case Just (LargeData.get given) of\n        Just (Box size) -> size\n        _ -> 2"
+            "?"
+        , goesOn
+            "a case that doesn't need it"
+            "case ( 1, LargeData.get given ) of\n        ( 2, Dot ) -> 1\n        _ -> 2"
+            "2"
         , goesOn "an if" "( if LargeData.get given then 1 else 2, 1 )" "( ?, 1 )"
-        , goesOn "taking it apart" "let ( a, b ) = LargeData.get given in ( a, size (LargeData.get given), 1 )" "( ?, ?, 1 )"
-        , goesOn "a built-in function" "( String.length (LargeData.get given) + 1, List.length [ LargeData.get given ] )" "( ?, 1 )"
+        , goesOn
+            "taking it apart"
+            "let ( a, b ) = LargeData.get given in ( a, size (LargeData.get given), 1 )"
+            "( ?, ?, 1 )"
+        , goesOn
+            "a built-in function"
+            "( String.length (LargeData.get given) + 1, List.length [ LargeData.get given ] )"
+            "( ?, 1 )"
         , goesOn "calling it" "( LargeData.get given 1, 1 )" "( ?, 1 )"
         ]
 
@@ -385,7 +436,17 @@ clicking =
             )
         , Test.test "names in a let, in another order than they are needed"
             (\_ ->
-                aboutParts [ "answer a =", "    let", "        b =", "            c a", "", "        c n =", "            n", "    in", "    b" ]
+                aboutParts
+                    [ "answer a ="
+                    , "    let"
+                    , "        b ="
+                    , "            c a"
+                    , ""
+                    , "        c n ="
+                    , "            n"
+                    , "    in"
+                    , "    b"
+                    ]
                     |> List.filter (\( part, _ ) -> String.trim part /= "")
                     |> Expect.equal
                         [ ( "let", "let b = c a  c n = n in b" )
@@ -400,7 +461,15 @@ clicking =
             )
         , Test.test "a pattern is about what is compared with it"
             (\_ ->
-                aboutParts [ "answer a =", "    case a of", "        Just b ->", "            b", "", "        Nothing ->", "            1" ]
+                aboutParts
+                    [ "answer a ="
+                    , "    case a of"
+                    , "        Just b ->"
+                    , "            b"
+                    , ""
+                    , "        Nothing ->"
+                    , "            1"
+                    ]
                     |> List.map (Tuple.mapFirst String.trim)
                     |> List.filter (\( part, _ ) -> part /= "")
                     |> Expect.equal
@@ -414,10 +483,21 @@ clicking =
             )
         , Test.test "else if, and a function"
             (\_ ->
-                aboutParts [ "answer a b =", "    if a then", "        1", "", "    else if b then", "        .x", "", "    else", "        \\c -> c" ]
+                aboutParts
+                    [ "answer a b ="
+                    , "    if a then"
+                    , "        1"
+                    , ""
+                    , "    else if b then"
+                    , "        .x"
+                    , ""
+                    , "    else"
+                    , "        \\c -> c"
+                    ]
                     |> List.map (Tuple.mapFirst String.trim)
                     |> List.filter (\( part, _ ) -> List.member part [ "b", ".x", "\\c ->", "c" ])
-                    |> Expect.equal [ ( "b", "b" ), ( ".x", "function: .x" ), ( "\\c ->", "function: \\c -> c" ), ( "c", "c" ) ]
+                    |> Expect.equal
+                        [ ( "b", "b" ), ( ".x", "function: .x" ), ( "\\c ->", "function: \\c -> c" ), ( "c", "c" ) ]
             )
         ]
 
@@ -430,7 +510,17 @@ search =
                 source : String -> Maybe String
                 source name =
                     if name == "Test" then
-                        Just (String.join "\n" [ "module Test exposing (..)", "answer n =", "    double (double n)", "", "double n =", "    n * 2" ])
+                        Just
+                            (String.join
+                                "\n"
+                                [ "module Test exposing (..)"
+                                , "answer n ="
+                                , "    double (double n)"
+                                , ""
+                                , "double n ="
+                                , "    n * 2"
+                                ]
+                            )
 
                     else
                         Generated.PackageSources.source name
@@ -439,11 +529,19 @@ search =
                 find name =
                     case Interpreter.Program.global "Test" "answer" (Interpreter.Program.program source) of
                         Interpreter.Program.Known program function ->
-                            Interpreter.Machine.find name program { function = function, arguments = [ Interpreter.Types.Int 3 ] }
+                            Interpreter.Machine.find
+                                name
+                                program
+                                { function = function, arguments = [ Interpreter.Types.Int 3 ] }
                                 |> advanceFar 100
                                 |> .found
                                 |> Dict.values
-                                |> List.map (\{ call, result } -> ( List.map Interpreter.Program.preview call.arguments, Maybe.map Interpreter.Program.preview result ))
+                                |> List.map
+                                    (\{ call, result } ->
+                                        ( List.map Interpreter.Program.preview call.arguments
+                                        , Maybe.map Interpreter.Program.preview result
+                                        )
+                                    )
 
                         _ ->
                             []
@@ -460,7 +558,10 @@ search =
 searchingMsgs : Test
 searchingMsgs =
     let
-        search_ : String -> List Replay.Stepper.Job -> { for : Replay.Stepper.SearchFor, jobs : () -> List Replay.Stepper.Job }
+        search_ :
+            String
+            -> List Replay.Stepper.Job
+            -> { for : Replay.Stepper.SearchFor, jobs : () -> List Replay.Stepper.Job }
         search_ function jobs =
             { for = { function = function, withRoutine = False, newest = 1 }, jobs = \() -> jobs }
 
@@ -470,7 +571,11 @@ searchingMsgs =
                 stepper
 
             else
-                looked function jobs (frames - 1) (Replay.Stepper.step { search = Just (search_ function jobs), call = Nothing } stepper)
+                looked
+                    function
+                    jobs
+                    (frames - 1)
+                    (Replay.Stepper.step { search = Just (search_ function jobs), call = Nothing } stepper)
 
         updates : List Replay.Stepper.Job
         updates =
@@ -479,7 +584,11 @@ searchingMsgs =
     Test.describe "looks for calls in msgs"
         [ Test.test "in the drawing after one"
             (\_ ->
-                looked "Calculator.view" (List.take 1 updates |> List.map (\{ entry } -> { entry = entry, root = Replay.Types.DrawRoot 0 })) 1000 Replay.Stepper.empty
+                looked
+                    "Calculator.view"
+                    (List.take 1 updates |> List.map (\{ entry } -> { entry = entry, root = Replay.Types.DrawRoot 0 }))
+                    1000
+                    Replay.Stepper.empty
                     |> Replay.Stepper.foundCalls
                     |> Maybe.map (\{ calls } -> List.length calls)
                     |> Expect.equal (Just 1)
@@ -499,7 +608,13 @@ searchingMsgs =
                             }
                             stepper
                             |> Replay.Stepper.current
-                            |> Maybe.map (\level -> ( Replay.Stepper.functionName level.call, List.length rest + 2, first.job.entry.number > second.job.entry.number ))
+                            |> Maybe.map
+                                (\level ->
+                                    ( Replay.Stepper.functionName level.call
+                                    , List.length rest + 2
+                                    , first.job.entry.number > second.job.entry.number
+                                    )
+                                )
                             |> Expect.equal (Just ( "Main.updateHelp", List.length session, True ))
 
                     _ ->
@@ -584,7 +699,15 @@ realMsgs =
                         let
                             stepAt : List Replay.Types.Place -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
                             stepAt places =
-                                Replay.Stepper.step { search = Nothing, call = Just { entry = last, start = Replay.Types.AtRoot Replay.Types.UpdateRoot, places = places } }
+                                Replay.Stepper.step
+                                    { search = Nothing
+                                    , call =
+                                        Just
+                                            { entry = last
+                                            , start = Replay.Types.AtRoot Replay.Types.UpdateRoot
+                                            , places = places
+                                            }
+                                    }
 
                             started : Replay.Stepper.Stepper
                             started =
@@ -595,14 +718,16 @@ realMsgs =
                                 Replay.Stepper.current started
                                     |> Maybe.map (\level -> Dict.toList level.machine.opened.calls)
                                     |> Maybe.withDefault []
-                                    |> List.filter (\( _, call ) -> Replay.Stepper.functionName call == "Main.updateHelp")
+                                    |> List.filter
+                                        (\( _, call ) -> Replay.Stepper.functionName call == "Main.updateHelp")
                                     |> List.map (\( key, _ ) -> Replay.Types.CallAt key)
 
                             inside : Replay.Stepper.Stepper
                             inside =
                                 stepAt updateHelp started
                         in
-                        ( Replay.Stepper.levels inside |> List.map (\level -> ( Replay.Stepper.functionName level.call, isRunning level ))
+                        ( Replay.Stepper.levels inside
+                            |> List.map (\level -> ( Replay.Stepper.functionName level.call, isRunning level ))
                         , finish 1000 last (stepAt [] inside) |> differences
                         )
                             |> Expect.equal ( [ ( "Main.updateModel", True ), ( "Main.updateHelp", True ) ], Just [] )

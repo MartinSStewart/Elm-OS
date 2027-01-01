@@ -151,7 +151,14 @@ init =
 -}
 withText : String -> Model
 withText text =
-    { init | input = { current = { cursorPosition = 0, cursorSize = 0, text = text }, undoHistory = [], redoHistory = [], lastClick = Nothing } }
+    { init
+        | input =
+            { current = { cursorPosition = 0, cursorSize = 0, text = text }
+            , undoHistory = []
+            , redoHistory = []
+            , lastClick = Nothing
+            }
+    }
 
 
 {-| A box holding this text, cursor and selection, scrolled to show the cursor.
@@ -244,7 +251,12 @@ rows style text =
                 ( n + 1
                 , start + String.length line + 1
                 , -- No character is wider than a line is tall, so most lines needn't be measured.
-                  (if String.length line * lineHeight style <= innerWidth style && List.all (\segment -> segment.shown == Nothing) segments then
+                  (if
+                    String.length line
+                        * lineHeight style
+                        <= innerWidth style
+                        && List.all (\segment -> segment.shown == Nothing) segments
+                   then
                     [ { line = n, start = start, column = 0, text = line, segments = segments, last = True } ]
 
                    else
@@ -316,7 +328,11 @@ sliceSegments from to segments =
                 segment :: done
 
               else
-                { segment | text = String.slice (max 0 (from - start)) (min length (to - start)) segment.text, shown = Nothing } :: done
+                { segment
+                    | text = String.slice (max 0 (from - start)) (min length (to - start)) segment.text
+                    , shown = Nothing
+                }
+                    :: done
             )
         )
         ( 0, [] )
@@ -563,8 +579,17 @@ nearestCaret positions x =
 -}
 lineRange : String -> Int -> ( Int, Int )
 lineRange text index =
-    ( String.left index text |> String.indexes "\n" |> List.reverse |> List.head |> Maybe.map ((+) 1) |> Maybe.withDefault 0
-    , String.dropLeft index text |> String.indexes "\n" |> List.head |> Maybe.map ((+) index) |> Maybe.withDefault (String.length text)
+    ( String.left index text
+        |> String.indexes "\n"
+        |> List.reverse
+        |> List.head
+        |> Maybe.map ((+) 1)
+        |> Maybe.withDefault 0
+    , String.dropLeft index text
+        |> String.indexes "\n"
+        |> List.head
+        |> Maybe.map ((+) index)
+        |> Maybe.withDefault (String.length text)
     )
 
 
@@ -699,7 +724,9 @@ keyMsg style ctrl shift key model =
 
         right : (String -> Int -> Int) -> Int
         right step =
-            step state.text state.cursorPosition |> min (String.length state.text) |> snap style state.text { forward = True }
+            step state.text state.cursorPosition
+                |> min (String.length state.text)
+                |> snap style state.text { forward = True }
 
         deleteTo to =
             if state.cursorSize /= 0 then
@@ -925,7 +952,12 @@ mouseDown time shift style mousePosition position model =
             scrollbarGeometry style (rows style model.input.current.text)
     in
     if Scrollbar.isOver geometry onTrack then
-        case Scrollbar.press geometry (scrolledPixels style (rows style model.input.current.text) model) (Coord.yRaw onTrack) of
+        case
+            Scrollbar.press
+                geometry
+                (scrolledPixels style (rows style model.input.current.text) model)
+                (Coord.yRaw onTrack)
+        of
             Just { grab, scrolled } ->
                 scrollToPixels style scrolled { model | grab = Just grab }
 
@@ -1003,7 +1035,9 @@ mouseUp model =
 -}
 overScrollbar : Style -> Coord Units.UiPixels -> Model -> Bool
 overScrollbar style point model =
-    Scrollbar.isOver (scrollbarGeometry style (rows style model.input.current.text)) (Coord.minus (scrollbarPosition style) point)
+    Scrollbar.isOver
+        (scrollbarGeometry style (rows style model.input.current.text))
+        (Coord.minus (scrollbarPosition style) point)
 
 
 {-| The scroll bar's track is the text area, a line for each row of text.
@@ -1080,7 +1114,14 @@ innerWidth style =
     width style - 2 * pad - 2 * caretWidth style
 
 
-view : Units.UiScale -> Bounds Units.UiPixels -> Style -> Coord Units.UiPixels -> Bool -> Model -> List (Sprite.Triangle Units.DevicePixels)
+view :
+    Units.UiScale
+    -> Bounds Units.UiPixels
+    -> Style
+    -> Coord Units.UiPixels
+    -> Bool
+    -> Model
+    -> List (Sprite.Triangle Units.DevicePixels)
 view scale viewport style offset hasFocus model =
     let
         state =
@@ -1256,7 +1297,10 @@ view scale viewport style offset hasFocus model =
                     textArea
                     (Coord.xy
                         -- Spaces a row ends with can go past its edge.
-                        (textLeft + min (innerWidth style) (rowX style cursorRowText state.cursorPosition) - caretWidth style)
+                        (textLeft
+                            + min (innerWidth style) (rowX style cursorRowText state.cursorPosition)
+                            - caretWidth style
+                        )
                         (top cursorRow)
                     )
                     (Coord.xy (caretWidth style) height)

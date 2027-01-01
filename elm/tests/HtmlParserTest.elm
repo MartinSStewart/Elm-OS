@@ -43,13 +43,19 @@ suite =
                     |> parsesTo [ E "a" [ ( "href", "x y" ), ( "id", "z" ), ( "n", "3" ), ( "hidden", "" ) ] [ T "t" ] ]
             )
         , Test.test "spaces around = and newlines in a tag"
-            (\_ -> "<td\nclass = \"ind\"\tindent=\"2\"></td>" |> parsesTo [ E "td" [ ( "class", "ind" ), ( "indent", "2" ) ] [] ])
+            (\_ ->
+                "<td\nclass = \"ind\"\tindent=\"2\"></td>"
+                    |> parsesTo [ E "td" [ ( "class", "ind" ), ( "indent", "2" ) ] [] ]
+            )
         , Test.test "> and < in a quoted value"
             (\_ -> "<a title=\"1 > 0 < 2\">x</a>" |> parsesTo [ E "a" [ ( "title", "1 > 0 < 2" ) ] [ T "x" ] ])
         , Test.test "an apostrophe in a double-quoted value"
             (\_ -> "<a title=\"don't\">x</a>y" |> parsesTo [ E "a" [ ( "title", "don't" ) ] [ T "x" ], T "y" ])
         , Test.test "void and self-closing tags have no children"
-            (\_ -> "a<br>b<img src=\"s.gif\"><x/>c" |> parsesTo [ T "a", E "br" [] [], T "b", E "img" [ ( "src", "s.gif" ) ] [], E "x" [] [], T "c" ])
+            (\_ ->
+                "a<br>b<img src=\"s.gif\"><x/>c"
+                    |> parsesTo [ T "a", E "br" [] [], T "b", E "img" [ ( "src", "s.gif" ) ] [], E "x" [] [], T "c" ]
+            )
         , Test.test "character references, in text and attribute values"
             (\_ ->
                 "<a href=\"?a=1&amp;b=2\">&lt;&#x2F;&#39;&quot;&nbsp;&bogus; & x</a>"
@@ -68,9 +74,16 @@ suite =
         , Test.test "tags left open are closed at the end"
             (\_ -> "<div><p>a" |> parsesTo [ E "div" [] [ E "p" [] [ T "a" ] ] ])
         , Test.test "a <p> closes an open <p> (Hacker News comments)"
-            (\_ -> "<div>one<p>two<p>three</div>" |> parsesTo [ E "div" [] [ T "one", E "p" [] [ T "two" ], E "p" [] [ T "three" ] ] ])
+            (\_ ->
+                "<div>one<p>two<p>three</div>"
+                    |> parsesTo [ E "div" [] [ T "one", E "p" [] [ T "two" ], E "p" [] [ T "three" ] ] ]
+            )
         , Test.test "a <tr> closes an open <td> and <tr>"
-            (\_ -> "<table><tr><td>a<tr><td>b</table>" |> parsesTo [ E "table" [] [ E "tr" [] [ E "td" [] [ T "a" ] ], E "tr" [] [ E "td" [] [ T "b" ] ] ] ])
+            (\_ ->
+                "<table><tr><td>a<tr><td>b</table>"
+                    |> parsesTo
+                        [ E "table" [] [ E "tr" [] [ E "td" [] [ T "a" ] ], E "tr" [] [ E "td" [] [ T "b" ] ] ] ]
+            )
         , Test.test "findAll (matches and what's in them) and getAttribute"
             (\_ ->
                 HtmlParser.parse "<div class=\"a b\"><i class=\"b\">x</i><i>y</i></div>"

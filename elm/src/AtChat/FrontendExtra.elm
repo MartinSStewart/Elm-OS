@@ -136,7 +136,11 @@ before the message was added, since that is what the message handlers have on ha
 -}
 newMessageThreadRoute :
     ThreadRoute
-    -> { a | messages : MessageArray ChannelMessageId c f, threads : SeqDict (Id ChannelMessageId) { d | messages : MessageArray ThreadMessageId e g } }
+    ->
+        { a
+            | messages : MessageArray ChannelMessageId c f
+            , threads : SeqDict (Id ChannelMessageId) { d | messages : MessageArray ThreadMessageId e g }
+        }
     -> ThreadRouteWithMessage
 newMessageThreadRoute threadRoute channel =
     case threadRoute of
@@ -177,7 +181,10 @@ changeUpdate localMsg local =
                                         ( currentlyViewing2, user2 ) =
                                             LocalState.ownMessageIsReadFrontend
                                                 (GuildOrDmId guildOrDmId)
-                                                (newMessageThreadRoute (Message.threadRouteWithoutRepliedTo threadRouteWithRepliedTo) channel)
+                                                (newMessageThreadRoute
+                                                    (Message.threadRouteWithoutRepliedTo threadRouteWithRepliedTo)
+                                                    channel
+                                                )
                                                 ( localUser.currentlyViewing, user )
                                     in
                                     { local
@@ -190,7 +197,12 @@ changeUpdate localMsg local =
                                                 threadRouteWithRepliedTo
                                                 createdAt
                                                 localUser.session.userId
-                                                (textToRichText text (MembersAndOwner.membersAndOwner guild.membersAndOwner) (LocalState.guildChannelMentions local.localUser guild.channels) local)
+                                                (textToRichText
+                                                    text
+                                                    (MembersAndOwner.membersAndOwner guild.membersAndOwner)
+                                                    (LocalState.guildChannelMentions local.localUser guild.channels)
+                                                    local
+                                                )
                                                 attachedFiles
                                                 local
                                         , localUser =
@@ -226,7 +238,12 @@ changeUpdate localMsg local =
                                                 (Message.userTextMessageFrontend
                                                     createdAt
                                                     localUser.session.userId
-                                                    (textToRichText text [ localUser.session.userId, otherUserId ] SeqDict.empty local)
+                                                    (textToRichText
+                                                        text
+                                                        [ localUser.session.userId, otherUserId ]
+                                                        SeqDict.empty
+                                                        local
+                                                    )
                                                     (Message.maybeToReply maybeReplyTo)
                                                     attachedFiles
                                                 )
@@ -237,7 +254,12 @@ changeUpdate localMsg local =
                                                 (Message.userTextMessageFrontend
                                                     createdAt
                                                     localUser.session.userId
-                                                    (textToRichText text [ localUser.session.userId, otherUserId ] SeqDict.empty local)
+                                                    (textToRichText
+                                                        text
+                                                        [ localUser.session.userId, otherUserId ]
+                                                        SeqDict.empty
+                                                        local
+                                                    )
                                                     repliedTo
                                                     attachedFiles
                                                 )
@@ -246,7 +268,10 @@ changeUpdate localMsg local =
                                 ( currentlyViewing2, user2 ) =
                                     LocalState.ownMessageIsReadFrontend
                                         (GuildOrDmId guildOrDmId)
-                                        (latestMessageThreadRoute (Message.threadRouteWithoutRepliedTo threadRouteWithRepliedTo) dmChannel2)
+                                        (latestMessageThreadRoute
+                                            (Message.threadRouteWithoutRepliedTo threadRouteWithRepliedTo)
+                                            dmChannel2
+                                        )
                                         ( localUser.currentlyViewing, user )
                             in
                             { local
@@ -266,7 +291,12 @@ changeUpdate localMsg local =
                         | guilds =
                             SeqDict.updateIfExists
                                 guildId
-                                (LocalState.createChannelFrontend time local.localUser.session.userId channelName channelDescription)
+                                (LocalState.createChannelFrontend
+                                    time
+                                    local.localUser.session.userId
+                                    channelName
+                                    channelDescription
+                                )
                                 local.guilds
                     }
 
@@ -358,7 +388,14 @@ changeUpdate localMsg local =
                     removeReactionEmoji local.localUser.session.userId guildOrDmId threadRoute emoji local
 
                 Local_SendEditMessage time _ guildOrDmId threadRoute newContent attachedFiles ->
-                    editMessage time local.localUser.session.userId guildOrDmId newContent attachedFiles threadRoute local
+                    editMessage
+                        time
+                        local.localUser.session.userId
+                        guildOrDmId
+                        newContent
+                        attachedFiles
+                        threadRoute
+                        local
 
                 Local_Discord_SendEditGuildMessage time _ currentUserId guildId channelId threadRoute newContent ->
                     local
@@ -386,13 +423,22 @@ changeUpdate localMsg local =
                                 -- other conversation as read from the unread overview leaves the
                                 -- divider of the one being looked at where it is.
                                 , currentlyViewing =
-                                    if UserSession.isViewing guildOrDmId (Id.threadRouteWithoutMessage threadRoute) localUser.currentlyViewing then
+                                    if
+                                        UserSession.isViewing
+                                            guildOrDmId
+                                            (Id.threadRouteWithoutMessage threadRoute)
+                                            localUser.currentlyViewing
+                                    then
                                         case threadRoute of
                                             NoThreadWithMessage messageId ->
-                                                UserSession.setPreviouslyLastViewedChannelMessage messageId localUser.currentlyViewing
+                                                UserSession.setPreviouslyLastViewedChannelMessage
+                                                    messageId
+                                                    localUser.currentlyViewing
 
                                             ViewThreadWithMessage _ messageId ->
-                                                UserSession.setPreviouslyLastViewedThreadMessage messageId localUser.currentlyViewing
+                                                UserSession.setPreviouslyLastViewedThreadMessage
+                                                    messageId
+                                                    localUser.currentlyViewing
 
                                     else
                                         localUser.currentlyViewing
@@ -456,7 +502,9 @@ changeUpdate localMsg local =
                                                     (if markMessagesAsViewed then
                                                         SeqDict.get data.id.otherUserId local.dmChannels
                                                             |> Maybe.andThen
-                                                                (\dmChannel -> SeqDict.get data.id.threadId dmChannel.threads)
+                                                                (\dmChannel ->
+                                                                    SeqDict.get data.id.threadId dmChannel.threads
+                                                                )
                                                             |> Maybe.map DmChannel.latestFrontendThreadMessageId
 
                                                      else
@@ -490,8 +538,14 @@ changeUpdate localMsg local =
                                                 data.id
                                                 (NoThreadWithMaybeMessage
                                                     (if markMessagesAsViewed then
-                                                        LocalState.getSlackWorkspaceAndChannel data.id.teamId data.id.channelId local
-                                                            |> Maybe.map (\( _, channel ) -> DmChannel.latestFrontendMessageId channel)
+                                                        LocalState.getSlackWorkspaceAndChannel
+                                                            data.id.teamId
+                                                            data.id.channelId
+                                                            local
+                                                            |> Maybe.map
+                                                                (\( _, channel ) ->
+                                                                    DmChannel.latestFrontendMessageId channel
+                                                                )
 
                                                      else
                                                         Nothing
@@ -503,7 +557,10 @@ changeUpdate localMsg local =
                                 , slackWorkspaces =
                                     SeqDict.updateIfExists
                                         data.id.teamId
-                                        (LocalState.updateChannel (DmChannel.loadMessages messagesLoaded) data.id.channelId)
+                                        (LocalState.updateChannel
+                                            (DmChannel.loadMessages messagesLoaded)
+                                            data.id.channelId
+                                        )
                                         local.slackWorkspaces
                             }
 
@@ -517,7 +574,9 @@ changeUpdate localMsg local =
                                                     if markMessagesAsViewed then
                                                         User.setLastViewedMessage
                                                             (SlackGuildOrDmId (SlackGuildOrDmId_Dm data.id))
-                                                            (NoThreadWithMessage (DmChannel.latestFrontendMessageId dmChannel))
+                                                            (NoThreadWithMessage
+                                                                (DmChannel.latestFrontendMessageId dmChannel)
+                                                            )
                                                             localUser.user
 
                                                     else
@@ -544,8 +603,14 @@ changeUpdate localMsg local =
                                                 (ViewThreadWithMaybeMessage
                                                     data.threadId
                                                     (if markMessagesAsViewed then
-                                                        LocalState.getSlackWorkspaceAndChannel data.id.teamId data.id.channelId local
-                                                            |> Maybe.andThen (\( _, channel ) -> SeqDict.get data.threadId channel.threads)
+                                                        LocalState.getSlackWorkspaceAndChannel
+                                                            data.id.teamId
+                                                            data.id.channelId
+                                                            local
+                                                            |> Maybe.andThen
+                                                                (\( _, channel ) ->
+                                                                    SeqDict.get data.threadId channel.threads
+                                                                )
                                                             |> Maybe.map DmChannel.latestFrontendThreadMessageId
 
                                                      else
@@ -580,13 +645,17 @@ changeUpdate localMsg local =
                                         | user =
                                             case
                                                 SeqDict.get data.id.channelId local.slackDmChannels
-                                                    |> Maybe.andThen (\dmChannel -> SeqDict.get data.threadId dmChannel.threads)
+                                                    |> Maybe.andThen
+                                                        (\dmChannel -> SeqDict.get data.threadId dmChannel.threads)
                                             of
                                                 Just thread ->
                                                     if markMessagesAsViewed then
                                                         User.setLastViewedMessage
                                                             (SlackGuildOrDmId (SlackGuildOrDmId_Dm data.id))
-                                                            (ViewThreadWithMessage data.threadId (DmChannel.latestFrontendThreadMessageId thread))
+                                                            (ViewThreadWithMessage
+                                                                data.threadId
+                                                                (DmChannel.latestFrontendThreadMessageId thread)
+                                                            )
                                                             localUser.user
 
                                                     else
@@ -646,7 +715,10 @@ changeUpdate localMsg local =
                                                 (NoThreadWithMaybeMessage
                                                     (if markMessagesAsViewed then
                                                         LocalState.getGuildAndChannel data.id local
-                                                            |> Maybe.map (\( _, channel ) -> DmChannel.latestFrontendMessageId channel)
+                                                            |> Maybe.map
+                                                                (\( _, channel ) ->
+                                                                    DmChannel.latestFrontendMessageId channel
+                                                                )
 
                                                      else
                                                         Nothing
@@ -658,7 +730,10 @@ changeUpdate localMsg local =
                                 , guilds =
                                     SeqDict.updateIfExists
                                         data.id.guildId
-                                        (LocalState.updateChannel (DmChannel.loadChannelMessages messagesLoaded) data.id.channelId)
+                                        (LocalState.updateChannel
+                                            (DmChannel.loadChannelMessages messagesLoaded)
+                                            data.id.channelId
+                                        )
                                         local.guilds
                             }
 
@@ -672,9 +747,13 @@ changeUpdate localMsg local =
                                                 (ViewThreadWithMaybeMessage
                                                     data.id.threadId
                                                     (if markMessagesAsViewed then
-                                                        LocalState.getGuildAndChannel { guildId = data.id.guildId, channelId = data.id.channelId } local
+                                                        LocalState.getGuildAndChannel
+                                                            { guildId = data.id.guildId, channelId = data.id.channelId }
+                                                            local
                                                             |> Maybe.andThen
-                                                                (\( _, channel ) -> SeqDict.get data.id.threadId channel.threads)
+                                                                (\( _, channel ) ->
+                                                                    SeqDict.get data.id.threadId channel.threads
+                                                                )
                                                             |> Maybe.map DmChannel.latestFrontendThreadMessageId
 
                                                      else
@@ -703,7 +782,12 @@ changeUpdate localMsg local =
                             }
 
                         StopViewingChannel ->
-                            { local | localUser = { localUser | currentlyViewing = SetViewing.setViewingToCurrentlyViewing viewing } }
+                            { local
+                                | localUser =
+                                    { localUser
+                                        | currentlyViewing = SetViewing.setViewingToCurrentlyViewing viewing
+                                    }
+                            }
 
                         ViewDiscordChannel data backendData ->
                             { local
@@ -714,8 +798,14 @@ changeUpdate localMsg local =
                                                 data.id
                                                 (NoThreadWithMaybeMessage
                                                     (if markMessagesAsViewed then
-                                                        LocalState.getDiscordGuildAndChannel data.id.guildId data.id.channelId local
-                                                            |> Maybe.map (\( _, channel ) -> DmChannel.latestFrontendMessageId channel)
+                                                        LocalState.getDiscordGuildAndChannel
+                                                            data.id.guildId
+                                                            data.id.channelId
+                                                            local
+                                                            |> Maybe.map
+                                                                (\( _, channel ) ->
+                                                                    DmChannel.latestFrontendMessageId channel
+                                                                )
 
                                                      else
                                                         Nothing
@@ -750,13 +840,21 @@ changeUpdate localMsg local =
                                     { localUser
                                         | user =
                                             User.setLastDiscordChannelViewed
-                                                { guildId = data.id.guildId, channelId = data.id.channelId, currentUserId = data.id.currentUserId }
+                                                { guildId = data.id.guildId
+                                                , channelId = data.id.channelId
+                                                , currentUserId = data.id.currentUserId
+                                                }
                                                 (ViewThreadWithMaybeMessage
                                                     data.id.threadId
                                                     (if markMessagesAsViewed then
-                                                        LocalState.getDiscordGuildAndChannel data.id.guildId data.id.channelId local
+                                                        LocalState.getDiscordGuildAndChannel
+                                                            data.id.guildId
+                                                            data.id.channelId
+                                                            local
                                                             |> Maybe.andThen
-                                                                (\( _, channel ) -> SeqDict.get data.id.threadId channel.threads)
+                                                                (\( _, channel ) ->
+                                                                    SeqDict.get data.id.threadId channel.threads
+                                                                )
                                                             |> Maybe.map DmChannel.latestFrontendThreadMessageId
 
                                                      else
@@ -809,7 +907,10 @@ changeUpdate localMsg local =
                                                 (\( guildId, channelId ) messages guilds2 ->
                                                     SeqDict.updateIfExists
                                                         guildId
-                                                        (LocalState.updateChannel (DmChannel.loadUnreadMessages messages) channelId)
+                                                        (LocalState.updateChannel
+                                                            (DmChannel.loadUnreadMessages messages)
+                                                            channelId
+                                                        )
                                                         guilds2
                                                 )
                                                 local.guilds
@@ -833,7 +934,10 @@ changeUpdate localMsg local =
                                                 (\( guildId, channelId ) messages discordGuilds2 ->
                                                     SeqDict.updateIfExists
                                                         guildId
-                                                        (LocalState.updateChannel (DmChannel.loadUnreadMessages messages) channelId)
+                                                        (LocalState.updateChannel
+                                                            (DmChannel.loadUnreadMessages messages)
+                                                            channelId
+                                                        )
                                                         discordGuilds2
                                                 )
                                                 local.discordGuilds
@@ -845,7 +949,10 @@ changeUpdate localMsg local =
                                                 (\( teamId, channelId ) messages slackWorkspaces2 ->
                                                     SeqDict.updateIfExists
                                                         teamId
-                                                        (LocalState.updateChannel (DmChannel.loadUnreadMessages messages) channelId)
+                                                        (LocalState.updateChannel
+                                                            (DmChannel.loadUnreadMessages messages)
+                                                            channelId
+                                                        )
                                                         slackWorkspaces2
                                                 )
                                                 local.slackWorkspaces
@@ -1216,7 +1323,9 @@ changeUpdate localMsg local =
                 Local_RequestE2ee id ->
                     LocalState.setDmE2ee
                         id
-                        (DmChannel.E2eeRequestedBy ( local.localUser.session.userId, local.localUser.session.sessionIdHash ))
+                        (DmChannel.E2eeRequestedBy
+                            ( local.localUser.session.userId, local.localUser.session.sessionIdHash )
+                        )
                         local
 
                 Local_DeclineE2eeRequestAsInitiator id ->
@@ -1355,13 +1464,19 @@ changeUpdate localMsg local =
                                                 ( _, True ) ->
                                                     LocalState.ownMessageIsReadFrontend
                                                         (GuildOrDmId guildOrDmId)
-                                                        (newMessageThreadRoute (Message.threadRouteWithoutRepliedTo threadRoute) channel)
+                                                        (newMessageThreadRoute
+                                                            (Message.threadRouteWithoutRepliedTo threadRoute)
+                                                            channel
+                                                        )
                                                         ( localUser.currentlyViewing, user )
 
                                                 ( True, _ ) ->
                                                     LocalState.incrementLastViewedMessageFrontend
                                                         (GuildOrDmId guildOrDmId)
-                                                        (newMessageThreadRoute (Message.threadRouteWithoutRepliedTo threadRoute) channel)
+                                                        (newMessageThreadRoute
+                                                            (Message.threadRouteWithoutRepliedTo threadRoute)
+                                                            channel
+                                                        )
                                                         ( localUser.currentlyViewing, user )
 
                                                 ( False, _ ) ->
@@ -1457,7 +1572,12 @@ changeUpdate localMsg local =
                         | guilds =
                             SeqDict.updateIfExists
                                 guildId
-                                (LocalState.createChannelFrontend time local.localUser.session.userId channelName channelDescription)
+                                (LocalState.createChannelFrontend
+                                    time
+                                    local.localUser.session.userId
+                                    channelName
+                                    channelDescription
+                                )
                                 local.guilds
                     }
 
@@ -1626,7 +1746,14 @@ changeUpdate localMsg local =
                                                         |> Result.withDefault channel
                                                 )
                                                 channelId
-                                                { guild | lastTypedAt = LocalState.forgetEditTyping userId channelId threadRoute guild.lastTypedAt }
+                                                { guild
+                                                    | lastTypedAt =
+                                                        LocalState.forgetEditTyping
+                                                            userId
+                                                            channelId
+                                                            threadRoute
+                                                            guild.lastTypedAt
+                                                }
                                         )
                                         local.guilds
                             }
@@ -1643,7 +1770,13 @@ changeUpdate localMsg local =
                                                 newContent
                                                 (ChangeAttachments attachedFiles)
                                                 threadRoute
-                                                { dmChannel | lastTypedAt = LocalState.dmForgetEditTyping userId threadRoute dmChannel.lastTypedAt }
+                                                { dmChannel
+                                                    | lastTypedAt =
+                                                        LocalState.dmForgetEditTyping
+                                                            userId
+                                                            threadRoute
+                                                            dmChannel.lastTypedAt
+                                                }
                                                 |> Result.withDefault dmChannel
                                         )
                                         local.dmChannels
@@ -2062,7 +2195,12 @@ changeUpdate localMsg local =
                             Message.encryptedUserTextMessageFrontend sentAt senderId fileHashes content repliedTo
                         )
                         (\maybeReplyTo ->
-                            Message.encryptedUserTextMessageFrontend sentAt senderId fileHashes content (Message.maybeToReply maybeReplyTo)
+                            Message.encryptedUserTextMessageFrontend
+                                sentAt
+                                senderId
+                                fileHashes
+                                content
+                                (Message.maybeToReply maybeReplyTo)
                         )
                         threadRoute
                         local
@@ -2240,7 +2378,13 @@ discordDmMemberTyping time userId channelId local =
     }
 
 
-addReactionEmoji : Id UserId -> AnyGuildOrDmId -> ThreadRouteWithMessage -> EmojiOrCustomEmoji -> LocalState -> LocalState
+addReactionEmoji :
+    Id UserId
+    -> AnyGuildOrDmId
+    -> ThreadRouteWithMessage
+    -> EmojiOrCustomEmoji
+    -> LocalState
+    -> LocalState
 addReactionEmoji userId guildOrDmId threadRoute emoji local =
     let
         localUser : LocalUser
@@ -2312,7 +2456,10 @@ addReactionEmoji userId guildOrDmId threadRoute emoji local =
                 | slackWorkspaces =
                     SeqDict.updateIfExists
                         teamId
-                        (LocalState.updateChannel (LocalState.addReactionEmojiFrontend emoji currentUserId threadRoute) channelId)
+                        (LocalState.updateChannel
+                            (LocalState.addReactionEmojiFrontend emoji currentUserId threadRoute)
+                            channelId
+                        )
                         local.slackWorkspaces
                 , localUser = localUser2
             }
@@ -2389,7 +2536,10 @@ removeReactionEmoji userId guildOrDmId threadRoute emoji local =
                 | slackWorkspaces =
                     SeqDict.updateIfExists
                         teamId
-                        (LocalState.updateChannel (LocalState.removeReactionEmojiFrontend emoji currentUserId threadRoute) channelId)
+                        (LocalState.updateChannel
+                            (LocalState.removeReactionEmojiFrontend emoji currentUserId threadRoute)
+                            channelId
+                        )
                         local.slackWorkspaces
             }
 
@@ -2453,7 +2603,11 @@ memberEditTyping time userId guildOrDmId threadRoute local =
                             SeqDict.updateIfExists
                                 channelId
                                 (\dmChannel ->
-                                    LocalState.discordDmMemberIsEditTypingFrontend time currentUserId messageId dmChannel
+                                    LocalState.discordDmMemberIsEditTypingFrontend
+                                        time
+                                        currentUserId
+                                        messageId
+                                        dmChannel
                                         |> Result.withDefault dmChannel
                                 )
                                 local.discordDmChannels
@@ -2511,7 +2665,12 @@ editMessage time userId guildOrDmId newContent attachedFiles threadRoute local =
                             LocalState.editMessageFrontendHelper
                                 time
                                 userId
-                                (textToRichText newContent [ local.localUser.session.userId, otherUserId ] SeqDict.empty local)
+                                (textToRichText
+                                    newContent
+                                    [ local.localUser.session.userId, otherUserId ]
+                                    SeqDict.empty
+                                    local
+                                )
                                 (ChangeAttachments attachedFiles)
                                 threadRoute
                                 dmChannel
@@ -2662,7 +2821,13 @@ editEncryptedDmMessage editedAt editedBy otherUserId threadRoute fileHashes cont
                         | dmChannels =
                             SeqDict.insert
                                 otherUserId
-                                { dmChannel2 | lastTypedAt = LocalState.dmForgetEditTyping editedBy threadRoute dmChannel2.lastTypedAt }
+                                { dmChannel2
+                                    | lastTypedAt =
+                                        LocalState.dmForgetEditTyping
+                                            editedBy
+                                            threadRoute
+                                            dmChannel2.lastTypedAt
+                                }
                                 local.dmChannels
                     }
 
@@ -2820,7 +2985,11 @@ addRepliedToData threadRoute repliedToData channel =
             }
 
 
-loadIfMissing : Id messageId -> Message messageId userId channelId -> MessageArray messageId userId channelId -> MessageArray messageId userId channelId
+loadIfMissing :
+    Id messageId
+    -> Message messageId userId channelId
+    -> MessageArray messageId userId channelId
+    -> MessageArray messageId userId channelId
 loadIfMissing messageId message messages =
     case MessageArray.get messageId messages of
         Just _ ->

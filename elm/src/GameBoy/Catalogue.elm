@@ -31,7 +31,13 @@ archiveId : String -> Maybe String
 archiveId address =
     case String.split "/" (address |> String.split "?" |> List.head |> Maybe.withDefault "") of
         protocol :: "" :: "archive.org" :: section :: identifier :: rest ->
-            if List.member protocol [ "https:", "http:" ] && List.member section [ "download", "details" ] && List.all String.isEmpty rest && String.any Char.isAlphaNum identifier && String.all (\c -> Char.isAlphaNum c || List.member c [ '-', '_', '.' ]) identifier then
+            if
+                List.member protocol [ "https:", "http:" ]
+                    && List.member section [ "download", "details" ]
+                    && List.all String.isEmpty rest
+                    && String.any Char.isAlphaNum identifier
+                    && String.all (\c -> Char.isAlphaNum c || List.member c [ '-', '_', '.' ]) identifier
+            then
                 Just identifier
 
             else
@@ -46,7 +52,11 @@ decodeArchive identifier =
     let
         game : String -> Maybe Game
         game name =
-            if String.endsWith ".gb" (String.toLower name) && not (String.contains "\\" name) && not (List.any (\part -> List.member part [ "", ".", ".." ]) (String.split "/" name)) then
+            if
+                String.endsWith ".gb" (String.toLower name)
+                    && not (String.contains "\\" name)
+                    && not (List.any (\part -> List.member part [ "", ".", ".." ]) (String.split "/" name))
+            then
                 Just
                     { title = String.dropRight 3 name
                     , authors = []
@@ -68,7 +78,12 @@ decodeArchive identifier =
                         game name
                 )
                 (Json.Decode.field "name" Json.Decode.string)
-                (Json.Decode.oneOf [ Json.Decode.field "private" Json.Decode.bool, Json.Decode.field "private" (Json.Decode.map ((/=) "false") Json.Decode.string), Json.Decode.succeed False ])
+                (Json.Decode.oneOf
+                    [ Json.Decode.field "private" Json.Decode.bool
+                    , Json.Decode.field "private" (Json.Decode.map ((/=) "false") Json.Decode.string)
+                    , Json.Decode.succeed False
+                    ]
+                )
     in
     Json.Decode.field "files" (Json.Decode.list file)
         |> Json.Decode.map (\files -> byTitle (List.filterMap identity files))
@@ -216,7 +231,9 @@ decodeAuthors =
 decodeFiles : Json.Decode.Decoder (List String)
 decodeFiles =
     Json.Decode.map3
-        (\name isPlayable isDefault -> { name = name, isPlayable = isPlayable == Just True, isDefault = isDefault == Just True })
+        (\name isPlayable isDefault ->
+            { name = name, isPlayable = isPlayable == Just True, isDefault = isDefault == Just True }
+        )
         (Json.Decode.field "filename" Json.Decode.string)
         (optional "playable" Json.Decode.bool)
         (optional "default" Json.Decode.bool)

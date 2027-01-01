@@ -61,7 +61,11 @@ type Address
 type PageState
     = Loading
     | Results (List Evergreen.V56.Wikipedia.Api.SearchResult)
-    | Article { title : String, blocks : List Evergreen.V56.WebViewer.Types.Block, images : Array Evergreen.V63.WebViewer.PageImage }
+    | Article
+        { title : String
+        , blocks : List Evergreen.V56.WebViewer.Types.Block
+        , images : Array Evergreen.V63.WebViewer.PageImage
+        }
     | Failed String
       -- Opened too long ago for its contents to be kept: it is loaded again.
     | Forgotten

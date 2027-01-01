@@ -61,7 +61,10 @@ suite =
                                             , News.Types.Text "'s "
                                             , link "Sudanese Armed Forces" "armed forces"
                                             , News.Types.Text " (SAF) say they have recaptured Iyal Bakhit. "
-                                            , News.Types.ExternalLink { url = "https://sudantribune.com/article/320981", label = "(Sudan Tribune)" }
+                                            , News.Types.ExternalLink
+                                                { url = "https://sudantribune.com/article/320981"
+                                                , label = "(Sudan Tribune)"
+                                                }
                                             ]
                                             []
                                         ]
@@ -106,7 +109,11 @@ suite =
                         (Ok
                             [ { date = date 2026 11 8, topics = [] }
                             , { date = date 2026 10 31
-                              , topics = [ { heading = "Sports", items = [ item [ News.Types.Text "Someone wins." ] [] ] } ]
+                              , topics =
+                                    [ { heading = "Sports"
+                                      , items = [ item [ News.Types.Text "Someone wins." ] [] ]
+                                      }
+                                    ]
                               }
                             ]
                         )

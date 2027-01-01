@@ -115,7 +115,12 @@ pixelFont file =
             in
             case image of
                 Just i ->
-                    if index < glyphs && (WebP.pixel (modBy 25 index * 10 + gx) ((index // 25) * 18 + gy) i).green >= 128 then
+                    if
+                        index
+                            < glyphs
+                            && (WebP.pixel (modBy 25 index * 10 + gx) ((index // 25) * 18 + gy) i).green
+                            >= 128
+                    then
                         255
 
                     else

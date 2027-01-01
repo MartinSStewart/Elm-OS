@@ -656,7 +656,10 @@ rows passwordValid model =
                     else
                         Ui.viewport2
                             (uiId Network.Types.NetworkListViewport)
-                            (Ui.column2 4 (List.map (\network -> networkRow passwordValid model network) model.networks))
+                            (Ui.column2
+                                4
+                                (List.map (\network -> networkRow passwordValid model network) model.networks)
+                            )
 
                 Unknown ->
                     Ui.fixed2 Ui.empty
@@ -699,7 +702,12 @@ joinRows passwordValid model =
                             6
                             [ Ui.text "Password"
                             , passwordInput passwordValid model
-                            , Ui.checkbox { id = uiId Network.Types.ShowPasswordButton, pad = small, isChecked = model.showPassword } (Ui.text "Show")
+                            , Ui.checkbox
+                                { id = uiId Network.Types.ShowPasswordButton
+                                , pad = small
+                                , isChecked = model.showPassword
+                                }
+                                (Ui.text "Show")
                             ]
                             |> Ui.fixed2
 

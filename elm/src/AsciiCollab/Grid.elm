@@ -100,7 +100,12 @@ addChange change (AsciiCollab.Types.Grid grid) =
 {-| A user's change to a cell. Their changes that were undone go, since this one can't
 be redone past them.
 -}
-addLine : AsciiCollab.Types.UserId -> Int -> AsciiCollab.Types.Nonempty AsciiCollab.Types.Ascii -> AsciiCollab.Types.Cell -> AsciiCollab.Types.Cell
+addLine :
+    AsciiCollab.Types.UserId
+    -> Int
+    -> AsciiCollab.Types.Nonempty AsciiCollab.Types.Ascii
+    -> AsciiCollab.Types.Cell
+    -> AsciiCollab.Types.Cell
 addLine ((AsciiCollab.Types.UserId rawUserId) as userId) position line (AsciiCollab.Types.Cell cell) =
     let
         userUndoPoint =
@@ -136,7 +141,8 @@ moveUndoPoint (AsciiCollab.Types.UserId rawUserId) undoPoint (AsciiCollab.Types.
                 coord
                 (Maybe.map
                     (\(AsciiCollab.Types.Cell cell) ->
-                        AsciiCollab.Types.Cell { cell | undoPoint = Dict.update rawUserId (Maybe.map ((+) moveAmount)) cell.undoPoint }
+                        AsciiCollab.Types.Cell
+                            { cell | undoPoint = Dict.update rawUserId (Maybe.map ((+) moveAmount)) cell.undoPoint }
                     )
                 )
                 newGrid
@@ -149,7 +155,10 @@ moveUndoPoint (AsciiCollab.Types.UserId rawUserId) undoPoint (AsciiCollab.Types.
 {-| What a cell shows: each of its characters, and who wrote it (Nothing for a blank
 never written). Changes by `hidden` users are left out.
 -}
-flatten : SeqSet AsciiCollab.Types.UserId -> AsciiCollab.Types.Cell -> Array ( Maybe AsciiCollab.Types.UserId, AsciiCollab.Types.Ascii )
+flatten :
+    SeqSet AsciiCollab.Types.UserId
+    -> AsciiCollab.Types.Cell
+    -> Array ( Maybe AsciiCollab.Types.UserId, AsciiCollab.Types.Ascii )
 flatten hidden (AsciiCollab.Types.Cell cell) =
     List.foldr
         (\{ userId, position, line } state ->
@@ -198,7 +207,10 @@ hasChangesBy (AsciiCollab.Types.UserId rawUserId) (AsciiCollab.Types.Cell cell) 
 
 {-| The cells inside the bounds that have been written in.
 -}
-cellsIn : AsciiCollab.Types.Bounds AsciiCollab.Types.CellUnit -> AsciiCollab.Types.Grid -> List ( ( Int, Int ), AsciiCollab.Types.Cell )
+cellsIn :
+    AsciiCollab.Types.Bounds AsciiCollab.Types.CellUnit
+    -> AsciiCollab.Types.Grid
+    -> List ( ( Int, Int ), AsciiCollab.Types.Cell )
 cellsIn bounds (AsciiCollab.Types.Grid grid) =
     Dict.toList grid
         |> List.filter (\( ( x, y ), _ ) -> boundsContains (Coord.xy x y) bounds)
@@ -206,7 +218,11 @@ cellsIn bounds (AsciiCollab.Types.Grid grid) =
 
 {-| Who wrote the character there, if anyone did.
 -}
-authorAt : Coord AsciiCollab.Types.AsciiUnit -> SeqSet AsciiCollab.Types.UserId -> AsciiCollab.Types.Grid -> Maybe AsciiCollab.Types.UserId
+authorAt :
+    Coord AsciiCollab.Types.AsciiUnit
+    -> SeqSet AsciiCollab.Types.UserId
+    -> AsciiCollab.Types.Grid
+    -> Maybe AsciiCollab.Types.UserId
 authorAt position hidden (AsciiCollab.Types.Grid grid) =
     let
         ( cellPosition, localPosition ) =
@@ -219,7 +235,11 @@ authorAt position hidden (AsciiCollab.Types.Grid grid) =
 
 {-| The characters inside the bounds, a line for each row.
 -}
-textIn : AsciiCollab.Types.Bounds AsciiCollab.Types.AsciiUnit -> SeqSet AsciiCollab.Types.UserId -> AsciiCollab.Types.Grid -> String
+textIn :
+    AsciiCollab.Types.Bounds AsciiCollab.Types.AsciiUnit
+    -> SeqSet AsciiCollab.Types.UserId
+    -> AsciiCollab.Types.Grid
+    -> String
 textIn (AsciiCollab.Types.Bounds bounds) hidden grid =
     let
         cells : Dict ( Int, Int ) (Array ( Maybe AsciiCollab.Types.UserId, AsciiCollab.Types.Ascii ))
@@ -246,7 +266,8 @@ textIn (AsciiCollab.Types.Bounds bounds) hidden grid =
                 |> Maybe.withDefault ' '
     in
     List.range (Coord.yRaw bounds.min) (Coord.yRaw bounds.max)
-        |> List.map (\y -> List.range (Coord.xRaw bounds.min) (Coord.xRaw bounds.max) |> List.map (charAt y) |> String.fromList)
+        |> List.map
+            (\y -> List.range (Coord.xRaw bounds.min) (Coord.xRaw bounds.max) |> List.map (charAt y) |> String.fromList)
         |> String.join "\n"
 
 
@@ -266,7 +287,10 @@ textToChanges position lines =
         |> List.concat
 
 
-lineToChanges : Coord AsciiCollab.Types.AsciiUnit -> List AsciiCollab.Types.Ascii -> List AsciiCollab.Types.LocalGridChangeData
+lineToChanges :
+    Coord AsciiCollab.Types.AsciiUnit
+    -> List AsciiCollab.Types.Ascii
+    -> List AsciiCollab.Types.LocalGridChangeData
 lineToChanges position line =
     let
         ( cellPosition, localPosition ) =

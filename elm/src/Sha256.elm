@@ -111,7 +111,9 @@ block =
                 Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse words))
 
             else
-                Bytes.Decode.map (\word -> Bytes.Decode.Loop ( left - 1, word :: words )) (Bytes.Decode.unsignedInt32 Bytes.BE)
+                Bytes.Decode.map
+                    (\word -> Bytes.Decode.Loop ( left - 1, word :: words ))
+                    (Bytes.Decode.unsignedInt32 Bytes.BE)
         )
 
 
@@ -189,11 +191,19 @@ compress words start =
 
                     ch : Int
                     ch =
-                        u32 (Bitwise.xor (Bitwise.and vars.e vars.f) (Bitwise.and (u32 (Bitwise.complement vars.e)) vars.g))
+                        u32
+                            (Bitwise.xor
+                                (Bitwise.and vars.e vars.f)
+                                (Bitwise.and (u32 (Bitwise.complement vars.e)) vars.g)
+                            )
 
                     temp : Int
                     temp =
-                        vars.h + sumE + ch + (Array.get i k |> Maybe.withDefault 0) + (Array.get i allWords |> Maybe.withDefault 0)
+                        vars.h
+                            + sumE
+                            + ch
+                            + (Array.get i k |> Maybe.withDefault 0)
+                            + (Array.get i allWords |> Maybe.withDefault 0)
 
                     sumA : Int
                     sumA =

@@ -128,7 +128,11 @@ rules =
     [ { rule =
             Rules.OnlyOwnUiIds.rule systemIds
                 |> Rules.Rule.lift
-                    { wrapHeader = \() -> NoHeader, unwrapHeader = noHeader, wrapDeclaration = OnlyOwnUiIds, unwrapDeclaration = onlyOwnUiIds }
+                    { wrapHeader = \() -> NoHeader
+                    , unwrapHeader = noHeader
+                    , wrapDeclaration = OnlyOwnUiIds
+                    , unwrapDeclaration = onlyOwnUiIds
+                    }
                 |> Rules.Rule.CheckedRule
       , -- Main makes the ids of the system's own elements, and passes every app's around.
         -- Generated.ModelTree reads and makes any value the Model has.
@@ -146,7 +150,11 @@ rules =
     , { rule =
             Rules.Halts.rule isInOurStyle
                 |> Rules.Rule.lift
-                    { wrapHeader = \() -> NoHeader, unwrapHeader = noHeader, wrapDeclaration = Halts, unwrapDeclaration = halts }
+                    { wrapHeader = \() -> NoHeader
+                    , unwrapHeader = noHeader
+                    , wrapDeclaration = Halts
+                    , unwrapDeclaration = halts
+                    }
                 |> Rules.Rule.CheckedRule
       , reportsIn = isInOurStyle
       , runs = BeforeBuilds
@@ -163,7 +171,11 @@ rules =
     , { rule =
             Rules.UnusedCode.rule
                 |> Rules.Rule.lift
-                    { wrapHeader = UnusedCodeHeader, unwrapHeader = unusedCodeHeader, wrapDeclaration = UnusedCode, unwrapDeclaration = unusedCode }
+                    { wrapHeader = UnusedCodeHeader
+                    , unwrapHeader = unusedCodeHeader
+                    , wrapDeclaration = UnusedCode
+                    , unwrapDeclaration = unusedCode
+                    }
                 |> Rules.Rule.ParsedRule
 
       -- Unsafe.unreachable only calls itself, on purpose.
@@ -174,13 +186,19 @@ rules =
             Rules.Rule.CheckedRuleAndTests
                 (Rules.Rule.lift unusedExportsWraps Rules.UnusedExports.rule)
                 (Rules.Rule.liftTests unusedExportsWraps Rules.UnusedExports.testsCollector)
-      , reportsIn = \moduleName -> isInOurStyle moduleName && not (List.member moduleName exposesUnused) && not (isIn moduleName "Rules")
+      , reportsIn =
+            \moduleName ->
+                isInOurStyle moduleName && not (List.member moduleName exposesUnused) && not (isIn moduleName "Rules")
       , runs = InMake
       }
     , { rule =
             Rules.ModuleHeaders.rule
                 |> Rules.Rule.lift
-                    { wrapHeader = ModuleHeadersHeader, unwrapHeader = moduleHeadersHeader, wrapDeclaration = ModuleHeaders, unwrapDeclaration = moduleHeaders }
+                    { wrapHeader = ModuleHeadersHeader
+                    , unwrapHeader = moduleHeadersHeader
+                    , wrapDeclaration = ModuleHeaders
+                    , unwrapDeclaration = moduleHeaders
+                    }
                 |> Rules.Rule.ParsedRule
       , reportsIn = isInOurStyle
       , runs = InCodeApp
@@ -188,7 +206,11 @@ rules =
     , { rule =
             Rules.AllConstructors.rule
                 |> Rules.Rule.lift
-                    { wrapHeader = \() -> NoHeader, unwrapHeader = noHeader, wrapDeclaration = AllConstructors, unwrapDeclaration = allConstructors }
+                    { wrapHeader = \() -> NoHeader
+                    , unwrapHeader = noHeader
+                    , wrapDeclaration = AllConstructors
+                    , unwrapDeclaration = allConstructors
+                    }
                 |> Rules.Rule.CheckedRule
       , reportsIn = isInOurStyle
       , runs = InCodeApp
@@ -210,7 +232,10 @@ rules =
 
 localRule : Rules.Local.LocalRule () -> (String -> Bool) -> Rule
 localRule rule reportsIn =
-    { rule = Rules.Rule.ParsedRule (Rules.Rule.lift localWraps (Rules.Local.rule rule)), reportsIn = reportsIn, runs = InCodeApp }
+    { rule = Rules.Rule.ParsedRule (Rules.Rule.lift localWraps (Rules.Local.rule rule))
+    , reportsIn = reportsIn
+    , runs = InCodeApp
+    }
 
 
 {-| Frozen and generated code, and code copied from elsewhere that is kept close to the
@@ -250,7 +275,19 @@ isInStyleBut others moduleName =
 -}
 exposesUnused : List String
 exposesUnused =
-    [ "Persist", "Wire", "Pieces", "UiSource", "ModelTree", "UiId", "Drawing", "Nonempty", "NonemptyArray", "Sprite", "Inspect", "AsciiCollab.Types" ]
+    [ "Persist"
+    , "Wire"
+    , "Pieces"
+    , "UiSource"
+    , "ModelTree"
+    , "UiId"
+    , "Drawing"
+    , "Nonempty"
+    , "NonemptyArray"
+    , "Sprite"
+    , "Inspect"
+    , "AsciiCollab.Types"
+    ]
 
 
 isIn : String -> String -> Bool
@@ -299,12 +336,20 @@ localWraps =
 
 qualifiedImportsWraps : Wraps (List Rules.QualifiedImports.FromImport) Rules.QualifiedImports.FromDeclaration
 qualifiedImportsWraps =
-    { wrapHeader = QualifiedImportsHeader, unwrapHeader = qualifiedImportsHeader, wrapDeclaration = QualifiedImports, unwrapDeclaration = qualifiedImports }
+    { wrapHeader = QualifiedImportsHeader
+    , unwrapHeader = qualifiedImportsHeader
+    , wrapDeclaration = QualifiedImports
+    , unwrapDeclaration = qualifiedImports
+    }
 
 
 unusedExportsWraps : Wraps Rules.UnusedExports.Header Rules.UnusedExports.FromDeclaration
 unusedExportsWraps =
-    { wrapHeader = UnusedExportsHeader, unwrapHeader = unusedExportsHeader, wrapDeclaration = UnusedExports, unwrapDeclaration = unusedExports }
+    { wrapHeader = UnusedExportsHeader
+    , unwrapHeader = unusedExportsHeader
+    , wrapDeclaration = UnusedExports
+    , unwrapDeclaration = unusedExports
+    }
 
 
 noHeader : FromHeader -> Maybe ()

@@ -229,7 +229,11 @@ chess =
                         Maybe.map
                             (\{ king, attackers } ->
                                 ( Chess.Rules.squareName king
-                                , List.map (\{ from, through } -> ( Chess.Rules.squareName from, List.map Chess.Rules.squareName through )) attackers
+                                , List.map
+                                    (\{ from, through } ->
+                                        ( Chess.Rules.squareName from, List.map Chess.Rules.squareName through )
+                                    )
+                                    attackers
                                 )
                             )
                 in
@@ -246,11 +250,16 @@ chess =
         , Test.test "premoves go as if nothing were in the way"
             (\_ ->
                 Expect.equal
-                    [ [ "d3", "e3", "e4", "f3" ], [ "a3", "c3", "d2" ], [ "c1", "d1", "d2", "e2", "f1", "f2", "g1" ], [] ]
+                    [ [ "d3", "e3", "e4", "f3" ]
+                    , [ "a3", "c3", "d2" ]
+                    , [ "c1", "d1", "d2", "e2", "f1", "f2", "g1" ]
+                    , []
+                    ]
                     (List.map
                         (\name ->
                             Chess.Rules.squareFromName name
-                                |> Maybe.map (\square -> Chess.Rules.premovesFrom Chess.Rules.White square Chess.Rules.start)
+                                |> Maybe.map
+                                    (\square -> Chess.Rules.premovesFrom Chess.Rules.White square Chess.Rules.start)
                                 |> Maybe.withDefault []
                                 |> List.map Chess.Rules.squareName
                                 |> List.sort
@@ -362,7 +371,11 @@ stream =
                     ]
                     (String.split "\u{000D}\n"
                         (Chess.Stream.request
-                            { method = "POST", path = "/api/board/seek", token = "abc", body = Just "time=10&increment=0" }
+                            { method = "POST"
+                            , path = "/api/board/seek"
+                            , token = "abc"
+                            , body = Just "time=10&increment=0"
+                            }
                         )
                     )
             )
@@ -387,7 +400,9 @@ gameFullLine =
 -}
 stateLine : String -> String
 stateLine moves =
-    "{\"type\":\"gameState\",\"moves\":\"" ++ moves ++ "\",\"wtime\":600000,\"btime\":600000,\"winc\":0,\"binc\":0,\"status\":\"started\"}\n"
+    "{\"type\":\"gameState\",\"moves\":\""
+        ++ moves
+        ++ "\",\"wtime\":600000,\"btime\":600000,\"winc\":0,\"binc\":0,\"status\":\"started\"}\n"
 
 
 challengeLine : String
@@ -403,7 +418,11 @@ api =
                 Expect.equal
                     (Just
                         (Chess.Api.GameStart
-                            { id = Chess.GameId.fromString "iCy8DD3K", opponent = "Aaron", isMyTurn = False, speed = "rapid" }
+                            { id = Chess.GameId.fromString "iCy8DD3K"
+                            , opponent = "Aaron"
+                            , isMyTurn = False
+                            , speed = "rapid"
+                            }
                         )
                     )
                     (Chess.Api.event gameStartLine)
@@ -571,7 +590,10 @@ playing =
                         Chess.tick True 1000 loggedIn
 
                     ( found, gameEffects ) =
-                        receive (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects))) (line gameStartLine) listening
+                        receive
+                            (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects)))
+                            (line gameStartLine)
+                            listening
 
                     gameId =
                         List.head (opened gameEffects) |> Maybe.withDefault (Effect.TlsId "")
@@ -607,7 +629,10 @@ playing =
                         Chess.tick True 1000 loggedIn
 
                     ( found, gameEffects ) =
-                        receive (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects))) (line gameStartLine) listening
+                        receive
+                            (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects)))
+                            (line gameStartLine)
+                            listening
 
                     gameId =
                         List.head (opened gameEffects) |> Maybe.withDefault (Effect.TlsId "")
@@ -644,7 +669,8 @@ playing =
                     ( _, more ) =
                         Chess.tick True 60000 listening
                 in
-                Expect.equal ( 1, 1, [ Effect.TlsClose (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects))) ] )
+                Expect.equal
+                    ( 1, 1, [ Effect.TlsClose (Maybe.withDefault (Effect.TlsId "") (List.head (opened effects))) ] )
                     ( List.length (opened effects)
                     , List.length (opened more)
                     , List.filter (\effect -> List.isEmpty (opened [ effect ])) more
@@ -672,7 +698,9 @@ levels =
 
 botMove : Chess.Bot.Level -> Int -> String -> Maybe String
 botMove level seed moves =
-    Maybe.map Chess.Rules.toUci (Chess.Bot.choose { level = level, seed = seed, moves = String.words moves, wraps = False })
+    Maybe.map
+        Chess.Rules.toUci
+        (Chess.Bot.choose { level = level, seed = seed, moves = String.words moves, wraps = False })
 
 
 {-| The positions of a game, the last one first.
@@ -767,7 +795,12 @@ answerWithEffects ( model, effects ) =
                 Effect.Async { id, job } ->
                     case Workers.run job of
                         Workers.ChessMoved move ->
-                            ( Chess.computerMoved (Chess.Computer.jobId (String.replace "async_" "" id)) move (Tuple.first soFar), [] )
+                            ( Chess.computerMoved
+                                (Chess.Computer.jobId (String.replace "async_" "" id))
+                                move
+                                (Tuple.first soFar)
+                            , []
+                            )
 
                         _ ->
                             soFar
@@ -810,7 +843,13 @@ dragBeside x y =
 -}
 dragAt : Int -> Int -> Chess.Board.Drag
 dragAt x y =
-    { from = 0, again = False, start = Coord.origin, at = Coord.xy x y, moved = True, layout = { squareSize = 48, copies = 0 } }
+    { from = 0
+    , again = False
+    , start = Coord.origin
+    , at = Coord.xy x y
+    , moved = True
+    , layout = { squareSize = 48, copies = 0 }
+    }
 
 
 key : Keyboard.Key -> Chess.Model -> Chess.Model
@@ -949,12 +988,20 @@ computer =
                                 Chess.Rules.squareFromName name |> Maybe.withDefault -1
                         in
                         Tuple.first (click (squareId name) model)
-                            |> Chess.mouseDown { before = model, square = square, copy = 0, within = Coord.xy 24 24, windowSize = Coord.xy 1920 1080 }
+                            |> Chess.mouseDown
+                                { before = model
+                                , square = square
+                                , copy = 0
+                                , within = Coord.xy 24 24
+                                , windowSize = Coord.xy 1920 1080
+                                }
                             |> Chess.dragBy (Coord.xy (across * 125) (up * -125))
                             |> Chess.mouseUp 0
 
                     summary ( model, effects ) =
-                        ( Maybe.map (\game -> ( List.reverse game.moves, Maybe.map Chess.Rules.squareName game.selected )) (gameOf model)
+                        ( Maybe.map
+                            (\game -> ( List.reverse game.moves, Maybe.map Chess.Rules.squareName game.selected ))
+                            (gameOf model)
                         , List.length effects
                         , model.drag
                         )

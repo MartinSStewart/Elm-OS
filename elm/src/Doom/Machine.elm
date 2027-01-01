@@ -94,7 +94,9 @@ start { wad, settings, bindings, saves, now } =
         options =
             ElmDoom.Engine.defaultOptions
     in
-    ElmDoom.Engine.start { options | settings = settings, bindings = bindings, savedGames = saves, quitToTitle = False } wad
+    ElmDoom.Engine.start
+        { options | settings = settings, bindings = bindings, savedGames = saves, quitToTitle = False }
+        wad
         |> Result.map
             (\( doom, commands ) ->
                 let

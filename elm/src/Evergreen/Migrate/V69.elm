@@ -165,8 +165,12 @@ model old =
 migrate_Main_Model : Evergreen.V68.Main.Model -> Evergreen.V69.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
-    , windowSlots = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , windowSlots =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -201,7 +205,9 @@ migrate_Main_Model old =
     , bootInfo = old.bootInfo
     , brightness = old.brightness
     , volume = old.volume
-    , appVolumes = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
+    , appVolumes =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
     , news = migrate_News_Types_NewsState old.news
     , hackerNews = migrate_HackerNews_Model old.hackerNews
     , email = migrate_Email_Model old.email
@@ -277,7 +283,10 @@ migrate_AsciiCollab_Model old =
     , middleButton = Maybe.map migrate_AsciiCollab_Press old.middleButton
     , lastLeftUp = old.lastLeftUp
     , hovered = migrate_AsciiCollab_Hovered old.hovered
-    , contextMenu = Maybe.map (\w3_r2 -> { userId = migrate_AsciiCollab_Types_UserId w3_r2.userId, at = migrate_Coord_Coord w3_r2.at }) old.contextMenu
+    , contextMenu =
+        Maybe.map
+            (\w3_r2 -> { userId = migrate_AsciiCollab_Types_UserId w3_r2.userId, at = migrate_Coord_Coord w3_r2.at })
+            old.contextMenu
     , highlightedAt = old.highlightedAt
     , notifyMe = migrate_AsciiCollab_NotifyMe old.notifyMe
     , pendingChanges = List.map migrate_AsciiCollab_Types_LocalChange old.pendingChanges
@@ -309,14 +318,24 @@ migrate_AtChat_Model old =
     , dmKeys = old.dmKeys
     , decrypted = SeqDict.map (\_ -> migrate_AtChat_Decrypted) old.decrypted
     , ivCounter = old.ivCounter
-    , pictures = SeqDict.map (\_ -> \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }) old.pictures
+    , pictures =
+        SeqDict.map
+            (\_ ->
+                \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }
+            )
+            old.pictures
     , pictureCounter = old.pictureCounter
     , uploadCounter = old.uploadCounter
     , call = old.call
     , lamderaId = old.lamderaId
     , callVoices = old.callVoices
     , callSound = old.callSound
-    , callVideos = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_CallVideoId w3_p1_k, w3_p1_v )) (SeqDict.toList old.callVideos))
+    , callVideos =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_CallVideoId w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.callVideos)
+            )
     , callVideoCounter = old.callVideoCounter
     , bigCallVideo = old.bigCallVideo
     , microphone = migrate_AtChat_MicrophoneState old.microphone
@@ -462,7 +481,17 @@ migrate_HackerNews_Model old =
     { data = migrate_HackerNews_HackerNewsState old.data
     , morePosts = migrate_HackerNews_MorePosts old.morePosts
     , page = migrate_HackerNews_Page old.page
-    , comments = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_HackerNews_Types_PostId w3_p1_k, (\w3_r2 -> { opened = w3_r2.opened, state = migrate_HackerNews_CommentsState w3_r2.state }) w3_p1_v )) (SeqDict.toList old.comments))
+    , comments =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_HackerNews_Types_PostId w3_p1_k
+                    , (\w3_r2 -> { opened = w3_r2.opened, state = migrate_HackerNews_CommentsState w3_r2.state })
+                        w3_p1_v
+                    )
+                )
+                (SeqDict.toList old.comments)
+            )
     , openCount = old.openCount
     }
 
@@ -521,7 +550,12 @@ migrate_Network_Network old =
     , wifiStatus = migrate_Network_WifiStatus old.wifiStatus
     , wired = List.map migrate_Network_WiredLink old.wired
     , selected = Maybe.map migrate_Network_WifiNetwork old.selected
-    , savedWifiPasswords = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Network_Types_Ssid w3_p1_k, w3_p1_v )) (SeqDict.toList old.savedWifiPasswords))
+    , savedWifiPasswords =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_Network_Types_Ssid w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.savedWifiPasswords)
+            )
     , showPassword = old.showPassword
     }
 
@@ -607,7 +641,9 @@ migrate_Replay_Model old =
     }
 
 
-migrate_SystemInfo_Types_FrameTiming : Evergreen.V68.SystemInfo.Types.FrameTiming -> Evergreen.V69.SystemInfo.Types.FrameTiming
+migrate_SystemInfo_Types_FrameTiming :
+    Evergreen.V68.SystemInfo.Types.FrameTiming
+    -> Evergreen.V69.SystemInfo.Types.FrameTiming
 migrate_SystemInfo_Types_FrameTiming old =
     { interval = old.interval
     , elm = old.elm
@@ -619,7 +655,9 @@ migrate_SystemInfo_Types_FrameTiming old =
     }
 
 
-migrate_SystemInfo_Types_RendererInfo : Evergreen.V68.SystemInfo.Types.RendererInfo -> Evergreen.V69.SystemInfo.Types.RendererInfo
+migrate_SystemInfo_Types_RendererInfo :
+    Evergreen.V68.SystemInfo.Types.RendererInfo
+    -> Evergreen.V69.SystemInfo.Types.RendererInfo
 migrate_SystemInfo_Types_RendererInfo old =
     { gpu = old.gpu
     , name = old.name
@@ -634,7 +672,9 @@ migrate_SystemInfo_Types_Sleeps old =
     }
 
 
-migrate_SystemInfo_Types_SystemStats : Evergreen.V68.SystemInfo.Types.SystemStats -> Evergreen.V69.SystemInfo.Types.SystemStats
+migrate_SystemInfo_Types_SystemStats :
+    Evergreen.V68.SystemInfo.Types.SystemStats
+    -> Evergreen.V69.SystemInfo.Types.SystemStats
 migrate_SystemInfo_Types_SystemStats old =
     { cores = old.cores
     , cpu = old.cpu
@@ -655,7 +695,9 @@ migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V67.Ui.Model old_id -> Evergr
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
     , uiState = migrate_Ui_UiState migrate_id old.uiState
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -1025,18 +1067,37 @@ migrate_YouTube_Model old =
     , forward = List.map migrate_YouTube_Visit old.forward
     , player = Maybe.map migrate_YouTube_Player_Player old.player
     , subscriptions = List.map migrate_YouTube_Api_Channel old.subscriptions
-    , feeds = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_YouTube_Types_ChannelId w3_p1_k, List.map migrate_YouTube_Api_Video w3_p1_v )) (SeqDict.toList old.feeds))
+    , feeds =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_YouTube_Types_ChannelId w3_p1_k, List.map migrate_YouTube_Api_Video w3_p1_v )
+                )
+                (SeqDict.toList old.feeds)
+            )
     , feedRequests = SeqDict.map (\_ -> migrate_YouTube_Types_ChannelId) old.feedRequests
     , history = List.map migrate_YouTube_Watched old.history
     , filter = migrate_YouTube_Types_Filter old.filter
-    , hiddenChannels = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_YouTube_Types_ChannelId w3_p1_k, w3_p1_v )) (SeqDict.toList old.hiddenChannels))
+    , hiddenChannels =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_YouTube_Types_ChannelId w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.hiddenChannels)
+            )
     , nameRequests = SeqDict.map (\_ -> migrate_YouTube_Types_ChannelId) old.nameRequests
     , showsOptions = old.showsOptions
     , quality = old.quality
     , fillsWindow = old.fillsWindow
     , showsSubtitles = old.showsSubtitles
     , subtitles = migrate_YouTube_Subtitles old.subtitles
-    , pictures = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_YouTube_Types_VideoId w3_p1_k, migrate_YouTube_PictureEntry w3_p1_v )) (SeqDict.toList old.pictures))
+    , pictures =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_YouTube_Types_VideoId w3_p1_k, migrate_YouTube_PictureEntry w3_p1_v )
+                )
+                (SeqDict.toList old.pictures)
+            )
     , counter = old.counter
     }
 
@@ -1080,7 +1141,15 @@ migrate_AsciiCollab_NotifyMe old =
             Evergreen.V69.AsciiCollab.NotShown
 
         Evergreen.V66.AsciiCollab.Form w3_x0 ->
-            Evergreen.V69.AsciiCollab.Form ((\w3_r1 -> { status = migrate_AsciiCollab_SubmitStatus w3_r1.status, email = w3_r1.email, frequency = Maybe.map migrate_AsciiCollab_Types_Frequency w3_r1.frequency }) w3_x0)
+            Evergreen.V69.AsciiCollab.Form
+                ((\w3_r1 ->
+                    { status = migrate_AsciiCollab_SubmitStatus w3_r1.status
+                    , email = w3_r1.email
+                    , frequency = Maybe.map migrate_AsciiCollab_Types_Frequency w3_r1.frequency
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V66.AsciiCollab.Confirmed ->
             Evergreen.V69.AsciiCollab.Confirmed
@@ -1115,7 +1184,9 @@ migrate_AsciiCollab_TextCursor old =
     }
 
 
-migrate_AsciiCollab_Types_LocalChange : Evergreen.V64.AsciiCollab.Types.LocalChange -> Evergreen.V69.AsciiCollab.Types.LocalChange
+migrate_AsciiCollab_Types_LocalChange :
+    Evergreen.V64.AsciiCollab.Types.LocalChange
+    -> Evergreen.V69.AsciiCollab.Types.LocalChange
 migrate_AsciiCollab_Types_LocalChange old =
     case old of
         Evergreen.V64.AsciiCollab.Types.LocalGridChange w3_x0 ->
@@ -1131,7 +1202,9 @@ migrate_AsciiCollab_Types_LocalChange old =
             Evergreen.V69.AsciiCollab.Types.LocalAddUndo
 
         Evergreen.V64.AsciiCollab.Types.LocalHideUser w3_x0 w3_x1 ->
-            Evergreen.V69.AsciiCollab.Types.LocalHideUser (migrate_AsciiCollab_Types_UserId w3_x0) (migrate_Coord_Coord w3_x1)
+            Evergreen.V69.AsciiCollab.Types.LocalHideUser
+                (migrate_AsciiCollab_Types_UserId w3_x0)
+                (migrate_Coord_Coord w3_x1)
 
         Evergreen.V64.AsciiCollab.Types.LocalUnhideUser w3_x0 ->
             Evergreen.V69.AsciiCollab.Types.LocalUnhideUser (migrate_AsciiCollab_Types_UserId w3_x0)
@@ -1162,7 +1235,8 @@ migrate_AsciiCollab_Types_UserId old =
 
 migrate_Coord_Coord : Evergreen.V64.Coord.Coord old_units -> Evergreen.V64.Coord.Coord new_units
 migrate_Coord_Coord old =
-    (\( w3_t1_0, w3_t1_1 ) -> ( Quantity.unsafe (Quantity.unwrap w3_t1_0), Quantity.unsafe (Quantity.unwrap w3_t1_1) )) old
+    (\( w3_t1_0, w3_t1_1 ) -> ( Quantity.unsafe (Quantity.unwrap w3_t1_0), Quantity.unsafe (Quantity.unwrap w3_t1_1) ))
+        old
 
 
 migrate_AtChat_CallVideoId : Evergreen.V67.AtChat.CallVideoId -> Evergreen.V69.AtChat.CallVideoId
@@ -1193,7 +1267,13 @@ migrate_AtChat_Connection old =
 
 migrate_AtChat_Decrypted : Evergreen.V67.AtChat.Decrypted -> Evergreen.V69.AtChat.Decrypted
 migrate_AtChat_Decrypted old =
-    SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Encryption_EncryptedData w3_p1_k, Maybe.map migrate_AtChat_Content w3_p1_v )) (SeqDict.toList old))
+    SeqDict.fromList
+        (List.map
+            (\( w3_p1_k, w3_p1_v ) ->
+                ( migrate_AtChat_Encryption_EncryptedData w3_p1_k, Maybe.map migrate_AtChat_Content w3_p1_v )
+            )
+            (SeqDict.toList old)
+        )
 
 
 migrate_AtChat_MicrophoneState : Evergreen.V67.AtChat.MicrophoneState -> Evergreen.V69.AtChat.MicrophoneState
@@ -1391,7 +1471,9 @@ migrate_Editor_Question old =
             Evergreen.V69.Editor.SaveChanges (migrate_Editor_Replacement w3_x0)
 
         Evergreen.V68.Editor.ReplaceFile w3_x0 w3_x1 ->
-            Evergreen.V69.Editor.ReplaceFile (migrate_Editor_Types_FileName w3_x0) (Maybe.map migrate_Editor_Replacement w3_x1)
+            Evergreen.V69.Editor.ReplaceFile
+                (migrate_Editor_Types_FileName w3_x0)
+                (Maybe.map migrate_Editor_Replacement w3_x1)
 
         Evergreen.V68.Editor.NameWanted w3_x0 ->
             Evergreen.V69.Editor.NameWanted (Maybe.map migrate_Editor_Replacement w3_x0)
@@ -1499,7 +1581,12 @@ migrate_GameBoy_Game old =
     , address = old.address
     , rom = old.rom
     , machine = Maybe.map migrate_GameBoy_Machine old.machine
-    , saveStates = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_GameBoy_Types_Slot w3_p1_k, migrate_GameBoy_SaveState w3_p1_v )) (SeqDict.toList old.saveStates))
+    , saveStates =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_GameBoy_Types_Slot w3_p1_k, migrate_GameBoy_SaveState w3_p1_v ))
+                (SeqDict.toList old.saveStates)
+            )
     }
 
 
@@ -1635,7 +1722,9 @@ migrate_HackerNews_CommentsState old =
             Evergreen.V69.HackerNews.CommentsLoadFailed w3_x0
 
 
-migrate_HackerNews_HackerNewsState : Evergreen.V64.HackerNews.HackerNewsState -> Evergreen.V69.HackerNews.HackerNewsState
+migrate_HackerNews_HackerNewsState :
+    Evergreen.V64.HackerNews.HackerNewsState
+    -> Evergreen.V69.HackerNews.HackerNewsState
 migrate_HackerNews_HackerNewsState old =
     case old of
         Evergreen.V64.HackerNews.NotLoading ->
@@ -1918,7 +2007,9 @@ migrate_Replay_Types_Start old =
             Evergreen.V69.Replay.Types.AtFoundCall w3_x0
 
 
-migrate_SystemInfo_Types_SleepReport : Evergreen.V68.SystemInfo.Types.SleepReport -> Evergreen.V69.SystemInfo.Types.SleepReport
+migrate_SystemInfo_Types_SleepReport :
+    Evergreen.V68.SystemInfo.Types.SleepReport
+    -> Evergreen.V69.SystemInfo.Types.SleepReport
 migrate_SystemInfo_Types_SleepReport old =
     { at = old.at
     , asleepS = old.asleepS
@@ -1935,7 +2026,10 @@ migrate_Ui_UiState : (old_id -> new_id) -> Evergreen.V67.Ui.UiState old_id -> Ev
 migrate_Ui_UiState migrate_id old =
     case old of
         Evergreen.V67.Ui.UiState w3_x0 ->
-            Evergreen.V67.Ui.UiState (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V67.Ui.UiState
+                (SeqDict.fromList
+                    (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0))
+                )
 
 
 migrate_AsciiCollab_Types_UiId : Evergreen.V64.AsciiCollab.Types.UiId -> Evergreen.V69.AsciiCollab.Types.UiId
@@ -1972,7 +2066,12 @@ migrate_AsciiCollab_Types_UiId old =
             Evergreen.V69.AsciiCollab.Types.UnhideButton (migrate_AsciiCollab_Types_UserId w3_x0)
 
         Evergreen.V64.AsciiCollab.Types.HideButton w3_x0 ->
-            Evergreen.V69.AsciiCollab.Types.HideButton ((\w3_r1 -> { userId = migrate_AsciiCollab_Types_UserId w3_r1.userId, at = migrate_Coord_Coord w3_r1.at }) w3_x0)
+            Evergreen.V69.AsciiCollab.Types.HideButton
+                ((\w3_r1 ->
+                    { userId = migrate_AsciiCollab_Types_UserId w3_r1.userId, at = migrate_Coord_Coord w3_r1.at }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.AsciiCollab.Types.NotifyBackdrop ->
             Evergreen.V69.AsciiCollab.Types.NotifyBackdrop
@@ -3773,7 +3872,18 @@ migrate_WebViewer_Page old =
             Evergreen.V69.WebViewer.Loading w3_x0
 
         Evergreen.V64.WebViewer.Loaded w3_x0 ->
-            Evergreen.V69.WebViewer.Loaded ((\w3_r1 -> { url = w3_r1.url, status = w3_r1.status, html = w3_r1.html, blocks = List.map migrate_WebViewer_Types_Block w3_r1.blocks, article = w3_r1.article, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V69.WebViewer.Loaded
+                ((\w3_r1 ->
+                    { url = w3_r1.url
+                    , status = w3_r1.status
+                    , html = w3_r1.html
+                    , blocks = List.map migrate_WebViewer_Types_Block w3_r1.blocks
+                    , article = w3_r1.article
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.WebViewer.SoundPage w3_x0 ->
             Evergreen.V69.WebViewer.SoundPage (migrate_WebViewer_Sound w3_x0)
@@ -3887,7 +3997,26 @@ migrate_YouTube_Player_Player : Evergreen.V66.YouTube.Player.Player -> Evergreen
 migrate_YouTube_Player_Player old =
     case old of
         Evergreen.V66.YouTube.Player.Player w3_x0 ->
-            Evergreen.V69.YouTube.Player.Player ((\w3_r1 -> { id = migrate_YouTube_Types_VideoId w3_r1.id, info = Maybe.map migrate_YouTube_Api_Info w3_r1.info, asking = migrate_YouTube_Player_Asking w3_r1.asking, isStale = w3_r1.isStale, stage = migrate_YouTube_Player_Stage w3_r1.stage, quality = w3_r1.quality, position = w3_r1.position, playingSince = w3_r1.playingSince, wantsToPlay = w3_r1.wantsToPlay, lastFrame = w3_r1.lastFrame, waitingFor = SeqDict.map (\_ -> migrate_YouTube_Player_Wanted) w3_r1.waitingFor, failures = w3_r1.failures, retryAt = w3_r1.retryAt, error = w3_r1.error }) w3_x0)
+            Evergreen.V69.YouTube.Player.Player
+                ((\w3_r1 ->
+                    { id = migrate_YouTube_Types_VideoId w3_r1.id
+                    , info = Maybe.map migrate_YouTube_Api_Info w3_r1.info
+                    , asking = migrate_YouTube_Player_Asking w3_r1.asking
+                    , isStale = w3_r1.isStale
+                    , stage = migrate_YouTube_Player_Stage w3_r1.stage
+                    , quality = w3_r1.quality
+                    , position = w3_r1.position
+                    , playingSince = w3_r1.playingSince
+                    , wantsToPlay = w3_r1.wantsToPlay
+                    , lastFrame = w3_r1.lastFrame
+                    , waitingFor = SeqDict.map (\_ -> migrate_YouTube_Player_Wanted) w3_r1.waitingFor
+                    , failures = w3_r1.failures
+                    , retryAt = w3_r1.retryAt
+                    , error = w3_r1.error
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_YouTube_Types_ChannelId : Evergreen.V66.YouTube.Types.ChannelId -> Evergreen.V69.YouTube.Types.ChannelId
@@ -3942,7 +4071,9 @@ migrate_AsciiCollab_SubmitStatus old =
             Evergreen.V69.AsciiCollab.WaitingOnConfirmation
 
 
-migrate_AsciiCollab_Types_Frequency : Evergreen.V64.AsciiCollab.Types.Frequency -> Evergreen.V69.AsciiCollab.Types.Frequency
+migrate_AsciiCollab_Types_Frequency :
+    Evergreen.V64.AsciiCollab.Types.Frequency
+    -> Evergreen.V69.AsciiCollab.Types.Frequency
 migrate_AsciiCollab_Types_Frequency old =
     case old of
         Evergreen.V64.AsciiCollab.Types.Every3Hours ->
@@ -3961,7 +4092,9 @@ migrate_AsciiCollab_Types_Frequency old =
             Evergreen.V69.AsciiCollab.Types.Monthly
 
 
-migrate_AsciiCollab_LocalGrid_LocalModel : Evergreen.V64.AsciiCollab.LocalGrid.LocalModel -> Evergreen.V69.AsciiCollab.LocalGrid.LocalModel
+migrate_AsciiCollab_LocalGrid_LocalModel :
+    Evergreen.V64.AsciiCollab.LocalGrid.LocalModel
+    -> Evergreen.V69.AsciiCollab.LocalGrid.LocalModel
 migrate_AsciiCollab_LocalGrid_LocalModel old =
     { localMsgs = List.map migrate_AsciiCollab_Types_Change old.localMsgs
     , localModel = migrate_AsciiCollab_LocalGrid_LocalGrid old.localModel
@@ -3969,7 +4102,9 @@ migrate_AsciiCollab_LocalGrid_LocalModel old =
     }
 
 
-migrate_AsciiCollab_Types_LocalGridChangeData : Evergreen.V64.AsciiCollab.Types.LocalGridChangeData -> Evergreen.V69.AsciiCollab.Types.LocalGridChangeData
+migrate_AsciiCollab_Types_LocalGridChangeData :
+    Evergreen.V64.AsciiCollab.Types.LocalGridChangeData
+    -> Evergreen.V69.AsciiCollab.Types.LocalGridChangeData
 migrate_AsciiCollab_Types_LocalGridChangeData old =
     { cellPosition = migrate_Coord_Coord old.cellPosition
     , localPosition = old.localPosition
@@ -3992,7 +4127,9 @@ migrate_AtChat_Content old =
     old
 
 
-migrate_AtChat_Encryption_EncryptedData : Evergreen.V59.AtChat.Encryption.EncryptedData old_a -> Evergreen.V59.AtChat.Encryption.EncryptedData new_a
+migrate_AtChat_Encryption_EncryptedData :
+    Evergreen.V59.AtChat.Encryption.EncryptedData old_a
+    -> Evergreen.V59.AtChat.Encryption.EncryptedData new_a
 migrate_AtChat_Encryption_EncryptedData old =
     case old of
         Evergreen.V59.AtChat.Encryption.EncryptedData w3_x0 ->
@@ -4004,7 +4141,12 @@ migrate_AtChat_LoggedInData old =
     { local = old.local
     , selected = old.selected
     , thread = old.thread
-    , composers = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_ConversationId w3_p1_k, migrate_AtChat_Composer w3_p1_v )) (SeqDict.toList old.composers))
+    , composers =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_ConversationId w3_p1_k, migrate_AtChat_Composer w3_p1_v ))
+                (SeqDict.toList old.composers)
+            )
     , confirmingDelete = old.confirmingDelete
     , highlighted = old.highlighted
     , revealed = old.revealed
@@ -4161,7 +4303,15 @@ migrate_WebViewer_Types_Block : Evergreen.V64.WebViewer.Types.Block -> Evergreen
 migrate_WebViewer_Types_Block old =
     case old of
         Evergreen.V64.WebViewer.Types.TextBlock w3_x0 ->
-            Evergreen.V69.WebViewer.Types.TextBlock ((\w3_r1 -> { kind = migrate_WebViewer_Types_Kind w3_r1.kind, spaceBefore = w3_r1.spaceBefore, spans = List.map migrate_WebViewer_Types_Span w3_r1.spans }) w3_x0)
+            Evergreen.V69.WebViewer.Types.TextBlock
+                ((\w3_r1 ->
+                    { kind = migrate_WebViewer_Types_Kind w3_r1.kind
+                    , spaceBefore = w3_r1.spaceBefore
+                    , spans = List.map migrate_WebViewer_Types_Span w3_r1.spans
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.WebViewer.Types.ImageBlock w3_x0 ->
             Evergreen.V69.WebViewer.Types.ImageBlock w3_x0
@@ -4670,7 +4820,15 @@ migrate_Wikipedia_PageState old =
             Evergreen.V69.Wikipedia.Results w3_x0
 
         Evergreen.V64.Wikipedia.Article w3_x0 ->
-            Evergreen.V69.Wikipedia.Article ((\w3_r1 -> { title = w3_r1.title, blocks = List.map migrate_WebViewer_Types_Block w3_r1.blocks, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V69.Wikipedia.Article
+                ((\w3_r1 ->
+                    { title = w3_r1.title
+                    , blocks = List.map migrate_WebViewer_Types_Block w3_r1.blocks
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.Wikipedia.Failed w3_x0 ->
             Evergreen.V69.Wikipedia.Failed w3_x0
@@ -4803,14 +4961,18 @@ migrate_YouTube_Player_Wanted old =
             Evergreen.V69.YouTube.Player.PieceWanted w3_x0 w3_x1
 
 
-migrate_AsciiCollab_LocalGrid_LocalGrid : Evergreen.V64.AsciiCollab.LocalGrid.LocalGrid -> Evergreen.V69.AsciiCollab.LocalGrid.LocalGrid
+migrate_AsciiCollab_LocalGrid_LocalGrid :
+    Evergreen.V64.AsciiCollab.LocalGrid.LocalGrid
+    -> Evergreen.V69.AsciiCollab.LocalGrid.LocalGrid
 migrate_AsciiCollab_LocalGrid_LocalGrid old =
     { grid = migrate_AsciiCollab_Types_Grid old.grid
     , undoHistory = old.undoHistory
     , redoHistory = old.redoHistory
     , user = migrate_AsciiCollab_Types_UserId old.user
     , hiddenUsers = SeqSet.fromList (List.map migrate_AsciiCollab_Types_UserId (SeqSet.toList old.hiddenUsers))
-    , adminHiddenUsers = SeqSet.fromList (List.map migrate_AsciiCollab_Types_UserId (SeqSet.toList old.adminHiddenUsers))
+    , adminHiddenUsers =
+        SeqSet.fromList
+            (List.map migrate_AsciiCollab_Types_UserId (SeqSet.toList old.adminHiddenUsers))
     , viewBounds = migrate_AsciiCollab_Types_Bounds old.viewBounds
     , undoCurrent = old.undoCurrent
     }
@@ -4836,7 +4998,10 @@ migrate_AsciiCollab_Types_Ascii old =
             Evergreen.V69.AsciiCollab.Types.Ascii w3_x0
 
 
-migrate_AsciiCollab_Types_Nonempty : (old_a -> new_a) -> Evergreen.V64.AsciiCollab.Types.Nonempty old_a -> Evergreen.V69.AsciiCollab.Types.Nonempty new_a
+migrate_AsciiCollab_Types_Nonempty :
+    (old_a -> new_a)
+    -> Evergreen.V64.AsciiCollab.Types.Nonempty old_a
+    -> Evergreen.V69.AsciiCollab.Types.Nonempty new_a
 migrate_AsciiCollab_Types_Nonempty migrate_a old =
     case old of
         Evergreen.V64.AsciiCollab.Types.Nonempty w3_x0 w3_x1 ->
@@ -4883,7 +5048,21 @@ migrate_Blogs_Types_Comment : Evergreen.V64.Blogs.Types.Comment -> Evergreen.V69
 migrate_Blogs_Types_Comment old =
     case old of
         Evergreen.V64.Blogs.Types.Comment w3_x0 ->
-            Evergreen.V69.Blogs.Types.Comment ((\w3_r1 -> { index = w3_r1.index, author = w3_r1.author, date = w3_r1.date, likes = w3_r1.likes, content = List.map migrate_WebViewer_Types_Span w3_r1.content, children = List.map migrate_Blogs_Types_Comment w3_r1.children, descendants = w3_r1.descendants, isExpanded = w3_r1.isExpanded, indentsReplies = w3_r1.indentsReplies }) w3_x0)
+            Evergreen.V69.Blogs.Types.Comment
+                ((\w3_r1 ->
+                    { index = w3_r1.index
+                    , author = w3_r1.author
+                    , date = w3_r1.date
+                    , likes = w3_r1.likes
+                    , content = List.map migrate_WebViewer_Types_Span w3_r1.content
+                    , children = List.map migrate_Blogs_Types_Comment w3_r1.children
+                    , descendants = w3_r1.descendants
+                    , isExpanded = w3_r1.isExpanded
+                    , indentsReplies = w3_r1.indentsReplies
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_Blogs_Types_Found : Evergreen.V64.Blogs.Types.Found -> Evergreen.V69.Blogs.Types.Found
@@ -5028,7 +5207,14 @@ migrate_News_Types_Item : Evergreen.V64.News.Types.Item -> Evergreen.V69.News.Ty
 migrate_News_Types_Item old =
     case old of
         Evergreen.V64.News.Types.Item w3_x0 ->
-            Evergreen.V69.News.Types.Item ((\w3_r1 -> { content = List.map migrate_News_Types_Inline w3_r1.content, children = List.map migrate_News_Types_Item w3_r1.children }) w3_x0)
+            Evergreen.V69.News.Types.Item
+                ((\w3_r1 ->
+                    { content = List.map migrate_News_Types_Inline w3_r1.content
+                    , children = List.map migrate_News_Types_Item w3_r1.children
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_Reddit_Api_Comment : Evergreen.V64.Reddit.Api.Comment -> Evergreen.V69.Reddit.Api.Comment
@@ -5109,11 +5295,14 @@ migrate_YouTube_Vimeo_Config old =
     }
 
 
-migrate_AsciiCollab_Types_Bounds : Evergreen.V64.AsciiCollab.Types.Bounds old_unit -> Evergreen.V69.AsciiCollab.Types.Bounds new_unit
+migrate_AsciiCollab_Types_Bounds :
+    Evergreen.V64.AsciiCollab.Types.Bounds old_unit
+    -> Evergreen.V69.AsciiCollab.Types.Bounds new_unit
 migrate_AsciiCollab_Types_Bounds old =
     case old of
         Evergreen.V64.AsciiCollab.Types.Bounds w3_x0 ->
-            Evergreen.V69.AsciiCollab.Types.Bounds ((\w3_r1 -> { min = migrate_Coord_Coord w3_r1.min, max = migrate_Coord_Coord w3_r1.max }) w3_x0)
+            Evergreen.V69.AsciiCollab.Types.Bounds
+                ((\w3_r1 -> { min = migrate_Coord_Coord w3_r1.min, max = migrate_Coord_Coord w3_r1.max }) w3_x0)
 
 
 migrate_AsciiCollab_Types_Grid : Evergreen.V64.AsciiCollab.Types.Grid -> Evergreen.V69.AsciiCollab.Types.Grid
@@ -5123,21 +5312,33 @@ migrate_AsciiCollab_Types_Grid old =
             Evergreen.V69.AsciiCollab.Types.Grid (Dict.map (\_ -> migrate_AsciiCollab_Types_Cell) w3_x0)
 
 
-migrate_AsciiCollab_Types_ClientChange : Evergreen.V64.AsciiCollab.Types.ClientChange -> Evergreen.V69.AsciiCollab.Types.ClientChange
+migrate_AsciiCollab_Types_ClientChange :
+    Evergreen.V64.AsciiCollab.Types.ClientChange
+    -> Evergreen.V69.AsciiCollab.Types.ClientChange
 migrate_AsciiCollab_Types_ClientChange old =
     case old of
         Evergreen.V64.AsciiCollab.Types.ViewBoundsChange w3_x0 w3_x1 ->
-            Evergreen.V69.AsciiCollab.Types.ViewBoundsChange (migrate_AsciiCollab_Types_Bounds w3_x0) (List.map (\( w3_t2_0, w3_t2_1 ) -> ( migrate_Coord_Coord w3_t2_0, migrate_AsciiCollab_Types_Cell w3_t2_1 )) w3_x1)
+            Evergreen.V69.AsciiCollab.Types.ViewBoundsChange
+                (migrate_AsciiCollab_Types_Bounds w3_x0)
+                (List.map
+                    (\( w3_t2_0, w3_t2_1 ) -> ( migrate_Coord_Coord w3_t2_0, migrate_AsciiCollab_Types_Cell w3_t2_1 ))
+                    w3_x1
+                )
 
 
-migrate_AsciiCollab_Types_ServerChange : Evergreen.V64.AsciiCollab.Types.ServerChange -> Evergreen.V69.AsciiCollab.Types.ServerChange
+migrate_AsciiCollab_Types_ServerChange :
+    Evergreen.V64.AsciiCollab.Types.ServerChange
+    -> Evergreen.V69.AsciiCollab.Types.ServerChange
 migrate_AsciiCollab_Types_ServerChange old =
     case old of
         Evergreen.V64.AsciiCollab.Types.ServerGridChange w3_x0 ->
             Evergreen.V69.AsciiCollab.Types.ServerGridChange (migrate_AsciiCollab_Types_GridChangeData w3_x0)
 
         Evergreen.V64.AsciiCollab.Types.ServerUndoPoint w3_x0 ->
-            Evergreen.V69.AsciiCollab.Types.ServerUndoPoint ((\w3_r1 -> { userId = migrate_AsciiCollab_Types_UserId w3_r1.userId, undoPoints = w3_r1.undoPoints }) w3_x0)
+            Evergreen.V69.AsciiCollab.Types.ServerUndoPoint
+                ((\w3_r1 -> { userId = migrate_AsciiCollab_Types_UserId w3_r1.userId, undoPoints = w3_r1.undoPoints })
+                    w3_x0
+                )
 
         Evergreen.V64.AsciiCollab.Types.ServerToggleUserVisibilityForAll w3_x0 ->
             Evergreen.V69.AsciiCollab.Types.ServerToggleUserVisibilityForAll (migrate_AsciiCollab_Types_UserId w3_x0)
@@ -5388,10 +5589,27 @@ migrate_AsciiCollab_Types_Cell : Evergreen.V64.AsciiCollab.Types.Cell -> Evergre
 migrate_AsciiCollab_Types_Cell old =
     case old of
         Evergreen.V64.AsciiCollab.Types.Cell w3_x0 ->
-            Evergreen.V69.AsciiCollab.Types.Cell ((\w3_r1 -> { history = List.map (\w3_r3 -> { userId = migrate_AsciiCollab_Types_UserId w3_r3.userId, position = w3_r3.position, line = migrate_AsciiCollab_Types_Nonempty migrate_AsciiCollab_Types_Ascii w3_r3.line }) w3_r1.history, undoPoint = w3_r1.undoPoint }) w3_x0)
+            Evergreen.V69.AsciiCollab.Types.Cell
+                ((\w3_r1 ->
+                    { history =
+                        List.map
+                            (\w3_r3 ->
+                                { userId = migrate_AsciiCollab_Types_UserId w3_r3.userId
+                                , position = w3_r3.position
+                                , line = migrate_AsciiCollab_Types_Nonempty migrate_AsciiCollab_Types_Ascii w3_r3.line
+                                }
+                            )
+                            w3_r1.history
+                    , undoPoint = w3_r1.undoPoint
+                    }
+                 )
+                    w3_x0
+                )
 
 
-migrate_AsciiCollab_Types_GridChangeData : Evergreen.V64.AsciiCollab.Types.GridChangeData -> Evergreen.V69.AsciiCollab.Types.GridChangeData
+migrate_AsciiCollab_Types_GridChangeData :
+    Evergreen.V64.AsciiCollab.Types.GridChangeData
+    -> Evergreen.V69.AsciiCollab.Types.GridChangeData
 migrate_AsciiCollab_Types_GridChangeData old =
     { cellPosition = migrate_Coord_Coord old.cellPosition
     , localPosition = old.localPosition
@@ -5482,7 +5700,9 @@ migrate_Elmboy_MBC1BankingMode old =
             Evergreen.V69.Elmboy.RAMBanking
 
 
-migrate_Elmboy_MemoryBankController : Evergreen.V56.Elmboy.MemoryBankController -> Evergreen.V69.Elmboy.MemoryBankController
+migrate_Elmboy_MemoryBankController :
+    Evergreen.V56.Elmboy.MemoryBankController
+    -> Evergreen.V69.Elmboy.MemoryBankController
 migrate_Elmboy_MemoryBankController old =
     case old of
         Evergreen.V56.Elmboy.ROM ->

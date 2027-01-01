@@ -88,14 +88,18 @@ migrate_Sub_Things_Box migrate_a old =
 
 migrate_Sub_Things_Labelled : Evergreen.V1.Sub.Things.Labelled old_units -> Evergreen.V2.Sub.Things.Labelled new_units
 migrate_Sub_Things_Labelled old =
-    (\( w3_t1_0, w3_t1_1 ) -> ( Quantity.unsafe (Quantity.unwrap w3_t1_0), Quantity.unsafe (Quantity.unwrap w3_t1_1) )) old
+    (\( w3_t1_0, w3_t1_1 ) -> ( Quantity.unsafe (Quantity.unwrap w3_t1_0), Quantity.unsafe (Quantity.unwrap w3_t1_1) ))
+        old
 
 
 migrate_Sub_Things_Opaque : Evergreen.V1.Sub.Things.Opaque -> Evergreen.V2.Sub.Things.Opaque
 migrate_Sub_Things_Opaque old =
     case old of
         Evergreen.V1.Sub.Things.Opaque w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V2.Sub.Things.Opaque w3_x0 (migrate_Sub_Things_Box identity w3_x1) (migrate_Sub_Things_Chain identity w3_x2)
+            Evergreen.V2.Sub.Things.Opaque
+                w3_x0
+                (migrate_Sub_Things_Box identity w3_x1)
+                (migrate_Sub_Things_Chain identity w3_x2)
 
 
 migrate_Sub_Things_Tree : (old_a -> new_a) -> Evergreen.V1.Sub.Things.Tree old_a -> Evergreen.V2.Sub.Things.Tree new_a
@@ -108,8 +112,16 @@ migrate_Sub_Things_Tree migrate_a old =
             Evergreen.V2.Sub.Things.Leaf
 
 
-migrate_Sub_Things_Chain : (old_a -> new_a) -> Evergreen.V1.Sub.Things.Chain old_a -> Evergreen.V2.Sub.Things.Chain new_a
+migrate_Sub_Things_Chain :
+    (old_a -> new_a)
+    -> Evergreen.V1.Sub.Things.Chain old_a
+    -> Evergreen.V2.Sub.Things.Chain new_a
 migrate_Sub_Things_Chain migrate_a old =
     case old of
         Evergreen.V1.Sub.Things.Chain w3_x0 ->
-            Evergreen.V2.Sub.Things.Chain ((\w3_r1 -> { value = migrate_a w3_r1.value, next = Maybe.map (migrate_Sub_Things_Chain migrate_a) w3_r1.next }) w3_x0)
+            Evergreen.V2.Sub.Things.Chain
+                ((\w3_r1 ->
+                    { value = migrate_a w3_r1.value, next = Maybe.map (migrate_Sub_Things_Chain migrate_a) w3_r1.next }
+                 )
+                    w3_x0
+                )

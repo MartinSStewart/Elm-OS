@@ -34,7 +34,11 @@ main =
         { init =
             \_ ->
                 ( ()
-                , writes (List.map (\w -> { left = w.left, top = w.top, width = w.width, pixels = byteList w.pixels }) (Atlas.writes ()))
+                , writes
+                    (List.map
+                        (\w -> { left = w.left, top = w.top, width = w.width, pixels = byteList w.pixels })
+                        (Atlas.writes ())
+                    )
                 )
         , update = \_ model -> ( model, Cmd.none )
         , subscriptions = \_ -> Sub.none

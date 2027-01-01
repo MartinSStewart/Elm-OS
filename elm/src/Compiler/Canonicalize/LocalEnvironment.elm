@@ -272,7 +272,8 @@ addAlias ({ home, vars, types, ctors, binops, q_vars, q_types, q_ctors } as env)
                     aliasData.tipe
             in
             checkAliasFreeVars alias
-                |> ReportingResult.andThen (\args -> checkAliasRecordSize nameRegion name tipe |> ReportingResult.map (\_ -> args))
+                |> ReportingResult.andThen
+                    (\args -> checkAliasRecordSize nameRegion name tipe |> ReportingResult.map (\_ -> args))
                 |> ReportingResult.andThen
                     (\args ->
                         Type.canonicalize env tipe
@@ -325,7 +326,8 @@ checkAliasRecordSize nameRegion name tipe =
     case recordFieldCount tipe of
         Just n ->
             if n > HeapLimits.maxRecordFields then
-                ReportingResult.throw (Error.TooLarge nameRegion (Error.TooManyRecordFields (Just name)) n HeapLimits.maxRecordFields)
+                ReportingResult.throw
+                    (Error.TooLarge nameRegion (Error.TooManyRecordFields (Just name)) n HeapLimits.maxRecordFields)
 
             else
                 ReportingResult.ok ()
@@ -436,14 +438,23 @@ checkUnionFreeVars (A.At unionRegion (Src.Union ( _, A.At _ name ) args ctor0 ct
                 let
                     freeVars : Dict Name A.Region
                     freeVars =
-                        List.foldr addCtorFreeVars Dict.empty (List.map (Src.c2EolValue >> Tuple.mapSecond (List.map Src.c1Value)) (ctor0 :: ctors))
+                        List.foldr
+                            addCtorFreeVars
+                            Dict.empty
+                            (List.map (Src.c2EolValue >> Tuple.mapSecond (List.map Src.c1Value)) (ctor0 :: ctors))
                 in
                 case Dict.toList (Dict.diff freeVars boundVars) of
                     [] ->
                         ReportingResult.ok (List.length args)
 
                     unbound :: unbounds ->
-                        Error.TypeVarsUnboundInUnion unionRegion name (List.map (Src.c1Value >> A.toValue) args) unbound unbounds |> ReportingResult.throw
+                        Error.TypeVarsUnboundInUnion
+                            unionRegion
+                            name
+                            (List.map (Src.c1Value >> A.toValue) args)
+                            unbound
+                            unbounds
+                            |> ReportingResult.throw
             )
 
 
@@ -514,7 +525,10 @@ addFreeVars (A.At region tipe) freeVars =
             List.foldl (\( _, ( _, ( _, t ) ) ) fvs -> addFreeVars t fvs) freeVars fields
 
         Src.TRecordExt ( _, A.At extRegion ext ) firstField fields _ ->
-            List.foldl (\( _, ( _, ( _, t ) ) ) fvs -> addFreeVars t fvs) (Dict.insert ext extRegion freeVars) (firstField :: fields)
+            List.foldl
+                (\( _, ( _, ( _, t ) ) ) fvs -> addFreeVars t fvs)
+                (Dict.insert ext extRegion freeVars)
+                (firstField :: fields)
 
         Src.TUnit ->
             freeVars
@@ -642,7 +656,9 @@ canonicalizeUnion ({ home } as env) (A.At _ (Src.Union ( _, A.At _ name ) avars 
         ctors =
             ctor0 :: ctorRest
     in
-    ReportingResult.indexedTraverse (canonicalizeCtor env) (List.map (Tuple.mapSecond (List.map Src.c1Value)) (List.map Src.c2EolValue ctors))
+    ReportingResult.indexedTraverse
+        (canonicalizeCtor env)
+        (List.map (Tuple.mapSecond (List.map Src.c1Value)) (List.map Src.c2EolValue ctors))
         |> ReportingResult.andThen
             (\cctors ->
                 let
@@ -668,21 +684,34 @@ has more than `HeapLimits.maxCtorFields` arguments, or has none and an `index`
 over `HeapLimits.maxNullaryCtorIndex`. The position and limit of the second
 are counted from one, as the report gives them.
 -}
-canonicalizeCtor : Env.Env -> Index.ZeroBased -> ( A.Located Name.Name, List Src.Type ) -> LResult i w (A.Located Can.Ctor)
+canonicalizeCtor :
+    Env.Env
+    -> Index.ZeroBased
+    -> ( A.Located Name.Name, List Src.Type )
+    -> LResult i w (A.Located Can.Ctor)
 canonicalizeCtor env index ( A.At region ctor, tipes ) =
     if List.length tipes > HeapLimits.maxCtorFields then
         -- A custom-type value holds at most maxCtorFields fields on the heap.
-        ReportingResult.throw (Error.TooLarge region (Error.TooManyCtorFields ctor) (List.length tipes) HeapLimits.maxCtorFields)
+        ReportingResult.throw
+            (Error.TooLarge region (Error.TooManyCtorFields ctor) (List.length tipes) HeapLimits.maxCtorFields)
 
     else if List.isEmpty tipes && Index.toMachine index > HeapLimits.maxNullaryCtorIndex then
         -- A nullary constructor is a constant word holding its index in 10 bits (HEAP_044).
-        ReportingResult.throw (Error.TooLarge region (Error.NullaryCtorTooLate ctor) (Index.toHuman index) (HeapLimits.maxNullaryCtorIndex + 1))
+        ReportingResult.throw
+            (Error.TooLarge
+                region
+                (Error.NullaryCtorTooLate ctor)
+                (Index.toHuman index)
+                (HeapLimits.maxNullaryCtorIndex + 1)
+            )
 
     else
         ReportingResult.traverse (Type.canonicalize env) tipes
             |> ReportingResult.andThen
                 (\ctipes ->
-                    Can.Ctor { name = ctor, index = index, numArgs = List.length ctipes, args = ctipes } |> A.At region |> ReportingResult.ok
+                    Can.Ctor { name = ctor, index = index, numArgs = List.length ctipes, args = ctipes }
+                        |> A.At region
+                        |> ReportingResult.ok
                 )
 
 

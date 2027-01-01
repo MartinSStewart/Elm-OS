@@ -116,7 +116,10 @@ verify context (ReportingResult.RResult k) =
 `Ids.IdState`, and returns the state as the third component, beside the value
 and the bindings.
 -}
-verifyWithIds : Error.DuplicatePatternContext -> PResult DupsDict w ( a, Ids.IdState ) -> PResult i w ( a, Bindings, Ids.IdState )
+verifyWithIds :
+    Error.DuplicatePatternContext
+    -> PResult DupsDict w ( a, Ids.IdState )
+    -> PResult i w ( a, Bindings, Ids.IdState )
 verifyWithIds context (ReportingResult.RResult k) =
     ReportingResult.RResult <|
         \info warnings ->
@@ -209,12 +212,14 @@ canonicalizeWithIds env state0 (A.At region pattern) =
 
         Src.PCtor nameRegion name patterns ->
             Env.findCtor nameRegion env name
-                |> ReportingResult.andThen (canonicalizeCtorWithIds env state0 region name (List.map Src.c1Value patterns))
+                |> ReportingResult.andThen
+                    (canonicalizeCtorWithIds env state0 region name (List.map Src.c1Value patterns))
                 |> ReportingResult.map (\( pattern_, state1 ) -> makePattern region state1 pattern_)
 
         Src.PCtorQual nameRegion home name patterns ->
             Env.findCtorQual nameRegion env home name
-                |> ReportingResult.andThen (canonicalizeCtorWithIds env state0 region name (List.map Src.c1Value patterns))
+                |> ReportingResult.andThen
+                    (canonicalizeCtorWithIds env state0 region name (List.map Src.c1Value patterns))
                 |> ReportingResult.map (\( pattern_, state1 ) -> makePattern region state1 pattern_)
 
         Src.PList ( _, patterns ) ->
@@ -280,7 +285,14 @@ arguments give `BadArity` at `region`, after the arguments that pair up have
 been canonicalized.
 
 -}
-canonicalizeCtorWithIds : Env.Env -> Ids.IdState -> A.Region -> Name.Name -> List Src.Pattern -> Env.Ctor -> PResult DupsDict w ( Can.Pattern_, Ids.IdState )
+canonicalizeCtorWithIds :
+    Env.Env
+    -> Ids.IdState
+    -> A.Region
+    -> Name.Name
+    -> List Src.Pattern
+    -> Env.Ctor
+    -> PResult DupsDict w ( Can.Pattern_, Ids.IdState )
 canonicalizeCtorWithIds env state0 region name patterns ctor =
     case ctor of
         Env.Ctor home tipe union index args ->
@@ -293,10 +305,21 @@ canonicalizeCtorWithIds env state0 region name patterns ctor =
                                     ReportingResult.ok ( Can.PBool union (name == Name.true), finalState )
 
                                 else
-                                    ReportingResult.ok ( Can.PCtor { home = home, type_ = tipe, union = union, name = name, index = index, args = cargsResult }, finalState )
+                                    ReportingResult.ok
+                                        ( Can.PCtor
+                                            { home = home
+                                            , type_ = tipe
+                                            , union = union
+                                            , name = name
+                                            , index = index
+                                            , args = cargsResult
+                                            }
+                                        , finalState
+                                        )
 
                             Index.LengthMismatch actualLength expectedLength ->
-                                ReportingResult.throw (Error.BadArity region Error.PatternArity name expectedLength actualLength)
+                                ReportingResult.throw
+                                    (Error.BadArity region Error.PatternArity name expectedLength actualLength)
                     )
 
         Env.RecordCtor _ _ _ ->
@@ -307,7 +330,12 @@ canonicalizeCtorWithIds env state0 region name patterns ctor =
 constructor's argument type at the same zero-based index, or reports both
 counts when the lists differ in length.
 -}
-canonicalizeCtorArgsWithIds : Env.Env -> Ids.IdState -> List Src.Pattern -> List (Can.Type Name) -> PResult DupsDict w ( Index.VerifiedList Can.PatternCtorArg, Ids.IdState )
+canonicalizeCtorArgsWithIds :
+    Env.Env
+    -> Ids.IdState
+    -> List Src.Pattern
+    -> List (Can.Type Name)
+    -> PResult DupsDict w ( Index.VerifiedList Can.PatternCtorArg, Ids.IdState )
 canonicalizeCtorArgsWithIds env state0 patterns args =
     canonicalizeCtorArgsWithIdsHelp env state0 Index.first patterns args []
 
@@ -319,7 +347,14 @@ On a mismatch the first count is the number of patterns and the second the
 number of argument types.
 
 -}
-canonicalizeCtorArgsWithIdsHelp : Env.Env -> Ids.IdState -> Index.ZeroBased -> List Src.Pattern -> List (Can.Type Name) -> List Can.PatternCtorArg -> PResult DupsDict w ( Index.VerifiedList Can.PatternCtorArg, Ids.IdState )
+canonicalizeCtorArgsWithIdsHelp :
+    Env.Env
+    -> Ids.IdState
+    -> Index.ZeroBased
+    -> List Src.Pattern
+    -> List (Can.Type Name)
+    -> List Can.PatternCtorArg
+    -> PResult DupsDict w ( Index.VerifiedList Can.PatternCtorArg, Ids.IdState )
 canonicalizeCtorArgsWithIdsHelp env state0 index patterns args acc =
     case ( patterns, args ) of
         ( [], [] ) ->
@@ -333,21 +368,33 @@ canonicalizeCtorArgsWithIdsHelp env state0 index patterns args acc =
                             ctorArg =
                                 Can.PatternCtorArg index argType canPattern
                         in
-                        canonicalizeCtorArgsWithIdsHelp env state1 (Index.next index) restPatterns restArgs (ctorArg :: acc)
+                        canonicalizeCtorArgsWithIdsHelp
+                            env
+                            state1
+                            (Index.next index)
+                            restPatterns
+                            restArgs
+                            (ctorArg :: acc)
                     )
 
         ( [], _ ) ->
             ReportingResult.ok ( Index.LengthMismatch (List.length acc) (List.length acc + List.length args), state0 )
 
         ( _, [] ) ->
-            ReportingResult.ok ( Index.LengthMismatch (List.length acc + List.length patterns) (List.length acc), state0 )
+            ReportingResult.ok
+                ( Index.LengthMismatch (List.length acc + List.length patterns) (List.length acc), state0 )
 
 
 {-| Canonicalizes the elements of a tuple pattern after its first two, of
 which there may be at most one; more is `TupleLargerThanThree` at
 `tupleRegion`.
 -}
-canonicalizeTupleWithIds : A.Region -> Env.Env -> Ids.IdState -> List Src.Pattern -> PResult DupsDict w ( Maybe Can.Pattern, Ids.IdState )
+canonicalizeTupleWithIds :
+    A.Region
+    -> Env.Env
+    -> Ids.IdState
+    -> List Src.Pattern
+    -> PResult DupsDict w ( Maybe Can.Pattern, Ids.IdState )
 canonicalizeTupleWithIds tupleRegion env state0 extras =
     case extras of
         [] ->
@@ -364,7 +411,11 @@ canonicalizeTupleWithIds tupleRegion env state0 extras =
 {-| Canonicalizes the entries of a list pattern in order, threading the id
 state through them.
 -}
-canonicalizeListWithIds : Env.Env -> Ids.IdState -> List Src.Pattern -> PResult DupsDict w ( List Can.Pattern, Ids.IdState )
+canonicalizeListWithIds :
+    Env.Env
+    -> Ids.IdState
+    -> List Src.Pattern
+    -> PResult DupsDict w ( List Can.Pattern, Ids.IdState )
 canonicalizeListWithIds env state0 list =
     case list of
         [] ->

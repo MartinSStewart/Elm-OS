@@ -36,7 +36,17 @@ main =
 
 update : D.Value -> Dict String I.Interface -> ( Dict String I.Interface, Cmd msg )
 update value ifaces =
-    case D.decodeValue (D.map4 (\a b c d -> ( ( a, b ), c, d )) (D.field "author" D.string) (D.field "project" D.string) (D.field "source" D.string) (D.oneOf [ D.field "fields" D.bool, D.succeed False ])) value of
+    case
+        D.decodeValue
+            (D.map4
+                (\a b c d -> ( ( a, b ), c, d ))
+                (D.field "author" D.string)
+                (D.field "project" D.string)
+                (D.field "source" D.string)
+                (D.oneOf [ D.field "fields" D.bool, D.succeed False ])
+            )
+            value
+    of
         Ok ( ( author, project ), source, withFields ) ->
             let
                 ( projectType, pkg ) =

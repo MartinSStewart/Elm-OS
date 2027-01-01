@@ -70,7 +70,11 @@ type alias Shown =
 videos it is, and the Effects that go before the frame. `files` are the videos there are: a triangle showing
 another isn't drawn.
 -}
-place : List VideoFile -> VideoStreams -> List (List (Sprite.Triangle a)) -> ( VideoStreams, List (List (Sprite.Triangle a)), List Effect )
+place :
+    List VideoFile
+    -> VideoStreams
+    -> List (List (Sprite.Triangle a))
+    -> ( VideoStreams, List (List (Sprite.Triangle a)), List Effect )
 place files (VideoStreams before) scenes =
     let
         shown : List { file : VideoFile, shown : Shown }
@@ -87,7 +91,10 @@ place files (VideoStreams before) scenes =
                     Just triangle
     in
     if List.isEmpty shown then
-        if List.isEmpty before.streams && not (List.any (List.any (\triangle -> Sprite.videoIn triangle /= Nothing)) scenes) then
+        if
+            List.isEmpty before.streams
+                && not (List.any (List.any (\triangle -> Sprite.videoIn triangle /= Nothing)) scenes)
+        then
             ( VideoStreams before, scenes, [] )
 
         else
@@ -137,7 +144,11 @@ isSame a b =
     a.video == b.video && Duration.inMilliseconds a.time == Duration.inMilliseconds b.time
 
 
-addVideo : List VideoFile -> Sprite.Triangle a -> List { file : VideoFile, shown : Shown } -> List { file : VideoFile, shown : Shown }
+addVideo :
+    List VideoFile
+    -> Sprite.Triangle a
+    -> List { file : VideoFile, shown : Shown }
+    -> List { file : VideoFile, shown : Shown }
 addVideo files triangle found =
     case Sprite.videoIn triangle of
         Just video ->
@@ -225,7 +236,11 @@ stream { file, shown } state =
 
         go : List Stream -> ( Stream, List Effect ) -> State
         go old ( new, effects ) =
-            { old = old, count = max state.count (new.number + 1), done = new :: state.done, effects = effects ++ state.effects }
+            { old = old
+            , count = max state.count (new.number + 1)
+            , done = new :: state.done
+            , effects = effects ++ state.effects
+            }
     in
     case same of
         old :: rest ->
@@ -236,7 +251,11 @@ stream { file, shown } state =
             else if not (isAt old) then
                 go (rest ++ others) (send old.number True (VideoFile.startingAt time file))
 
-            else if Duration.inMilliseconds old.sent - Duration.inMilliseconds time < Duration.inMilliseconds enough then
+            else if
+                Duration.inMilliseconds old.sent
+                    - Duration.inMilliseconds time
+                    < Duration.inMilliseconds enough
+            then
                 go (rest ++ others) (send old.number False old.next)
 
             else

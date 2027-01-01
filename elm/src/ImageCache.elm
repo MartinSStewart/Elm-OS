@@ -59,7 +59,8 @@ placesDown =
 
 empty : ImageCache
 empty =
-    ImageCache { places = Dict.empty, frame = 0, unused = List.range 0 (placesAcross * placesDown - 1), glyphs = noGlyphs }
+    ImageCache
+        { places = Dict.empty, frame = 0, unused = List.range 0 (placesAcross * placesDown - 1), glyphs = noGlyphs }
 
 
 position : Int -> ( Int, Int )
@@ -88,7 +89,10 @@ place (ImageCache cache) scenes =
 
 {-| `place`, leaving out the glyphs there is no room for, and whether there were any.
 -}
-placeAll : ImageCache -> List (List (Sprite.Triangle a)) -> ( Bool, ( ImageCache, List (List (Sprite.Triangle a)), List Effect ) )
+placeAll :
+    ImageCache
+    -> List (List (Sprite.Triangle a))
+    -> ( Bool, ( ImageCache, List (List (Sprite.Triangle a)), List Effect ) )
 placeAll (ImageCache cache) scenes =
     let
         frame =
@@ -113,7 +117,11 @@ placeAll (ImageCache cache) scenes =
                                     ( state2, kept )
 
                 Just (Sprite.ImageChunk chunk) ->
-                    placeTriangle chunk.hash (\() -> [ ( chunk.hash, chunk.pixels ) ]) triangle ( { state | seen = True }, kept )
+                    placeTriangle
+                        chunk.hash
+                        (\() -> [ ( chunk.hash, chunk.pixels ) ])
+                        triangle
+                        ( { state | seen = True }, kept )
 
                 Just (Sprite.EmojiPart part) ->
                     placeTriangle
@@ -156,7 +164,16 @@ placeAll (ImageCache cache) scenes =
                     in
                     ( state2, List.reverse kept :: done )
                 )
-                ( { places = cache.places, unused = cache.unused, oldest = Nothing, writes = [], seen = False, glyphs = cache.glyphs, full = False }, [] )
+                ( { places = cache.places
+                  , unused = cache.unused
+                  , oldest = Nothing
+                  , writes = []
+                  , seen = False
+                  , glyphs = cache.glyphs
+                  , full = False
+                  }
+                , []
+                )
                 scenes
     in
     ( final.full
@@ -177,7 +194,14 @@ placeAll (ImageCache cache) scenes =
 didn't fit. `oldest` is the chunks that weren't shown yet when a place was first needed, shown longest ago first.
 -}
 type alias State =
-    { places : Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int, oldest : Maybe (List ( Int, Int )), writes : List Effect, seen : Bool, glyphs : Glyphs, full : Bool }
+    { places : Dict ( Int, Int ) { place : Int, shown : Int }
+    , unused : List Int
+    , oldest : Maybe (List ( Int, Int ))
+    , writes : List Effect
+    , seen : Bool
+    , glyphs : Glyphs
+    , full : Bool
+    }
 
 
 {-| How far apart the heights of shelves are.

@@ -110,7 +110,10 @@ calculations () =
       , expected = [ 2273002971 ]
       }
     , -- Other answers if the multiplication and the subtraction were done in one step.
-      { name = "multiply then subtract", results = List.map (\a -> a * (1 / a) - 1) positive, expected = [ 3514406675 ] }
+      { name = "multiply then subtract"
+      , results = List.map (\a -> a * (1 / a) - 1) positive
+      , expected = [ 3514406675 ]
+      }
     , -- Numbers so small that a CPU can be told to take them as 0.
       { name = "tiny numbers", results = List.map (\a -> a * number "1e-310" / 3) wide, expected = [ 2067664095 ] }
     , { name = "sqrt", results = List.map sqrt positive, expected = [ 3277866697 ] }

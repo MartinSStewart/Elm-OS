@@ -27,23 +27,46 @@ suite : Test
 suite =
     Test.describe "Sprite.wrapLines"
         [ Test.test "breaks the pixel font wherever a line is full, marking the lines it goes on to"
-            (\() -> wrapMono 100 [ mono "aaaa bbbb cccc" ] |> Expect.equal [ "aaaa bbbb ", Sprite.wrapMarker ++ "cccc" ])
-        , Test.test "keeps a line that fits exactly" (\() -> wrapMono 90 [ mono "aaaa bbbb" ] |> Expect.equal [ "aaaa bbbb" ])
-        , Test.test "keeps '\\n' and empty lines" (\() -> wrapMono 100 [ mono "aa\n\nbb" ] |> Expect.equal [ "aa", "", "bb" ])
-        , Test.test "the marker takes a character's room" (\() -> wrapMono 40 [ mono "abcdefghij" ] |> Expect.equal [ "abcd", Sprite.wrapMarker ++ "efg", Sprite.wrapMarker ++ "hij" ])
+            (\() ->
+                wrapMono 100 [ mono "aaaa bbbb cccc" ] |> Expect.equal [ "aaaa bbbb ", Sprite.wrapMarker ++ "cccc" ]
+            )
+        , Test.test
+            "keeps a line that fits exactly"
+            (\() -> wrapMono 90 [ mono "aaaa bbbb" ] |> Expect.equal [ "aaaa bbbb" ])
+        , Test.test
+            "keeps '\\n' and empty lines"
+            (\() -> wrapMono 100 [ mono "aa\n\nbb" ] |> Expect.equal [ "aa", "", "bb" ])
+        , Test.test
+            "the marker takes a character's room"
+            (\() ->
+                wrapMono 40 [ mono "abcdefghij" ]
+                    |> Expect.equal [ "abcd", Sprite.wrapMarker ++ "efg", Sprite.wrapMarker ++ "hij" ]
+            )
         , Test.test "the pixel font breaks inside a segment and between segments"
             (\() ->
-                wrapMono 60 [ mono "aa b", { text = "bb", color = Color.white, font = Sprite.Mono, decorations = [], link = Nothing }, mono "b" ]
+                wrapMono
+                    60
+                    [ mono "aa b"
+                    , { text = "bb", color = Color.white, font = Sprite.Mono, decorations = [], link = Nothing }
+                    , mono "b"
+                    ]
                     |> Expect.equal [ "aa bbb", Sprite.wrapMarker ++ "b" ]
             )
         , Test.test "breaks Noto Sans between words, dropping the space at the break"
             (\() ->
                 let
                     sans text =
-                        { text = text, color = Color.black, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing }
+                        { text = text
+                        , color = Color.black
+                        , font = Sprite.Sans Sprite.Regular
+                        , decorations = []
+                        , link = Nothing
+                        }
 
                     width =
-                        Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) "aaaa bbbb" |> Tuple.first |> Quantity.unwrap
+                        Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) "aaaa bbbb"
+                            |> Tuple.first
+                            |> Quantity.unwrap
                 in
                 Sprite.wrapLines Sprite.Small (Units.ui width) [ sans "aaaa bbbb cccc" ]
                     |> List.map (\line -> List.map .text line |> String.concat)
@@ -51,7 +74,13 @@ suite =
             )
         , Test.test "joins segments of the same look, keeps others apart"
             (\() ->
-                Sprite.wrapLines Sprite.Small (Units.ui 1000) [ mono "a ", mono "b", { text = "c", color = Color.white, font = Sprite.Mono, decorations = [], link = Nothing } ]
+                Sprite.wrapLines
+                    Sprite.Small
+                    (Units.ui 1000)
+                    [ mono "a "
+                    , mono "b"
+                    , { text = "c", color = Color.white, font = Sprite.Mono, decorations = [], link = Nothing }
+                    ]
                     |> List.map (List.map .text)
                     |> Expect.equal [ [ "a b", "c" ] ]
             )
@@ -66,7 +95,16 @@ suite =
         , Test.fuzz3
             (Fuzz.intRange 1 400)
             (Fuzz.intRange 0 60)
-            (Fuzz.list (Fuzz.oneOf [ Fuzz.constant " ", Fuzz.constant "\n", Fuzz.constant "a", Fuzz.constant "bc", Fuzz.constant "defghijklmnopqrstuvwxyz0123456789" ]))
+            (Fuzz.list
+                (Fuzz.oneOf
+                    [ Fuzz.constant " "
+                    , Fuzz.constant "\n"
+                    , Fuzz.constant "a"
+                    , Fuzz.constant "bc"
+                    , Fuzz.constant "defghijklmnopqrstuvwxyz0123456789"
+                    ]
+                )
+            )
             "one pixel-font segment wraps as the same text in two segments does"
             (\width cut parts ->
                 let
@@ -75,7 +113,14 @@ suite =
 
                     -- Two segments that look different, so the general word wrap is used.
                     split =
-                        [ mono (String.left cut text), { text = String.dropLeft cut text, color = Color.white, font = Sprite.Mono, decorations = [], link = Nothing } ]
+                        [ mono (String.left cut text)
+                        , { text = String.dropLeft cut text
+                          , color = Color.white
+                          , font = Sprite.Mono
+                          , decorations = []
+                          , link = Nothing
+                          }
+                        ]
 
                     sizes segments =
                         Sprite.wrapWithSize Sprite.Small (Units.ui width) segments |> Tuple.second
@@ -91,7 +136,9 @@ suite =
             )
         , Test.fuzz2
             (Fuzz.intRange 1 400)
-            (Fuzz.list (Fuzz.oneOf [ Fuzz.constant " ", Fuzz.constant "a", Fuzz.constant "defghijklmnopqrstuvwxyz0123456789" ]))
+            (Fuzz.list
+                (Fuzz.oneOf [ Fuzz.constant " ", Fuzz.constant "a", Fuzz.constant "defghijklmnopqrstuvwxyz0123456789" ])
+            )
             "pixel-font lines are never wider than the width, and are the text again without their markers"
             (\width parts ->
                 let
@@ -114,10 +161,20 @@ suite =
 
 fitsWidth : Expect.Expectation
 fitsWidth =
-    Sprite.wrapSegments Sprite.Small (Units.ui 200) [ { text = String.repeat 20 "lorem ipsum dolor ", color = Color.black, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+    Sprite.wrapSegments
+        Sprite.Small
+        (Units.ui 200)
+        [ { text = String.repeat 20 "lorem ipsum dolor "
+          , color = Color.black
+          , font = Sprite.Sans Sprite.Regular
+          , decorations = []
+          , link = Nothing
+          }
+        ]
         |> List.map .text
         |> String.concat
         |> String.split "\n"
-        |> List.map (\line -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) line |> Tuple.first |> Quantity.unwrap)
+        |> List.map
+            (\line -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) line |> Tuple.first |> Quantity.unwrap)
         |> List.all (\w -> w <= 200)
         |> Expect.equal True

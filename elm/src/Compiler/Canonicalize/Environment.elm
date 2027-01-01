@@ -412,7 +412,8 @@ findCtorQual region { ctors, q_ctors } prefix name =
                     ReportingResult.throw (Error.AmbiguousVariant region (Just prefix) name h hs)
 
                 Nothing ->
-                    ReportingResult.throw (Error.NotFoundVariant region (Just prefix) name (toPossibleNames ctors q_ctors))
+                    ReportingResult.throw
+                        (Error.NotFoundVariant region (Just prefix) name (toPossibleNames ctors q_ctors))
 
         Nothing ->
             ReportingResult.throw (Error.NotFoundVariant region (Just prefix) name (toPossibleNames ctors q_ctors))
@@ -450,4 +451,6 @@ every name in `qualified` under its prefix. Ambiguous names are included.
 -}
 toPossibleNames : Exposed a -> Qualified a -> Error.PossibleNames
 toPossibleNames exposed qualified =
-    Error.PossibleNames (EverySet.fromList identity (Dict.keys exposed)) (Dict.map (\_ -> Dict.keys >> EverySet.fromList identity) qualified)
+    Error.PossibleNames
+        (EverySet.fromList identity (Dict.keys exposed))
+        (Dict.map (\_ -> Dict.keys >> EverySet.fromList identity) qualified)

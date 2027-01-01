@@ -201,7 +201,12 @@ triple =
     let
         ctor : Can.Ctor
         ctor =
-            Can.Ctor { name = tripleName, index = Index.first, numArgs = 3, args = [ Can.TVar "a", Can.TVar "b", Can.TVar "c" ] }
+            Can.Ctor
+                { name = tripleName
+                , index = Index.first
+                , numArgs = 3
+                , args = [ Can.TVar "a", Can.TVar "b", Can.TVar "c" ]
+                }
     in
     Can.Union { vars = [ "a", "b", "c" ], alts = [ ctor ], numAlts = 1, opts = Can.Normal }
 
@@ -593,7 +598,12 @@ isExhaustive matrix n =
                     if numSeen < altsData.numAlts then
                         List.filterMap (isMissing alts ctors) altsData.alts
                             |> List.map (::)
-                            |> (\fs -> List.map2 (\f x -> f x) fs (isExhaustive (List.filterMap specializeRowByAnything matrix) (n - 1)))
+                            |> (\fs ->
+                                    List.map2
+                                        (\f x -> f x)
+                                        fs
+                                        (isExhaustive (List.filterMap specializeRowByAnything matrix) (n - 1))
+                               )
 
                     else
                         let

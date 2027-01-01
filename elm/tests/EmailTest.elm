@@ -115,7 +115,13 @@ serveExists exists responses model =
 
 fetchedMessage : Int -> String -> String
 fetchedMessage uid text =
-    crlf ("* 1 FETCH (UID " ++ String.fromInt uid ++ " FLAGS () BODY[HEADER.FIELDS (FROM)] {" ++ String.fromInt (String.length header2) ++ "}\n")
+    crlf
+        ("* 1 FETCH (UID "
+            ++ String.fromInt uid
+            ++ " FLAGS () BODY[HEADER.FIELDS (FROM)] {"
+            ++ String.fromInt (String.length header2)
+            ++ "}\n"
+        )
         ++ header2
         ++ crlf (" BODY[TEXT]<0> {" ++ String.fromInt (String.length text) ++ "}\n")
         ++ text
@@ -141,7 +147,8 @@ opens effects =
 
 header1 : String
 header1 =
-    crlf "From: =?UTF-8?Q?Bj=C3=B6rn?= <bjorn@example.com>\nSubject: =?UTF-8?B?SGVsbG8gd29ybGQ=?=\nDate: Wed, 19 Nov 2026 10:03:00 +0000\n\n"
+    crlf
+        "From: =?UTF-8?Q?Bj=C3=B6rn?= <bjorn@example.com>\nSubject: =?UTF-8?B?SGVsbG8gd29ybGQ=?=\nDate: Wed, 19 Nov 2026 10:03:00 +0000\n\n"
 
 
 header2 : String
@@ -177,7 +184,9 @@ suite =
                 in
                 Expect.equal
                     ( sent effects
-                    , List.map (\s -> { uid = s.uid, from = s.from, subject = s.subject, date = s.date, seen = s.seen }) model.inbox
+                    , List.map
+                        (\s -> { uid = s.uid, from = s.from, subject = s.subject, date = s.date, seen = s.seen })
+                        model.inbox
                     , model.session
                     )
                     ( [ "a1 LOGIN \"me@example.com\" \"p\\\"w\""
@@ -185,8 +194,18 @@ suite =
                       , "a3 FETCH 1:2 (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING)])"
                       , "a4 LOGOUT"
                       ]
-                    , [ { uid = Email.Uid.fromInt 12, from = "Björn", subject = "Hello world", date = "19 Nov 2026", seen = False }
-                      , { uid = Email.Uid.fromInt 11, from = "Ann", subject = "Second line", date = "18 Nov 2026", seen = True }
+                    , [ { uid = Email.Uid.fromInt 12
+                        , from = "Björn"
+                        , subject = "Hello world"
+                        , date = "19 Nov 2026"
+                        , seen = False
+                        }
+                      , { uid = Email.Uid.fromInt 11
+                        , from = "Ann"
+                        , subject = "Second line"
+                        , date = "18 Nov 2026"
+                        , seen = True
+                        }
                       ]
                     , Nothing
                     )
@@ -200,7 +219,9 @@ suite =
                             |> feed (crlf "* OK ready\n")
                             |> feed (crlf "a1 NO [AUTHENTICATIONFAILED] Invalid credentials\n")
                 in
-                Expect.equal ( model.error, model.session ) ( Just "Couldn't log in: [AUTHENTICATIONFAILED] Invalid credentials", Nothing )
+                Expect.equal
+                    ( model.error, model.session )
+                    ( Just "Couldn't log in: [AUTHENTICATIONFAILED] Invalid credentials", Nothing )
             )
         , Test.test "a session that hangs ends"
             (\_ ->
@@ -247,7 +268,8 @@ suite =
                             |> Email.onClick TestEvent.event (Email.Types.MessageButton (Email.Uid.fromInt 12))
                 in
                 ( model.page, outMsg )
-                    |> Expect.equal ( Email.MessagePage { uid = Email.Uid.fromInt 12, failed = Nothing }, Email.NoOutMsg )
+                    |> Expect.equal
+                        ( Email.MessagePage { uid = Email.Uid.fromInt 12, failed = Nothing }, Email.NoOutMsg )
             )
         , Test.test "the arrows go to the messages beside the one shown"
             (\_ ->
@@ -276,7 +298,10 @@ suite =
                             -- One came since the list was made.
                             |> serveExists 61 [ fetchedMessage 10 "", fetchedMessage 11 "" ]
                 in
-                ( List.map (\summary -> Email.Uid.toInt summary.uid) model.inbox, model.total, List.filter (String.contains "FETCH 10:59 ") (sent effects) |> List.length )
+                ( List.map (\summary -> Email.Uid.toInt summary.uid) model.inbox
+                , model.total
+                , List.filter (String.contains "FETCH 10:59 ") (sent effects) |> List.length
+                )
                     |> Expect.equal ( [ 12, 11, 10 ], 61, 1 )
             )
         , Test.test "the server for an address"
@@ -293,7 +318,14 @@ suite =
                         , Email.Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhello)\u{000D}\nrest"
                         )
                         ( Nothing
-                        , Just ( Email.Imap.Untagged [ Email.Imap.Text "* 1 FETCH (BODY[TEXT] ", Email.Imap.Literal "hello", Email.Imap.Text ")" ], "rest" )
+                        , Just
+                            ( Email.Imap.Untagged
+                                [ Email.Imap.Text "* 1 FETCH (BODY[TEXT] "
+                                , Email.Imap.Literal "hello"
+                                , Email.Imap.Text ")"
+                                ]
+                            , "rest"
+                            )
                         )
                 )
             , Test.test "a tagged response"
@@ -309,7 +341,9 @@ suite =
             , Test.test "quoted-printable UTF-8 body"
                 (\_ ->
                     Email.Imap.decodeBody
-                        [ ( "content-type", "text/plain; charset=utf-8" ), ( "content-transfer-encoding", "quoted-printable" ) ]
+                        [ ( "content-type", "text/plain; charset=utf-8" )
+                        , ( "content-transfer-encoding", "quoted-printable" )
+                        ]
                         "Gr=C3=BC=C3=9Fe, a long =\nline"
                         |> Expect.equal { text = Email.Imap.PlainText "Grüße, a long line", attachments = [] }
                 )
@@ -317,15 +351,20 @@ suite =
                 (\_ ->
                     Email.Imap.decodeBody
                         [ ( "content-type", "multipart/alternative; boundary=\"XX\"" ) ]
-                        (crlf "preamble\n--XX\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\nSGVsbG8gd29ybGQh\n--XX\nContent-Type: text/html\n\n<p>Other</p>\n--XX--\n")
+                        (crlf
+                            "preamble\n--XX\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\nSGVsbG8gd29ybGQh\n--XX\nContent-Type: text/html\n\n<p>Other</p>\n--XX--\n"
+                        )
                         |> Expect.equal { text = Email.Imap.PlainText "Hello world!", attachments = [] }
                 )
             , Test.test "the files with a message, and the HTML when the plain part is empty"
                 (\_ ->
                     Email.Imap.decodeBody
                         [ ( "content-type", "multipart/mixed; boundary=\"XX\"" ) ]
-                        (crlf "--XX\nContent-Type: text/plain\n\n \n--XX\nContent-Type: text/html\n\n<p>Hi</p>\n--XX\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=\"report.pdf\"\nContent-Transfer-Encoding: base64\n\nAAAA\n--XX\nContent-Type: image/png; name=logo.png\n\nAAAA\n--XX--\n")
-                        |> Expect.equal { text = Email.Imap.Html "<p>Hi</p>", attachments = [ "report.pdf", "logo.png" ] }
+                        (crlf
+                            "--XX\nContent-Type: text/plain\n\n \n--XX\nContent-Type: text/html\n\n<p>Hi</p>\n--XX\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=\"report.pdf\"\nContent-Transfer-Encoding: base64\n\nAAAA\n--XX\nContent-Type: image/png; name=logo.png\n\nAAAA\n--XX--\n"
+                        )
+                        |> Expect.equal
+                            { text = Email.Imap.Html "<p>Hi</p>", attachments = [ "report.pdf", "logo.png" ] }
                 )
             , Test.test "HTML only"
                 (\_ ->

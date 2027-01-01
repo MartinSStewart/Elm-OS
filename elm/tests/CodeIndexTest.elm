@@ -86,7 +86,10 @@ suite =
                 Code.Index.imports app
                     |> Expect.equal
                         [ { module_ = "Dict", alias_ = Nothing, exposing_ = Code.Index.ExposesSome [ "Dict" ] False }
-                        , { module_ = "Shapes", alias_ = Just "S", exposing_ = Code.Index.ExposesSome [ "area", "Shape" ] True }
+                        , { module_ = "Shapes"
+                          , alias_ = Just "S"
+                          , exposing_ = Code.Index.ExposesSome [ "area", "Shape" ] True
+                          }
                         , { module_ = "Shapes.Other", alias_ = Nothing, exposing_ = Code.Index.ExposesNone }
                         ]
             )
@@ -169,7 +172,9 @@ suite =
                     Just text ->
                         case List.filter (\declaration -> declaration.name == "marks") (Code.Index.declarations text) of
                             declaration :: _ ->
-                                Code.Index.usages { module_ = "Scrollbar", name = "marks", position = declaration.start } texts
+                                Code.Index.usages
+                                    { module_ = "Scrollbar", name = "marks", position = declaration.start }
+                                    texts
                                     |> List.map .module_
                                     |> Expect.equal [ "CodeEditor", "CodeEditor", "CodeEditor" ]
 

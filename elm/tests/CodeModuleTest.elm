@@ -17,9 +17,15 @@ suite =
         [ Test.test "formatted code is all tree"
             (\() -> parts formatted |> Expect.equal (Just [ "tree", "tree", "tree" ]))
         , Test.test "a declaration that prints otherwise is text, the others trees"
-            (\() -> parts (String.replace "a + 1" "(a + 1)" formatted) |> Expect.equal (Just [ "tree", "x =\n    (a + 1)", "tree" ]))
+            (\() ->
+                parts (String.replace "a + 1" "(a + 1)" formatted)
+                    |> Expect.equal (Just [ "tree", "x =\n    (a + 1)", "tree" ])
+            )
         , Test.test "a declaration that isn't code yet is text, the others trees"
-            (\() -> parts (String.replace "a + 1" "a + (" formatted) |> Expect.equal (Just [ "tree", "x =\n    a + (", "tree" ]))
+            (\() ->
+                parts (String.replace "a + 1" "a + (" formatted)
+                    |> Expect.equal (Just [ "tree", "x =\n    a + (", "tree" ])
+            )
         , Test.test "with its type and doc comment"
             (\() ->
                 parts (String.replace "x =\n" "{-| X.\n-}\nx : Int\nx =\n" formatted |> String.replace "a + 1" "a + (")

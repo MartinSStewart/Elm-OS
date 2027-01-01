@@ -28,7 +28,13 @@ suite =
         [ Test.test "only what looks like a token is one"
             (\_ ->
                 List.map (\text -> Maybe.map GithubApiKey.toString (GithubApiKey.fromString text))
-                    [ token, " " ++ token ++ "\n", "", "ghp_tooshort", token ++ " x", "password" ++ String.repeat 40 "a" ]
+                    [ token
+                    , " " ++ token ++ "\n"
+                    , ""
+                    , "ghp_tooshort"
+                    , token ++ " x"
+                    , "password" ++ String.repeat 40 "a"
+                    ]
                     |> Expect.equal [ Just token, Just token, Nothing, Nothing, Nothing, Nothing ]
             )
         , Test.test "Save change saves the token typed"

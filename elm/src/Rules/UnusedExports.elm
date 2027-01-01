@@ -124,7 +124,10 @@ collectDeclaration :
     -> FromDeclaration
 collectDeclaration homes ownName declaration =
     let
-        addUse : Rules.Ast.NameUse Rules.Ast.Region info -> Dict String { values : Set String, others : Set String } -> Dict String { values : Set String, others : Set String }
+        addUse :
+            Rules.Ast.NameUse Rules.Ast.Region info
+            -> Dict String { values : Set String, others : Set String }
+            -> Dict String { values : Set String, others : Set String }
         addUse use soFar =
             List.foldl
                 (\home ->
@@ -173,7 +176,10 @@ collectDeclaration homes ownName declaration =
             |> Dict.toList
             |> List.map
                 (\( moduleName, { values, others } ) ->
-                    { moduleName = moduleName, values = Set.toList values, others = Set.toList (Set.diff others values) }
+                    { moduleName = moduleName
+                    , values = Set.toList values
+                    , others = Set.toList (Set.diff others values)
+                    }
                 )
     , shown =
         Rules.Ast.signature { withConstructors = True } declaration
@@ -253,7 +259,9 @@ check all =
         imported =
             List.concatMap (\( _, { header } ) -> header.imports) all |> Set.fromList
     in
-    List.concatMap (\( moduleName, module_ ) -> inModule { used = used, made = made, imported = imported } moduleName module_) all
+    List.concatMap
+        (\( moduleName, module_ ) -> inModule { used = used, made = made, imported = imported } moduleName module_)
+        all
 
 
 inModule :
@@ -265,7 +273,11 @@ inModule { used, made, imported } moduleName { header, declarations } =
     let
         found : Maybe String -> Rules.Ast.Region -> String -> List String -> Rules.Rule.Found region info
         found declaration region message details =
-            { moduleName = moduleName, declaration = declaration, error = { region = region, message = message, details = details }, fix = Nothing }
+            { moduleName = moduleName
+            , declaration = declaration
+            , error = { region = region, message = message, details = details }
+            , fix = Nothing
+            }
 
         byName : Dict String FromDeclaration
         byName =
@@ -288,7 +300,9 @@ inModule { used, made, imported } moduleName { header, declarations } =
                 || (case Dict.get name byName of
                         Just declaration ->
                             declaration.isTest
-                                || List.any (\constructor -> Set.member ( moduleName, constructor.name ) used) declaration.constructors
+                                || List.any
+                                    (\constructor -> Set.member ( moduleName, constructor.name ) used)
+                                    declaration.constructors
 
                         Nothing ->
                             False
@@ -302,10 +316,18 @@ inModule { used, made, imported } moduleName { header, declarations } =
         unusedConstructors =
             List.concatMap
                 (\( name, { constructors } ) ->
-                    List.filter (\constructor -> List.length constructors > 1 && not (Set.member ( moduleName, constructor.name ) made)) constructors
+                    List.filter
+                        (\constructor ->
+                            List.length constructors > 1 && not (Set.member ( moduleName, constructor.name ) made)
+                        )
+                        constructors
                         |> List.map
                             (\constructor ->
-                                found (Just name) constructor.region ("Nothing makes a `" ++ constructor.name ++ "`") [ "Remove it, and the branches for it." ]
+                                found
+                                    (Just name)
+                                    constructor.region
+                                    ("Nothing makes a `" ++ constructor.name ++ "`")
+                                    [ "Remove it, and the branches for it." ]
                             )
                 )
                 declarations
@@ -321,7 +343,13 @@ inModule { used, made, imported } moduleName { header, declarations } =
                         Nothing
 
                     else
-                        Just (found Nothing region ("No other module uses `" ++ moduleName ++ "." ++ name ++ "`") [ "Don't expose it, and remove it if this module doesn't use it either." ])
+                        Just
+                            (found
+                                Nothing
+                                region
+                                ("No other module uses `" ++ moduleName ++ "." ++ name ++ "`")
+                                [ "Don't expose it, and remove it if this module doesn't use it either." ]
+                            )
                 )
                 header.exposes
                 ++ unusedConstructors

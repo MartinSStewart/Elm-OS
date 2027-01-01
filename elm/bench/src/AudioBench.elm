@@ -32,7 +32,10 @@ chunks =
 tone : Int -> Float -> Float -> Audio.Source
 tone rate hz seconds =
     Audio.fromSamples rate
-        (List.map (\i -> 0.2 * sin (2 * pi * hz * toFloat i / toFloat rate)) (List.range 0 (round (seconds * toFloat rate) - 1)))
+        (List.map
+            (\i -> 0.2 * sin (2 * pi * hz * toFloat i / toFloat rate))
+            (List.range 0 (round (seconds * toFloat rate) - 1))
+        )
 
 
 {-| A 3-minute "song" at 44.1 kHz (so it is resampled), looped, played from 2 minutes in:
@@ -51,7 +54,14 @@ beep =
 mixes : List ( String, Audio )
 mixes =
     [ ( "silence", Audio.silence )
-    , ( "one 48 kHz tone", Audio.audioWithConfig { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }, startAt = Duration.seconds 0 } beep (Time.millisToPosix 0) )
+    , ( "one 48 kHz tone"
+      , Audio.audioWithConfig
+            { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }
+            , startAt = Duration.seconds 0
+            }
+            beep
+            (Time.millisToPosix 0)
+      )
     , ( "a 44.1 kHz song, 2 min in", Audio.audio song (Time.millisToPosix -120000) )
     , ( "song + 4 beeps with fades"
       , Audio.group
@@ -59,7 +69,13 @@ mixes =
                 :: List.map
                     (\i ->
                         Audio.scaleVolumeAt [ ( Time.millisToPosix 0, 0 ), ( Time.millisToPosix 30000, 1 ) ]
-                            (Audio.audioWithConfig { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }, startAt = Duration.seconds 0 } beep (Time.millisToPosix (i * 37)))
+                            (Audio.audioWithConfig
+                                { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }
+                                , startAt = Duration.seconds 0
+                                }
+                                beep
+                                (Time.millisToPosix (i * 37))
+                            )
                     )
                     (List.range 1 4)
             )
@@ -67,7 +83,14 @@ mixes =
     , ( "20 beeps"
       , Audio.group
             (List.map
-                (\i -> Audio.audioWithConfig { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }, startAt = Duration.seconds 0 } beep (Time.millisToPosix (i * 37)))
+                (\i ->
+                    Audio.audioWithConfig
+                        { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }
+                        , startAt = Duration.seconds 0
+                        }
+                        beep
+                        (Time.millisToPosix (i * 37))
+                )
                 (List.range 1 20)
             )
       )
@@ -76,10 +99,19 @@ mixes =
             (List.map
                 (\i ->
                     Audio.playbackRateAt
-                        [ { startAt = Time.millisToPosix 0, targetPlaybackRate = 2 ^ (toFloat i / 12), duration = Duration.seconds 0 }
+                        [ { startAt = Time.millisToPosix 0
+                          , targetPlaybackRate = 2 ^ (toFloat i / 12)
+                          , duration = Duration.seconds 0
+                          }
                         , { startAt = Time.millisToPosix 10000, targetPlaybackRate = 1, duration = Duration.seconds 10 }
                         ]
-                        (Audio.audioWithConfig { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }, startAt = Duration.seconds 0 } beep (Time.millisToPosix (i * 37)))
+                        (Audio.audioWithConfig
+                            { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }
+                            , startAt = Duration.seconds 0
+                            }
+                            beep
+                            (Time.millisToPosix (i * 37))
+                        )
                 )
                 (List.range 1 20)
             )
@@ -105,7 +137,10 @@ bench ( name, audio ) =
 
         mixer : AudioMix.Mixer
         mixer =
-            AudioMix.setGraph { voices = voices, files = [] } (List.filterMap samples (Dict.values sources)) AudioMix.init
+            AudioMix.setGraph
+                { voices = voices, files = [] }
+                (List.filterMap samples (Dict.values sources))
+                AudioMix.init
 
         chunk : Int -> Task Never ( Int, Int )
         chunk i =
@@ -125,7 +160,11 @@ bench ( name, audio ) =
                 Task.succeed acc
 
             else
-                chunk i |> Task.andThen (\( ms, width ) -> loop (i + 1) { total = acc.total + ms, worst = max acc.worst ms, bytes = acc.bytes + width })
+                chunk i
+                    |> Task.andThen
+                        (\( ms, width ) ->
+                            loop (i + 1) { total = acc.total + ms, worst = max acc.worst ms, bytes = acc.bytes + width }
+                        )
     in
     Time.now
         |> Task.andThen
@@ -139,7 +178,10 @@ bench ( name, audio ) =
                                         let
                                             _ =
                                                 Debug.log name
-                                                    (String.fromFloat (toFloat (Time.posixToMillis t1 - Time.posixToMillis t0) / toFloat chunks)
+                                                    (String.fromFloat
+                                                        (toFloat (Time.posixToMillis t1 - Time.posixToMillis t0)
+                                                            / toFloat chunks
+                                                        )
                                                         ++ " ms a 10 ms chunk on average, slowest "
                                                         ++ String.fromInt result.worst
                                                         ++ " ms ("
@@ -156,7 +198,13 @@ bench ( name, audio ) =
 main : Program () () ()
 main =
     Platform.worker
-        { init = \() -> ( (), Task.perform identity (List.foldl (\m t -> t |> Task.andThen (\() -> bench m)) (Task.succeed ()) mixes) )
+        { init =
+            \() ->
+                ( ()
+                , Task.perform
+                    identity
+                    (List.foldl (\m t -> t |> Task.andThen (\() -> bench m)) (Task.succeed ()) mixes)
+                )
         , update = \() () -> ( (), Cmd.none )
         , subscriptions = \() -> Sub.none
         }

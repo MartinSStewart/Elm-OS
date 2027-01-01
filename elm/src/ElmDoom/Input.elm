@@ -208,7 +208,12 @@ buildTiccmd input turnheld =
                         case input.weapon of
                             Just key ->
                                 if key >= 1 && key <= 8 then
-                                    Bitwise.or b (Bitwise.or Ticcmd.btChange (Bitwise.shiftLeftBy Ticcmd.btWeaponShift (key - 1)))
+                                    Bitwise.or
+                                        b
+                                        (Bitwise.or
+                                            Ticcmd.btChange
+                                            (Bitwise.shiftLeftBy Ticcmd.btWeaponShift (key - 1))
+                                        )
 
                                 else
                                     b

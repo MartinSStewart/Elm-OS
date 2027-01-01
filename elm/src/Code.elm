@@ -1360,7 +1360,13 @@ onSlide _ _ _ model =
 module search's lists follow it, and the find bar goes to the first match. Takes the type
 check.
 -}
-onTextInput : TypeCheck.TypeCheckCache -> App.Event Code.Types.UiId -> Code.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput :
+    TypeCheck.TypeCheckCache
+    -> App.Event Code.Types.UiId
+    -> Code.Types.UiId
+    -> String
+    -> Model
+    -> ( Model, OutMsg )
 onTextInput typeCheck event id _ model =
     case id of
         Code.Types.Input ->
@@ -1790,7 +1796,12 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             ( next, nextUi, [] )
 
         Code.Types.NewAppButton ->
-            ( { model | newApp = Just { problem = Nothing }, committing = False, showOptions = False, showErrors = False }
+            ( { model
+                | newApp = Just { problem = Nothing }
+                , committing = False
+                , showOptions = False
+                , showErrors = False
+              }
             , Ui.setFocus (Just (UiId.Code Code.Types.NewAppInput)) uiState
             , []
             )
@@ -2776,7 +2787,9 @@ openOptions uiState model =
                 (Ui.TextInputState
                     (TextInput.withText text
                         |> TextInput.replaceState
-                            (\state -> { state | cursorPosition = String.length text, cursorSize = -(String.length text) })
+                            (\state ->
+                                { state | cursorPosition = String.length text, cursorSize = -(String.length text) }
+                            )
                     )
                 )
                 uiState
@@ -3865,7 +3878,13 @@ openModule boxStyle name editor uiState model =
                 load
                     name
                     uiState
-                    { saved | module_ = Just name, committing = False, showOptions = False, newApp = Nothing, showModules = False }
+                    { saved
+                        | module_ = Just name
+                        , committing = False
+                        , showOptions = False
+                        , newApp = Nothing
+                        , showModules = False
+                    }
         in
         ( opened
         , openedUiState
@@ -5091,7 +5110,13 @@ goToLine windowSize name line uiState model =
                 -- no problems panel yet, and is taller.
                 (style
                     windowSize
-                    { model | module_ = Just name, showErrors = False, committing = False, showOptions = False, newApp = Nothing }
+                    { model
+                        | module_ = Just name
+                        , showErrors = False
+                        , committing = False
+                        , showOptions = False
+                        , newApp = Nothing
+                    }
                 )
                 { module_ = name
                 , position = Array.get (line - 1) (lineStarts text) |> Maybe.withDefault (String.length text)
@@ -6728,7 +6753,9 @@ commitView width model =
             Nothing ->
                 Ui.column 8
                     [ line Color.errorColor "There's no GitHub token to push with yet."
-                    , Ui.button { id = UiId.Code Code.Types.SetTokenButton, pad = Ui.padXY 6 3 } (Ui.text "Set one in the options")
+                    , Ui.button
+                        { id = UiId.Code Code.Types.SetTokenButton, pad = Ui.padXY 6 3 }
+                        (Ui.text "Set one in the options")
                     ]
 
             Just _ ->
@@ -6783,7 +6810,12 @@ optionsView width typed saved =
                 [ line Color.dimTextColor "GitHub token (a fine-grained one that can only write the contents of Elm-OS)"
                 , Ui.textInput
                     { id = UiId.Code Code.Types.TokenInput
-                    , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = inner, masked = False }
+                    , style =
+                        { font = Sprite.Sans Sprite.Regular
+                        , fontSize = Sprite.Small
+                        , width = inner
+                        , masked = False
+                        }
                     , isValid = change /= NotAToken
                     }
                 , case change of
@@ -7617,7 +7649,12 @@ moveTargets typed actions model =
 
         new : List String
         new =
-            if isModuleName wanted && wanted /= actions.module_ && not (isFrozen wanted || List.member wanted names) then
+            if
+                isModuleName wanted
+                    && wanted
+                    /= actions.module_
+                    && not (isFrozen wanted || List.member wanted names)
+            then
                 [ wanted ]
 
             else
@@ -8195,7 +8232,8 @@ moveSuggestion by uiState model =
             (\suggested ->
                 { model
                     | suggesting =
-                        Listed { suggested | picked = clamp 0 (List.length suggested.items - 1) (suggested.picked + by) }
+                        Listed
+                            { suggested | picked = clamp 0 (List.length suggested.items - 1) (suggested.picked + by) }
                 }
             )
 

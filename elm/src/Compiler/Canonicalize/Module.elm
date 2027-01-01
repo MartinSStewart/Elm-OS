@@ -120,7 +120,13 @@ canonicalize pkg ifaces ((Src.Module srcData) as modul) =
                             Effects.canonicalize env srcData.values cunions srcData.effects
                                 |> ReportingResult.andThen
                                     (\ceffects ->
-                                        canonicalizeExports srcData.values cunions caliases cbinops ceffects srcData.exports
+                                        canonicalizeExports
+                                            srcData.values
+                                            cunions
+                                            caliases
+                                            cbinops
+                                            ceffects
+                                            srcData.exports
                                             |> ReportingResult.map
                                                 (\cexports ->
                                                     Can.Module
@@ -232,7 +238,8 @@ detectCycles sccs =
                     ReportingResult.ok Can.DeclareRec
                         |> ReportingResult.apply (detectBadCycles firstSubScc)
                         |> ReportingResult.apply (ReportingResult.traverse detectBadCycles otherSubSccs)
-                        |> ReportingResult.andThen (\declareRec -> ReportingResult.map declareRec (detectCycles otherSccs))
+                        |> ReportingResult.andThen
+                            (\declareRec -> ReportingResult.map declareRec (detectCycles otherSccs))
 
 
 {-| Returns the definition of a phase-two component that has no cycle, and
@@ -369,7 +376,15 @@ toNodeOneHelp env idState (A.At _ (Src.Value valueData)) =
                 |> ReportingResult.andThen
                     (\(Can.Forall freeVars tipe) ->
                         Pattern.verifyWithIds (Error.DPFuncArgs name)
-                            (Expr.gatherTypedArgsWithIds env name idState (List.map Src.c1Value srcArgs) tipe Index.first [])
+                            (Expr.gatherTypedArgsWithIds
+                                env
+                                name
+                                idState
+                                (List.map Src.c1Value srcArgs)
+                                tipe
+                                Index.first
+                                []
+                            )
                             |> ReportingResult.andThen
                                 (\( ( args, resultType ), argBindings, stateAfterArgs ) ->
                                     Env.addLocals argBindings env
@@ -499,7 +514,8 @@ checkExposed values unions aliases binops effects exposed =
                         ok name region Can.ExportPort
 
                     Just ports ->
-                        ReportingResult.throw (Error.ExportNotFound region Error.BadVar name (ports ++ Dict.keys values))
+                        ReportingResult.throw
+                            (Error.ExportNotFound region Error.BadVar name (ports ++ Dict.keys values))
 
         Src.Operator region name ->
             if Dict.member name binops then
@@ -516,7 +532,8 @@ checkExposed values unions aliases binops effects exposed =
                 ReportingResult.throw (Error.ExportOpenAlias dotDotRegion name)
 
             else
-                ReportingResult.throw (Error.ExportNotFound region Error.BadType name (Dict.keys unions ++ Dict.keys aliases))
+                ReportingResult.throw
+                    (Error.ExportNotFound region Error.BadType name (Dict.keys unions ++ Dict.keys aliases))
 
         Src.Upper (A.At region name) ( _, Src.Private ) ->
             if Dict.member name unions then
@@ -526,7 +543,8 @@ checkExposed values unions aliases binops effects exposed =
                 ok name region Can.ExportAlias
 
             else
-                ReportingResult.throw (Error.ExportNotFound region Error.BadType name (Dict.keys unions ++ Dict.keys aliases))
+                ReportingResult.throw
+                    (Error.ExportNotFound region Error.BadType name (Dict.keys unions ++ Dict.keys aliases))
 
 
 {-| Returns `Nothing` when `name` is a port of `effects`, and otherwise `Just`

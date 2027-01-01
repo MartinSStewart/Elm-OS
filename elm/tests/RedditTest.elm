@@ -22,7 +22,11 @@ post =
 
 comment : String -> String -> String
 comment id replies =
-    """{"kind":"t1","data":{"id":\"""" ++ id ++ """","author":"someone","score":3,"created_utc":1790000000.0,"body_html":"<div class=\\"md\\"><p>Hi</p></div>","replies":""" ++ replies ++ "}}"
+    """{"kind":"t1","data":{"id":\""""
+        ++ id
+        ++ """","author":"someone","score":3,"created_utc":1790000000.0,"body_html":"<div class=\\"md\\"><p>Hi</p></div>","replies":"""
+        ++ replies
+        ++ "}}"
 
 
 listing : String -> String
@@ -86,14 +90,21 @@ answerAll answers ( start, outMsg ) =
                 Reddit.NoOutMsg ->
                     []
 
-        step : ( Int, String ) -> ( Reddit.Model, List Reddit.Effect, List String ) -> ( Reddit.Model, List Reddit.Effect, List String )
+        step :
+            ( Int, String )
+            -> ( Reddit.Model, List Reddit.Effect, List String )
+            -> ( Reddit.Model, List Reddit.Effect, List String )
         step ( status, body ) ( model, effects, urls ) =
             case List.filterMap asked effects of
                 ( id, url ) :: _ ->
                     let
                         ( model2, effects2 ) =
                             Reddit.gotHttpRequest id
-                                (Ok { status = status, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string body)) })
+                                (Ok
+                                    { status = status
+                                    , body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string body))
+                                    }
+                                )
                                 model
                     in
                     ( model2, effects2, url :: urls )
@@ -203,7 +214,19 @@ listedPosts =
 -}
 message : String -> String -> String -> String -> Int -> String -> String
 message name first from to created replies =
-    """{"kind":"t4","data":{"name":\"""" ++ name ++ """","first_message_name":""" ++ first ++ ""","subject":"Lunch","author":\"""" ++ from ++ """","dest":\"""" ++ to ++ """","subreddit":null,"created_utc":""" ++ String.fromInt created ++ """.0,"body_html":"<div class=\\"md\\"><p>Hi</p></div>","replies":""" ++ replies ++ "}}"
+    """{"kind":"t4","data":{"name":\""""
+        ++ name
+        ++ """","first_message_name":"""
+        ++ first
+        ++ ""","subject":"Lunch","author":\""""
+        ++ from
+        ++ """","dest":\""""
+        ++ to
+        ++ """","subreddit":null,"created_utc":"""
+        ++ String.fromInt created
+        ++ """.0,"body_html":"<div class=\\"md\\"><p>Hi</p></div>","replies":"""
+        ++ replies
+        ++ "}}"
 
 
 mailBox : String
@@ -242,7 +265,11 @@ history =
 -}
 chatTexts : List ( Reddit.Messages.RoomId, Reddit.Messages.Room ) -> List ( String, List String, Bool )
 chatTexts rooms =
-    List.map (\( _, room ) -> ( Reddit.Messages.roomTitle Nothing room, List.map .text room.messages, room.before /= Nothing )) rooms
+    List.map
+        (\( _, room ) ->
+            ( Reddit.Messages.roomTitle Nothing room, List.map .text room.messages, room.before /= Nothing )
+        )
+        rooms
 
 
 {-| Each comment row's id (or what was left out) and depth.
@@ -272,7 +299,11 @@ tests =
                         "["
                             ++ listing post
                             ++ ","
-                            ++ listing (comment "one" (listing (comment "two" "\"\"" ++ "," ++ more)) ++ "," ++ comment "three" "\"\"")
+                            ++ listing
+                                (comment "one" (listing (comment "two" "\"\"" ++ "," ++ more))
+                                    ++ ","
+                                    ++ comment "three" "\"\""
+                                )
                             ++ "]"
                 in
                 Json.Decode.decodeString Reddit.Api.decodeThread json
@@ -297,7 +328,8 @@ tests =
             )
         , Test.test "the last page has no next one, and a login page is no listing"
             (\_ ->
-                ( Reddit.Api.readListingPage """<div id="siteTable" class="sitetable linklisting"><p id="noresults">there doesn't seem to be anything here</p></div>"""
+                ( Reddit.Api.readListingPage
+                    """<div id="siteTable" class="sitetable linklisting"><p id="noresults">there doesn't seem to be anything here</p></div>"""
                 , Reddit.Api.readListingPage """<html><body><form id="login-form"></form></body></html>"""
                 )
                     |> Expect.equal ( Just { posts = [], next = Nothing }, Nothing )
@@ -305,7 +337,9 @@ tests =
         , Test.test "listings are read from their pages, not from the JSON Reddit refuses"
             (\_ ->
                 [ Reddit.Api.screenUrl (Reddit.Api.ListingScreen Reddit.Api.Home Reddit.Api.Hot) Nothing
-                , Reddit.Api.screenUrl (Reddit.Api.ListingScreen (Reddit.Api.Subreddit "elm") Reddit.Api.Top) (Just "t3_two")
+                , Reddit.Api.screenUrl
+                    (Reddit.Api.ListingScreen (Reddit.Api.Subreddit "elm") Reddit.Api.Top)
+                    (Just "t3_two")
                 , Reddit.Api.screenUrl (Reddit.Api.ThreadScreen "/r/elm/comments/abc/hello/def/") Nothing
                 ]
                     |> Expect.equal
@@ -321,7 +355,9 @@ tests =
                     , "Reddit refused (403, Forbidden): the login may have run out, or you can't see this."
                     , "Reddit refused (401): the login may have run out, or you can't see this."
                     ]
-                    [ Reddit.Api.refusal 403 "<title>Blocked</title><p>Your request has been blocked due to a network policy.</p>"
+                    [ Reddit.Api.refusal
+                        403
+                        "<title>Blocked</title><p>Your request has been blocked due to a network policy.</p>"
                     , Reddit.Api.refusal 403 "{\"error\":\"Forbidden\"}"
                     , Reddit.Api.refusal 401 ""
                     ]
@@ -356,7 +392,11 @@ tests =
 
                     ( urls, model ) =
                         Reddit.onClick TestEvent.event Reddit.Types.AllowAdultsButton refused
-                            |> answerAll [ ( 200, """{"data":{"name":"me","modhash":"abc1"}}""" ), ( 200, loginPage ), ( 200, listingPage ) ]
+                            |> answerAll
+                                [ ( 200, """{"data":{"name":"me","modhash":"abc1"}}""" )
+                                , ( 200, loginPage )
+                                , ( 200, listingPage )
+                                ]
                 in
                 ( urls, model.visit.posts )
                     |> Expect.equal
@@ -400,7 +440,9 @@ tests =
                         , Reddit.OlderRequest 14
                         ]
                 in
-                List.map (\request -> Reddit.stringToRequestId (String.split "_" (Reddit.requestIdToString request))) requests
+                List.map
+                    (\request -> Reddit.stringToRequestId (String.split "_" (Reddit.requestIdToString request)))
+                    requests
                     |> Expect.equal (List.map Just requests)
             )
         , Test.test "old private messages, as conversations with the other named"
@@ -409,7 +451,10 @@ tests =
                     Ok box ->
                         SeqDict.fromList (List.map (\each -> ( each.id, each )) box.messages)
                             |> Reddit.Messages.conversations (Just "me")
-                            |> List.map (\conversation -> ( conversation.other, conversation.latest, List.map .from conversation.messages ))
+                            |> List.map
+                                (\conversation ->
+                                    ( conversation.other, conversation.latest, List.map .from conversation.messages )
+                                )
                             |> Expect.equal [ ( "friend", 200, [ "friend", "me" ] ), ( "other", 150, [ "Me" ] ) ]
 
                     Err error ->
@@ -429,7 +474,9 @@ tests =
                                 Reddit.Messages.sortedRooms (Reddit.Messages.mergeSync sent SeqDict.empty)
                         in
                         ( chatTexts rooms
-                        , List.map (\( _, room ) -> List.map .text (Reddit.Messages.mergeHistory older room).messages) (List.take 1 rooms)
+                        , List.map
+                            (\( _, room ) -> List.map .text (Reddit.Messages.mergeHistory older room).messages)
+                            (List.take 1 rooms)
                         )
                             |> Expect.equal
                                 ( [ ( "bo, me", [ "Second https://elm-lang.org", "[picture] cat.png" ], True )

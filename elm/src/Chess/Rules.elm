@@ -708,7 +708,14 @@ ending positions =
 
 samePosition : Position -> Position -> Bool
 samePosition a b =
-    a.turn == b.turn && a.castling == b.castling && a.enPassant == b.enPassant && Dict.toList a.pieces == Dict.toList b.pieces
+    a.turn
+        == b.turn
+        && a.castling
+        == b.castling
+        && a.enPassant
+        == b.enPassant
+        && Dict.toList a.pieces
+        == Dict.toList b.pieces
 
 
 {-| How many moves (of either side) ago a pawn last moved or a piece was taken.

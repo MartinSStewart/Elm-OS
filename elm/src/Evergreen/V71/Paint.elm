@@ -181,7 +181,8 @@ blank width height =
 
 blankChunk : Evergreen.V64.Image.Chunk
 blankChunk =
-    Evergreen.V64.Image.chunkFromPixels (Array.repeat (chunkSize * chunkSize) (Evergreen.V57.Color.toInt Evergreen.V57.Color.white))
+    Evergreen.V64.Image.chunkFromPixels
+        (Array.repeat (chunkSize * chunkSize) (Evergreen.V57.Color.toInt Evergreen.V57.Color.white))
 
 
 

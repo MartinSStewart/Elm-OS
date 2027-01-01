@@ -35,7 +35,13 @@ withApps apps =
         started =
             send
                 [ HostMessage.Displays
-                    [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+                    [ { id = 33
+                      , name = "eDP-1"
+                      , position = Coord.xy 0 0
+                      , size = Coord.xy 1920 1080
+                      , sizeMm = ( 0, 0 )
+                      }
+                    ]
                 ]
                 Main.persistConfig.init
     in
@@ -218,7 +224,8 @@ allButEditor =
 closingWithKey : List (Main.Model -> Main.Model)
 closingWithKey =
     [ \model -> send [ HostMessage.Key 1 True False ] { model | showAppList = True }
-    , \model -> send [ HostMessage.Key 125 True False, HostMessage.Key 125 False False, HostMessage.Key 125 True False ] model
+    , \model ->
+        send [ HostMessage.Key 125 True False, HostMessage.Key 125 False False, HostMessage.Key 125 True False ] model
     ]
 
 
@@ -275,7 +282,8 @@ suite =
             (\_ -> doubleShiftSearches False |> Expect.equal False)
         , Test.test "keys don't reach an app there was no room for"
             (\_ ->
-                typedInEditor [ UiId.CodeApp, UiId.PaintApp, UiId.HackerNewsApp, UiId.WebViewerApp, UiId.VectorEditorApp ]
+                typedInEditor
+                    [ UiId.CodeApp, UiId.PaintApp, UiId.HackerNewsApp, UiId.WebViewerApp, UiId.VectorEditorApp ]
                     |> Expect.equal ""
             )
         , Test.test "opening an app closes the oldest one when they can't all have a window"
@@ -344,7 +352,10 @@ suite =
                     |> Expect.equal (List.map (\app -> Just (UiId.AppFrame app)) allButEditor)
             )
         , Test.test "a click in the text editor's window beside the text goes to its text box"
-            (\_ -> (clickAt 3 3 (withApps [ UiId.EditorApp ])).uiState.focus |> Expect.equal (Just (UiId.Editor Editor.Types.Input)))
+            (\_ ->
+                (clickAt 3 3 (withApps [ UiId.EditorApp ])).uiState.focus
+                    |> Expect.equal (Just (UiId.Editor Editor.Types.Input))
+            )
         , Test.test "a click in another app's window moves the focus there"
             (\_ ->
                 -- The System info app has the left half, 956 wide.

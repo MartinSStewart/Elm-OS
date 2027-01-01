@@ -249,7 +249,13 @@ canonicalizeNode env state0 region expression =
                     )
 
         Src.Binops firstOp ops final ->
-            canonicalizeBinopsWithIds region env state0 (Tuple.mapSecond Src.c2Value firstOp) (List.map (Tuple.mapSecond Src.c2Value) ops) final
+            canonicalizeBinopsWithIds
+                region
+                env
+                state0
+                (Tuple.mapSecond Src.c2Value firstOp)
+                (List.map (Tuple.mapSecond Src.c2Value) ops)
+                final
 
         Src.Lambda ( _, srcArgs ) ( _, body ) ->
             let
@@ -269,13 +275,17 @@ canonicalizeNode env state0 region expression =
                                     Env.addLocals andThenings env
                                         |> ReportingResult.andThen
                                             (\newEnv ->
-                                                verifyBindingsWithIds andThenings (canonicalizeWithIds newEnv stateAfterPatterns body)
+                                                verifyBindingsWithIds
+                                                    andThenings
+                                                    (canonicalizeWithIds newEnv stateAfterPatterns body)
                                                     |> ReportingResult.andThen
                                                         (\( ( cbody, finalState ), freeLocals ) ->
                                                             let
                                                                 lambdaExpr : Can.Expr
                                                                 lambdaExpr =
-                                                                    A.At region { id = lambdaId, node = Can.Lambda args cbody }
+                                                                    A.At
+                                                                        region
+                                                                        { id = lambdaId, node = Can.Lambda args cbody }
                                                             in
                                                             checkClosureSlots env
                                                                 region
@@ -370,13 +380,19 @@ canonicalizeNode env state0 region expression =
             canonicalizeWithIds env stateAfterUpdate name
                 |> ReportingResult.andThen
                     (\( cname, stateAfterName ) ->
-                        Dups.checkLocatedFields (List.map (Src.c2EolValue >> Tuple.mapBoth Src.c1Value Src.c1Value) (firstField :: moreFields))
+                        Dups.checkLocatedFields
+                            (List.map
+                                (Src.c2EolValue >> Tuple.mapBoth Src.c1Value Src.c1Value)
+                                (firstField :: moreFields)
+                            )
                             |> ReportingResult.andThen
                                 (\fieldDict ->
                                     traverseUpdateFieldsWithIds env stateAfterName fieldDict
                                         |> ReportingResult.map
                                             (\( cfields, finalState ) ->
-                                                ( A.At region { id = updateId, node = Can.Update cname cfields }, finalState )
+                                                ( A.At region { id = updateId, node = Can.Update cname cfields }
+                                                , finalState
+                                                )
                                             )
                                 )
                     )
@@ -387,7 +403,13 @@ canonicalizeNode env state0 region expression =
                     Ids.allocId state0
             in
             if List.length fields > HeapLimits.maxRecordFields then
-                ReportingResult.throw (Error.TooLarge region (Error.TooManyRecordFields Nothing) (List.length fields) HeapLimits.maxRecordFields)
+                ReportingResult.throw
+                    (Error.TooLarge
+                        region
+                        (Error.TooManyRecordFields Nothing)
+                        (List.length fields)
+                        HeapLimits.maxRecordFields
+                    )
 
             else
                 Dups.checkLocatedFields (List.map (Src.c2EolValue >> Tuple.mapBoth Src.c1Value Src.c1Value) fields)
@@ -421,7 +443,9 @@ canonicalizeNode env state0 region expression =
                                     canonicalizeTupleExtrasWithIds region env stateAfterB (List.map Src.c2Value cs)
                                         |> ReportingResult.map
                                             (\( cextras, finalState ) ->
-                                                ( A.At region { id = tupleId, node = Can.Tuple ca cb cextras }, finalState )
+                                                ( A.At region { id = tupleId, node = Can.Tuple ca cb cextras }
+                                                , finalState
+                                                )
                                             )
                                 )
                     )
@@ -447,7 +471,12 @@ canonicalizeNode env state0 region expression =
 {-| Canonicalizes the elements of a tuple after its second: none, or a third
 alone. Any more is a `TupleLargerThanThree` error at `region`, the tuple's.
 -}
-canonicalizeTupleExtrasWithIds : A.Region -> Env.Env -> IdState -> List Src.Expr -> EResult FreeLocals w ( Maybe Can.Expr, IdState )
+canonicalizeTupleExtrasWithIds :
+    A.Region
+    -> Env.Env
+    -> IdState
+    -> List Src.Expr
+    -> EResult FreeLocals w ( Maybe Can.Expr, IdState )
 canonicalizeTupleExtrasWithIds region env state extras =
     case extras of
         [] ->
@@ -572,7 +601,8 @@ traverseUpdateEntriesWithIds env state0 entries acc0 =
                     canonicalizeWithIds env st srcExpr
                         |> ReportingResult.map
                             (\( canExpr, stateAfter ) ->
-                                ReportingResult.Loop ( rest, ( key, Can.FieldUpdate fieldRegion canExpr ) :: acc, stateAfter )
+                                ReportingResult.Loop
+                                    ( rest, ( key, Can.FieldUpdate fieldRegion canExpr ) :: acc, stateAfter )
                             )
         )
         ( entries, acc0, state0 )
@@ -584,7 +614,11 @@ traverseUpdateEntriesWithIds env state0 entries acc0 =
 
 {-| Canonicalizes one condition and the branch it guards, condition first.
 -}
-canonicalizeIfBranchWithIds : Env.Env -> IdState -> ( Src.Expr, Src.Expr ) -> EResult FreeLocals w ( ( Can.Expr, Can.Expr ), IdState )
+canonicalizeIfBranchWithIds :
+    Env.Env
+    -> IdState
+    -> ( Src.Expr, Src.Expr )
+    -> EResult FreeLocals w ( ( Can.Expr, Can.Expr ), IdState )
 canonicalizeIfBranchWithIds env state ( condition, branch ) =
     canonicalizeWithIds env state condition
         |> ReportingResult.andThen
@@ -600,7 +634,11 @@ canonicalizeIfBranchWithIds env state ( condition, branch ) =
 {-| Canonicalizes each condition and branch of an `if` in order, threading the
 id state from one to the next. The final `else` branch is not among them.
 -}
-traverseIfBranchesWithIds : Env.Env -> IdState -> List ( Src.Expr, Src.Expr ) -> EResult FreeLocals w ( List ( Can.Expr, Can.Expr ), IdState )
+traverseIfBranchesWithIds :
+    Env.Env
+    -> IdState
+    -> List ( Src.Expr, Src.Expr )
+    -> EResult FreeLocals w ( List ( Can.Expr, Can.Expr ), IdState )
 traverseIfBranchesWithIds env state0 branches =
     ReportingResult.loop
         (\( remaining, acc, st ) ->
@@ -630,7 +668,11 @@ free locals other than the bound names are added to the enclosing map with the
 kind of use they had there.
 
 -}
-canonicalizeCaseBranchWithIds : Env.Env -> IdState -> ( Src.Pattern, Src.Expr ) -> EResult FreeLocals w ( Can.CaseBranch, IdState )
+canonicalizeCaseBranchWithIds :
+    Env.Env
+    -> IdState
+    -> ( Src.Pattern, Src.Expr )
+    -> EResult FreeLocals w ( Can.CaseBranch, IdState )
 canonicalizeCaseBranchWithIds env state ( pattern, expr ) =
     directUsageWithIds
         (Pattern.verifyWithIds Error.DPCaseBranch
@@ -747,7 +789,9 @@ canonicalizeBinopsWithIds overallRegion env state firstOp ops final =
                             canonicalizeWithIds env stateAfterOps final
                                 |> ReportingResult.andThen
                                     (\( cfinal, stateAfterFinal ) ->
-                                        runBinopStepperWithIds overallRegion (MoreWithIds stateAfterFinal cFirstOp cOps cfinal)
+                                        runBinopStepperWithIds
+                                            overallRegion
+                                            (MoreWithIds stateAfterFinal cFirstOp cOps cfinal)
                                     )
                         )
             )
@@ -894,7 +938,9 @@ toBinopWithIds (Env.Binop binopData) left =
             region =
                 A.mergeRegions (A.toRegion left) (A.toRegion right)
         in
-        ( A.At region { id = id, node = Can.Binop binopData.op binopData.home binopData.name binopData.annotation left right }
+        ( A.At
+            region
+            { id = id, node = Can.Binop binopData.op binopData.home binopData.name binopData.annotation left right }
         , newState
         )
 
@@ -931,7 +977,13 @@ to the enclosing map with the kind of use they had there; every use inside a
 definition with parameters is delayed.
 
 -}
-canonicalizeLetWithIds : A.Region -> Env.Env -> IdState -> List (A.Located Src.Def) -> Src.Expr -> EResult FreeLocals w ( Can.Expr, IdState )
+canonicalizeLetWithIds :
+    A.Region
+    -> Env.Env
+    -> IdState
+    -> List (A.Located Src.Def)
+    -> Src.Expr
+    -> EResult FreeLocals w ( Can.Expr, IdState )
 canonicalizeLetWithIds letRegion env state defs body =
     directUsageWithIds <|
         (Dups.detect (Error.DuplicatePattern Error.DPLetBinding)
@@ -948,7 +1000,11 @@ canonicalizeLetWithIds letRegion env state defs body =
                                                 canonicalizeWithIds newEnv stateAfterDefs body
                                                     |> ReportingResult.andThen
                                                         (\( cbody, stateAfterBody ) ->
-                                                            detectCyclesWithIds letRegion stateAfterBody (Graph.stronglyConnComp nodes) cbody
+                                                            detectCyclesWithIds
+                                                                letRegion
+                                                                stateAfterBody
+                                                                (Graph.stronglyConnComp nodes)
+                                                                cbody
                                                         )
                                             )
                                     )
@@ -1130,10 +1186,15 @@ addDefNodesWithIds env state nodes (A.At _ def) =
                                                 ReportingResult.ROk
                                                     (Utils.dictUnionWith combineUses fs freeLocals)
                                                     warnings
-                                                    ( List.foldl (addEdge [ name ]) (node :: nodes) names, stateAfterBody )
+                                                    ( List.foldl (addEdge [ name ]) (node :: nodes) names
+                                                    , stateAfterBody
+                                                    )
 
                                             ReportingResult.RErr freeLocals warnings errors ->
-                                                ReportingResult.RErr (Utils.dictUnionWith combineUses freeLocals fs) warnings errors
+                                                ReportingResult.RErr
+                                                    (Utils.dictUnionWith combineUses freeLocals fs)
+                                                    warnings
+                                                    errors
                             )
                     )
 
@@ -1151,7 +1212,15 @@ less the parameters, are added to the enclosing map: as they are when there
 are no parameters, all as delayed uses otherwise.
 
 -}
-addDefineNodesWithIds : Env.Env -> IdState -> List Node -> A.Located Name -> List (Src.C1 Src.Pattern) -> Src.Expr -> Maybe (Src.C1 (Src.C2 Src.Type)) -> EResult FreeLocals w ( List Node, IdState )
+addDefineNodesWithIds :
+    Env.Env
+    -> IdState
+    -> List Node
+    -> A.Located Name
+    -> List (Src.C1 Src.Pattern)
+    -> Src.Expr
+    -> Maybe (Src.C1 (Src.C2 Src.Type))
+    -> EResult FreeLocals w ( List Node, IdState )
 addDefineNodesWithIds env state nodes ((A.At nameRegion name) as aname) srcArgs body maybeType =
     case maybeType of
         Nothing ->
@@ -1174,7 +1243,13 @@ addDefineNodesWithIds env state nodes ((A.At nameRegion name) as aname) srcArgs 
                                                     node =
                                                         ( Define cdef, name, Dict.keys freeLocals )
                                                 in
-                                                checkClosureSlots env nameRegion (Just name) srcArgs freeLocals ( node :: nodes, stateAfterBody )
+                                                checkClosureSlots
+                                                    env
+                                                    nameRegion
+                                                    (Just name)
+                                                    srcArgs
+                                                    freeLocals
+                                                    ( node :: nodes, stateAfterBody )
                                                     |> ReportingResult.andThen (logLetLocalsWithIds args freeLocals)
                                             )
                                 )
@@ -1192,7 +1267,9 @@ addDefineNodesWithIds env state nodes ((A.At nameRegion name) as aname) srcArgs 
                                     Env.addLocals argBindings env
                                         |> ReportingResult.andThen
                                             (\newEnv ->
-                                                verifyBindingsWithIds argBindings (canonicalizeWithIds newEnv stateAfterArgs body)
+                                                verifyBindingsWithIds
+                                                    argBindings
+                                                    (canonicalizeWithIds newEnv stateAfterArgs body)
                                                     |> ReportingResult.andThen
                                                         (\( ( cbody, stateAfterBody ), freeLocals ) ->
                                                             let
@@ -1204,8 +1281,15 @@ addDefineNodesWithIds env state nodes ((A.At nameRegion name) as aname) srcArgs 
                                                                 node =
                                                                     ( Define cdef, name, Dict.keys freeLocals )
                                                             in
-                                                            checkClosureSlots env nameRegion (Just name) srcArgs freeLocals ( node :: nodes, stateAfterBody )
-                                                                |> ReportingResult.andThen (logLetLocalsWithIds args freeLocals)
+                                                            checkClosureSlots
+                                                                env
+                                                                nameRegion
+                                                                (Just name)
+                                                                srcArgs
+                                                                freeLocals
+                                                                ( node :: nodes, stateAfterBody )
+                                                                |> ReportingResult.andThen
+                                                                    (logLetLocalsWithIds args freeLocals)
                                                         )
                                             )
                                 )
@@ -1382,7 +1466,14 @@ gatherTypedArgsWithIds env name state srcArgs tipe index revTypedArgs =
                     Pattern.canonicalizeWithIds env state srcArg
                         |> ReportingResult.andThen
                             (\( arg, stateAfterArg ) ->
-                                gatherTypedArgsWithIds env name stateAfterArg otherSrcArgs resultType (Index.next index) (( arg, argType ) :: revTypedArgs)
+                                gatherTypedArgsWithIds
+                                    env
+                                    name
+                                    stateAfterArg
+                                    otherSrcArgs
+                                    resultType
+                                    (Index.next index)
+                                    (( arg, argType ) :: revTypedArgs)
                             )
 
                 _ ->
@@ -1395,7 +1486,8 @@ gatherTypedArgsWithIds env name state srcArgs tipe index revTypedArgs =
                         end =
                             Prelude.last A.zero (List.map A.toRegion srcArgs)
                     in
-                    ReportingResult.throw (Error.AnnotationTooShort (A.mergeRegions start end) name index (List.length srcArgs))
+                    ReportingResult.throw
+                        (Error.AnnotationTooShort (A.mergeRegions start end) name index (List.length srcArgs))
 
 
 {-| Returns the definitions of a recursive group of `let` bindings, in reverse
@@ -1510,7 +1602,9 @@ detectCyclesWithIds letRegion state sccs body =
                                             ( letId, finalState ) =
                                                 Ids.allocId stateAfterInner
                                         in
-                                        ( A.At letRegion { id = letId, node = Can.LetDestruct pattern expr innerBody }, finalState )
+                                        ( A.At letRegion { id = letId, node = Can.LetDestruct pattern expr innerBody }
+                                        , finalState
+                                        )
                                     )
 
                 Graph.CyclicSCC andThening andThenings ->
@@ -1524,7 +1618,9 @@ detectCyclesWithIds letRegion state sccs body =
                                                 ( letId, finalState ) =
                                                     Ids.allocId stateAfterInner
                                             in
-                                            ( A.At letRegion { id = letId, node = Can.LetRec defs innerBody }, finalState )
+                                            ( A.At letRegion { id = letId, node = Can.LetRec defs innerBody }
+                                            , finalState
+                                            )
                                         )
                             )
 
@@ -1701,7 +1797,8 @@ findVarQual region env prefix name =
                     ReportingResult.throw (Error.AmbiguousVar region (Just prefix) name h hs)
 
                 Nothing ->
-                    ReportingResult.throw (Error.NotFoundVar region (Just prefix) name (toPossibleNames env.vars env.q_vars))
+                    ReportingResult.throw
+                        (Error.NotFoundVar region (Just prefix) name (toPossibleNames env.vars env.q_vars))
 
         Nothing ->
             let
@@ -1713,7 +1810,8 @@ findVarQual region env prefix name =
                     Can.VarKernel kernelPrefix kernelHome name |> ReportingResult.ok
 
                 _ ->
-                    ReportingResult.throw (Error.NotFoundVar region (Just prefix) name (toPossibleNames env.vars env.q_vars))
+                    ReportingResult.throw
+                        (Error.NotFoundVar region (Just prefix) name (toPossibleNames env.vars env.q_vars))
 
 
 {-| Returns the names in scope, unqualified and by qualifier, that a
@@ -1721,7 +1819,9 @@ findVarQual region env prefix name =
 -}
 toPossibleNames : Dict Name Env.Var -> Env.Qualified (Can.Annotation Name) -> Error.PossibleNames
 toPossibleNames exposed qualified =
-    Error.PossibleNames (EverySet.fromList identity (Dict.keys exposed)) (Dict.map (\_ -> Dict.keys >> EverySet.fromList identity) qualified)
+    Error.PossibleNames
+        (EverySet.fromList identity (Dict.keys exposed))
+        (Dict.map (\_ -> Dict.keys >> EverySet.fromList identity) qualified)
 
 
 

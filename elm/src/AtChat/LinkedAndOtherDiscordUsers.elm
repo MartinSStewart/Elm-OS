@@ -32,7 +32,11 @@ type alias DiscordFrontendCurrentUser =
 
 {-| Only adds other user if they aren't already a linked user
 -}
-addOtherUser : Discord.Id Discord.UserId -> DiscordFrontendUser -> LinkedAndOtherDiscordUsers -> LinkedAndOtherDiscordUsers
+addOtherUser :
+    Discord.Id Discord.UserId
+    -> DiscordFrontendUser
+    -> LinkedAndOtherDiscordUsers
+    -> LinkedAndOtherDiscordUsers
 addOtherUser userId otherUser ((LinkedAndOtherDiscordUsers otherUsers2 linkedUsers2) as linkedAndOther) =
     if SeqDict.member userId linkedUsers2 then
         linkedAndOther

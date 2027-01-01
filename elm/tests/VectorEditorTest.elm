@@ -62,7 +62,12 @@ suite =
             (\_ ->
                 let
                     ui model =
-                        VectorEditor.view { lazyCache = Ui.noLazyCache, uiScale = scale } window Nothing { listed = [], deletingUsed = False } model
+                        VectorEditor.view
+                            { lazyCache = Ui.noLazyCache, uiScale = scale }
+                            window
+                            Nothing
+                            { listed = [], deletingUsed = False }
+                            model
 
                     hovered model at =
                         List.filterMap
@@ -86,7 +91,9 @@ suite =
                 in
                 Expect.equal
                     (List.map (hovered VectorEditor.init) places ++ List.map (hovered picking) places)
-                    (List.map (VectorEditor.onCanvas window VectorEditor.init) places ++ List.map (VectorEditor.onCanvas window picking) places)
+                    (List.map (VectorEditor.onCanvas window VectorEditor.init) places
+                        ++ List.map (VectorEditor.onCanvas window picking) places
+                    )
             )
         , Test.test "the previews take few triangles, whatever the size of the tiles"
             (\_ ->
@@ -94,7 +101,11 @@ suite =
                     (\size ->
                         VectorEditor.init
                             |> click (VectorEditor.Types.IconSizeButton size)
-                            |> VectorEditor.view { lazyCache = Ui.noLazyCache, uiScale = scale } window Nothing { listed = [], deletingUsed = False }
+                            |> VectorEditor.view
+                                { lazyCache = Ui.noLazyCache, uiScale = scale }
+                                window
+                                Nothing
+                                { listed = [], deletingUsed = False }
                             |> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing (Coord.xy 1920 1080)
                             |> List.length
                             |> (\count -> count < 2500)

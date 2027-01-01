@@ -48,7 +48,11 @@ echo i =
 -}
 voice : Int -> Float
 voice i =
-    0.1 * sin (toFloat i * 2 * pi * 300 / 48000) * (1 + sin (toFloat i * 2 * pi * 3 / 48000)) + 0.03 * sin (toFloat i * 2 * pi * 2000 / 48000)
+    0.1
+        * sin (toFloat i * 2 * pi * 300 / 48000)
+        * (1 + sin (toFloat i * 2 * pi * 3 / 48000))
+        + 0.03
+        * sin (toFloat i * 2 * pi * 2000 / 48000)
 
 
 samples : (Int -> Float) -> Int -> Int -> List Float
@@ -141,7 +145,8 @@ cleanedPieces count situation =
     in
     List.foldl
         (\i ( done, cleaner ) ->
-            MicrophoneCleaner.clean (microphonePiece i) cleaner |> Tuple.mapFirst (\out -> Microphone.decodeSamples out :: done)
+            MicrophoneCleaner.clean (microphonePiece i) cleaner
+                |> Tuple.mapFirst (\out -> Microphone.decodeSamples out :: done)
         )
         ( [], MicrophoneCleaner.init )
         (List.range 0 (count - 1))
@@ -182,7 +187,9 @@ suite =
 
                     slowly : Int -> (Float -> Float) -> Float
                     slowly k turn =
-                        FlatArray.toIndexedList sound |> List.map (\( i, x ) -> x * turn (-2 * pi * toFloat (modBy 960 (i * k)) / 960)) |> List.sum
+                        FlatArray.toIndexedList sound
+                            |> List.map (\( i, x ) -> x * turn (-2 * pi * toFloat (modBy 960 (i * k)) / 960))
+                            |> List.sum
 
                     wrongBy : Float
                     wrongBy =
@@ -202,7 +209,13 @@ suite =
 
                     changedBy : Float
                     changedBy =
-                        List.map2 (\a b -> abs (a - b)) (FlatArray.toList long) (Fourier.toSpectrum Fourier.size960 long |> Fourier.fromSpectrum Fourier.size960 |> FlatArray.toList)
+                        List.map2
+                            (\a b -> abs (a - b))
+                            (FlatArray.toList long)
+                            (Fourier.toSpectrum Fourier.size960 long
+                                |> Fourier.fromSpectrum Fourier.size960
+                                |> FlatArray.toList
+                            )
                             |> List.maximum
                             |> Maybe.withDefault 1000
                 in
@@ -211,7 +224,9 @@ suite =
         , Test.test "with nothing playing, what is heard stays as it is, 10 ms later"
             (\() ->
                 List.map2 (List.map2 (\a b -> abs (a - b)))
-                    (cleanedPieces 20 { heard = voice, isPlaying = False, microphoneRate = 48000, offMs = 0 } |> List.drop 1)
+                    (cleanedPieces 20 { heard = voice, isPlaying = False, microphoneRate = 48000, offMs = 0 }
+                        |> List.drop 1
+                    )
                     (original voice 20 |> List.drop 1)
                     |> List.concat
                     |> List.maximum
@@ -221,13 +236,17 @@ suite =
         , Test.test "the echo goes away within a second"
             (\() ->
                 loudness 50 (original echo 100)
-                    - loudness 50 (cleanedPieces 100 { heard = echo, isPlaying = True, microphoneRate = 48000, offMs = 0 })
+                    - loudness
+                        50
+                        (cleanedPieces 100 { heard = echo, isPlaying = True, microphoneRate = 48000, offMs = 0 })
                     |> Expect.greaterThan 30
             )
         , Test.test "and also when the microphone's clock runs fast, and the times are a little off"
             (\() ->
                 loudness 75 (original echo 125)
-                    - loudness 75 (cleanedPieces 125 { heard = echo, isPlaying = True, microphoneRate = 48005, offMs = 0.3 })
+                    - loudness
+                        75
+                        (cleanedPieces 125 { heard = echo, isPlaying = True, microphoneRate = 48005, offMs = 0.3 })
                     |> Expect.greaterThan 20
             )
         , Test.test "someone speaking here is still heard while the echo goes away"
@@ -240,14 +259,26 @@ suite =
                             pairs : List ( Float, Float )
                             pairs =
                                 List.map2 Tuple.pair
-                                    (cleanedPieces 100 { heard = \i -> echo i + voice i, isPlaying = True, microphoneRate = 48000, offMs = 0 } |> List.drop 50 |> List.concat)
+                                    (cleanedPieces
+                                        100
+                                        { heard = \i -> echo i + voice i
+                                        , isPlaying = True
+                                        , microphoneRate = 48000
+                                        , offMs = 0
+                                        }
+                                        |> List.drop 50
+                                        |> List.concat
+                                    )
                                     (original voice 100 |> List.drop 50 |> List.concat)
 
                             share : Float
                             share =
-                                List.sum (List.map (\( out, spoken ) -> out * spoken) pairs) / List.sum (List.map (\( _, spoken ) -> spoken * spoken) pairs)
+                                List.sum (List.map (\( out, spoken ) -> out * spoken) pairs)
+                                    / List.sum (List.map (\( _, spoken ) -> spoken * spoken) pairs)
                         in
-                        { voice = share, rest = loudness 0 [ List.map (\( out, spoken ) -> out - share * spoken) pairs ] }
+                        { voice = share
+                        , rest = loudness 0 [ List.map (\( out, spoken ) -> out - share * spoken) pairs ]
+                        }
                 in
                 Expect.all
                     [ \found -> Expect.greaterThan 0.7 found.voice

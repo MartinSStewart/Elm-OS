@@ -14,7 +14,10 @@ import Ui
 import Workers
 
 
-answerAll : (String -> Maybe String) -> ( TypeCheck.TypeCheckCache, List ( String, Workers.Job ) ) -> TypeCheck.TypeCheckCache
+answerAll :
+    (String -> Maybe String)
+    -> ( TypeCheck.TypeCheckCache, List ( String, Workers.Job ) )
+    -> TypeCheck.TypeCheckCache
 answerAll moduleText ( cache, jobs ) =
     List.foldl
         (\( id, job ) acc ->
@@ -117,7 +120,12 @@ checked moduleText module_ start =
 
 {-| A frame's step in a look for a field's uses, with its jobs done.
 -}
-searchFrame : (String -> Maybe String) -> List String -> Code.Fields.Target -> TypeCheck.TypeCheckCache -> TypeCheck.TypeCheckCache
+searchFrame :
+    (String -> Maybe String)
+    -> List String
+    -> Code.Fields.Target
+    -> TypeCheck.TypeCheckCache
+    -> TypeCheck.TypeCheckCache
 searchFrame moduleText modules target cache =
     TypeCheck.searchFrame moduleText modules (Just target) cache |> answerAll moduleText
 

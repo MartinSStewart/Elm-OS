@@ -185,7 +185,9 @@ letPortWithVars name port_ makeConstraint =
             IO.traverseMapWithKey identity (\k _ -> nameToRigid k) (DMap.fromList identity (Dict.toList freeVars))
                 |> IO.andThen
                     (\vars ->
-                        Instantiate.fromSrcType (Dict.fromList (List.map (\( k, v ) -> ( k, VarN v )) (DMap.toList vars))) func
+                        Instantiate.fromSrcType
+                            (Dict.fromList (List.map (\( k, v ) -> ( k, VarN v )) (DMap.toList vars)))
+                            func
                             |> IO.andThen
                                 (\tipe ->
                                     let
@@ -202,7 +204,9 @@ letPortWithVars name port_ makeConstraint =
             IO.traverseMapWithKey identity (\k _ -> nameToRigid k) (DMap.fromList identity (Dict.toList freeVars))
                 |> IO.andThen
                     (\vars ->
-                        Instantiate.fromSrcType (Dict.fromList (List.map (\( k, v ) -> ( k, VarN v )) (DMap.toList vars))) func
+                        Instantiate.fromSrcType
+                            (Dict.fromList (List.map (\( k, v ) -> ( k, VarN v )) (DMap.toList vars)))
+                            func
                             |> IO.andThen
                                 (\tipe ->
                                     let
@@ -334,7 +338,17 @@ constrainEffectsWithIds home r0 r1 r2 manager =
 
                                                                                             onSelfMsg : Type
                                                                                             onSelfMsg =
-                                                                                                Type.funType (router msg2 self2) (Type.funType self2 (Type.funType state2 (task state2)))
+                                                                                                Type.funType
+                                                                                                    (router msg2 self2)
+                                                                                                    (Type.funType
+                                                                                                        self2
+                                                                                                        (Type.funType
+                                                                                                            state2
+                                                                                                            (task
+                                                                                                                state2
+                                                                                                            )
+                                                                                                        )
+                                                                                                    )
 
                                                                                             routerArg : Type
                                                                                             routerArg =
@@ -342,37 +356,114 @@ constrainEffectsWithIds home r0 r1 r2 manager =
 
                                                                                             stateToTask : Type
                                                                                             stateToTask =
-                                                                                                Type.funType state1 (task state1)
+                                                                                                Type.funType
+                                                                                                    state1
+                                                                                                    (task state1)
 
                                                                                             onEffects : Type
                                                                                             onEffects =
                                                                                                 case manager of
                                                                                                     Can.Cmd cmd ->
-                                                                                                        Type.funType routerArg
-                                                                                                            (Type.funType (effectList home cmd msg1) stateToTask)
+                                                                                                        Type.funType
+                                                                                                            routerArg
+                                                                                                            (Type.funType
+                                                                                                                (effectList
+                                                                                                                    home
+                                                                                                                    cmd
+                                                                                                                    msg1
+                                                                                                                )
+                                                                                                                stateToTask
+                                                                                                            )
 
                                                                                                     Can.Sub sub ->
-                                                                                                        Type.funType routerArg
-                                                                                                            (Type.funType (effectList home sub msg1) stateToTask)
+                                                                                                        Type.funType
+                                                                                                            routerArg
+                                                                                                            (Type.funType
+                                                                                                                (effectList
+                                                                                                                    home
+                                                                                                                    sub
+                                                                                                                    msg1
+                                                                                                                )
+                                                                                                                stateToTask
+                                                                                                            )
 
                                                                                                     Can.Fx cmd sub ->
-                                                                                                        Type.funType routerArg
-                                                                                                            (Type.funType (effectList home cmd msg1)
-                                                                                                                (Type.funType (effectList home sub msg1) stateToTask)
+                                                                                                        Type.funType
+                                                                                                            routerArg
+                                                                                                            (Type.funType
+                                                                                                                (effectList
+                                                                                                                    home
+                                                                                                                    cmd
+                                                                                                                    msg1
+                                                                                                                )
+                                                                                                                (Type.funType
+                                                                                                                    (effectList
+                                                                                                                        home
+                                                                                                                        sub
+                                                                                                                        msg1
+                                                                                                                    )
+                                                                                                                    stateToTask
+                                                                                                                )
                                                                                                             )
 
                                                                                             effectCons : Constraint
                                                                                             effectCons =
                                                                                                 CAnd
-                                                                                                    [ CLocal r0 "init" (E.NoExpectation (task state0))
-                                                                                                    , CLocal r1 "onEffects" (E.NoExpectation onEffects)
-                                                                                                    , CLocal r2 "onSelfMsg" (E.NoExpectation onSelfMsg)
-                                                                                                    , CEqual r1 E.Effects state0 (E.NoExpectation state1)
-                                                                                                    , CEqual r2 E.Effects state0 (E.NoExpectation state2)
-                                                                                                    , CEqual r2 E.Effects self1 (E.NoExpectation self2)
+                                                                                                    [ CLocal
+                                                                                                        r0
+                                                                                                        "init"
+                                                                                                        (E.NoExpectation
+                                                                                                            (task
+                                                                                                                state0
+                                                                                                            )
+                                                                                                        )
+                                                                                                    , CLocal
+                                                                                                        r1
+                                                                                                        "onEffects"
+                                                                                                        (E.NoExpectation
+                                                                                                            onEffects
+                                                                                                        )
+                                                                                                    , CLocal
+                                                                                                        r2
+                                                                                                        "onSelfMsg"
+                                                                                                        (E.NoExpectation
+                                                                                                            onSelfMsg
+                                                                                                        )
+                                                                                                    , CEqual
+                                                                                                        r1
+                                                                                                        E.Effects
+                                                                                                        state0
+                                                                                                        (E.NoExpectation
+                                                                                                            state1
+                                                                                                        )
+                                                                                                    , CEqual
+                                                                                                        r2
+                                                                                                        E.Effects
+                                                                                                        state0
+                                                                                                        (E.NoExpectation
+                                                                                                            state2
+                                                                                                        )
+                                                                                                    , CEqual
+                                                                                                        r2
+                                                                                                        E.Effects
+                                                                                                        self1
+                                                                                                        (E.NoExpectation
+                                                                                                            self2
+                                                                                                        )
                                                                                                     ]
                                                                                         in
-                                                                                        checkMapWithIds manager home [ s0, s1, s2, m1, m2, sm1, sm2 ] effectCons
+                                                                                        checkMapWithIds
+                                                                                            manager
+                                                                                            home
+                                                                                            [ s0
+                                                                                            , s1
+                                                                                            , s2
+                                                                                            , m1
+                                                                                            , m2
+                                                                                            , sm1
+                                                                                            , sm2
+                                                                                            ]
+                                                                                            effectCons
                                                                                     )
                                                                         )
                                                             )

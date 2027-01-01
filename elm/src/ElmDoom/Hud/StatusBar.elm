@@ -492,7 +492,11 @@ row of faces).
 -}
 lookTowards : World -> Player -> Int
 lookTowards world p =
-    case ( p.mo |> Maybe.andThen (\id -> World.mobj id world), p.attacker |> Maybe.andThen (\id -> World.mobj id world) ) of
+    case
+        ( p.mo |> Maybe.andThen (\id -> World.mobj id world)
+        , p.attacker |> Maybe.andThen (\id -> World.mobj id world)
+        )
+    of
         ( Just mo, Just attacker ) ->
             let
                 badguyangle =
@@ -789,7 +793,11 @@ drawNum bg minus digits x y numdigits value fb =
 
                 digitsLoop left digitsLeft dx acc =
                     if left /= 0 && digitsLeft > 0 then
-                        digitsLoop (left // 10) (digitsLeft - 1) (dx - w) (drawMaybe (dx - w) y (get (modBy 10 left) digits) acc)
+                        digitsLoop
+                            (left // 10)
+                            (digitsLeft - 1)
+                            (dx - w)
+                            (drawMaybe (dx - w) y (get (modBy 10 left) digits) acc)
 
                     else
                         ( dx, acc )
@@ -820,7 +828,17 @@ drawNum bg minus digits x y numdigits value fb =
 icon's rectangle with the background and draw the new one; a value of -1 draws
 nothing and leaves the old icon there. Gives the new "old value".
 -}
-multIcon : Framebuffer -> Array (Maybe Patch) -> Int -> Int -> Bool -> Bool -> Int -> Int -> Framebuffer -> ( Int, Framebuffer )
+multIcon :
+    Framebuffer
+    -> Array (Maybe Patch)
+    -> Int
+    -> Int
+    -> Bool
+    -> Bool
+    -> Int
+    -> Int
+    -> Framebuffer
+    -> ( Int, Framebuffer )
 multIcon bg patches x y on refresh value old fb =
     if on && (old /= value || refresh) && value /= -1 then
         let
@@ -1165,7 +1183,13 @@ singlePlayerCheats key env n c0 world0 =
                         ( c_, w )
                 )
                 ( c1, world1 )
-                [ ( 0, Invulnerability ), ( 1, Strength ), ( 2, Invisibility ), ( 3, IronFeet ), ( 4, AllMap ), ( 5, Infrared ) ]
+                [ ( 0, Invulnerability )
+                , ( 1, Strength )
+                , ( 2, Invisibility )
+                , ( 3, IronFeet )
+                , ( 4, AllMap )
+                , ( 5, Infrared )
+                ]
 
         ( beholdDone, behold ) =
             checkCheat key (Array.get 6 c2.powerup |> Maybe.withDefault (cheat [ 0xFF ]))
@@ -1346,7 +1370,10 @@ toggleGod n world =
                             Nothing ->
                                 world
                 in
-                World.updatePlayer n (\q -> { q | cheats = cheats, health = 100, message = Just "Degreelessness Mode On" }) withBody
+                World.updatePlayer
+                    n
+                    (\q -> { q | cheats = cheats, health = 100, message = Just "Degreelessness Mode On" })
+                    withBody
 
             else
                 World.updatePlayer n (\q -> { q | cheats = cheats, message = Just "Degreelessness Mode Off" }) world

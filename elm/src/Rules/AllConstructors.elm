@@ -53,7 +53,11 @@ collect declaration =
                         |> Maybe.andThen (\{ tipe } -> listOf tipe)
                         |> Maybe.map
                             (\( moduleName, typeName ) ->
-                                { region = definition.region, moduleName = moduleName, typeName = typeName, constructors = listed definition.body }
+                                { region = definition.region
+                                , moduleName = moduleName
+                                , typeName = typeName
+                                , constructors = listed definition.body
+                                }
                             )
 
                 else
@@ -160,7 +164,11 @@ check all =
                                             , error =
                                                 { region = list.region
                                                 , message = "`" ++ name ++ "` leaves out " ++ String.join ", " missing
-                                                , details = [ "A list named `all...` has every constructor of its type (" ++ list.typeName ++ "). Add those, or give it another name." ]
+                                                , details =
+                                                    [ "A list named `all...` has every constructor of its type ("
+                                                        ++ list.typeName
+                                                        ++ "). Add those, or give it another name."
+                                                    ]
                                                 }
                                             , fix = Nothing
                                             }

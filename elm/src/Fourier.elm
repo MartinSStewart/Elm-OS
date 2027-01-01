@@ -285,7 +285,10 @@ putTogether k size spectrum after =
         putTogether (k - 1)
             size
             spectrum
-            ((aRe + bRe + (aRe - bRe) * s - (aIm + bIm) * c) :: (bIm - aIm - (aRe - bRe) * c - (aIm + bIm) * s) :: after)
+            ((aRe + bRe + (aRe - bRe) * s - (aIm + bIm) * c)
+                :: (bIm - aIm - (aRe - bRe) * c - (aIm + bIm) * s)
+                :: after
+            )
 
 
 inOrder : Int -> Float -> Size -> FlatArray Float -> List Float -> List Float
@@ -299,7 +302,12 @@ inOrder k scale size transformed after =
             place =
                 placeOf k size
         in
-        inOrder (k - 1) scale size transformed ((at place transformed * scale) :: (at (place + 1) transformed * -scale) :: after)
+        inOrder
+            (k - 1)
+            scale
+            size
+            transformed
+            ((at place transformed * scale) :: (at (place + 1) transformed * -scale) :: after)
 
 
 {-| The transform of `half` complex numbers, one factor at a time, with the results in another order (`Size.order`).

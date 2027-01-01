@@ -27,13 +27,19 @@ toRows drawn =
                     Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse done))
 
                 else
-                    Bytes.Decode.map (\pixel -> Bytes.Decode.Loop ( left - 1, shade (modBy 256 pixel) :: done )) (Bytes.Decode.unsignedInt32 Bytes.BE)
+                    Bytes.Decode.map
+                        (\pixel -> Bytes.Decode.Loop ( left - 1, shade (modBy 256 pixel) :: done ))
+                        (Bytes.Decode.unsignedInt32 Bytes.BE)
             )
         )
         drawn.pixels
         |> Maybe.withDefault []
         |> String.concat
-        |> (\all -> List.map (\y -> String.slice (y * drawn.width) ((y + 1) * drawn.width) all) (List.range 0 (drawn.height - 1)))
+        |> (\all ->
+                List.map
+                    (\y -> String.slice (y * drawn.width) ((y + 1) * drawn.width) all)
+                    (List.range 0 (drawn.height - 1))
+           )
 
 
 {-| A pixel as a character: empty, up to half covered, more, or all but whole.
@@ -112,12 +118,18 @@ suite =
             (\_ -> Fonts.has 'ع' |> Expect.equal False)
         , Test.test "widths"
             (\_ ->
-                List.map (\char -> (Fonts.glyph (Fonts.sized Fonts.Regular 16) (Char.toCode char)).advance) [ ' ', '!', '0', '中', 'カ' ]
+                List.map
+                    (\char -> (Fonts.glyph (Fonts.sized Fonts.Regular 16) (Char.toCode char)).advance)
+                    [ ' ', '!', '0', '中', 'カ' ]
                     |> Expect.equal [ 260, 269, 572, 1000, 1000 ]
             )
         , Test.test "kerning (as HarfBuzz has it)"
             (\_ ->
-                List.map (\( a, b ) -> FlatArray.get (Char.toCode a * 128 + Char.toCode b) (Fonts.asciiKerning Fonts.Regular)) [ ( 'A', 'V' ), ( 'T', 'o' ), ( 'a', 'b' ), ( 'H', 'H' ) ]
+                List.map
+                    (\( a, b ) ->
+                        FlatArray.get (Char.toCode a * 128 + Char.toCode b) (Fonts.asciiKerning Fonts.Regular)
+                    )
+                    [ ( 'A', 'V' ), ( 'T', 'o' ), ( 'a', 'b' ), ( 'H', 'H' ) ]
                     |> Expect.equal [ Just -40, Just -70, Just 0, Just 0 ]
             )
         , Test.test "small letters are sharp at the top and bottom, and a bar is one row"
@@ -184,7 +196,9 @@ suite =
                 let
                     page : Int -> String
                     page n =
-                        List.range (0x4E00 + n * 1500) (0x4E00 + n * 1500 + 1499) |> List.map Char.fromCode |> String.fromList
+                        List.range (0x4E00 + n * 1500) (0x4E00 + n * 1500 + 1499)
+                            |> List.map Char.fromCode
+                            |> String.fromList
 
                     ( _, counts, frames ) =
                         List.foldl
@@ -212,7 +226,9 @@ suite =
                                 Nothing
                 in
                 ( counts
-                , List.all (\( top, bottom ) -> top >= Atlas.glyphsTop && bottom <= Atlas.glyphsBottom) (List.concat frames)
+                , List.all
+                    (\( top, bottom ) -> top >= Atlas.glyphsTop && bottom <= Atlas.glyphsBottom)
+                    (List.concat frames)
                 , List.length (List.filter startsAtTop frames) > 1
                 )
                     |> Expect.equal ( List.repeat 3 3000, True, True )

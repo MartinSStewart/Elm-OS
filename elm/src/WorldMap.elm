@@ -512,7 +512,8 @@ search model =
         ask : ( Model, OutMsg )
         ask =
             ( { model | search = Searching model.searches query, searches = model.searches + 1 }
-            , Requests [ Fetch (SearchRequest model.searches) (WorldMap.Api.searchUrl (unproject model.x model.y) query) ]
+            , Requests
+                [ Fetch (SearchRequest model.searches) (WorldMap.Api.searchUrl (unproject model.x model.y) query) ]
             )
     in
     if query == "" then
@@ -574,7 +575,10 @@ showPlace place model =
 
 {-| Goes to where a picture was taken, and shows it there.
 -}
-showPicture : { name : String, lat : Float, lon : Float, picture : LargeData WebViewer.Picture.Picture } -> Model -> Model
+showPicture :
+    { name : String, lat : Float, lon : Float, picture : LargeData WebViewer.Picture.Picture }
+    -> Model
+    -> Model
 showPicture { name, lat, lon, picture } model =
     let
         place : WorldMap.Api.Place
@@ -639,7 +643,11 @@ searchAnswer query result =
     case result of
         Ok response ->
             if response.status >= 200 && response.status < 300 then
-                case Json.Decode.decodeString WorldMap.Api.decodePlaces (Effect.bodyToString response.body |> Maybe.withDefault "") of
+                case
+                    Json.Decode.decodeString
+                        WorldMap.Api.decodePlaces
+                        (Effect.bodyToString response.body |> Maybe.withDefault "")
+                of
                     Ok places ->
                         Found query places
 
@@ -798,7 +806,10 @@ fetchTiles now windowSize model =
                     List.foldl
                         (\id tiles ->
                             SeqDict.insert id
-                                { picture = SeqDict.get id tiles |> Maybe.andThen .picture, asked = now, state = Pending }
+                                { picture = SeqDict.get id tiles |> Maybe.andThen .picture
+                                , asked = now
+                                , state = Pending
+                                }
                                 tiles
                         )
                         model.tiles
@@ -985,7 +996,10 @@ results canvas places =
                     (Ui.ellipsisText2 { color = Color.textColor, font = App.sans } (WorldMap.Api.placeName place))
             )
             places
-            ++ [ Ui.button2 { id = UiId.WorldMap WorldMap.Types.ResultsCloseButton, pad = Ui.padXY 6 3 } (Ui.text2 "Back to the map") ]
+            ++ [ Ui.button2
+                    { id = UiId.WorldMap WorldMap.Types.ResultsCloseButton, pad = Ui.padXY 6 3 }
+                    (Ui.text2 "Back to the map")
+               ]
         )
         { width = Just (Coord.xRaw canvas), height = Just (Coord.yRaw canvas) }
 
@@ -1036,7 +1050,11 @@ mapView canvas model =
                             y * world - toFloat top
                     in
                     [ Sprite.triangle Color.black ( tipX - 10, tipY - 22 ) ( tipX + 10, tipY - 22 ) ( tipX, tipY + 2 )
-                    , Sprite.triangle Color.errorColor ( tipX - 7, tipY - 20 ) ( tipX + 7, tipY - 20 ) ( tipX, tipY - 2 )
+                    , Sprite.triangle
+                        Color.errorColor
+                        ( tipX - 7, tipY - 20 )
+                        ( tipX + 7, tipY - 20 )
+                        ( tipX, tipY - 2 )
                     ]
                         ++ (case picture of
                                 Just data ->
@@ -1099,8 +1117,16 @@ pictureAbove ( x, y ) picture =
         bottom =
             top + height
     in
-    [ Sprite.triangle Color.white ( left - frame, top - frame ) ( right + frame, top - frame ) ( left - frame, bottom + frame )
-    , Sprite.triangle Color.white ( right + frame, top - frame ) ( right + frame, bottom + frame ) ( left - frame, bottom + frame )
+    [ Sprite.triangle
+        Color.white
+        ( left - frame, top - frame )
+        ( right + frame, top - frame )
+        ( left - frame, bottom + frame )
+    , Sprite.triangle
+        Color.white
+        ( right + frame, top - frame )
+        ( right + frame, bottom + frame )
+        ( left - frame, bottom + frame )
     ]
         ++ (Sprite.image picture.image
                 |> Sprite.scaleAndMove scale ( left, top )
@@ -1113,7 +1139,12 @@ pictureAbove ( x, y ) picture =
 the part of a zoomed out tile that covers it stands in,
 or zoomed in ones.
 -}
-tileTriangles : { width : Float, height : Float } -> ( Int, Int ) -> TileId -> Model -> List (Sprite.Triangle Units.UiPixels)
+tileTriangles :
+    { width : Float, height : Float }
+    -> ( Int, Int )
+    -> TileId
+    -> Model
+    -> List (Sprite.Triangle Units.UiPixels)
 tileTriangles canvas ( left, top ) id model =
     let
         find : Int -> Maybe ( Int, WebViewer.Picture.Picture )
@@ -1154,7 +1185,9 @@ tileTriangles canvas ( left, top ) id model =
                 , bottom = toFloat (partTop + part)
                 }
                 picture.image
-                |> Sprite.scaleAndMove (toFloat scale) ( toFloat (left - partLeft * scale), toFloat (top - partTop * scale) )
+                |> Sprite.scaleAndMove
+                    (toFloat scale)
+                    ( toFloat (left - partLeft * scale), toFloat (top - partTop * scale) )
                 |> Sprite.clipTo
                     { left = toFloat (max 0 left)
                     , top = toFloat (max 0 top)

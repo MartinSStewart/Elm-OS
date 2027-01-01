@@ -199,9 +199,14 @@ suite =
             (\_ ->
                 let
                     bindings =
-                        Doom.Controls.bind Doom.Types.Forward (Doom.Controls.inputOf Doom.Types.Back Doom.Controls.modern) Doom.Controls.modern
+                        Doom.Controls.bind
+                            Doom.Types.Forward
+                            (Doom.Controls.inputOf Doom.Types.Back Doom.Controls.modern)
+                            Doom.Controls.modern
                 in
-                List.map (\action -> Doom.Controls.inputText (Doom.Controls.inputOf action bindings)) [ Doom.Types.Forward, Doom.Types.Back ]
+                List.map
+                    (\action -> Doom.Controls.inputText (Doom.Controls.inputOf action bindings))
+                    [ Doom.Types.Forward, Doom.Types.Back ]
                     |> Expect.equal [ "S", "W" ]
             )
         , Test.test "keys have Doom's numbers"
@@ -209,7 +214,12 @@ suite =
                 -- W, Space, left Ctrl, the up arrow, and one Doom has no use for.
                 List.map Doom.Controls.keyCode [ 17, 57, 29, 103, 125 ]
                     |> Expect.equal
-                        [ Just (Char.toCode 'w'), Just 32, Just ElmDoom.Event.keyRCtrl, Just ElmDoom.Event.keyUpArrow, Nothing ]
+                        [ Just (Char.toCode 'w')
+                        , Just 32
+                        , Just ElmDoom.Event.keyRCtrl
+                        , Just ElmDoom.Event.keyUpArrow
+                        , Nothing
+                        ]
             )
         , Test.test "a song is as long as its notes"
             (\_ ->
@@ -222,7 +232,11 @@ suite =
             (\_ ->
                 case ElmDoom.Audio.Music.next (ElmDoom.Audio.Music.startAt song 1) of
                     Just ( samples, _ ) ->
-                        FlatArray.toList samples |> List.map abs |> List.maximum |> Maybe.withDefault 0 |> Expect.greaterThan 0.01
+                        FlatArray.toList samples
+                            |> List.map abs
+                            |> List.maximum
+                            |> Maybe.withDefault 0
+                            |> Expect.greaterThan 0.01
 
                     Nothing ->
                         Expect.fail "It is over already"

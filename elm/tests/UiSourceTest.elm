@@ -78,7 +78,11 @@ elementFunctions =
                                         name =
                                             WireGen.Syntax.value signature.name
                                     in
-                                    case ( Set.member name exposed, elementArguments 0 (WireGen.Syntax.value signature.typeAnnotation) ) of
+                                    case
+                                        ( Set.member name exposed
+                                        , elementArguments 0 (WireGen.Syntax.value signature.typeAnnotation)
+                                        )
+                                    of
                                         ( True, Just count ) ->
                                             Just ( name, count )
 

@@ -79,7 +79,11 @@ type alias Model =
     , hovered : Hovered
 
     -- The character that was clicked to see who wrote it.
-    , contextMenu : Maybe { userId : Evergreen.V64.AsciiCollab.Types.UserId, at : Coord Evergreen.V64.AsciiCollab.Types.AsciiUnit }
+    , contextMenu :
+        Maybe
+            { userId : Evergreen.V64.AsciiCollab.Types.UserId
+            , at : Coord Evergreen.V64.AsciiCollab.Types.AsciiUnit
+            }
 
     -- When the user whose writing is lit up was picked, for its pulse.
     , highlightedAt : Int
@@ -101,7 +105,10 @@ type Connection
 {-| A mouse button held down on the grid. Positions are from the grid's top left corner.
 -}
 type alias Press =
-    { start : Coord Evergreen.V54.Units.UiPixels, startCharacter : Coord Evergreen.V64.AsciiCollab.Types.AsciiUnit, current : Coord Evergreen.V54.Units.UiPixels }
+    { start : Coord Evergreen.V54.Units.UiPixels
+    , startCharacter : Coord Evergreen.V64.AsciiCollab.Types.AsciiUnit
+    , current : Coord Evergreen.V54.Units.UiPixels
+    }
 
 
 {-| What the mouse is over.
@@ -189,7 +196,9 @@ charHeight =
 -}
 pointOf : Coord Evergreen.V64.AsciiCollab.Types.AsciiUnit -> { x : Float, y : Float }
 pointOf position =
-    { x = toFloat (Evergreen.V64.Coord.xRaw position * charWidth), y = toFloat (Evergreen.V64.Coord.yRaw position * charHeight) }
+    { x = toFloat (Evergreen.V64.Coord.xRaw position * charWidth)
+    , y = toFloat (Evergreen.V64.Coord.yRaw position * charHeight)
+    }
 
 
 

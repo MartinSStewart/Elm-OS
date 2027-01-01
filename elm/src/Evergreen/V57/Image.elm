@@ -43,7 +43,9 @@ chunkSize =
 chunkFromPixels : Array Int -> Chunk
 chunkFromPixels pixels =
     { hash = hash pixels
-    , pixels = Bytes.Encode.encode (Bytes.Encode.sequence (List.map (Bytes.Encode.unsignedInt32 Bytes.BE) (Array.toList pixels)))
+    , pixels =
+        Bytes.Encode.encode
+            (Bytes.Encode.sequence (List.map (Bytes.Encode.unsignedInt32 Bytes.BE) (Array.toList pixels)))
     }
 
 

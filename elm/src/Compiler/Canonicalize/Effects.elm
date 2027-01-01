@@ -165,13 +165,20 @@ canonicalizePort env (Src.Port _ ( _, A.At region portName ) tipe) =
                                                         )
 
                                                 Err ( badType, err ) ->
-                                                    ReportingResult.throw (Error.PortPayloadInvalid region portName badType err)
+                                                    ReportingResult.throw
+                                                        (Error.PortPayloadInvalid region portName badType err)
 
                                         _ ->
-                                            ReportingResult.throw (Error.PortTypeInvalid region portName Error.CmdBadMsg)
+                                            ReportingResult.throw
+                                                (Error.PortTypeInvalid region portName Error.CmdBadMsg)
 
                                 _ ->
-                                    ReportingResult.throw (Error.PortTypeInvalid region portName (Error.CmdExtraArgs (List.length revArgs)))
+                                    ReportingResult.throw
+                                        (Error.PortTypeInvalid
+                                            region
+                                            portName
+                                            (Error.CmdExtraArgs (List.length revArgs))
+                                        )
 
                         else if home == ModuleName.sub && name == Name.sub then
                             case revArgs of
@@ -191,10 +198,12 @@ canonicalizePort env (Src.Port _ ( _, A.At region portName ) tipe) =
                                                             )
 
                                                     Err ( badType, err ) ->
-                                                        ReportingResult.throw (Error.PortPayloadInvalid region portName badType err)
+                                                        ReportingResult.throw
+                                                            (Error.PortPayloadInvalid region portName badType err)
 
                                             else
-                                                ReportingResult.throw (Error.PortTypeInvalid region portName Error.SubBad)
+                                                ReportingResult.throw
+                                                    (Error.PortTypeInvalid region portName Error.SubBad)
 
                                         _ ->
                                             ReportingResult.throw (Error.PortTypeInvalid region portName Error.SubBad)
@@ -340,7 +349,13 @@ checkPayload tipe =
 
         Can.TRecord fields Nothing ->
             Dict.foldl
-                (\fieldName field acc -> Result.andThen (\payloads -> Result.map (\payload -> Dict.insert fieldName payload payloads) (checkFieldPayload field)) acc)
+                (\fieldName field acc ->
+                    Result.andThen
+                        (\payloads ->
+                            Result.map (\payload -> Dict.insert fieldName payload payloads) (checkFieldPayload field)
+                        )
+                        acc
+                )
                 (Ok Dict.empty)
                 fields
                 |> Result.map Can.PayloadRecord

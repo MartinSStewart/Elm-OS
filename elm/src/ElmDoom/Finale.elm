@@ -746,7 +746,9 @@ font : Wad -> Font
 font wad =
     Font
         (Array.initialize 63
-            (\i -> Wad.lump ("STCFN" ++ String.padLeft 3 '0' (String.fromInt (i + 33))) wad |> Maybe.andThen Video.patch)
+            (\i ->
+                Wad.lump ("STCFN" ++ String.padLeft 3 '0' (String.fromInt (i + 33))) wad |> Maybe.andThen Video.patch
+            )
         )
 
 

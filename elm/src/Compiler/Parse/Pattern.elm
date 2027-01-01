@@ -256,7 +256,13 @@ tuple start =
                             |> P.andThen
                                 (\( ( postPatternComments, pattern ), end ) ->
                                     Space.checkIndent end E.PTupleIndentEnd
-                                        |> P.andThen (\_ -> tupleHelp start ( ( prePatternComments, postPatternComments ), pattern ) [])
+                                        |> P.andThen
+                                            (\_ ->
+                                                tupleHelp
+                                                    start
+                                                    ( ( prePatternComments, postPatternComments ), pattern )
+                                                    []
+                                            )
                                 )
                         , P.word1 ')' E.PTupleEnd
                             |> P.andThen (\_ -> P.addEnd start (Src.PUnit []))
@@ -283,7 +289,15 @@ tupleHelp start firstPattern revPatterns =
                         |> P.andThen
                             (\( ( postPatternComments, pattern ), end ) ->
                                 Space.checkIndent end E.PTupleIndentEnd
-                                    |> P.andThen (\_ -> tupleHelp start firstPattern (( ( prePatternComments, postPatternComments ), pattern ) :: revPatterns))
+                                    |> P.andThen
+                                        (\_ ->
+                                            tupleHelp
+                                                start
+                                                firstPattern
+                                                (( ( prePatternComments, postPatternComments ), pattern )
+                                                    :: revPatterns
+                                                )
+                                        )
                             )
                 )
         , P.word1 ')' E.PTupleEnd
@@ -318,7 +332,12 @@ list start =
                             |> P.andThen
                                 (\( ( postPatternComments, pattern ), end ) ->
                                     Space.checkIndent end E.PListIndentEnd
-                                        |> P.andThen (\_ -> listHelp start [ ( ( prePatternComments, postPatternComments ), pattern ) ])
+                                        |> P.andThen
+                                            (\_ ->
+                                                listHelp
+                                                    start
+                                                    [ ( ( prePatternComments, postPatternComments ), pattern ) ]
+                                            )
                                 )
                         , P.word1 ']' E.PListEnd
                             |> P.andThen (\_ -> P.addEnd start (Src.PList ( prePatternComments, [] )))
@@ -342,7 +361,12 @@ listHelp start patterns =
                         |> P.andThen
                             (\( ( postPatternComments, pattern ), end ) ->
                                 Space.checkIndent end E.PListIndentEnd
-                                    |> P.andThen (\_ -> listHelp start (( ( prePatternComments, postPatternComments ), pattern ) :: patterns))
+                                    |> P.andThen
+                                        (\_ ->
+                                            listHelp
+                                                start
+                                                (( ( prePatternComments, postPatternComments ), pattern ) :: patterns)
+                                        )
                             )
                 )
         , P.word1 ']' E.PListEnd
@@ -389,7 +413,11 @@ the result is the parts folded into `PCons` with `cons`, ending in the latest
 part.
 
 -}
-exprHelp : A.Position -> List (Src.C2 Src.Pattern) -> ( Src.C1 Src.Pattern, A.Position ) -> Space.Parser E.Pattern (Src.C1 Src.Pattern)
+exprHelp :
+    A.Position
+    -> List (Src.C2 Src.Pattern)
+    -> ( Src.C1 Src.Pattern, A.Position )
+    -> Space.Parser E.Pattern (Src.C1 Src.Pattern)
 exprHelp start revPatterns ( ( prePatternComments, pattern ), end ) =
     P.oneOfWithFallback
         [ Space.checkIndent end E.PIndentStart
@@ -398,7 +426,13 @@ exprHelp start revPatterns ( ( prePatternComments, pattern ), end ) =
             |> P.andThen
                 (\postPatternComments ->
                     exprPart
-                        |> P.andThen (\ePart -> exprHelp start (( ( prePatternComments, postPatternComments ), pattern ) :: revPatterns) ePart)
+                        |> P.andThen
+                            (\ePart ->
+                                exprHelp
+                                    start
+                                    (( ( prePatternComments, postPatternComments ), pattern ) :: revPatterns)
+                                    ePart
+                            )
                 )
         , Space.checkIndent end E.PIndentStart
             |> P.andThen (\_ -> Keyword.as_ E.PStart)
@@ -428,9 +462,15 @@ exprHelp start revPatterns ( ( prePatternComments, pattern ), end ) =
 
                                                                         aliasPattern : Src.Pattern_
                                                                         aliasPattern =
-                                                                            Src.PAlias ( prePatternComments, foldedPattern ) ( preAliasComments, alias_ )
+                                                                            Src.PAlias
+                                                                                ( prePatternComments, foldedPattern )
+                                                                                ( preAliasComments, alias_ )
                                                                     in
-                                                                    ( ( postAliasComments, A.at start newEnd aliasPattern ), newEnd )
+                                                                    ( ( postAliasComments
+                                                                      , A.at start newEnd aliasPattern
+                                                                      )
+                                                                    , newEnd
+                                                                    )
                                                                 )
                                                     )
                                         )
@@ -488,7 +528,12 @@ argument are discarded; only those after the last argument (or after the name,
 when there are none) are kept, as the result's trailing comments.
 
 -}
-exprTermHelp : A.Region -> Var.Upper -> A.Position -> List (Src.C1 Src.Pattern) -> Space.Parser E.Pattern (Src.C1 Src.Pattern)
+exprTermHelp :
+    A.Region
+    -> Var.Upper
+    -> A.Position
+    -> List (Src.C1 Src.Pattern)
+    -> Space.Parser E.Pattern (Src.C1 Src.Pattern)
 exprTermHelp region upper start revArgs =
     P.getPosition
         |> P.andThen

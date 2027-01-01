@@ -63,10 +63,16 @@ roundTrip encoder decoder value =
 suite : Test
 suite =
     describe "tools/wire"
-        [ test "the Model reads back" (\_ -> roundTrip ElmOs.codecs.encodeModel ElmOs.codecs.modelDecoder WireApp.sample)
+        [ test
+            "the Model reads back"
+            (\_ -> roundTrip ElmOs.codecs.encodeModel ElmOs.codecs.modelDecoder WireApp.sample)
         , test "SeqSet and SeqDict read back in insertion order"
             (\_ ->
-                case Wire.fromBytes ElmOs.codecs.modelDecoder (Wire.toBytes (ElmOs.codecs.encodeModel WireApp.sample)) of
+                case
+                    Wire.fromBytes
+                        ElmOs.codecs.modelDecoder
+                        (Wire.toBytes (ElmOs.codecs.encodeModel WireApp.sample))
+                of
                     Just m ->
                         ( SeqSet.toList m.seqSet, SeqDict.keys m.seqDict, SeqDict.keys m.kindSeqDict )
                             |> Expect.equal ( [ 3, 1, 2 ], [ ( 2, "b" ), ( 1, "a" ) ], [ "b", "a" ] )
@@ -82,17 +88,41 @@ suite =
 
                     decoded =
                         Wire.fromBytes
-                            (Wire.decodeKv (Wire.decodeMaybe (BD.map (\a -> { a = a }) Wire.decodeInt)) Wire.decodeString)
-                            (Wire.toBytes (Wire.encodeKv (Wire.encodeMaybe (\r -> Wire.encodeInt r.a)) Wire.encodeString kv))
+                            (Wire.decodeKv
+                                (Wire.decodeMaybe (BD.map (\a -> { a = a }) Wire.decodeInt))
+                                Wire.decodeString
+                            )
+                            (Wire.toBytes
+                                (Wire.encodeKv (Wire.encodeMaybe (\r -> Wire.encodeInt r.a)) Wire.encodeString kv)
+                            )
                 in
-                Maybe.map (\k -> List.map (\key -> Kv.get key k) [ Just { a = 1 }, Nothing, Just { a = 2 }, Just { a = 3 } ]) decoded
+                Maybe.map
+                    (\k -> List.map (\key -> Kv.get key k) [ Just { a = 1 }, Nothing, Just { a = 2 }, Just { a = 3 } ])
+                    decoded
                     |> Expect.equal (Just [ Just "one", Just "none", Just "two", Nothing ])
             )
         , test "a record's fields go in alphabetical order (array [\"a\", \"b\"], then bool True)"
-            (\_ -> encode (ElmOs.codecs.encodeModel WireApp.sample) |> List.take 6 |> Expect.equal [ 4, 2, 97, 2, 98, 1 ])
+            (\_ ->
+                encode (ElmOs.codecs.encodeModel WireApp.sample) |> List.take 6 |> Expect.equal [ 4, 2, 97, 2, 98, 1 ]
+            )
         , test "Ints are Lamdera's zigzag varints (from lamdera/compiler's Wire3 runtime)"
             (\_ ->
-                [ 0, 1, -1, 107, 108, -108, 4715, 4716, 32767, 32768, 8388607, 8388608, 2147483647, 2147483648, -2147483649 ]
+                [ 0
+                , 1
+                , -1
+                , 107
+                , 108
+                , -108
+                , 4715
+                , 4716
+                , 32767
+                , 32768
+                , 8388607
+                , 8388608
+                , 2147483647
+                , 2147483648
+                , -2147483649
+                ]
                     |> List.map (Wire.encodeInt >> encode)
                     |> Expect.equal
                         [ [ 0 ]
@@ -116,7 +146,23 @@ suite =
             (\_ ->
                 let
                     ints =
-                        [ 0, 1, -1, 107, 108, -108, 4715, 4716, 32767, 32768, 8388607, 8388608, 2147483647, 2147483648, -2147483649, 9007199254740991 ]
+                        [ 0
+                        , 1
+                        , -1
+                        , 107
+                        , 108
+                        , -108
+                        , 4715
+                        , 4716
+                        , 32767
+                        , 32768
+                        , 8388607
+                        , 8388608
+                        , 2147483647
+                        , 2147483648
+                        , -2147483649
+                        , 9007199254740991
+                        ]
                 in
                 ints
                     |> List.map (\i -> Wire.fromBytes Wire.decodeInt (Wire.toBytes (Wire.encodeInt i)))
@@ -141,7 +187,20 @@ suite =
             (\_ ->
                 let
                     ints =
-                        [ 0, -1, 107, -108, 4716, 1073741824, 2147483647, -2147483648, 2147483648, -2147483649, 4294967296, 9007199254740991, -9007199254740991 ]
+                        [ 0
+                        , -1
+                        , 107
+                        , -108
+                        , 4716
+                        , 1073741824
+                        , 2147483647
+                        , -2147483648
+                        , 2147483648
+                        , -2147483649
+                        , 4294967296
+                        , 9007199254740991
+                        , -9007199254740991
+                        ]
                 in
                 ints
                     |> List.map (\i -> Wire.fromBytes Wire.decodeSnapshotInt (Wire.toBytes (Wire.encodeSnapshotInt i)))
@@ -156,5 +215,8 @@ suite =
         , test "Strings are their UTF-8 width, then UTF-8"
             (\_ -> encode (Wire.encodeString "é😀") |> Expect.equal [ 12, 195, 169, 240, 159, 152, 128 ])
         , test "Bytes are their length, then the bytes"
-            (\_ -> encode (Wire.encodeBytes (BE.encode (BE.sequence [ BE.unsignedInt8 7, BE.unsignedInt8 255 ]))) |> Expect.equal [ 4, 7, 255 ])
+            (\_ ->
+                encode (Wire.encodeBytes (BE.encode (BE.sequence [ BE.unsignedInt8 7, BE.unsignedInt8 255 ])))
+                    |> Expect.equal [ 4, 7, 255 ]
+            )
         ]

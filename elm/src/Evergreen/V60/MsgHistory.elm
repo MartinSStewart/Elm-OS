@@ -57,4 +57,13 @@ type alias Entry =
 -}
 empty : MsgHistory
 empty =
-    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, recentSince = Nothing, older = [], halfFull = 5000, afterSnapshot = 1 }
+    MsgHistory
+        { recording = True
+        , nextNumber = 1
+        , recent = []
+        , recentCount = 0
+        , recentSince = Nothing
+        , older = []
+        , halfFull = 5000
+        , afterSnapshot = 1
+        }

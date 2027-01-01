@@ -1153,7 +1153,8 @@ position expected =
                                 (List.sum (List.map (\( text, _ ) -> probability text) expected.policy))
                         , \_ ->
                             List.map (\( text, _ ) -> move text) expected.policy
-                                |> Expect.equal (List.take (List.length expected.policy) (List.map Tuple.first analysis.moves))
+                                |> Expect.equal
+                                    (List.take (List.length expected.policy) (List.map Tuple.first analysis.moves))
                         , \_ -> List.length analysis.ownership |> Expect.equal (List.length expected.ownership)
                         , \_ -> worstOwnership |> Expect.lessThan 1.5
                         ]
@@ -1166,7 +1167,11 @@ position expected =
 
 job : Case -> GoGame.Bot.Job
 job expected =
-    { rules = expected.rules, handicap = expected.handicap, moves = List.map move (String.words expected.moves), komi = expected.komi }
+    { rules = expected.rules
+    , handicap = expected.handicap
+    , moves = List.map move (String.words expected.moves)
+    , komi = expected.komi
+    }
 
 
 {-| From "d4" or "pass".

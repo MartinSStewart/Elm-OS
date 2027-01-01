@@ -18,7 +18,10 @@ import Test exposing (Test)
 sound : Int -> List Float
 sound packet =
     List.range (packet * Opus.Encoder.frameSize) ((packet + 1) * Opus.Encoder.frameSize - 1)
-        |> List.map (\index -> 0.3 * sin (toFloat index * 2 * pi * 440 / 48000) + 0.1 * sin (toFloat index * 2 * pi * 2500 / 48000))
+        |> List.map
+            (\index ->
+                0.3 * sin (toFloat index * 2 * pi * 440 / 48000) + 0.1 * sin (toFloat index * 2 * pi * 2500 / 48000)
+            )
 
 
 rms : List Float -> Float
@@ -40,7 +43,10 @@ sentAndHeard =
             { encoder = encoder, decoder = decoder, packets = opus :: state.packets, heard = samples :: state.heard }
 
         end =
-            List.foldl step { encoder = Opus.Encoder.init, decoder = Opus.init, packets = [], heard = [] } (List.range 0 11)
+            List.foldl
+                step
+                { encoder = Opus.Encoder.init, decoder = Opus.init, packets = [], heard = [] }
+                (List.range 0 11)
     in
     { packets = List.reverse end.packets, heard = List.concat (List.reverse end.heard) }
 
@@ -50,7 +56,12 @@ sentAndHeard =
 piece : Int -> Float -> Bytes
 piece sampleRate loudness =
     List.range 0 (sampleRate // 50 - 1)
-        |> List.map (\index -> Bytes.Encode.signedInt16 Bytes.LE (round (32767 * loudness * sin (toFloat index * 2 * pi * 500 / toFloat sampleRate))))
+        |> List.map
+            (\index ->
+                Bytes.Encode.signedInt16
+                    Bytes.LE
+                    (round (32767 * loudness * sin (toFloat index * 2 * pi * 500 / toFloat sampleRate)))
+            )
         |> Bytes.Encode.sequence
         |> Bytes.Encode.encode
 
@@ -99,7 +110,9 @@ suite =
         , Test.test "every sample rate gives 960 samples"
             (\_ ->
                 List.map
-                    (\sampleRate -> heardAfter 3 { sampleRate = sampleRate, samples = piece sampleRate 0.2 } |> List.length)
+                    (\sampleRate ->
+                        heardAfter 3 { sampleRate = sampleRate, samples = piece sampleRate 0.2 } |> List.length
+                    )
                     [ 48000, 44100, 32000, 16000 ]
                     |> Expect.equal [ 960, 960, 960, 960 ]
             )

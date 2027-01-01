@@ -22,7 +22,8 @@ suite =
                             List.map
                                 (\scale ->
                                     ( "sprite " ++ String.fromInt index ++ " at " ++ String.fromInt scale ++ "x"
-                                    , WebP.decode (LargeData.get (Sprites.file scale name)) |> Maybe.map (\i -> ( i.width, i.height ))
+                                    , WebP.decode (LargeData.get (Sprites.file scale name))
+                                        |> Maybe.map (\i -> ( i.width, i.height ))
                                     , Just ( scale * s.width, scale * s.height )
                                     )
                                 )
@@ -57,7 +58,11 @@ suite =
                         solid.fill
 
                     at w =
-                        Bytes.Decode.decode (Bytes.Decode.bytes (((y + 4 - w.top) * w.width + (x + 4 - w.left)) * 4) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt32 Bytes.BE)) w.pixels
+                        Bytes.Decode.decode
+                            (Bytes.Decode.bytes (((y + 4 - w.top) * w.width + (x + 4 - w.left)) * 4)
+                                |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt32 Bytes.BE)
+                            )
+                            w.pixels
 
                     inside w =
                         let
@@ -67,7 +72,11 @@ suite =
                         x + 4 >= w.left && x + 4 < w.left + w.width && y + 4 >= w.top && y + 4 < w.top + rows
                 in
                 Expect.equal
-                    ( List.filter (\w -> w.top < Atlas.glyphsBottom && w.top + Bytes.width w.pixels // w.width // 4 > Atlas.glyphsTop) writes
+                    ( List.filter
+                        (\w ->
+                            w.top < Atlas.glyphsBottom && w.top + Bytes.width w.pixels // w.width // 4 > Atlas.glyphsTop
+                        )
+                        writes
                     , writes |> List.filter inside |> List.reverse |> List.head |> Maybe.andThen at
                     )
                     ( [], Just 0xFFFFFFFF )

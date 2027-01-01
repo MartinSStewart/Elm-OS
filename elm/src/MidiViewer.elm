@@ -223,7 +223,11 @@ onKey appEvent press model =
         else
             ( model, NoOutMsg )
 
-    else if List.any (\id -> appEvent.focus == Just id) [ MidiViewer.Types.TempoInput, MidiViewer.Types.DelayInput ] then
+    else if
+        List.any
+            (\id -> appEvent.focus == Just id)
+            [ MidiViewer.Types.TempoInput, MidiViewer.Types.DelayInput ]
+    then
         if press.key == Keyboard.Enter then
             ( model, LeaveBox )
 
@@ -691,7 +695,11 @@ soundNow now model =
                                 (\note -> note.startMs >= from && note.startMs < to && note.endMs + 200 > window)
                             |> List.map
                                 (\note ->
-                                    MidiViewer.Piano.note note.note note.velocity (wallClock note.startMs) (wallClock note.endMs)
+                                    MidiViewer.Piano.note
+                                        note.note
+                                        note.velocity
+                                        (wallClock note.startMs)
+                                        (wallClock note.endMs)
                                 )
                             |> Audio.group
 
@@ -1016,7 +1024,9 @@ songListView songList =
 
 openSong : Ui.Element UiId
 openSong =
-    Ui.button { id = UiId.MidiViewer MidiViewer.Types.SongsButton, pad = Ui.padXY 6 3 } (App.hotkeyLabel "" "O" "pen song")
+    Ui.button
+        { id = UiId.MidiViewer MidiViewer.Types.SongsButton, pad = Ui.padXY 6 3 }
+        (App.hotkeyLabel "" "O" "pen song")
 
 
 {-| Playing the song: where it is, and buttons to move about in it.
@@ -1040,11 +1050,18 @@ songControls now width model =
                         )
                     , button MidiViewer.Types.ToStartButton (Ui.text "Reset (Space)")
                     , button MidiViewer.Types.SetStartButton (App.hotkeyLabel "" "S" "tart here")
-                    , Ui.checkbox { id = UiId.MidiViewer MidiViewer.Types.MuteButton, pad = Ui.padXY 6 3, isChecked = model.muted } (App.hotkeyLabel "" "M" "ute")
+                    , Ui.checkbox
+                        { id = UiId.MidiViewer MidiViewer.Types.MuteButton
+                        , pad = Ui.padXY 6 3
+                        , isChecked = model.muted
+                        }
+                        (App.hotkeyLabel "" "M" "ute")
                     , Ui.colorText Color.dimTextColor "Tempo %"
-                    , Ui.textInput { id = UiId.MidiViewer MidiViewer.Types.TempoInput, style = inputStyle, isValid = True }
+                    , Ui.textInput
+                        { id = UiId.MidiViewer MidiViewer.Types.TempoInput, style = inputStyle, isValid = True }
                     , Ui.colorText Color.dimTextColor "Delay s"
-                    , Ui.textInput { id = UiId.MidiViewer MidiViewer.Types.DelayInput, style = inputStyle, isValid = True }
+                    , Ui.textInput
+                        { id = UiId.MidiViewer MidiViewer.Types.DelayInput, style = inputStyle, isValid = True }
                     , openSong
                     ]
                 , Ui.colorText Color.dimTextColor
@@ -1348,7 +1365,10 @@ pianoRoll now size model =
 
             else
                 Color.midiChannelColor
-                    { channel = note.channel, blackKey = MidiViewer.Midi.isBlackKey note.note, velocity = note.velocity }
+                    { channel = note.channel
+                    , blackKey = MidiViewer.Midi.isBlackKey note.note
+                    , velocity = note.velocity
+                    }
 
         noteEdge note =
             if isLit note then
@@ -1357,7 +1377,11 @@ pianoRoll now size model =
             else
                 Color.midiNoteBorderColor note.channel
 
-        noteRect : { a | channel : MidiViewer.Midi.Channel, note : MidiViewer.Midi.Note, velocity : MidiViewer.Midi.Velocity } -> Int -> Int -> List (Sprite.Triangle Units.UiPixels)
+        noteRect :
+            { a | channel : MidiViewer.Midi.Channel, note : MidiViewer.Midi.Note, velocity : MidiViewer.Midi.Velocity }
+            -> Int
+            -> Int
+            -> List (Sprite.Triangle Units.UiPixels)
         noteRect note start end =
             let
                 ( x, w ) =
@@ -1491,7 +1515,10 @@ songRoll at size model song =
 
             else
                 Color.midiChannelColor
-                    { channel = note.channel, blackKey = MidiViewer.Midi.isBlackKey note.note, velocity = note.velocity }
+                    { channel = note.channel
+                    , blackKey = MidiViewer.Midi.isBlackKey note.note
+                    , velocity = note.velocity
+                    }
 
         noteEdge note =
             if isLit note then
@@ -1548,7 +1575,13 @@ songRoll at size model song =
         ++ keys l keyColor userKey whites blacks
 
 
-keys : Layout -> (MidiViewer.Midi.Note -> Color) -> (MidiViewer.Midi.Note -> Bool) -> List MidiViewer.Midi.Note -> List MidiViewer.Midi.Note -> List (Sprite.Triangle Units.UiPixels)
+keys :
+    Layout
+    -> (MidiViewer.Midi.Note -> Color)
+    -> (MidiViewer.Midi.Note -> Bool)
+    -> List MidiViewer.Midi.Note
+    -> List MidiViewer.Midi.Note
+    -> List (Sprite.Triangle Units.UiPixels)
 keys l keyColor userKey whites blacks =
     let
         -- The bottom of a key the user holds is marked, apart from the colour of a song's note.

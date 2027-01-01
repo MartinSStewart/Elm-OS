@@ -168,7 +168,12 @@ decodeFrame fileInfo index frame state =
         elements =
             readElements fileInfo index (Bits.bitWords frame) (8 * Bytes.width frame) 0 []
 
-        go : List Element -> State -> List ( Int, FlatArray Float, FlatArray Float ) -> State -> ( List ( Int, FlatArray Float, FlatArray Float ), State )
+        go :
+            List Element
+            -> State
+            -> List ( Int, FlatArray Float, FlatArray Float )
+            -> State
+            -> ( List ( Int, FlatArray Float, FlatArray Float ), State )
         go left before done after =
             case left of
                 element :: rest ->
@@ -185,7 +190,11 @@ decodeFrame fileInfo index frame state =
                             ( second, secondAfter ) =
                                 synthesize element.second (List.head beforeSecond |> Maybe.withDefault silentChannel)
                         in
-                        go rest (List.drop 1 beforeSecond) (( 1, first, second ) :: done) (secondAfter :: firstAfter :: after)
+                        go
+                            rest
+                            (List.drop 1 beforeSecond)
+                            (( 1, first, second ) :: done)
+                            (secondAfter :: firstAfter :: after)
 
                     else
                         go rest beforeSecond (( element.kind, first, first ) :: done) (firstAfter :: after)
@@ -230,7 +239,10 @@ mix channels parts =
                     1 / (1 + 2 * sqrt 0.5)
 
                 -- The first pair is the one in front.
-                share : ( Int, FlatArray Float, FlatArray Float ) -> ( Bool, List ( Float, FlatArray Float, FlatArray Float ) ) -> ( Bool, List ( Float, FlatArray Float, FlatArray Float ) )
+                share :
+                    ( Int, FlatArray Float, FlatArray Float )
+                    -> ( Bool, List ( Float, FlatArray Float, FlatArray Float ) )
+                    -> ( Bool, List ( Float, FlatArray Float, FlatArray Float ) )
                 share ( kind, first, second ) ( pairSeen, done ) =
                     if kind == 1 && not pairSeen then
                         ( True, ( quieter, first, second ) :: done )
@@ -291,7 +303,12 @@ readElements fileInfo index words total pos done =
                 words
                 total
                 (max (pos + 1) end)
-                ({ kind = kind, first = finish fileInfo.rate block coded.tns (scale seed coded), second = silentSpectrum } :: done)
+                ({ kind = kind
+                 , first = finish fileInfo.rate block coded.tns (scale seed coded)
+                 , second = silentSpectrum
+                 }
+                    :: done
+                )
 
     else if kind == 1 then
         let
@@ -395,7 +412,12 @@ readElements fileInfo index words total pos done =
                 words
                 total
                 (max (pos + 1) end)
-                ({ kind = 1, first = finish fileInfo.rate block first.tns left, second = finish fileInfo.rate secondBlock second.tns right } :: done)
+                ({ kind = 1
+                 , first = finish fileInfo.rate block first.tns left
+                 , second = finish fileInfo.rate secondBlock second.tns right
+                 }
+                    :: done
+                )
 
     else if kind == 4 then
         -- Data for something else.
@@ -520,10 +542,22 @@ readBlockInfo rate words pos =
                     [ 6, 5, 4, 3, 2, 1, 0 ]
                     |> List.reverse
         in
-        { sequence = 2, shape = shape, bandCount = min bandsIn (Bits.peek words (pos + 4) 4), groups = groups, offsets = offsets, end = pos + 15 }
+        { sequence = 2
+        , shape = shape
+        , bandCount = min bandsIn (Bits.peek words (pos + 4) 4)
+        , groups = groups
+        , offsets = offsets
+        , end = pos + 15
+        }
 
     else
-        { sequence = sequence, shape = shape, bandCount = min bandsIn (Bits.peek words (pos + 4) 6), groups = [ 1 ], offsets = offsets, end = pos + 11 }
+        { sequence = sequence
+        , shape = shape
+        , bandCount = min bandsIn (Bits.peek words (pos + 4) 6)
+        , groups = [ 1 ]
+        , offsets = offsets
+        , end = pos + 11
+        }
 
 
 {-| The lines of a band of a group of blocks, those of the first block first.
@@ -666,7 +700,14 @@ readSections words total block groups band pos done =
                     count =
                         min length (block.bandCount - band)
                 in
-                readSections words total block groups (band + count) (max (pos + 1) end) (List.repeat count (Bits.peek words pos 4) ++ done)
+                readSections
+                    words
+                    total
+                    block
+                    groups
+                    (band + count)
+                    (max (pos + 1) end)
+                    (List.repeat count (Bits.peek words pos 4) ++ done)
 
         [] ->
             ( List.reverse done, pos )
@@ -699,7 +740,13 @@ readGains words total sizes codes state done =
 
                         go : Gains -> Float -> ( List Band, Int )
                         go next gain =
-                            readGains words total otherSizes otherCodes next ({ width = width, blocks = blocks, code = code, gain = gain } :: done)
+                            readGains
+                                words
+                                total
+                                otherSizes
+                                otherCodes
+                                next
+                                ({ width = width, blocks = blocks, code = code, gain = gain } :: done)
                     in
                     if state.pos > total then
                         ( [], state.pos )
@@ -709,7 +756,9 @@ readGains words total sizes codes state done =
 
                     else if code == noiseCode then
                         if state.noiseSeen then
-                            go { state | pos = after, noise = state.noise + change } (2 ^ (toFloat (state.noise + change) / 4))
+                            go
+                                { state | pos = after, noise = state.noise + change }
+                                (2 ^ (toFloat (state.noise + change) / 4))
 
                         else
                             let
@@ -717,13 +766,19 @@ readGains words total sizes codes state done =
                                 noise =
                                     state.noise + Bits.peek words state.pos 9 - 256
                             in
-                            go { state | pos = state.pos + 9, noise = noise, noiseSeen = True } (2 ^ (toFloat noise / 4))
+                            go
+                                { state | pos = state.pos + 9, noise = noise, noiseSeen = True }
+                                (2 ^ (toFloat noise / 4))
 
                     else if code >= oppositeCode then
-                        go { state | pos = after, place = state.place + change } (2 ^ (toFloat -(state.place + change) / 4))
+                        go
+                            { state | pos = after, place = state.place + change }
+                            (2 ^ (toFloat -(state.place + change) / 4))
 
                     else
-                        go { state | pos = after, gain = state.gain + change } (2 ^ (toFloat (state.gain + change - 100) / 4))
+                        go
+                            { state | pos = after, gain = state.gain + change }
+                            (2 ^ (toFloat (state.gain + change - 100) / 4))
 
                 [] ->
                     ( List.reverse done, state.pos )
@@ -830,7 +885,13 @@ readFours words table signed count pos done =
                 modBy 3 value
         in
         if signed then
-            readFours words table signed (count - 4) after ((fourth - 1) :: (third - 1) :: (second - 1) :: (first - 1) :: done)
+            readFours
+                words
+                table
+                signed
+                (count - 4)
+                after
+                ((fourth - 1) :: (third - 1) :: (second - 1) :: (first - 1) :: done)
 
         else
             let
@@ -851,7 +912,12 @@ readFours words table signed count pos done =
                 signed
                 (count - 4)
                 (signEnd fourth fourthAt)
-                (withSign words fourth fourthAt :: withSign words third thirdAt :: withSign words second secondAt :: withSign words first after :: done)
+                (withSign words fourth fourthAt
+                    :: withSign words third thirdAt
+                    :: withSign words second secondAt
+                    :: withSign words first after
+                    :: done
+                )
 
 
 signEnd : Int -> Int -> Int
@@ -912,7 +978,13 @@ readPairs words table middle count pos done =
                     signEnd second secondAt
             in
             if first < 16 && second < 16 then
-                readPairs words table middle (count - 2) end (withSign words second secondAt :: withSign words first after :: done)
+                readPairs
+                    words
+                    table
+                    middle
+                    (count - 2)
+                    end
+                    (withSign words second secondAt :: withSign words first after :: done)
 
             else
                 let
@@ -922,7 +994,13 @@ readPairs words table middle count pos done =
                     ( bigSecond, secondEnd ) =
                         readBig words second firstEnd
                 in
-                readPairs words table middle (count - 2) secondEnd (withSign words bigSecond secondAt :: withSign words bigFirst after :: done)
+                readPairs
+                    words
+                    table
+                    middle
+                    (count - 2)
+                    secondEnd
+                    (withSign words bigSecond secondAt :: withSign words bigFirst after :: done)
 
 
 {-| A number from 16 on: as many 1s as it has bits more than 5, a 0, and its bits after the first.
@@ -1109,7 +1187,14 @@ addNoise band blocks random done =
 {-| The left and right lines from what is coded: them, or in some bands their sum and difference ("mid" and
 "side"), or only the left's and how loud the right's are next to them.
 -}
-stereo : (Int -> Bool) -> Bool -> List Band -> List Band -> FlatArray Float -> FlatArray Float -> ( FlatArray Float, FlatArray Float )
+stereo :
+    (Int -> Bool)
+    -> Bool
+    -> List Band
+    -> List Band
+    -> FlatArray Float
+    -> FlatArray Float
+    -> ( FlatArray Float, FlatArray Float )
 stereo isMidSide isListed firstBands secondBands first second =
     let
         go : Int -> Int -> List Band -> List Band -> List Float -> List Float -> ( FlatArray Float, FlatArray Float )
@@ -1153,7 +1238,15 @@ stereo isMidSide isListed firstBands secondBands first second =
 
                             else if isMidSide index && secondBand.code == noiseCode then
                                 -- The same noise on both sides.
-                                next (addShared first (secondBand.gain / max 1.0e-30 firstBand.gain) start end lefts rights)
+                                next
+                                    (addShared
+                                        first
+                                        (secondBand.gain / max 1.0e-30 firstBand.gain)
+                                        start
+                                        end
+                                        lefts
+                                        rights
+                                    )
 
                             else
                                 next ( addLines first start end lefts, addLines second start end rights )
@@ -1239,7 +1332,11 @@ byBlock block lines =
         places : FlatArray ( Int, Int, Int )
         places =
             List.foldl
-                (\size ( start, done ) -> ( start + size * lineCount, List.foldl (\i acc -> ( start, size, i ) :: acc) done (List.range 0 (size - 1)) ))
+                (\size ( start, done ) ->
+                    ( start + size * lineCount
+                    , List.foldl (\i acc -> ( start, size, i ) :: acc) done (List.range 0 (size - 1))
+                    )
+                )
                 ( 0, [] )
                 block.groups
                 |> Tuple.second
@@ -1249,7 +1346,10 @@ byBlock block lines =
         -- For each line of a block: where its band starts, and how wide it is.
         bands : FlatArray ( Int, Int )
         bands =
-            List.foldl (\width ( start, done ) -> ( start + width, List.repeat width ( start, width ) ++ done )) ( 0, [] ) (bandWidths block)
+            List.foldl
+                (\width ( start, done ) -> ( start + width, List.repeat width ( start, width ) ++ done ))
+                ( 0, [] )
+                (bandWidths block)
                 |> Tuple.second
                 |> List.reverse
                 |> FlatArray.fromList
@@ -1353,7 +1453,13 @@ readFilters words block blockCount index pos done =
                          , downwards = Bits.peek words flagsAt 1 == 1
                          , factors =
                             List.range 0 (min 20 order - 1)
-                                |> List.map (\i -> reflection precision factorBits (Bits.peek words (flagsAt + 2 + i * factorBits) factorBits))
+                                |> List.map
+                                    (\i ->
+                                        reflection
+                                            precision
+                                            factorBits
+                                            (Bits.peek words (flagsAt + 2 + i * factorBits) factorBits)
+                                    )
                                 |> filterFactors
                          }
                             :: sofar
@@ -1458,7 +1564,9 @@ applyFilter rate block filter lines =
         lines
 
     else
-        FlatArray.append (FlatArray.slice 0 start lines) (FlatArray.append filtered (FlatArray.slice end (FlatArray.length lines) lines))
+        FlatArray.append
+            (FlatArray.slice 0 start lines)
+            (FlatArray.append filtered (FlatArray.slice end (FlatArray.length lines) lines))
 
 
 {-| The filtered lines, the last one first.
@@ -1504,7 +1612,12 @@ synthesize spectrum channel =
         waves : FlatArray Float
         waves =
             if isShort then
-                List.foldl (\block done -> FlatArray.append done (CosineTransform.cosines shortTransform (128 * block) spectrum.lines)) FlatArray.empty (List.range 0 7)
+                List.foldl
+                    (\block done ->
+                        FlatArray.append done (CosineTransform.cosines shortTransform (128 * block) spectrum.lines)
+                    )
+                    FlatArray.empty
+                    (List.range 0 7)
 
             else
                 CosineTransform.cosines longTransform 0 spectrum.lines
@@ -1652,7 +1765,9 @@ synthesize spectrum channel =
                     falling i * number (1023 - i) longOut
     in
     if FlatArray.isEmpty spectrum.lines then
-        ( FlatArray.initialize 1024 (\i -> number i channel.overlap), { overlap = FlatArray.empty, shape = spectrum.shape } )
+        ( FlatArray.initialize 1024 (\i -> number i channel.overlap)
+        , { overlap = FlatArray.empty, shape = spectrum.shape }
+        )
 
     else
         ( FlatArray.initialize 1024 (\i -> number i channel.overlap + firstHalf i)
@@ -1768,33 +1883,378 @@ longOffsets =
     let
         fromEightyEight : FlatArray Int
         fromEightyEight =
-            FlatArray.fromList [ 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 108, 120, 132, 144, 156, 172, 188, 212, 240, 276, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960, 1024 ]
+            FlatArray.fromList
+                [ 0
+                , 4
+                , 8
+                , 12
+                , 16
+                , 20
+                , 24
+                , 28
+                , 32
+                , 36
+                , 40
+                , 44
+                , 48
+                , 52
+                , 56
+                , 64
+                , 72
+                , 80
+                , 88
+                , 96
+                , 108
+                , 120
+                , 132
+                , 144
+                , 156
+                , 172
+                , 188
+                , 212
+                , 240
+                , 276
+                , 320
+                , 384
+                , 448
+                , 512
+                , 576
+                , 640
+                , 704
+                , 768
+                , 832
+                , 896
+                , 960
+                , 1024
+                ]
 
         forSixtyFour : FlatArray Int
         forSixtyFour =
-            FlatArray.fromList [ 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 100, 112, 124, 140, 156, 172, 192, 216, 240, 268, 304, 344, 384, 424, 464, 504, 544, 584, 624, 664, 704, 744, 784, 824, 864, 904, 944, 984, 1024 ]
+            FlatArray.fromList
+                [ 0
+                , 4
+                , 8
+                , 12
+                , 16
+                , 20
+                , 24
+                , 28
+                , 32
+                , 36
+                , 40
+                , 44
+                , 48
+                , 52
+                , 56
+                , 64
+                , 72
+                , 80
+                , 88
+                , 100
+                , 112
+                , 124
+                , 140
+                , 156
+                , 172
+                , 192
+                , 216
+                , 240
+                , 268
+                , 304
+                , 344
+                , 384
+                , 424
+                , 464
+                , 504
+                , 544
+                , 584
+                , 624
+                , 664
+                , 704
+                , 744
+                , 784
+                , 824
+                , 864
+                , 904
+                , 944
+                , 984
+                , 1024
+                ]
 
         fromFortyFour : FlatArray Int
         fromFortyFour =
-            FlatArray.fromList [ 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 88, 96, 108, 120, 132, 144, 160, 176, 196, 216, 240, 264, 292, 320, 352, 384, 416, 448, 480, 512, 544, 576, 608, 640, 672, 704, 736, 768, 800, 832, 864, 896, 928, 1024 ]
+            FlatArray.fromList
+                [ 0
+                , 4
+                , 8
+                , 12
+                , 16
+                , 20
+                , 24
+                , 28
+                , 32
+                , 36
+                , 40
+                , 48
+                , 56
+                , 64
+                , 72
+                , 80
+                , 88
+                , 96
+                , 108
+                , 120
+                , 132
+                , 144
+                , 160
+                , 176
+                , 196
+                , 216
+                , 240
+                , 264
+                , 292
+                , 320
+                , 352
+                , 384
+                , 416
+                , 448
+                , 480
+                , 512
+                , 544
+                , 576
+                , 608
+                , 640
+                , 672
+                , 704
+                , 736
+                , 768
+                , 800
+                , 832
+                , 864
+                , 896
+                , 928
+                , 1024
+                ]
 
         forThirtyTwo : FlatArray Int
         forThirtyTwo =
-            FlatArray.fromList [ 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 88, 96, 108, 120, 132, 144, 160, 176, 196, 216, 240, 264, 292, 320, 352, 384, 416, 448, 480, 512, 544, 576, 608, 640, 672, 704, 736, 768, 800, 832, 864, 896, 928, 960, 992, 1024 ]
+            FlatArray.fromList
+                [ 0
+                , 4
+                , 8
+                , 12
+                , 16
+                , 20
+                , 24
+                , 28
+                , 32
+                , 36
+                , 40
+                , 48
+                , 56
+                , 64
+                , 72
+                , 80
+                , 88
+                , 96
+                , 108
+                , 120
+                , 132
+                , 144
+                , 160
+                , 176
+                , 196
+                , 216
+                , 240
+                , 264
+                , 292
+                , 320
+                , 352
+                , 384
+                , 416
+                , 448
+                , 480
+                , 512
+                , 544
+                , 576
+                , 608
+                , 640
+                , 672
+                , 704
+                , 736
+                , 768
+                , 800
+                , 832
+                , 864
+                , 896
+                , 928
+                , 960
+                , 992
+                , 1024
+                ]
 
         fromTwentyTwo : FlatArray Int
         fromTwentyTwo =
-            FlatArray.fromList [ 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 52, 60, 68, 76, 84, 92, 100, 108, 116, 124, 136, 148, 160, 172, 188, 204, 220, 240, 260, 284, 308, 336, 364, 396, 432, 468, 508, 552, 600, 652, 704, 768, 832, 896, 960, 1024 ]
+            FlatArray.fromList
+                [ 0
+                , 4
+                , 8
+                , 12
+                , 16
+                , 20
+                , 24
+                , 28
+                , 32
+                , 36
+                , 40
+                , 44
+                , 52
+                , 60
+                , 68
+                , 76
+                , 84
+                , 92
+                , 100
+                , 108
+                , 116
+                , 124
+                , 136
+                , 148
+                , 160
+                , 172
+                , 188
+                , 204
+                , 220
+                , 240
+                , 260
+                , 284
+                , 308
+                , 336
+                , 364
+                , 396
+                , 432
+                , 468
+                , 508
+                , 552
+                , 600
+                , 652
+                , 704
+                , 768
+                , 832
+                , 896
+                , 960
+                , 1024
+                ]
 
         fromEleven : FlatArray Int
         fromEleven =
-            FlatArray.fromList [ 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 100, 112, 124, 136, 148, 160, 172, 184, 196, 212, 228, 244, 260, 280, 300, 320, 344, 368, 396, 424, 456, 492, 532, 572, 616, 664, 716, 772, 832, 896, 960, 1024 ]
+            FlatArray.fromList
+                [ 0
+                , 8
+                , 16
+                , 24
+                , 32
+                , 40
+                , 48
+                , 56
+                , 64
+                , 72
+                , 80
+                , 88
+                , 100
+                , 112
+                , 124
+                , 136
+                , 148
+                , 160
+                , 172
+                , 184
+                , 196
+                , 212
+                , 228
+                , 244
+                , 260
+                , 280
+                , 300
+                , 320
+                , 344
+                , 368
+                , 396
+                , 424
+                , 456
+                , 492
+                , 532
+                , 572
+                , 616
+                , 664
+                , 716
+                , 772
+                , 832
+                , 896
+                , 960
+                , 1024
+                ]
 
         forEight : FlatArray Int
         forEight =
-            FlatArray.fromList [ 0, 12, 24, 36, 48, 60, 72, 84, 96, 108, 120, 132, 144, 156, 172, 188, 204, 220, 236, 252, 268, 288, 308, 328, 348, 372, 396, 420, 448, 476, 508, 544, 580, 620, 664, 712, 764, 820, 880, 944, 1024 ]
+            FlatArray.fromList
+                [ 0
+                , 12
+                , 24
+                , 36
+                , 48
+                , 60
+                , 72
+                , 84
+                , 96
+                , 108
+                , 120
+                , 132
+                , 144
+                , 156
+                , 172
+                , 188
+                , 204
+                , 220
+                , 236
+                , 252
+                , 268
+                , 288
+                , 308
+                , 328
+                , 348
+                , 372
+                , 396
+                , 420
+                , 448
+                , 476
+                , 508
+                , 544
+                , 580
+                , 620
+                , 664
+                , 712
+                , 764
+                , 820
+                , 880
+                , 944
+                , 1024
+                ]
     in
-    Array.fromList [ fromEightyEight, fromEightyEight, forSixtyFour, fromFortyFour, fromFortyFour, forThirtyTwo, fromTwentyTwo, fromTwentyTwo, fromEleven, fromEleven, fromEleven, forEight ]
+    Array.fromList
+        [ fromEightyEight
+        , fromEightyEight
+        , forSixtyFour
+        , fromFortyFour
+        , fromFortyFour
+        , forThirtyTwo
+        , fromTwentyTwo
+        , fromTwentyTwo
+        , fromEleven
+        , fromEleven
+        , fromEleven
+        , forEight
+        ]
 
 
 shortOffsets : Array (FlatArray Int)
@@ -1820,7 +2280,20 @@ shortOffsets =
         forEight =
             FlatArray.fromList [ 0, 4, 8, 12, 16, 20, 24, 28, 36, 44, 52, 60, 72, 88, 108, 128 ]
     in
-    Array.fromList [ fromEightyEight, fromEightyEight, fromEightyEight, fromFortyFour, fromFortyFour, fromFortyFour, fromTwentyTwo, fromTwentyTwo, fromEleven, fromEleven, fromEleven, forEight ]
+    Array.fromList
+        [ fromEightyEight
+        , fromEightyEight
+        , fromEightyEight
+        , fromFortyFour
+        , fromFortyFour
+        , fromFortyFour
+        , fromTwentyTwo
+        , fromTwentyTwo
+        , fromEleven
+        , fromEleven
+        , fromEleven
+        , forEight
+        ]
 
 
 {-| The codes of the differences between gains, each 60 more than it is (`Bits.makeTable` says how they

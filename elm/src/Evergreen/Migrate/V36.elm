@@ -28,7 +28,9 @@ model old =
 migrate_Main_Model : Evergreen.V35.Main.Model -> Evergreen.V36.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Main_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Main_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed

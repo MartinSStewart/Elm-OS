@@ -68,7 +68,11 @@ type alias State =
 
 init : Model
 init =
-    { current = { cursorPosition = 0, cursorSize = 0, text = "" }, undoHistory = [], redoHistory = [], lastClick = Nothing }
+    { current = { cursorPosition = 0, cursorSize = 0, text = "" }
+    , undoHistory = []
+    , redoHistory = []
+    , lastClick = Nothing
+    }
 
 
 {-| A box holding `text`, with the cursor at its end.
@@ -222,7 +226,10 @@ keyMsg ctrlDown shiftDown key model =
                         | cursorPosition = Emoji.stepForward state.text state.cursorPosition
                     }
                         |> setCursorSize
-                            (state.cursorSize + state.cursorPosition - Emoji.stepForward state.text state.cursorPosition)
+                            (state.cursorSize
+                                + state.cursorPosition
+                                - Emoji.stepForward state.text state.cursorPosition
+                            )
                 )
                 model
             , NoOutMsg
@@ -822,7 +829,15 @@ scroll style state =
     max 0 (caretX (carets style state) state.cursorPosition - innerWidth style)
 
 
-view : Units.UiScale -> Bounds Units.UiPixels -> Style -> Coord Units.UiPixels -> Bool -> Bool -> State -> List (Sprite.Triangle Units.DevicePixels)
+view :
+    Units.UiScale
+    -> Bounds Units.UiPixels
+    -> Style
+    -> Coord Units.UiPixels
+    -> Bool
+    -> Bool
+    -> State
+    -> List (Sprite.Triangle Units.DevicePixels)
 view scale viewport style offset hasFocus isValid current =
     let
         positions =

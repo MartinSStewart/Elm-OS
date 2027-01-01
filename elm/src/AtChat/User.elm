@@ -85,8 +85,24 @@ type alias BackendUser =
     , discordNotifyOnAllMessages : SeqSet (Discord.Id Discord.GuildId)
     , slackNotifyOnAllMessages : SeqSet (Slack.Id Slack.TeamId)
     , directMentions : SeqDict (Id GuildId) (NonemptyDict ( Id ChannelId, ThreadRoute ) OneOrGreater)
-    , discordDirectMentions : SeqDict (Discord.Id Discord.GuildId) (NonemptyDict ( Discord.Id Discord.ChannelId, ThreadRoute ) OneOrGreater)
-    , slackDirectMentions : SeqDict (Slack.Id Slack.TeamId) (NonemptyDict ( Slack.Id Slack.ChannelId, ThreadRoute ) OneOrGreater)
+    , discordDirectMentions :
+        SeqDict
+            (Discord.Id Discord.GuildId)
+            (NonemptyDict
+                ( Discord.Id Discord.ChannelId
+                , ThreadRoute
+                )
+                OneOrGreater
+            )
+    , slackDirectMentions :
+        SeqDict
+            (Slack.Id Slack.TeamId)
+            (NonemptyDict
+                ( Slack.Id Slack.ChannelId
+                , ThreadRoute
+                )
+                OneOrGreater
+            )
     , lastPushNotification : Maybe Time.Posix
     , linkDiscordAcknowledgementIsChecked : Bool
     , linkSlackAcknowledgementIsChecked : Bool
@@ -159,7 +175,10 @@ addRecentlyUsedEmoji emoji user =
     }
 
 
-addRecentlyUsedEmojis : List EmojiOrCustomEmoji -> { a | emojiConfig : EmojiConfig } -> { a | emojiConfig : EmojiConfig }
+addRecentlyUsedEmojis :
+    List EmojiOrCustomEmoji
+    -> { a | emojiConfig : EmojiConfig }
+    -> { a | emojiConfig : EmojiConfig }
 addRecentlyUsedEmojis emojis user =
     List.foldl addRecentlyUsedEmoji user emojis
 
@@ -193,8 +212,24 @@ type alias FrontendCurrentUser =
     , discordNotifyOnAllMessages : SeqSet (Discord.Id Discord.GuildId)
     , slackNotifyOnAllMessages : SeqSet (Slack.Id Slack.TeamId)
     , directMentions : SeqDict (Id GuildId) (NonemptyDict ( Id ChannelId, ThreadRoute ) OneOrGreater)
-    , discordDirectMentions : SeqDict (Discord.Id Discord.GuildId) (NonemptyDict ( Discord.Id Discord.ChannelId, ThreadRoute ) OneOrGreater)
-    , slackDirectMentions : SeqDict (Slack.Id Slack.TeamId) (NonemptyDict ( Slack.Id Slack.ChannelId, ThreadRoute ) OneOrGreater)
+    , discordDirectMentions :
+        SeqDict
+            (Discord.Id Discord.GuildId)
+            (NonemptyDict
+                ( Discord.Id Discord.ChannelId
+                , ThreadRoute
+                )
+                OneOrGreater
+            )
+    , slackDirectMentions :
+        SeqDict
+            (Slack.Id Slack.TeamId)
+            (NonemptyDict
+                ( Slack.Id Slack.ChannelId
+                , ThreadRoute
+                )
+                OneOrGreater
+            )
     , lastPushNotification : Maybe Time.Posix
     , linkDiscordAcknowledgementIsChecked : Bool
     , linkSlackAcknowledgementIsChecked : Bool
@@ -330,7 +365,11 @@ setLastChannelViewed id threadRoute user =
 
         user2 =
             { user
-                | lastChannelViewed = SeqDict.insert id.guildId ( id.channelId, threadRouteNoMessage ) user.lastChannelViewed
+                | lastChannelViewed =
+                    SeqDict.insert
+                        id.guildId
+                        ( id.channelId, threadRouteNoMessage )
+                        user.lastChannelViewed
                 , directMentions =
                     SeqDict.update
                         id.guildId
@@ -375,15 +414,41 @@ setLastDiscordChannelViewed :
     -> ThreadRouteWithMaybeMessage
     ->
         { a
-            | lastDiscordChannelViewed : SeqDict (Discord.Id Discord.GuildId) ( Discord.Id Discord.ChannelId, ThreadRoute )
-            , discordDirectMentions : SeqDict (Discord.Id Discord.GuildId) (NonemptyDict ( Discord.Id Discord.ChannelId, ThreadRoute ) OneOrGreater)
+            | lastDiscordChannelViewed :
+                SeqDict
+                    (Discord.Id Discord.GuildId)
+                    ( Discord.Id Discord.ChannelId
+                    , ThreadRoute
+                    )
+            , discordDirectMentions :
+                SeqDict
+                    (Discord.Id Discord.GuildId)
+                    (NonemptyDict
+                        ( Discord.Id Discord.ChannelId
+                        , ThreadRoute
+                        )
+                        OneOrGreater
+                    )
             , lastViewedMessage : SeqDict AnyGuildOrDmId (Id ChannelMessageId)
             , lastViewedThreadMessage : SeqDict ( AnyGuildOrDmId, Id ChannelMessageId ) (Id ThreadMessageId)
         }
     ->
         { a
-            | lastDiscordChannelViewed : SeqDict (Discord.Id Discord.GuildId) ( Discord.Id Discord.ChannelId, ThreadRoute )
-            , discordDirectMentions : SeqDict (Discord.Id Discord.GuildId) (NonemptyDict ( Discord.Id Discord.ChannelId, ThreadRoute ) OneOrGreater)
+            | lastDiscordChannelViewed :
+                SeqDict
+                    (Discord.Id Discord.GuildId)
+                    ( Discord.Id Discord.ChannelId
+                    , ThreadRoute
+                    )
+            , discordDirectMentions :
+                SeqDict
+                    (Discord.Id Discord.GuildId)
+                    (NonemptyDict
+                        ( Discord.Id Discord.ChannelId
+                        , ThreadRoute
+                        )
+                        OneOrGreater
+                    )
             , lastViewedMessage : SeqDict AnyGuildOrDmId (Id ChannelMessageId)
             , lastViewedThreadMessage : SeqDict ( AnyGuildOrDmId, Id ChannelMessageId ) (Id ThreadMessageId)
         }
@@ -450,14 +515,30 @@ setLastSlackChannelViewed :
     ->
         { a
             | lastSlackChannelViewed : SeqDict (Slack.Id Slack.TeamId) ( Slack.Id Slack.ChannelId, ThreadRoute )
-            , slackDirectMentions : SeqDict (Slack.Id Slack.TeamId) (NonemptyDict ( Slack.Id Slack.ChannelId, ThreadRoute ) OneOrGreater)
+            , slackDirectMentions :
+                SeqDict
+                    (Slack.Id Slack.TeamId)
+                    (NonemptyDict
+                        ( Slack.Id Slack.ChannelId
+                        , ThreadRoute
+                        )
+                        OneOrGreater
+                    )
             , lastViewedMessage : SeqDict AnyGuildOrDmId (Id ChannelMessageId)
             , lastViewedThreadMessage : SeqDict ( AnyGuildOrDmId, Id ChannelMessageId ) (Id ThreadMessageId)
         }
     ->
         { a
             | lastSlackChannelViewed : SeqDict (Slack.Id Slack.TeamId) ( Slack.Id Slack.ChannelId, ThreadRoute )
-            , slackDirectMentions : SeqDict (Slack.Id Slack.TeamId) (NonemptyDict ( Slack.Id Slack.ChannelId, ThreadRoute ) OneOrGreater)
+            , slackDirectMentions :
+                SeqDict
+                    (Slack.Id Slack.TeamId)
+                    (NonemptyDict
+                        ( Slack.Id Slack.ChannelId
+                        , ThreadRoute
+                        )
+                        OneOrGreater
+                    )
             , lastViewedMessage : SeqDict AnyGuildOrDmId (Id ChannelMessageId)
             , lastViewedThreadMessage : SeqDict ( AnyGuildOrDmId, Id ChannelMessageId ) (Id ThreadMessageId)
         }
@@ -585,7 +666,9 @@ setLastDiscordDmViewed currentUserId channelId maybeMessageId user =
                 | lastDmViewed = DiscordDmChannelLastViewed channelId
                 , lastViewedMessage =
                     SeqDict.insert
-                        (DiscordGuildOrDmId (DiscordGuildOrDmId_Dm { currentUserId = currentUserId, channelId = channelId }))
+                        (DiscordGuildOrDmId
+                            (DiscordGuildOrDmId_Dm { currentUserId = currentUserId, channelId = channelId })
+                        )
                         messageId
                         user.lastViewedMessage
             }

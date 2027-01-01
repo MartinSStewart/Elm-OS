@@ -58,7 +58,9 @@ type Trie
 trie : Trie
 trie =
     let
-        end : { codes : List Int, code : Int, index : Int, found : Trie } -> { codes : List Int, code : Int, index : Int, found : Trie }
+        end :
+            { codes : List Int, code : Int, index : Int, found : Trie }
+            -> { codes : List Int, code : Int, index : Int, found : Trie }
         end state =
             { codes = []
             , code = 0
@@ -66,7 +68,10 @@ trie =
             , found = insert (List.reverse (state.code :: state.codes)) state.index state.found
             }
 
-        step : Char -> { codes : List Int, code : Int, index : Int, found : Trie } -> { codes : List Int, code : Int, index : Int, found : Trie }
+        step :
+            Char
+            -> { codes : List Int, code : Int, index : Int, found : Trie }
+            -> { codes : List Int, code : Int, index : Int, found : Trie }
         step char state =
             if char == '-' then
                 { state | codes = state.code :: state.codes, code = 0 }
@@ -87,7 +92,9 @@ trie =
                               )
                 }
     in
-    (end (String.foldl step { codes = [], code = 0, index = 0, found = Trie Nothing Dict.empty } Generated.EmojiList.all)).found
+    (end
+        (String.foldl step { codes = [], code = 0, index = 0, found = Trie Nothing Dict.empty } Generated.EmojiList.all)
+    ).found
 
 
 insert : List Int -> Int -> Trie -> Trie
@@ -459,7 +466,9 @@ chunks emoji size =
         |> List.map
             (\chunk ->
                 ( { emoji = emoji, size = size, chunk = chunk }
-                , (Image.chunkFromPixels (Array.initialize (Image.chunkSize * Image.chunkSize) (chunkPixel chunk))).pixels
+                , (Image.chunkFromPixels
+                    (Array.initialize (Image.chunkSize * Image.chunkSize) (chunkPixel chunk))
+                  ).pixels
                 )
             )
 
@@ -516,7 +525,9 @@ shrink size image =
                         (\( y, down ) acc ->
                             List.foldl
                                 (\( x, wide ) ->
-                                    add (down * wide) (Array.get (y * image.width + x) image.argb |> Maybe.withDefault 0)
+                                    add
+                                        (down * wide)
+                                        (Array.get (y * image.width + x) image.argb |> Maybe.withDefault 0)
                                 )
                                 acc
                                 xs

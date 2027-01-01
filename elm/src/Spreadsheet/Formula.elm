@@ -46,7 +46,9 @@ indexOf column row =
 wantsCell : String -> Bool
 wantsCell text =
     String.startsWith "=" text
-        && List.any (\end -> String.endsWith end (String.trimRight text)) [ "=", "+", "-", "*", "/", "^", "(", ",", ":", "<", ">" ]
+        && List.any
+            (\end -> String.endsWith end (String.trimRight text))
+            [ "=", "+", "-", "*", "/", "^", "(", ",", ":", "<", ">" ]
 
 
 {-| A formula with the brackets left open at its end closed.
@@ -142,7 +144,9 @@ message error =
             "Uses " ++ cell ++ ", which has an error"
 
         UnknownFunction function ->
-            "There is no function called " ++ function ++ " (there is SUM, AVERAGE, MIN, MAX, COUNT, IF, ROUND, ABS, SQRT)"
+            "There is no function called "
+                ++ function
+                ++ " (there is SUM, AVERAGE, MIN, MAX, COUNT, IF, ROUND, ABS, SQRT)"
 
         NoSuchCell cell ->
             cell ++ " is outside the sheet, which goes from A1 to " ++ name (columns * rows - 1)
@@ -161,7 +165,10 @@ message error =
 -}
 evaluate : Dict Int String -> Dict Int Value
 evaluate cells =
-    Dict.foldl (\index _ done -> Tuple.second (valueOf cells (Dict.size cells + 1) Set.empty index done)) Dict.empty cells
+    Dict.foldl
+        (\index _ done -> Tuple.second (valueOf cells (Dict.size cells + 1) Set.empty index done))
+        Dict.empty
+        cells
 
 
 {-| A cell's value. `visiting` are the cells being worked out that led here, and `done` the
@@ -252,7 +259,12 @@ movedHelp stepsLeft right down chars done =
                         ( word, after ) =
                             takeWhile (\c -> Char.isAlphaNum c || c == '.') chars []
                     in
-                    movedHelp (stepsLeft - 1) right down after (List.foldl (::) done (String.toList (movedWord right down word)))
+                    movedHelp
+                        (stepsLeft - 1)
+                        right
+                        down
+                        after
+                        (List.foldl (::) done (String.toList (movedWord right down word)))
 
                 else
                     movedHelp (stepsLeft - 1) right down rest (char :: done)
@@ -488,7 +500,11 @@ call cells stepsLeft visiting function arguments done =
 
                 [ one, places ] ->
                     andThen
-                        (\number -> andThen (\digits -> succeed (roundTo (round digits) number)) (calculate cells stepsLeft visiting places))
+                        (\number ->
+                            andThen
+                                (\digits -> succeed (roundTo (round digits) number))
+                                (calculate cells stepsLeft visiting places)
+                        )
                         (calculate cells stepsLeft visiting one)
                         done
 
@@ -773,8 +789,17 @@ comparison depthLeft list =
 
     else
         level
-            [ ( "=", Equal ), ( "<>", NotEqual ), ( "<", Less ), ( "<=", LessOrEqual ), ( ">", Greater ), ( ">=", GreaterOrEqual ) ]
-            (level [ ( "+", Add ), ( "-", Subtract ) ] (level [ ( "*", Multiply ), ( "/", Divide ) ] (level [ ( "^", Power ) ] (unary (depthLeft - 1)))))
+            [ ( "=", Equal )
+            , ( "<>", NotEqual )
+            , ( "<", Less )
+            , ( "<=", LessOrEqual )
+            , ( ">", Greater )
+            , ( ">=", GreaterOrEqual )
+            ]
+            (level
+                [ ( "+", Add ), ( "-", Subtract ) ]
+                (level [ ( "*", Multiply ), ( "/", Divide ) ] (level [ ( "^", Power ) ] (unary (depthLeft - 1))))
+            )
             list
 
 
@@ -797,7 +822,9 @@ levelHelp stepsLeft operators operand left list =
                     ( _, operator ) :: _ ->
                         operand rest
                             |> Result.andThen
-                                (\( right, after ) -> levelHelp (stepsLeft - 1) operators operand (Binary operator left right) after)
+                                (\( right, after ) ->
+                                    levelHelp (stepsLeft - 1) operators operand (Binary operator left right) after
+                                )
 
                     [] ->
                         Ok ( left, list )

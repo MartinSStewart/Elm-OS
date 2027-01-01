@@ -42,7 +42,11 @@ type alias State =
 
 init : Model
 init =
-    { current = { cursorPosition = 0, cursorSize = 0, text = "" }, undoHistory = [], redoHistory = [], lastClick = Nothing }
+    { current = { cursorPosition = 0, cursorSize = 0, text = "" }
+    , undoHistory = []
+    , redoHistory = []
+    , lastClick = Nothing
+    }
 
 
 pushState : (State -> State) -> Model -> Model
@@ -85,4 +89,8 @@ insertText text state =
 character instead of the text (for passwords).
 -}
 type alias Style =
-    { font : Evergreen.V56.Sprite.Font, fontSize : Evergreen.V56.Sprite.FontSize, width : Quantity Int Evergreen.V54.Units.UiPixels, masked : Bool }
+    { font : Evergreen.V56.Sprite.Font
+    , fontSize : Evergreen.V56.Sprite.FontSize
+    , width : Quantity Int Evergreen.V54.Units.UiPixels
+    , masked : Bool
+    }

@@ -179,7 +179,9 @@ sameTexts : SeqDict String Module -> SeqDict String Module -> Bool
 sameTexts a b =
     (a == b)
         || (SeqDict.size a == SeqDict.size b)
-        && List.all (\( name, module_ ) -> Maybe.map text (SeqDict.get name b) == Just (text module_)) (SeqDict.toList a)
+        && List.all
+            (\( name, module_ ) -> Maybe.map text (SeqDict.get name b) == Just (text module_))
+            (SeqDict.toList a)
 
 
 {-| A tree that prints exactly `text_`, if there is one.

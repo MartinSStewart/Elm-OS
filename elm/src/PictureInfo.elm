@@ -315,7 +315,11 @@ parts file =
             Bytes.Decode.decode
                 (Bytes.Decode.bytes 8
                     |> Bytes.Decode.andThen
-                        (\_ -> chunks (Bytes.width file - 8) { format = Png, width = 0, height = 0, exif = Nothing, texts = Dict.empty })
+                        (\_ ->
+                            chunks
+                                (Bytes.width file - 8)
+                                { format = Png, width = 0, height = 0, exif = Nothing, texts = Dict.empty }
+                        )
                 )
                 file
 
@@ -340,7 +344,16 @@ segments file at found =
         Just found
 
     else
-        case readAt at (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt16 Bytes.BE) (Bytes.Decode.unsignedInt16 Bytes.BE)) file of
+        case
+            readAt
+                at
+                (Bytes.Decode.map2
+                    Tuple.pair
+                    (Bytes.Decode.unsignedInt16 Bytes.BE)
+                    (Bytes.Decode.unsignedInt16 Bytes.BE)
+                )
+                file
+        of
             Just ( marker, length ) ->
                 if marker == 0xFFFF then
                     -- Fill bytes.
@@ -352,9 +365,29 @@ segments file at found =
                 else if marker == 0xFFE1 && found.exif == Nothing then
                     segments file (at + 2 + length) { found | exif = exifSegment (at + 4) (length - 2) file }
 
-                else if marker >= 0xFFC0 && marker <= 0xFFCF && marker /= 0xFFC4 && marker /= 0xFFC8 && marker /= 0xFFCC then
+                else if
+                    marker
+                        >= 0xFFC0
+                        && marker
+                        <= 0xFFCF
+                        && marker
+                        /= 0xFFC4
+                        && marker
+                        /= 0xFFC8
+                        && marker
+                        /= 0xFFCC
+                then
                     -- The bits a sample has come before the size.
-                    case readAt (at + 5) (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt16 Bytes.BE) (Bytes.Decode.unsignedInt16 Bytes.BE)) file of
+                    case
+                        readAt
+                            (at + 5)
+                            (Bytes.Decode.map2
+                                Tuple.pair
+                                (Bytes.Decode.unsignedInt16 Bytes.BE)
+                                (Bytes.Decode.unsignedInt16 Bytes.BE)
+                            )
+                            file
+                    of
                         Just ( height, width ) ->
                             segments file (at + 2 + length) { found | width = width, height = height }
 
@@ -386,7 +419,16 @@ webpChunks file at found =
         found
 
     else
-        case readAt at (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt32 Bytes.BE) (Bytes.Decode.unsignedInt32 Bytes.LE)) file of
+        case
+            readAt
+                at
+                (Bytes.Decode.map2
+                    Tuple.pair
+                    (Bytes.Decode.unsignedInt32 Bytes.BE)
+                    (Bytes.Decode.unsignedInt32 Bytes.LE)
+                )
+                file
+        of
             Just ( kind, length ) ->
                 let
                     sized : Bytes.Decode.Decoder ( Int, Int ) -> Int -> Parts
@@ -415,11 +457,19 @@ webpChunks file at found =
                     (case kind of
                         -- VP8X
                         0x56503858 ->
-                            sized (Bytes.Decode.map2 (\width height -> ( width + 1, height + 1 )) threeBytes threeBytes) 4
+                            sized
+                                (Bytes.Decode.map2 (\width height -> ( width + 1, height + 1 )) threeBytes threeBytes)
+                                4
 
                         -- VP8 and a space: 14 bits each, and two for a scale nothing uses.
                         0x56503820 ->
-                            sized (Bytes.Decode.map2 (\width height -> ( modBy 16384 width, modBy 16384 height )) twoBytes twoBytes) 6
+                            sized
+                                (Bytes.Decode.map2
+                                    (\width height -> ( modBy 16384 width, modBy 16384 height ))
+                                    twoBytes
+                                    twoBytes
+                                )
+                                6
 
                         -- VP8L: 14 bits each, one after the other.
                         0x5650384C ->
@@ -477,7 +527,16 @@ chunk kind data found =
     case kind of
         -- IHDR
         0x49484452 ->
-            case readAt 0 (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt32 Bytes.BE) (Bytes.Decode.unsignedInt32 Bytes.BE)) data of
+            case
+                readAt
+                    0
+                    (Bytes.Decode.map2
+                        Tuple.pair
+                        (Bytes.Decode.unsignedInt32 Bytes.BE)
+                        (Bytes.Decode.unsignedInt32 Bytes.BE)
+                    )
+                    data
+            of
                 Just ( width, height ) ->
                     { found | width = width, height = height }
 
@@ -504,7 +563,12 @@ chunk kind data found =
                 Just ( keyword, 0 :: _ :: rest ) ->
                     case splitAtZero rest |> Maybe.andThen (\( _, afterLanguage ) -> splitAtZero afterLanguage) of
                         Just ( _, text ) ->
-                            case readAt (Bytes.width data - List.length text) (Bytes.Decode.string (List.length text)) data of
+                            case
+                                readAt
+                                    (Bytes.width data - List.length text)
+                                    (Bytes.Decode.string (List.length text))
+                                    data
+                            of
                                 Just string ->
                                     addText (latin1 keyword) string found
 

@@ -232,7 +232,10 @@ encodeList encoder_ list_ =
         |> BE.sequence
 
 
-listStep : BD.Decoder (Result (Error e) a) -> ( Int, List a ) -> BD.Decoder (BD.Step ( Int, List a ) (Result (Error e) (List a)))
+listStep :
+    BD.Decoder (Result (Error e) a)
+    -> ( Int, List a )
+    -> BD.Decoder (BD.Step ( Int, List a ) (Result (Error e) (List a)))
 listStep decoder_ ( n, xs ) =
     if n <= 0 then
         BD.succeed (BD.Done (xs |> List.reverse |> Ok))

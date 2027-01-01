@@ -77,7 +77,10 @@ perform wad now command sounds =
                 -- Often the same sound again while it still plays, as a chaingun's.
                 playingNow : Maybe Effect
                 playingNow =
-                    Dict.values sounds.playing |> List.filter (\sound -> sound.lump == lump) |> List.head |> Maybe.map .effect
+                    Dict.values sounds.playing
+                        |> List.filter (\sound -> sound.lump == lump)
+                        |> List.head
+                        |> Maybe.map .effect
             in
             case
                 case playingNow of
@@ -92,7 +95,12 @@ perform wad now command sounds =
                         | playing =
                             Dict.insert
                                 channel
-                                { lump = lump, effect = effect, startAt = Duration.addTo now delay, volume = volume, separation = separation }
+                                { lump = lump
+                                , effect = effect
+                                , startAt = Duration.addTo now delay
+                                , volume = volume
+                                , separation = separation
+                                }
                                 sounds.playing
                     }
 
@@ -100,7 +108,13 @@ perform wad now command sounds =
                     { sounds | playing = Dict.remove channel sounds.playing }
 
         ElmDoom.Audio.UpdateSound { channel, volume, separation } ->
-            { sounds | playing = Dict.update channel (Maybe.map (\sound -> { sound | volume = volume, separation = separation })) sounds.playing }
+            { sounds
+                | playing =
+                    Dict.update
+                        channel
+                        (Maybe.map (\sound -> { sound | volume = volume, separation = separation }))
+                        sounds.playing
+            }
 
         ElmDoom.Audio.StopSound channel ->
             { sounds | playing = Dict.remove channel sounds.playing }
@@ -186,7 +200,9 @@ frame now sounds =
     { sounds
         | playing =
             Dict.filter
-                (\_ { effect, startAt } -> Duration.inSeconds (Duration.from startAt now) < Duration.inSeconds (Audio.length effect.left) + 0.2)
+                (\_ { effect, startAt } ->
+                    Duration.inSeconds (Duration.from startAt now) < Duration.inSeconds (Audio.length effect.left) + 0.2
+                )
                 sounds.playing
     }
 
@@ -266,7 +282,9 @@ readEffect lump =
                                         Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse done))
 
                                     else
-                                        Bytes.Decode.map (\sample -> Bytes.Decode.Loop ( left - 1, (sample - 128) * 256 :: done )) Bytes.Decode.unsignedInt8
+                                        Bytes.Decode.map
+                                            (\sample -> Bytes.Decode.Loop ( left - 1, (sample - 128) * 256 :: done ))
+                                            Bytes.Decode.unsignedInt8
                                 )
                             )
 
@@ -314,7 +332,13 @@ stereo rate samples =
         , Bytes.Encode.string "data"
         , long size
         , Bytes.Encode.sequence
-            (List.map (\( left, right ) -> Bytes.Encode.sequence [ Bytes.Encode.signedInt16 Bytes.LE left, Bytes.Encode.signedInt16 Bytes.LE right ]) samples)
+            (List.map
+                (\( left, right ) ->
+                    Bytes.Encode.sequence
+                        [ Bytes.Encode.signedInt16 Bytes.LE left, Bytes.Encode.signedInt16 Bytes.LE right ]
+                )
+                samples
+            )
         ]
         |> Bytes.Encode.encode
         |> Audio.fromWav

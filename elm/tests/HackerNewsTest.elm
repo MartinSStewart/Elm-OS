@@ -24,12 +24,24 @@ import Wire
 openPosts : Int -> HackerNews.Model -> HackerNews.Model
 openPosts n model =
     List.range 1 n
-        |> List.foldl (\i acc -> Tuple.first (HackerNews.onClick TestEvent.event (HackerNews.Types.PostButton (HackerNews.Types.PostId (String.fromInt i))) acc)) model
+        |> List.foldl
+            (\i acc ->
+                Tuple.first
+                    (HackerNews.onClick
+                        TestEvent.event
+                        (HackerNews.Types.PostButton (HackerNews.Types.PostId (String.fromInt i)))
+                        acc
+                    )
+            )
+            model
 
 
 respond : HackerNews.HttpRequestId -> String -> HackerNews.Model -> HackerNews.Model
 respond requestId html model =
-    HackerNews.gotHttpRequest requestId (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string html)) }) model
+    HackerNews.gotHttpRequest
+        requestId
+        (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string html)) })
+        model
 
 
 postTitles : HackerNews.Model -> List String
@@ -187,7 +199,11 @@ suite =
             )
         , Test.test "tells which post a link in a comment is to"
             (\() ->
-                [ "https://news.ycombinator.com/item?id=123", "item?id=123#456", "https://a.example/item?id=123", "https://news.ycombinator.com/newsguidelines.html" ]
+                [ "https://news.ycombinator.com/item?id=123"
+                , "item?id=123#456"
+                , "https://a.example/item?id=123"
+                , "https://news.ycombinator.com/newsguidelines.html"
+                ]
                     |> List.map (\url -> HackerNews.linkedPost url |> Maybe.map HackerNews.postIdToString)
                     |> Expect.equal [ Just "123", Just "123", Nothing, Nothing ]
             )
@@ -199,7 +215,9 @@ suite =
                     saved : String
                     saved =
                         HackerNews.init
-                            |> HackerNews.onClick TestEvent.event (HackerNews.Types.PostButton (HackerNews.Types.PostId "5"))
+                            |> HackerNews.onClick
+                                TestEvent.event
+                                (HackerNews.Types.PostButton (HackerNews.Types.PostId "5"))
                             |> Tuple.first
                             |> respond (HackerNews.GetPostRequest (HackerNews.Types.PostId "5")) commentsPage
                             |> HackerNews.w3_encode_Model
@@ -207,7 +225,8 @@ suite =
                             |> latin1
                 in
                 Expect.all
-                    [ \_ -> Expect.equal True (String.contains "faded text\u{0001} 2026-11-13 02:26\u{0000}Ø\u{0084}" saved)
+                    [ \_ ->
+                        Expect.equal True (String.contains "faded text\u{0001} 2026-11-13 02:26\u{0000}Ø\u{0084}" saved)
                     , \_ -> Expect.equal True (String.contains "black text\u{0000}\u{0000}\u{0000}" saved)
                     ]
                     ()
@@ -216,7 +235,8 @@ suite =
             (\() ->
                 let
                     collapsed =
-                        Tuple.first (HackerNews.onClick TestEvent.event (HackerNews.Types.CommentToggle 0) commentsModel)
+                        Tuple.first
+                            (HackerNews.onClick TestEvent.event (HackerNews.Types.CommentToggle 0) commentsModel)
                 in
                 draw (HackerNews.view (Ui.lazyCache [ view Ui.noLazyCache commentsModel ]) uiScreen collapsed)
                     |> Expect.equal (draw (view Ui.noLazyCache collapsed))
@@ -226,7 +246,11 @@ suite =
                 let
                     screenshot : Ui.Screenshot
                     screenshot =
-                        Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Coord.x screen)) Ui.init (view Ui.noLazyCache commentsModel)
+                        Ui.elementToScreenshot
+                            (Time.millisToPosix 0)
+                            (Units.scaleFor (Coord.x screen))
+                            Ui.init
+                            (view Ui.noLazyCache commentsModel)
                 in
                 -- (`==` can't compare the Interners: they hold Kvs.)
                 Ui.w3_encode_Screenshot screenshot
@@ -294,7 +318,9 @@ latin1 bytes =
                     Bytes.Decode.succeed (Bytes.Decode.Done (String.fromList (List.reverse acc)))
 
                 else
-                    Bytes.Decode.map (\b -> Bytes.Decode.Loop ( left - 1, Char.fromCode b :: acc )) Bytes.Decode.unsignedInt8
+                    Bytes.Decode.map
+                        (\b -> Bytes.Decode.Loop ( left - 1, Char.fromCode b :: acc ))
+                        Bytes.Decode.unsignedInt8
             )
         )
         bytes

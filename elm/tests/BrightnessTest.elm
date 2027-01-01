@@ -118,7 +118,9 @@ suite =
         , Test.test "from 1%, one step up is 5%"
             (\_ ->
                 found intelOnly Brightness.init
-                    |> (\model -> List.foldl (\_ m -> Brightness.step Nothing -1 m |> Tuple.first) model (List.range 1 30))
+                    |> (\model ->
+                            List.foldl (\_ m -> Brightness.step Nothing -1 m |> Tuple.first) model (List.range 1 30)
+                       )
                     |> Brightness.step Nothing 1
                     |> Tuple.first
                     |> Brightness.percentText

@@ -82,7 +82,11 @@ cellText local key =
     in
     case Dict.get key cells of
         Just cell ->
-            AsciiCollab.Grid.flatten SeqSet.empty cell |> Array.toList |> List.map (\( _, ascii ) -> AsciiCollab.Grid.toChar ascii) |> String.fromList |> String.trimRight
+            AsciiCollab.Grid.flatten SeqSet.empty cell
+                |> Array.toList
+                |> List.map (\( _, ascii ) -> AsciiCollab.Grid.toChar ascii)
+                |> String.fromList
+                |> String.trimRight
 
         Nothing ->
             ""
@@ -93,7 +97,10 @@ typed char localPosition =
     AsciiCollab.Types.LocalGridChange
         { cellPosition = Coord.xy 0 0
         , localPosition = localPosition
-        , change = AsciiCollab.Types.Nonempty (AsciiCollab.Grid.fromChar char |> Maybe.withDefault AsciiCollab.Grid.space) []
+        , change =
+            AsciiCollab.Types.Nonempty
+                (AsciiCollab.Grid.fromChar char |> Maybe.withDefault AsciiCollab.Grid.space)
+                []
         }
 
 
@@ -109,7 +116,9 @@ loaded =
     in
     { init
         | connection = AsciiCollab.Connected
-        , state = AsciiCollab.Loaded (AsciiCollab.LocalGrid.init { loadingData | viewBounds = bounds ( -100, -100 ) ( 100, 100 ) })
+        , state =
+            AsciiCollab.Loaded
+                (AsciiCollab.LocalGrid.init { loadingData | viewBounds = bounds ( -100, -100 ) ( 100, 100 ) })
     }
 
 
@@ -135,7 +144,8 @@ press event key model =
 
 paste : String -> AsciiCollab.Model -> AsciiCollab.Model
 paste text model =
-    AsciiCollab.onKey text { focused | ctrl = True } { key = Keyboard.Character "v", repeat = False } model |> Tuple.first
+    AsciiCollab.onKey text { focused | ctrl = True } { key = Keyboard.Character "v", repeat = False } model
+        |> Tuple.first
 
 
 moveBy : Coord Units.UiPixels -> AsciiCollab.Model -> AsciiCollab.Model
@@ -143,7 +153,11 @@ moveBy by model =
     AsciiCollab.mouseMoved focused { over = Nothing, by = by } model |> Tuple.first
 
 
-clickAt : App.Event AsciiCollab.Types.UiId -> Coord Units.UiPixels -> AsciiCollab.Model -> ( AsciiCollab.Model, AsciiCollab.OutMsg )
+clickAt :
+    App.Event AsciiCollab.Types.UiId
+    -> Coord Units.UiPixels
+    -> AsciiCollab.Model
+    -> ( AsciiCollab.Model, AsciiCollab.OutMsg )
 clickAt event position model =
     AsciiCollab.mouseDown event position model |> AsciiCollab.mouseUp event
 
@@ -228,17 +242,24 @@ connectHeaders ( _, effects ) =
 suite : Test
 suite =
     Test.describe "ascii-collab"
-        [ Test.test "ConnectToBackend is the bytes ascii-collab.app answered (tag 1, Bounds' fields max then min, Quantities tagged 0)"
+        [ Test.test
+            "ConnectToBackend is the bytes ascii-collab.app answered (tag 1, Bounds' fields max then min, Quantities tagged 0)"
             (\_ ->
                 toBackend (AsciiCollab.Types.ConnectToBackend (bounds ( 0, 0 ) ( 3, 3 )) Nothing)
                     |> Expect.equal [ 1, 0, 0, 6, 0, 6, 0, 0, 0, 0, 0 ]
             )
-        , Test.test "GridChange: tag 3, then a Nonempty of LocalGridChange (tag 1 of LocalChange), fields cellPosition, change, localPosition"
+        , Test.test
+            "GridChange: tag 3, then a Nonempty of LocalGridChange (tag 1 of LocalChange), fields cellPosition, change, localPosition"
             (\_ ->
                 toBackend
                     (AsciiCollab.Types.GridChange
                         (AsciiCollab.Types.Nonempty
-                            (AsciiCollab.Types.LocalGridChange { cellPosition = Coord.xy -1 2, localPosition = 17, change = AsciiCollab.Types.Nonempty (AsciiCollab.Types.Ascii 36) [] })
+                            (AsciiCollab.Types.LocalGridChange
+                                { cellPosition = Coord.xy -1 2
+                                , localPosition = 17
+                                , change = AsciiCollab.Types.Nonempty (AsciiCollab.Types.Ascii 36) []
+                                }
+                            )
                             [ AsciiCollab.Types.LocalAddUndo ]
                         )
                     )
@@ -248,24 +269,46 @@ suite =
             (\_ ->
                 -- ChangeBroadcast (tag 2): one ServerChange (tag 2 of Change) ServerToggleUserVisibilityForAll (tag 1) (UserId 5)
                 Wire.fromBytes WireCodecs.decodeToFrontend (listToBytes [ 2, 0, 2, 1, 0, 10, 0 ])
-                    |> Expect.equal (Just (AsciiCollab.Types.ChangeBroadcast (AsciiCollab.Types.Nonempty (AsciiCollab.Types.ServerChange (AsciiCollab.Types.ServerToggleUserVisibilityForAll (AsciiCollab.Types.UserId 5))) [])))
+                    |> Expect.equal
+                        (Just
+                            (AsciiCollab.Types.ChangeBroadcast
+                                (AsciiCollab.Types.Nonempty
+                                    (AsciiCollab.Types.ServerChange
+                                        (AsciiCollab.Types.ServerToggleUserVisibilityForAll
+                                            (AsciiCollab.Types.UserId 5)
+                                        )
+                                    )
+                                    []
+                                )
+                            )
+                        )
             )
         , Test.test "characters left of and above 0 are in cell -1"
             (\_ ->
                 [ Coord.xy -1 -1, Coord.xy -16 0, Coord.xy -17 15, Coord.xy 16 33 ]
-                    |> List.map (\coord -> AsciiCollab.Grid.asciiToCellAndLocalCoord coord |> Tuple.mapFirst Coord.toTuple)
+                    |> List.map
+                        (\coord -> AsciiCollab.Grid.asciiToCellAndLocalCoord coord |> Tuple.mapFirst Coord.toTuple)
                     |> Expect.equal [ ( ( -1, -1 ), 255 ), ( ( -1, 0 ), 0 ), ( ( -2, 0 ), 255 ), ( ( 1, 2 ), 16 ) ]
             )
         , Test.test "the grid's characters are Elm OS's pixel font's"
-            (\_ -> List.map (\char -> AsciiCollab.Grid.fromChar char |> Maybe.map AsciiCollab.Grid.toChar) [ 'a', '║', '█', ' ', '€' ] |> Expect.equal [ Just 'a', Just '║', Just '█', Just ' ', Nothing ])
+            (\_ ->
+                List.map
+                    (\char -> AsciiCollab.Grid.fromChar char |> Maybe.map AsciiCollab.Grid.toChar)
+                    [ 'a', '║', '█', ' ', '€' ]
+                    |> Expect.equal [ Just 'a', Just '║', Just '█', Just ' ', Nothing ]
+            )
         , Test.test "typing shows at once, and the server sending it back doesn't apply it twice"
             (\_ ->
                 let
                     local =
-                        AsciiCollab.LocalGrid.init loadingData |> AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange (typed 'h' 0)) |> AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange (typed 'i' 1))
+                        AsciiCollab.LocalGrid.init loadingData
+                            |> AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange (typed 'h' 0))
+                            |> AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange (typed 'i' 1))
 
                     confirmed =
-                        AsciiCollab.LocalGrid.fromBackend (AsciiCollab.Types.Nonempty (AsciiCollab.Types.LocalChange (typed 'h' 0)) []) local
+                        AsciiCollab.LocalGrid.fromBackend
+                            (AsciiCollab.Types.Nonempty (AsciiCollab.Types.LocalChange (typed 'h' 0)) [])
+                            local
                 in
                 ( cellText local ( 0, 0 ), cellText confirmed ( 0, 0 ), List.length confirmed.localMsgs )
                     |> Expect.equal ( "hi", "hi", 1 )
@@ -276,13 +319,19 @@ suite =
                     local =
                         AsciiCollab.LocalGrid.init loadingData
                             |> AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange (typed 'a' 0))
-                            |> AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalAddUndo)
+                            |> AsciiCollab.LocalGrid.update
+                                (AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalAddUndo)
                             |> AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange (typed 'b' 1))
 
                     undone =
                         AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalUndo) local
                 in
-                ( cellText local ( 0, 0 ), cellText undone ( 0, 0 ), cellText (AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalRedo) undone) ( 0, 0 ) )
+                ( cellText local ( 0, 0 )
+                , cellText undone ( 0, 0 )
+                , cellText
+                    (AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalRedo) undone)
+                    ( 0, 0 )
+                )
                     |> Expect.equal ( "ab", "a", "ab" )
             )
         , Test.test "someone else's change shows"
@@ -292,7 +341,19 @@ suite =
                         (AsciiCollab.Types.Nonempty
                             (AsciiCollab.Types.ServerChange
                                 (AsciiCollab.Types.ServerGridChange
-                                    { cellPosition = Coord.xy 0 0, localPosition = 2, change = AsciiCollab.Types.Nonempty (AsciiCollab.Types.Ascii (AsciiCollab.Grid.fromChar 'x' |> Maybe.map (\(AsciiCollab.Types.Ascii i) -> i) |> Maybe.withDefault 0)) [], userId = AsciiCollab.Types.UserId 3 }
+                                    { cellPosition = Coord.xy 0 0
+                                    , localPosition = 2
+                                    , change =
+                                        AsciiCollab.Types.Nonempty
+                                            (AsciiCollab.Types.Ascii
+                                                (AsciiCollab.Grid.fromChar 'x'
+                                                    |> Maybe.map (\(AsciiCollab.Types.Ascii i) -> i)
+                                                    |> Maybe.withDefault 0
+                                                )
+                                            )
+                                            []
+                                    , userId = AsciiCollab.Types.UserId 3
+                                    }
                                 )
                             )
                             []
@@ -309,7 +370,8 @@ suite =
                             dragBy (Coord.xy -100 180) loaded
                     in
                     ( dragged.viewPoint, dragged.cursor )
-                        |> Expect.equal ( { x = loaded.viewPoint.x + 100, y = loaded.viewPoint.y - 180 }, loaded.cursor )
+                        |> Expect.equal
+                            ( { x = loaded.viewPoint.x + 100, y = loaded.viewPoint.y - 180 }, loaded.cursor )
                 )
             , Test.test "zoomed in, a drag moves the view less far on the grid"
                 (\_ ->
@@ -318,7 +380,8 @@ suite =
                         zoomed =
                             AsciiCollab.onClick focused (AsciiCollab.Types.ZoomButton 2) loaded |> Tuple.first
                     in
-                    (dragBy (Coord.xy -100 0) zoomed).viewPoint.x |> Expect.within (Expect.Absolute 0.001) (loaded.viewPoint.x + 50)
+                    (dragBy (Coord.xy -100 0) zoomed).viewPoint.x
+                        |> Expect.within (Expect.Absolute 0.001) (loaded.viewPoint.x + 50)
                 )
             , Test.test "a click puts the cursor on the character"
                 (\_ ->
@@ -333,7 +396,10 @@ suite =
                         |> AsciiCollab.onClick focused (AsciiCollab.Types.ToolButton AsciiCollab.Types.SelectTool)
                         |> Tuple.first
                         |> dragBy (Coord.xy 20 18)
-                        |> AsciiCollab.onKey "" { focused | ctrl = True } { key = Keyboard.Character "c", repeat = False }
+                        |> AsciiCollab.onKey
+                            ""
+                            { focused | ctrl = True }
+                            { key = Keyboard.Character "c", repeat = False }
                         |> Tuple.second
                         |> Expect.equal (AsciiCollab.Copy "abc\nefg")
                 )
@@ -391,7 +457,8 @@ suite =
                 )
             ]
         , Test.describe "the keyboard"
-            [ Test.test "text pasted goes line by line under the cursor, over the edges of cells, with a space for what the font hasn't"
+            [ Test.test
+                "text pasted goes line by line under the cursor, over the edges of cells, with a space for what the font hasn't"
                 (\_ ->
                     paste "one two\u{000D}\nab€d" loaded
                         |> shown ( 122, 44 ) ( 130, 45 )
@@ -469,14 +536,20 @@ suite =
             , Test.test "pages of sites the website trusts, and no others"
                 (\_ ->
                     [ linkIn "http://meetdown.app/a/b." 0, linkIn "https://example.com/" 0 ]
-                        |> Expect.equal [ Just ( 0, 23, AsciiCollab.Hyperlink.External "http://meetdown.app/a/b" ), Nothing ]
+                        |> Expect.equal
+                            [ Just ( 0, 23, AsciiCollab.Hyperlink.External "http://meetdown.app/a/b" ), Nothing ]
                 )
             ]
         , Test.test "an email address goes to the server in parts, and one that isn't valid doesn't go"
             (\_ ->
-                List.map AsciiCollab.parseEmailAddress [ "Bob+a+b@example.co.uk", "bob", "bob@example", "@example.com", "a@b@c.com" ]
+                List.map
+                    AsciiCollab.parseEmailAddress
+                    [ "Bob+a+b@example.co.uk", "bob", "bob@example", "@example.com", "a@b@c.com" ]
                     |> Expect.equal
-                        [ Just (AsciiCollab.Types.EmailAddress { localPart = "bob", tags = [ "a", "b" ], domain = "example", tld = [ "co", "uk" ] })
+                        [ Just
+                            (AsciiCollab.Types.EmailAddress
+                                { localPart = "bob", tags = [ "a", "b" ], domain = "example", tld = [ "co", "uk" ] }
+                            )
                         , Nothing
                         , Nothing
                         , Nothing
@@ -486,7 +559,9 @@ suite =
         , Test.test "the session cookie goes back to the server on the next connection, so this stays the same user"
             (\_ ->
                 { loaded | clientId = Just (String.repeat 16 "ab") }
-                    |> AsciiCollab.webSocketOpened (Coord.xy 1000 800) [ ( "Set-Cookie", "__Host-sid=abc; Path=/; Secure" ) ]
+                    |> AsciiCollab.webSocketOpened
+                        (Coord.xy 1000 800)
+                        [ ( "Set-Cookie", "__Host-sid=abc; Path=/; Secure" ) ]
                     |> Tuple.first
                     |> AsciiCollab.webSocketClosed "gone"
                     |> Tuple.first

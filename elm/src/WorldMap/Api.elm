@@ -26,7 +26,13 @@ userAgent =
 
 tileUrl : Int -> Int -> Int -> String
 tileUrl zoom x y =
-    "https://tile.openstreetmap.org/" ++ String.fromInt zoom ++ "/" ++ String.fromInt x ++ "/" ++ String.fromInt y ++ ".png"
+    "https://tile.openstreetmap.org/"
+        ++ String.fromInt zoom
+        ++ "/"
+        ++ String.fromInt x
+        ++ "/"
+        ++ String.fromInt y
+        ++ ".png"
 
 
 {-| A search for places, the ones near `lat`, `lon` first.
@@ -145,7 +151,11 @@ decodePlace =
             }
         )
         (Json.Decode.at [ "geometry", "coordinates" ]
-            (Json.Decode.map2 Tuple.pair (Json.Decode.index 0 Json.Decode.float) (Json.Decode.index 1 Json.Decode.float))
+            (Json.Decode.map2
+                Tuple.pair
+                (Json.Decode.index 0 Json.Decode.float)
+                (Json.Decode.index 1 Json.Decode.float)
+            )
         )
         (Json.Decode.maybe
             (Json.Decode.at [ "properties", "extent" ]

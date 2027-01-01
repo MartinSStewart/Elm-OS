@@ -48,7 +48,8 @@ endOfTrack =
 -}
 times : Bytes -> Result String (List ( Int, Int, Int ))
 times data =
-    MidiViewer.MidiFile.fromBytes data |> Result.map (\song -> List.map (\n -> ( n.note, n.startMs, n.endMs )) song.notes)
+    MidiViewer.MidiFile.fromBytes data
+        |> Result.map (\song -> List.map (\n -> ( n.note, n.startMs, n.endMs )) song.notes)
 
 
 {-| A song of four notes, a second apart, each half a second long (C4 D4 E4 F4).
@@ -80,7 +81,17 @@ at ms =
 
 position : Int -> MidiViewer.Model -> Maybe Int
 position now model =
-    model.song |> Maybe.map (\song -> song.position + (Maybe.map2 (\since t -> Time.posixToMillis t - Time.posixToMillis since) song.playingSince (at now) |> Maybe.withDefault 0))
+    model.song
+        |> Maybe.map
+            (\song ->
+                song.position
+                    + (Maybe.map2
+                        (\since t -> Time.posixToMillis t - Time.posixToMillis since)
+                        song.playingSince
+                        (at now)
+                        |> Maybe.withDefault 0
+                      )
+            )
 
 
 click : Maybe Time.Posix -> MidiViewer.Types.UiId -> MidiViewer.Model -> MidiViewer.Model
@@ -147,7 +158,9 @@ suite =
                         Maybe.map (\song -> song.song.durationMs) loaded.song |> Maybe.withDefault 0
 
                     slide level =
-                        MidiViewer.onSlide (timed (at 0)) MidiViewer.Types.SeekBar level loaded |> Tuple.first |> position 0
+                        MidiViewer.onSlide (timed (at 0)) MidiViewer.Types.SeekBar level loaded
+                            |> Tuple.first
+                            |> position 0
                 in
                 Expect.equal [ Just 0, Just (duration // 2), Just duration ] [ slide 0, slide 0.5, slide 1 ]
             )
@@ -187,7 +200,13 @@ suite =
         , Test.test "every built-in song reads"
             (\_ ->
                 MidiViewer.builtInSongs
-                    |> List.map (\song -> ( song.name, MidiViewer.MidiFile.fromBytes (LargeData.get song.file) |> Result.map (\read -> List.length read.notes > 100) ))
+                    |> List.map
+                        (\song ->
+                            ( song.name
+                            , MidiViewer.MidiFile.fromBytes (LargeData.get song.file)
+                                |> Result.map (\read -> List.length read.notes > 100)
+                            )
+                        )
                     |> Expect.equal (List.map (\song -> ( song.name, Ok True )) MidiViewer.builtInSongs)
             )
         , Test.test
@@ -222,7 +241,35 @@ suite =
             )
         , Test.test "SysEx and other meta events cancel nothing that follows a full status"
             (\_ ->
-                file 0 96 [ [ 0, 0xF0, 2, 0x7E, 0xF7, 0, 0xFF, 0x03, 2, 65, 66, 0, 0xB0, 7, 100, 0, 0x90, 62, 70, 96, 0x80, 62, 0 ] ++ endOfTrack ]
+                file
+                    0
+                    96
+                    [ [ 0
+                      , 0xF0
+                      , 2
+                      , 0x7E
+                      , 0xF7
+                      , 0
+                      , 0xFF
+                      , 0x03
+                      , 2
+                      , 65
+                      , 66
+                      , 0
+                      , 0xB0
+                      , 7
+                      , 100
+                      , 0
+                      , 0x90
+                      , 62
+                      , 70
+                      , 96
+                      , 0x80
+                      , 62
+                      , 0
+                      ]
+                        ++ endOfTrack
+                    ]
                     |> times
                     |> Expect.equal (Ok [ ( 62, 0, 500 ) ])
             )

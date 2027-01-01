@@ -45,7 +45,9 @@ type alias Details =
 
 headers : List ( String, String )
 headers =
-    [ ( "User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Safari/537.36" )
+    [ ( "User-Agent"
+      , "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Safari/537.36"
+      )
     , ( "Referer", "https://www.bilibili.com/" )
     ]
 
@@ -87,7 +89,8 @@ answer decoder =
 
                 else
                     Json.Decode.oneOf [ Json.Decode.field "message" Json.Decode.string, Json.Decode.succeed "" ]
-                        |> Json.Decode.map (\message -> Err ("bilibili says: " ++ message ++ " (" ++ String.fromInt code ++ ")"))
+                        |> Json.Decode.map
+                            (\message -> Err ("bilibili says: " ++ message ++ " (" ++ String.fromInt code ++ ")"))
             )
 
 
@@ -192,7 +195,8 @@ decodeStream =
         (Json.Decode.oneOf [ Json.Decode.field "width" Json.Decode.int, Json.Decode.succeed 0 ])
         (Json.Decode.oneOf [ Json.Decode.field "height" Json.Decode.int, Json.Decode.succeed 0 ])
         (Json.Decode.oneOf
-            [ Json.Decode.field "frameRate" Json.Decode.string |> Json.Decode.map (\text -> String.toFloat text |> Maybe.withDefault 0)
+            [ Json.Decode.field "frameRate" Json.Decode.string
+                |> Json.Decode.map (\text -> String.toFloat text |> Maybe.withDefault 0)
             , Json.Decode.succeed 0
             ]
         )
@@ -248,7 +252,9 @@ encodePercent text =
                 Bytes.Decode.succeed (Bytes.Decode.Done (String.concat (List.reverse done)))
 
             else
-                Bytes.Decode.map (\value -> Bytes.Decode.Loop ( left - 1, byte value :: done )) Bytes.Decode.unsignedInt8
+                Bytes.Decode.map
+                    (\value -> Bytes.Decode.Loop ( left - 1, byte value :: done ))
+                    Bytes.Decode.unsignedInt8
     in
     Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) step) bytes |> Maybe.withDefault ""
 

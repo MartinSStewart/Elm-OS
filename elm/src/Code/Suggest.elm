@@ -101,7 +101,12 @@ suggest input =
         typed =
             typedWord input.before
     in
-    if typed == "" || startsDigit typed || not (String.endsWith typed (ElmSyntax.codeOnly input.state input.before)) then
+    if
+        typed
+            == ""
+            || startsDigit typed
+            || not (String.endsWith typed (ElmSyntax.codeOnly input.state input.before))
+    then
         []
 
     else
@@ -172,7 +177,10 @@ unqualified input typed prefix =
         if not (startsLower prefix) then
             names ()
 
-        else if (String.endsWith "|" beforeWord && not (String.endsWith "||" beforeWord)) || String.endsWith "{" beforeWord then
+        else if
+            (String.endsWith "|" beforeWord && not (String.endsWith "||" beforeWord))
+                || String.endsWith "{" beforeWord
+        then
             -- A field of a record or an update: `{ count`, `{ model | count`.
             fieldCandidates input prefix
 
@@ -505,7 +513,13 @@ looseCost typed name =
     else if fromWordStart (String.toList lowerTyped) (letters name) then
         Just 8
 
-    else if length >= 4 && String.left 1 lowerTyped == String.left 1 lowerName && oneTypo (String.toList lowerTyped) (String.toList lowerName) then
+    else if
+        length
+            >= 4
+            && String.left 1 lowerTyped
+            == String.left 1 lowerName
+            && oneTypo (String.toList lowerTyped) (String.toList lowerName)
+    then
         Just 9
 
     else

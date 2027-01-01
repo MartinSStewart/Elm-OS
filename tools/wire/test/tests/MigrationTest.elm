@@ -47,7 +47,11 @@ v1Sample =
     , json = E.null
     , record = { a = 1, inner = { b = "b" } }
     , tree = Evergreen.V1.Sub.Things.Node 1 [ Evergreen.V1.Sub.Things.Leaf ]
-    , opaque = Evergreen.V1.Sub.Things.Opaque 7 { value = 7, extra = Nothing } (Evergreen.V1.Sub.Things.Chain { value = 7, next = Nothing })
+    , opaque =
+        Evergreen.V1.Sub.Things.Opaque
+            7
+            { value = 7, extra = Nothing }
+            (Evergreen.V1.Sub.Things.Chain { value = 7, next = Nothing })
     , box = { value = "b", extra = Nothing }
     , labelled = ( Quantity.unsafe 1, Quantity.unsafe 2 )
     , removed = 9
@@ -130,14 +134,31 @@ suite : Test
 suite =
     describe "migrations"
         [ test "the newest version is 2" (\_ -> ElmOs.codecs.version |> Expect.equal 2)
-        , test "version 2's shape is the current one" (\_ -> ElmOs.codecs.versionShape 2 |> Expect.equal (Just ElmOs.codecs.modelShape))
+        , test
+            "version 2's shape is the current one"
+            (\_ -> ElmOs.codecs.versionShape 2 |> Expect.equal (Just ElmOs.codecs.modelShape))
         , test "a version 1 Model migrates"
             (\_ ->
-                case ElmOs.codecs.migrate 1 (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample)) |> Maybe.andThen (Wire.fromBytes ElmOs.codecs.modelDecoder) of
+                case
+                    ElmOs.codecs.migrate 1 (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample))
+                        |> Maybe.andThen (Wire.fromBytes ElmOs.codecs.modelDecoder)
+                of
                     Just m ->
                         Expect.all
-                            [ \_ -> ( ( m.int, m.order, m.kind ), ( m.kinds, Dict.toList m.kindDict, Quantity.unwrap m.quantity ) ) |> Expect.equal ( ( 5, GT, WireApp.Beta 3 ), ( [ WireApp.Alpha, WireApp.Beta 1 ], [ ( "a", Just (WireApp.Beta 4) ), ( "b", Nothing ) ], 2.5 ) )
-                            , \_ -> ( SeqSet.toList m.seqSet, SeqDict.toList m.kindSeqDict ) |> Expect.equal ( [ 2, 1 ], [ ( "z", Just (WireApp.Beta 1) ), ( "a", Nothing ) ] )
+                            [ \_ ->
+                                ( ( m.int, m.order, m.kind )
+                                , ( m.kinds, Dict.toList m.kindDict, Quantity.unwrap m.quantity )
+                                )
+                                    |> Expect.equal
+                                        ( ( 5, GT, WireApp.Beta 3 )
+                                        , ( [ WireApp.Alpha, WireApp.Beta 1 ]
+                                          , [ ( "a", Just (WireApp.Beta 4) ), ( "b", Nothing ) ]
+                                          , 2.5
+                                          )
+                                        )
+                            , \_ ->
+                                ( SeqSet.toList m.seqSet, SeqDict.toList m.kindSeqDict )
+                                    |> Expect.equal ( [ 2, 1 ], [ ( "z", Just (WireApp.Beta 1) ), ( "a", Nothing ) ] )
                             ]
                             ()
 
@@ -185,13 +206,20 @@ suite =
             )
         , test "a snapshot with its structure's hash is read by that, whatever its types are called"
             (\_ ->
-                Persist.restore WireApp.config ElmOs.codecs (v1SnapshotWith "00000000" [ Wire.encodeString v1StructureHash ])
+                Persist.restore
+                    WireApp.config
+                    ElmOs.codecs
+                    (v1SnapshotWith "00000000" [ Wire.encodeString v1StructureHash ])
                     |> (\r -> ( r.model.kind, r.unreadable ))
                     |> Expect.equal ( WireApp.Beta 3, Nothing )
             )
         , test "a snapshot of another structure starts afresh, even with the same names"
             (\_ ->
-                (Persist.restore WireApp.config ElmOs.codecs (v1SnapshotWith (Persist.hash (Persist.namedShape v1Shape)) [ Wire.encodeString "00000000" ])).seq
+                (Persist.restore
+                    WireApp.config
+                    ElmOs.codecs
+                    (v1SnapshotWith (Persist.hash (Persist.namedShape v1Shape)) [ Wire.encodeString "00000000" ])
+                ).seq
                     |> Expect.equal Nothing
             )
         , test "version 1's shape has a structure" (\_ -> v1StructureHash |> String.isEmpty |> Expect.equal False)
@@ -199,7 +227,15 @@ suite =
             (\_ ->
                 let
                     codecs =
-                        { localCodecs | local = Just { shape = "structure;local\nroot=local", migrate = \_ -> Just (Wire.toBytes (WireApp.w3_encode_Model { sample | int = 42 })) } }
+                        { localCodecs
+                            | local =
+                                Just
+                                    { shape = "structure;local\nroot=local"
+                                    , migrate =
+                                        \_ ->
+                                            Just (Wire.toBytes (WireApp.w3_encode_Model { sample | int = 42 }))
+                                    }
+                        }
 
                     localCodecs =
                         ElmOs.codecs
@@ -207,7 +243,10 @@ suite =
                     sample =
                         WireApp.sample
                 in
-                Persist.restore WireApp.config codecs (v1SnapshotWith "00000000" [ Wire.encodeString (Persist.hash "structure;local") ])
+                Persist.restore
+                    WireApp.config
+                    codecs
+                    (v1SnapshotWith "00000000" [ Wire.encodeString (Persist.hash "structure;local") ])
                     |> (\r -> ( r.model.int, r.notes, r.seq ))
                     |> Expect.equal ( 42, [ "migrated the Model with the migration made on this computer" ], Just 4 )
             )
@@ -215,12 +254,22 @@ suite =
             (\_ ->
                 let
                     structureHash =
-                        String.lines ElmOs.codecs.modelShape |> List.filter (String.startsWith "structure;") |> List.map Persist.hash |> String.concat
+                        String.lines ElmOs.codecs.modelShape
+                            |> List.filter (String.startsWith "structure;")
+                            |> List.map Persist.hash
+                            |> String.concat
 
                     sample =
                         WireApp.sample
                 in
-                Persist.restore WireApp.config ElmOs.codecs (snapshotWith 7 (Wire.toBytes (WireApp.w3_encode_Model { sample | int = 43 })) [ Wire.encodeString structureHash ])
+                Persist.restore
+                    WireApp.config
+                    ElmOs.codecs
+                    (snapshotWith
+                        7
+                        (Wire.toBytes (WireApp.w3_encode_Model { sample | int = 43 }))
+                        [ Wire.encodeString structureHash ]
+                    )
                     |> (\r -> ( r.model.int, r.unreadable ))
                     |> Expect.equal ( 43, Nothing )
             )
@@ -251,6 +300,7 @@ suite =
                             )
                 in
                 (Persist.restore WireApp.config ElmOs.codecs (Just newer)).notes
-                    |> Expect.equal [ "the snapshot is of version 3 of the Model, newer than this build's 2; starting afresh, and keeping it as snapshot-unreadable" ]
+                    |> Expect.equal
+                        [ "the snapshot is of version 3 of the Model, newer than this build's 2; starting afresh, and keeping it as snapshot-unreadable" ]
             )
         ]

@@ -87,7 +87,8 @@ coverage size edges =
 
                 else
                     List.range 0 (samples - 1)
-                        |> List.concatMap (\sample -> crossings (toFloat row + (toFloat sample + 0.5) / toFloat samples) reaching)
+                        |> List.concatMap
+                            (\sample -> crossings (toFloat row + (toFloat sample + 0.5) / toFloat samples) reaching)
                         |> rowCoverage size
             )
 

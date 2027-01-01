@@ -166,7 +166,17 @@ addImport ifaces state (Src.Import ( _, A.At _ name ) maybeAlias ( _, exposing_ 
     let
         -- Compiler.Checker checks first that every import has an interface.
         (I.Interface iface) =
-            Utils.dictFind (I.Interface { home = Pkg.core, values = Dict.empty, unions = Dict.empty, aliases = Dict.empty, binops = Dict.empty }) name ifaces
+            Utils.dictFind
+                (I.Interface
+                    { home = Pkg.core
+                    , values = Dict.empty
+                    , unions = Dict.empty
+                    , aliases = Dict.empty
+                    , binops = Dict.empty
+                    }
+                )
+                name
+                ifaces
 
         prefix : Name
         prefix =
@@ -337,7 +347,17 @@ aliasToTypeHelp home name (Can.Alias vars tipe) =
 -}
 binopToBinop : ModuleName.Canonical -> Name -> I.Binop -> Env.Info Env.Binop
 binopToBinop home op (I.Binop data) =
-    Env.Specific home (Env.Binop { op = op, home = home, name = data.name, annotation = data.annotation, associativity = data.associativity, precedence = data.precedence })
+    Env.Specific
+        home
+        (Env.Binop
+            { op = op
+            , home = home
+            , name = data.name
+            , annotation = data.annotation
+            , associativity = data.associativity
+            , precedence = data.precedence
+            }
+        )
 
 
 
@@ -406,7 +426,8 @@ addExposedValue home vars types binops state exposed =
                                     Error.ImportCtorByName region name tipe |> ReportingResult.throw
 
                                 [] ->
-                                    Error.ImportExposingNotFound region home name (Dict.keys types) |> ReportingResult.throw
+                                    Error.ImportExposingNotFound region home name (Dict.keys types)
+                                        |> ReportingResult.throw
 
                 Src.Public dotDotRegion ->
                     case Dict.get name types of

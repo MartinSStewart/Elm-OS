@@ -111,7 +111,13 @@ type alias Piece =
 
 empty : Stepper
 empty =
-    Stepper { shown = Nothing, about = nothingAbout, program = Evergreen.V68.Interpreter.Program.program source, levels = [], search = Nothing }
+    Stepper
+        { shown = Nothing
+        , about = nothingAbout
+        , program = Evergreen.V68.Interpreter.Program.program source
+        , levels = []
+        , search = Nothing
+        }
 
 
 nothingAbout : About

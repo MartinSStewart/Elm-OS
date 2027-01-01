@@ -226,7 +226,9 @@ grab { side, square, copy, again, within, layout } =
             turned side square
 
         start =
-            Coord.plus (Coord.xy ((modBy 8 place + 8 * copy) * layout.squareSize) (place // 8 * layout.squareSize)) within
+            Coord.plus
+                (Coord.xy ((modBy 8 place + 8 * copy) * layout.squareSize) (place // 8 * layout.squareSize))
+                within
     in
     { from = square, again = again, start = start, at = start, moved = False, layout = layout }
 
@@ -528,7 +530,11 @@ promotionView screen { squareSize, copies } side square =
 
         -- A button's own colour is too dark for the black pieces, and the board's would look like part of it.
         background =
-            Sprite.rectangle Color.chessLightMarkedColor { topLeft = Coord.origin, bottomRight = area } Coord.origin area
+            Sprite.rectangle
+                Color.chessLightMarkedColor
+                { topLeft = Coord.origin, bottomRight = area }
+                Coord.origin
+                area
 
         choice kind =
             Ui.button { id = UiId.Chess (Chess.Types.Promote kind), pad = Ui.padXY 2 2 }
@@ -564,7 +570,9 @@ draggedView { squareSize, copies } piece at =
             Coord.xy ((8 + 2 * copies) * squareSize) (8 * squareSize)
 
         middle =
-            Coord.componentMax Coord.origin (Coord.componentMin board (Coord.plus (Coord.xy (copies * squareSize) 0) at))
+            Coord.componentMax
+                Coord.origin
+                (Coord.componentMin board (Coord.plus (Coord.xy (copies * squareSize) 0) at))
     in
     Ui.inFront
         [ ( board, Ui.empty )

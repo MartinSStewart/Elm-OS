@@ -42,7 +42,8 @@ colors wad { palette, gamma } =
 
         color : Bytes.Decode.Decoder Int
         color =
-            Bytes.Decode.map3 (\red green blue -> ((brighten red * 256 + brighten green) * 256 + brighten blue) * 256 + 255)
+            Bytes.Decode.map3
+                (\red green blue -> ((brighten red * 256 + brighten green) * 256 + brighten blue) * 256 + 255)
                 Bytes.Decode.unsignedInt8
                 Bytes.Decode.unsignedInt8
                 Bytes.Decode.unsignedInt8
@@ -65,7 +66,11 @@ colors wad { palette, gamma } =
     { palette = palette
     , gamma = gamma
     , table =
-        Maybe.andThen (Bytes.Decode.decode (Bytes.Decode.map2 (\_ found -> found) (Bytes.Decode.bytes (modBy 14 palette * 768)) all)) lump
+        Maybe.andThen
+            (Bytes.Decode.decode
+                (Bytes.Decode.map2 (\_ found -> found) (Bytes.Decode.bytes (modBy 14 palette * 768)) all)
+            )
+            lump
             |> Maybe.withDefault []
             |> Array.fromList
     }

@@ -244,7 +244,9 @@ update input model =
                         { id = "battery"
                         , paths =
                             List.concatMap
-                                (\name -> List.map (\attr -> powerSupplies ++ "/" ++ name ++ "/" ++ attr) batteryAttributes)
+                                (\name ->
+                                    List.map (\attr -> powerSupplies ++ "/" ++ name ++ "/" ++ attr) batteryAttributes
+                                )
                                 names
                         }
                   ]
@@ -659,7 +661,9 @@ setClockPolicy model =
         Just c ->
             if wanted /= "" && c.governor /= "" && c.governor /= wanted then
                 List.map
-                    (\policy -> Effect.WriteSys { path = cpufreq ++ "/" ++ policy ++ "/scaling_governor", text = wanted })
+                    (\policy ->
+                        Effect.WriteSys { path = cpufreq ++ "/" ++ policy ++ "/scaling_governor", text = wanted }
+                    )
                     model.cpufreqPolicies
 
             else
@@ -718,7 +722,9 @@ clockText model =
                         hundredths =
                             round (value / 10)
                     in
-                    String.fromInt (hundredths // 100) ++ "." ++ String.padLeft 2 '0' (String.fromInt (modBy 100 hundredths))
+                    String.fromInt (hundredths // 100)
+                        ++ "."
+                        ++ String.padLeft 2 '0' (String.fromInt (modBy 100 hundredths))
             in
             [ ghz c.minMhz ++ " - " ++ ghz c.maxMhz ++ " GHz of " ++ ghz c.limitMhz, c.governor, c.hint ]
                 |> List.filter ((/=) "")

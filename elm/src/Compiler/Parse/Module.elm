@@ -390,10 +390,14 @@ chompModuleHeaderCommon errCtx makeEffects initialComments start =
                                             |> P.andThen
                                                 (\afterNameComments ->
                                                     Keyword.exposing_ errCtx.spaceErr
-                                                        |> P.andThen (\_ -> Space.chompAndCheckIndent E.ModuleSpace errCtx.spaceErr)
+                                                        |> P.andThen
+                                                            (\_ ->
+                                                                Space.chompAndCheckIndent E.ModuleSpace errCtx.spaceErr
+                                                            )
                                                         |> P.andThen
                                                             (\afterExportsComments ->
-                                                                P.addLocation (P.specialize errCtx.exposingErr exposing_)
+                                                                P.addLocation
+                                                                    (P.specialize errCtx.exposingErr exposing_)
                                                                     |> P.andThen
                                                                         (\exports ->
                                                                             chompModuleDocCommentSpace
@@ -405,7 +409,10 @@ chompModuleHeaderCommon errCtx makeEffects initialComments start =
                                                                                             afterNameComments
                                                                                             afterExportsComments
                                                                                             exports
-                                                                                            (makeEffects start effectEnd)
+                                                                                            (makeEffects
+                                                                                                start
+                                                                                                effectEnd
+                                                                                            )
                                                                                             docCommentResult
                                                                                     )
                                                                         )
@@ -499,7 +506,14 @@ chompPortModule initialComments start =
         |> P.andThen
             (\postPortComments ->
                 Keyword.module_ E.PortModuleProblem
-                    |> P.andThen (\_ -> chompModuleHeaderCommon errCtx (\s e -> Ports (A.Region s e) postPortComments) initialComments start)
+                    |> P.andThen
+                        (\_ ->
+                            chompModuleHeaderCommon
+                                errCtx
+                                (\s e -> Ports (A.Region s e) postPortComments)
+                                initialComments
+                                start
+                        )
             )
 
 
@@ -533,7 +547,14 @@ chompEffectModuleBody initialComments start postEffectComments =
                                         Space.chompAndCheckIndent E.ModuleSpace E.Effect
                                             |> P.andThen
                                                 (\afterNameComments ->
-                                                    chompEffectModuleWhere initialComments start effectEnd postEffectComments beforeNameComments name afterNameComments
+                                                    chompEffectModuleWhere
+                                                        initialComments
+                                                        start
+                                                        effectEnd
+                                                        postEffectComments
+                                                        beforeNameComments
+                                                        name
+                                                        afterNameComments
                                                 )
                                     )
                         )
@@ -560,7 +581,17 @@ chompEffectModuleWhere initialComments start effectEnd postEffectComments before
                 chompManager
                     |> P.andThen
                         (\( beforeExportsComments, manager ) ->
-                            chompEffectModuleExposing initialComments start effectEnd postEffectComments beforeNameComments name afterNameComments postWhereComments beforeExportsComments manager
+                            chompEffectModuleExposing
+                                initialComments
+                                start
+                                effectEnd
+                                postEffectComments
+                                beforeNameComments
+                                name
+                                afterNameComments
+                                postWhereComments
+                                beforeExportsComments
+                                manager
                         )
             )
 
@@ -604,14 +635,18 @@ chompEffectModuleExposing initialComments start effectEnd postEffectComments bef
 
                                                         managerType : Effects
                                                         managerType =
-                                                            Manager (A.Region start effectEnd) postEffectComments ( postWhereComments, manager )
+                                                            Manager
+                                                                (A.Region start effectEnd)
+                                                                postEffectComments
+                                                                ( postWhereComments, manager )
 
                                                         exportsWithComments : Src.C2 (A.Located Src.Exposing)
                                                         exportsWithComments =
                                                             ( ( beforeExportsComments, afterExportsComments ), exports )
                                                     in
                                                     ( ( initialComments, headerComments )
-                                                    , Header nameWithComments managerType exportsWithComments docComment |> Just
+                                                    , Header nameWithComments managerType exportsWithComments docComment
+                                                        |> Just
                                                     )
                                                 )
                                     )
@@ -642,7 +677,10 @@ chompManager =
                                                     |> P.map
                                                         (\postClosingBracketComments ->
                                                             ( postClosingBracketComments
-                                                            , Src.Cmd ( ( postOpeningBracketComments, trailingComments ), cmd )
+                                                            , Src.Cmd
+                                                                ( ( postOpeningBracketComments, trailingComments )
+                                                                , cmd
+                                                                )
                                                             )
                                                         )
                                                 , P.word1 ',' E.Effect
@@ -661,8 +699,16 @@ chompManager =
                                                                                             (\postClosingBracketComments ->
                                                                                                 ( postClosingBracketComments
                                                                                                 , Src.Fx
-                                                                                                    ( ( postOpeningBracketComments, trailingComments ), cmd )
-                                                                                                    ( ( postCommaComments, preClosingBracketComments ), sub )
+                                                                                                    ( ( postOpeningBracketComments
+                                                                                                      , trailingComments
+                                                                                                      )
+                                                                                                    , cmd
+                                                                                                    )
+                                                                                                    ( ( postCommaComments
+                                                                                                      , preClosingBracketComments
+                                                                                                      )
+                                                                                                    , sub
+                                                                                                    )
                                                                                                 )
                                                                                             )
                                                                                 )
@@ -683,7 +729,10 @@ chompManager =
                                                     |> P.map
                                                         (\postClosingBracketComments ->
                                                             ( postClosingBracketComments
-                                                            , Src.Sub ( ( postOpeningBracketComments, trailingComments ), sub )
+                                                            , Src.Sub
+                                                                ( ( postOpeningBracketComments, trailingComments )
+                                                                , sub
+                                                                )
                                                             )
                                                         )
                                                 , P.word1 ',' E.Effect
@@ -702,8 +751,16 @@ chompManager =
                                                                                             (\postClosingBracketComments ->
                                                                                                 ( postClosingBracketComments
                                                                                                 , Src.Fx
-                                                                                                    ( ( postCommaComments, preClosingBracketComments ), cmd )
-                                                                                                    ( ( postOpeningBracketComments, trailingComments ), sub )
+                                                                                                    ( ( postCommaComments
+                                                                                                      , preClosingBracketComments
+                                                                                                      )
+                                                                                                    , cmd
+                                                                                                    )
+                                                                                                    ( ( postOpeningBracketComments
+                                                                                                      , trailingComments
+                                                                                                      )
+                                                                                                    , sub
+                                                                                                    )
                                                                                                 )
                                                                                             )
                                                                                 )
@@ -747,7 +804,8 @@ chompSubscription =
                     |> P.andThen
                         (\afterEqualComments ->
                             P.addLocation (Var.upper E.Effect)
-                                |> P.map (\subscription -> ( ( beforeEqualComments, afterEqualComments ), subscription ))
+                                |> P.map
+                                    (\subscription -> ( ( beforeEqualComments, afterEqualComments ), subscription ))
                         )
             )
 
@@ -798,13 +856,25 @@ chompImport =
                                     (\trailingComments ->
                                         P.oneOf E.ImportEnd
                                             [ Space.checkFreshLine E.ImportEnd
-                                                |> P.map (\_ -> ( trailingComments, Src.Import ( preNameComments, name ) Nothing ( ( [], [] ), Src.Explicit (A.At A.zero []) ) ))
+                                                |> P.map
+                                                    (\_ ->
+                                                        ( trailingComments
+                                                        , Src.Import
+                                                            ( preNameComments, name )
+                                                            Nothing
+                                                            ( ( [], [] ), Src.Explicit (A.At A.zero []) )
+                                                        )
+                                                    )
                                             , Space.checkIndent end E.ImportEnd
                                                 |> P.andThen
                                                     (\_ ->
                                                         P.oneOf E.ImportAs
                                                             [ chompAs ( preNameComments, name ) trailingComments
-                                                            , chompExposing ( preNameComments, name ) Nothing [] trailingComments
+                                                            , chompExposing
+                                                                ( preNameComments, name )
+                                                                Nothing
+                                                                []
+                                                                trailingComments
                                                             ]
                                                     )
                                             ]
@@ -842,9 +912,21 @@ chompAs name trailingComments =
                                                     in
                                                     P.oneOf E.ImportEnd
                                                         [ Space.checkFreshLine E.ImportEnd
-                                                            |> P.map (\_ -> ( preExposedComments, Src.Import name aliasWithComments emptyExposing ))
+                                                            |> P.map
+                                                                (\_ ->
+                                                                    ( preExposedComments
+                                                                    , Src.Import name aliasWithComments emptyExposing
+                                                                    )
+                                                                )
                                                         , Space.checkIndent end E.ImportEnd
-                                                            |> P.andThen (\_ -> chompExposing name (Just ( postAliasComments, alias_ )) trailingComments preExposedComments)
+                                                            |> P.andThen
+                                                                (\_ ->
+                                                                    chompExposing
+                                                                        name
+                                                                        (Just ( postAliasComments, alias_ ))
+                                                                        trailingComments
+                                                                        preExposedComments
+                                                                )
                                                         ]
                                                 )
                                     )
@@ -925,7 +1007,9 @@ exposing_ =
                                             Space.chompAndCheckIndent E.ExposingSpace E.ExposingIndentEnd
                                                 |> P.andThen
                                                     (\postExposedComments ->
-                                                        P.loop (exposingHelp start) [ ( ( preExposedComments, postExposedComments ), exposed ) ]
+                                                        P.loop
+                                                            (exposingHelp start)
+                                                            [ ( ( preExposedComments, postExposedComments ), exposed ) ]
                                                     )
                                         )
                                 ]
@@ -937,7 +1021,10 @@ exposing_ =
 `revExposed`, or a `)` that ends the list, which is then put back in source
 order and placed from `start`.
 -}
-exposingHelp : A.Position -> List (Src.C2 Src.Exposed) -> P.Parser E.Exposing (P.Step (List (Src.C2 Src.Exposed)) Src.Exposing)
+exposingHelp :
+    A.Position
+    -> List (Src.C2 Src.Exposed)
+    -> P.Parser E.Exposing (P.Step (List (Src.C2 Src.Exposed)) Src.Exposing)
 exposingHelp start revExposed =
     P.oneOf E.ExposingEnd
         [ P.word1 ',' E.ExposingEnd
@@ -950,7 +1037,8 @@ exposingHelp start revExposed =
                                 Space.chompAndCheckIndent E.ExposingSpace E.ExposingIndentEnd
                                     |> P.map
                                         (\postExposedComments ->
-                                            P.Loop (( ( preExposedComments, postExposedComments ), exposed ) :: revExposed)
+                                            P.Loop
+                                                (( ( preExposedComments, postExposedComments ), exposed ) :: revExposed)
                                         )
                             )
                 )
@@ -993,7 +1081,10 @@ chompExposed =
                                                 |> P.andThen
                                                     (\privacyComments ->
                                                         privacy
-                                                            |> P.map (Src.Upper (A.at start end name) << Tuple.pair privacyComments)
+                                                            |> P.map
+                                                                (Src.Upper (A.at start end name)
+                                                                    << Tuple.pair privacyComments
+                                                                )
                                                     )
                                         )
                             )
@@ -1276,11 +1367,17 @@ badValue (A.At ((A.Region ((A.Position row col) as start) _) as region) text) =
     let
         name : String
         name =
-            String.left 200 text |> String.toList |> takeWhileList (\c -> Char.isAlphaNum c || c == '_') [] |> String.fromList
+            String.left 200 text
+                |> String.toList
+                |> takeWhileList (\c -> Char.isAlphaNum c || c == '_') []
+                |> String.fromList
     in
     case String.uncons name of
         Just ( first, _ ) ->
-            if Char.isLower first && not (List.member name [ "type", "port", "module", "import", "infix", "effect" ]) then
+            if
+                Char.isLower first
+                    && not (List.member name [ "type", "port", "module", "import", "infix", "effect" ])
+            then
                 Just
                     (A.At region
                         (Src.Value
@@ -1357,7 +1454,11 @@ getComments decls comments =
 {-| Pushes `name` paired with the comment onto `comments` when there is a
 comment, and returns `comments` unchanged when there is none.
 -}
-addComment : Maybe Src.Comment -> A.Located Name.Name -> List ( Name.Name, Src.Comment ) -> List ( Name.Name, Src.Comment )
+addComment :
+    Maybe Src.Comment
+    -> A.Located Name.Name
+    -> List ( Name.Name, Src.Comment )
+    -> List ( Name.Name, Src.Comment )
 addComment maybeComment (A.At _ name) comments =
     case maybeComment of
         Just comment ->

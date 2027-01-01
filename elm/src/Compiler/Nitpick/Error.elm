@@ -53,7 +53,8 @@ toReport source err =
                         "The "
                             ++ D.intToOrdinal index
                             ++ " pattern is redundant:"
-                    , "Any value with this shape will be handled by a previous pattern, so it should be removed." |> D.reflow
+                    , "Any value with this shape will be handled by a previous pattern, so it should be removed."
+                        |> D.reflow
                     )
 
         P.Incomplete region context unhandled ->
@@ -85,7 +86,8 @@ toReport source err =
                                 , D.reflow <|
                                     "I would have to crash if I saw one of those! You can use `let` to deconstruct values only if there is ONE possibility. "
                                         ++ "Switch to a `case` expression to account for all possibilities."
-                                , "Are you calling a function that definitely returns values with a very specific shape? Try making the return type of that function more specific!" |> D.toSimpleHint
+                                , "Are you calling a function that definitely returns values with a very specific shape? Try making the return type of that function more specific!"
+                                    |> D.toSimpleHint
                                 ]
                             )
 

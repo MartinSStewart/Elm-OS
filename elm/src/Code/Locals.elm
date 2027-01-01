@@ -102,11 +102,19 @@ find declarations =
             in
             { locals =
                 (Dict.values walked.locals
-                    |> List.map (\local -> { name = local.name, definition = shift local.definition, uses = List.reverse (List.map shift local.uses) })
+                    |> List.map
+                        (\local ->
+                            { name = local.name
+                            , definition = shift local.definition
+                            , uses = List.reverse (List.map shift local.uses)
+                            }
+                        )
                 )
                     ++ found.locals
             , free = List.map (\name -> { name | region = shift name.region }) walked.free ++ found.free
-            , fields = List.map (\name -> { name | region = shift name.region }) (walked.fields ++ walked.typeFields) ++ found.fields
+            , fields =
+                List.map (\name -> { name | region = shift name.region }) (walked.fields ++ walked.typeFields)
+                    ++ found.fields
             }
         )
         { locals = [], free = [], fields = [] }
@@ -118,7 +126,11 @@ there is looked at.
 -}
 scopeAt : ( Int, Int ) -> List (Declaration a) -> List String
 scopeAt ( row, column ) declarations =
-    case List.filter (\declaration -> row > declaration.firstLine && row <= declaration.firstLine + declaration.lineCount) declarations of
+    case
+        List.filter
+            (\declaration -> row > declaration.firstLine && row <= declaration.firstLine + declaration.lineCount)
+            declarations
+    of
         declaration :: _ ->
             (walkDeclaration (Just ( row - declaration.firstLine, column )) declaration).scope
                 |> Maybe.map Dict.keys
@@ -150,7 +162,11 @@ Only the declarations whose text has the name are looked at, as those are all it
 -}
 occurrences : ( Int, Int ) -> List (Declaration a) -> List Compiler.Core.Annotation.Region
 occurrences ( row, column ) declarations =
-    case List.filter (\declaration -> row > declaration.firstLine && row <= declaration.firstLine + declaration.lineCount) declarations of
+    case
+        List.filter
+            (\declaration -> row > declaration.firstLine && row <= declaration.firstLine + declaration.lineCount)
+            declarations
+    of
         declaration :: _ ->
             let
                 place : ( Int, Int )
@@ -234,7 +250,10 @@ usage syntax =
     let
         walked : Walk
         walked =
-            List.foldl (\( _, decl ) soFar -> declarationWalk Nothing decl soFar) { locals = Dict.empty, free = [], fields = [], typeFields = [], scope = Nothing } syntax
+            List.foldl
+                (\( _, decl ) soFar -> declarationWalk Nothing decl soFar)
+                { locals = Dict.empty, free = [], fields = [], typeFields = [], scope = Nothing }
+                syntax
     in
     { unusedLocals =
         Dict.values walked.locals
@@ -253,7 +272,11 @@ ownedDefinitions decl =
             List.map (\name -> ( name, TopLevel )) (definitionsOf decl)
 
         Compiler.Parse.Declaration.Union _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Union ( _, Compiler.Core.Annotation.At _ typeName ) _ ( _, first ) rest)) ->
-            List.map (\( Compiler.Core.Annotation.At region ctor, _ ) -> ( { name = ctor, region = region }, ConstructorOf typeName )) (first :: List.map Tuple.second rest)
+            List.map
+                (\( Compiler.Core.Annotation.At region ctor, _ ) ->
+                    ( { name = ctor, region = region }, ConstructorOf typeName )
+                )
+                (first :: List.map Tuple.second rest)
 
         Compiler.Parse.Declaration.Alias _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
             let
@@ -265,7 +288,11 @@ ownedDefinitions decl =
             in
             case tipe of
                 Compiler.IR.Source.TRecord fields _ ->
-                    List.map (\( _, ( ( _, Compiler.Core.Annotation.At region name ), _ ) ) -> ( { name = name, region = region }, FieldOf aliasName )) fields
+                    List.map
+                        (\( _, ( ( _, Compiler.Core.Annotation.At region name ), _ ) ) ->
+                            ( { name = name, region = region }, FieldOf aliasName )
+                        )
+                        fields
 
                 Compiler.IR.Source.TRecordExt _ _ _ _ ->
                     []
@@ -340,7 +367,9 @@ definitionsOf decl =
 
         Compiler.Parse.Declaration.Union _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Union ( _, Compiler.Core.Annotation.At region name ) _ ( _, first ) rest)) ->
             { name = name, region = region }
-                :: List.map (\( Compiler.Core.Annotation.At ctorRegion ctor, _ ) -> { name = ctor, region = ctorRegion }) (first :: List.map Tuple.second rest)
+                :: List.map
+                    (\( Compiler.Core.Annotation.At ctorRegion ctor, _ ) -> { name = ctor, region = ctorRegion })
+                    (first :: List.map Tuple.second rest)
 
         Compiler.Parse.Declaration.Alias _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
             let
@@ -368,7 +397,10 @@ definitionsOf decl =
 nameAt : Compiler.Core.Annotation.Position -> String -> Name
 nameAt ((Compiler.Core.Annotation.Position row column) as start) name =
     { name = name
-    , region = Compiler.Core.Annotation.Region start (Compiler.Core.Annotation.Position row (column + String.length name))
+    , region =
+        Compiler.Core.Annotation.Region
+            start
+            (Compiler.Core.Annotation.Position row (column + String.length name))
     }
 
 
@@ -430,7 +462,9 @@ bindPatterns patterns env walk =
     List.foldl
         (\( name, region ) ( envSoFar, soFar ) ->
             ( Dict.insert name (keyOf region) envSoFar
-            , { soFar | locals = Dict.insert (keyOf region) { name = name, definition = region, uses = [] } soFar.locals }
+            , { soFar
+                | locals = Dict.insert (keyOf region) { name = name, definition = region, uses = [] } soFar.locals
+              }
             )
         )
         ( env
@@ -446,7 +480,9 @@ use : Env -> String -> Compiler.Core.Annotation.Region -> Walk -> Walk
 use env name region walk =
     case Dict.get name env of
         Just key ->
-            { walk | locals = Dict.update key (Maybe.map (\local -> { local | uses = region :: local.uses })) walk.locals }
+            { walk
+                | locals = Dict.update key (Maybe.map (\local -> { local | uses = region :: local.uses })) walk.locals
+            }
 
         Nothing ->
             { walk | free = { name = name, region = region } :: walk.free }
@@ -499,10 +535,19 @@ withType tipe walk =
 typeFields : Compiler.IR.Source.Type -> List Name
 typeFields (Compiler.Core.Annotation.At _ tipe) =
     let
-        fieldsOf : List (Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 Compiler.IR.Source.Type )) -> List Name
+        fieldsOf :
+            List
+                (Compiler.IR.Source.C2Eol
+                    ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String)
+                    , Compiler.IR.Source.C1 Compiler.IR.Source.Type
+                    )
+                )
+            -> List Name
         fieldsOf fields =
             List.concatMap
-                (\( _, ( ( _, Compiler.Core.Annotation.At region name ), ( _, field ) ) ) -> { name = name, region = region } :: typeFields field)
+                (\( _, ( ( _, Compiler.Core.Annotation.At region name ), ( _, field ) ) ) ->
+                    { name = name, region = region } :: typeFields field
+                )
                 fields
     in
     case tipe of
@@ -628,7 +673,9 @@ patternFields whole =
         (\pattern ->
             case pattern of
                 Compiler.IR.Source.PRecord ( _, fields ) ->
-                    List.map (\( _, Compiler.Core.Annotation.At region name ) -> { name = name, region = region }) fields
+                    List.map
+                        (\( _, Compiler.Core.Annotation.At region name ) -> { name = name, region = region })
+                        fields
 
                 _ ->
                     []
@@ -712,9 +759,18 @@ afterDot (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row
 
 {-| Notes the field names of a record or an update.
 -}
-withFields : List (Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), a )) -> Walk -> Walk
+withFields :
+    List (Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), a ))
+    -> Walk
+    -> Walk
 withFields fields walk =
-    { walk | fields = List.map (\( _, ( ( _, Compiler.Core.Annotation.At region name ), _ ) ) -> { name = name, region = region }) fields ++ walk.fields }
+    { walk
+        | fields =
+            List.map
+                (\( _, ( ( _, Compiler.Core.Annotation.At region name ), _ ) ) -> { name = name, region = region })
+                fields
+                ++ walk.fields
+    }
 
 
 expr : Maybe ( Int, Int ) -> Env -> Compiler.IR.Source.Expr -> Walk -> Walk
@@ -787,7 +843,13 @@ expr place env (Compiler.Core.Annotation.At region node) walk =
                             case def of
                                 Compiler.IR.Source.Define (Compiler.Core.Annotation.At nameRegion name) _ _ _ ->
                                     ( Dict.insert name (keyOf nameRegion) envSoFar
-                                    , { soFar | locals = Dict.insert (keyOf nameRegion) { name = name, definition = nameRegion, uses = [] } soFar.locals }
+                                    , { soFar
+                                        | locals =
+                                            Dict.insert
+                                                (keyOf nameRegion)
+                                                { name = name, definition = nameRegion, uses = [] }
+                                                soFar.locals
+                                      }
                                     )
 
                                 Compiler.IR.Source.Destruct pattern _ ->
@@ -847,7 +909,9 @@ expr place env (Compiler.Core.Annotation.At region node) walk =
             expr place env record { found | fields = { name = field, region = afterDot fieldRegion } :: found.fields }
 
         Compiler.IR.Source.Update ( _, record ) ( _, ( first, rest ) ) ->
-            exprs (record :: List.map (\( _, ( _, ( _, value ) ) ) -> value) (first :: rest)) (withFields (first :: rest) found)
+            exprs
+                (record :: List.map (\( _, ( _, ( _, value ) ) ) -> value) (first :: rest))
+                (withFields (first :: rest) found)
 
         Compiler.IR.Source.Record ( _, fields ) ->
             exprs (List.map (\( _, ( _, ( _, value ) ) ) -> value) fields) (withFields fields found)

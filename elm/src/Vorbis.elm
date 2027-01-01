@@ -103,7 +103,12 @@ info read =
                         let
                             counted : Count
                             counted =
-                                count maxPackets read setup packets { samples = 0, before = Nothing, shift = Nothing, end = 0, points = [] }
+                                count
+                                    maxPackets
+                                    read
+                                    setup
+                                    packets
+                                    { samples = 0, before = Nothing, shift = Nothing, end = 0, points = [] }
 
                             skip : Int
                             skip =
@@ -296,7 +301,9 @@ modeOf setup firstByte =
         Nothing
 
     else
-        Array.get (Bitwise.and (Bitwise.shiftLeftBy setup.modeBits 1 - 1) (Bitwise.shiftRightBy 1 firstByte)) setup.modes
+        Array.get
+            (Bitwise.and (Bitwise.shiftLeftBy setup.modeBits 1 - 1) (Bitwise.shiftRightBy 1 firstByte))
+            setup.modes
 
 
 blockSizeOf : Mode -> Setup -> Int
@@ -356,7 +363,9 @@ decodeTags =
         u32 =
             Bytes.Decode.unsignedInt32 Bytes.LE
 
-        step : ( Int, List ( String, String ) ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List ( String, String ) ) (List ( String, String )))
+        step :
+            ( Int, List ( String, String ) )
+            -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List ( String, String ) ) (List ( String, String )))
         step ( left, done ) =
             if left <= 0 then
                 Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse done))
@@ -369,7 +378,9 @@ decodeTags =
                                 Bytes.Decode.map (\_ -> Bytes.Decode.Loop ( left - 1, done )) (Bytes.Decode.bytes width)
 
                             else
-                                Bytes.Decode.map (\text -> Bytes.Decode.Loop ( left - 1, toTag text :: done )) (Bytes.Decode.string width)
+                                Bytes.Decode.map
+                                    (\text -> Bytes.Decode.Loop ( left - 1, toTag text :: done ))
+                                    (Bytes.Decode.string width)
                         )
     in
     -- The packet's number and "vorbis", and then the encoder's name.
@@ -433,7 +444,9 @@ toWords bytes =
 -}
 peek : Words -> Int -> Int -> Int
 peek words pos n =
-    Bitwise.and (Bitwise.shiftLeftBy n 1 - 1) (Bitwise.shiftRightZfBy (Bitwise.and pos 15) (at (Bitwise.shiftRightBy 4 pos) words))
+    Bitwise.and
+        (Bitwise.shiftLeftBy n 1 - 1)
+        (Bitwise.shiftRightZfBy (Bitwise.and pos 15) (at (Bitwise.shiftRightBy 4 pos) words))
 
 
 {-| How many bits a number takes.
@@ -451,7 +464,9 @@ bitsFor n =
 -}
 turnedBytes : FlatArray Int
 turnedBytes =
-    FlatArray.initialize 256 (\byte -> List.foldl (\bit sum -> 2 * sum + Bitwise.and 1 (Bitwise.shiftRightBy bit byte)) 0 (List.range 0 7))
+    FlatArray.initialize
+        256
+        (\byte -> List.foldl (\bit sum -> 2 * sum + Bitwise.and 1 (Bitwise.shiftRightBy bit byte)) 0 (List.range 0 7))
 
 
 {-| 16 bits the other way round.
@@ -626,7 +641,18 @@ parseStart =
                 -- The bit rates are passed over.
                 times 3 (bitsOf 32)
                     |> andThen (\_ -> bitsOf 4)
-                    |> andThen (\shortBits -> bitsOf 4 |> map (\longBits -> { channels = channels, sampleRate = sampleRate, shortBits = shortBits, longBits = longBits }))
+                    |> andThen
+                        (\shortBits ->
+                            bitsOf 4
+                                |> map
+                                    (\longBits ->
+                                        { channels = channels
+                                        , sampleRate = sampleRate
+                                        , shortBits = shortBits
+                                        , longBits = longBits
+                                        }
+                                    )
+                        )
             )
         |> andThen
             (\start ->
@@ -850,7 +876,8 @@ parseMapping channels floors residues =
             bitsOf 8
                 |> andThen (\_ -> bitsOf 8)
                 |> andThen (\floor -> fromArray floor floors)
-                |> andThen (\floor -> bitsOf 8 |> andThen (\residue -> fromArray residue residues) |> map (Tuple.pair floor))
+                |> andThen
+                    (\floor -> bitsOf 8 |> andThen (\residue -> fromArray residue residues) |> map (Tuple.pair floor))
     in
     bitsOf 16
         |> andThen
@@ -880,7 +907,11 @@ parseMapping channels floors residues =
                                         times partCount parsePart
                                             |> andThen
                                                 (\parts ->
-                                                    forEach partOfChannel (\part -> fromArray part (Array.fromList parts) |> map Tuple.first)
+                                                    forEach
+                                                        partOfChannel
+                                                        (\part ->
+                                                            fromArray part (Array.fromList parts) |> map Tuple.first
+                                                        )
                                                         |> map
                                                             (\channelFloors ->
                                                                 { pairs = pairs
@@ -890,7 +921,8 @@ parseMapping channels floors residues =
                                                                         (\part ( _, residue ) ->
                                                                             ( residue
                                                                             , List.indexedMap Tuple.pair partOfChannel
-                                                                                |> List.filter (\( _, other ) -> other == part)
+                                                                                |> List.filter
+                                                                                    (\( _, other ) -> other == part)
                                                                                 |> List.map Tuple.first
                                                                             )
                                                                         )
@@ -1035,7 +1067,15 @@ parseNumbers width entryCount =
                                                     |> andThen
                                                         (\isSum ->
                                                             times n (bitsOf (bits + 1))
-                                                                |> map (\found -> { isSum = isSum, numbers = List.map (\i -> toFloat i * gap + lowest) found })
+                                                                |> map
+                                                                    (\found ->
+                                                                        { isSum = isSum
+                                                                        , numbers =
+                                                                            List.map
+                                                                                (\i -> toFloat i * gap + lowest)
+                                                                                found
+                                                                        }
+                                                                    )
                                                         )
                                             )
                                 )
@@ -1144,7 +1184,9 @@ toFloat32 bits =
 
         size : Float
         size =
-            toFloat (65536 * Bitwise.and 31 high + Bitwise.and 65535 bits) * 2 ^ toFloat (Bitwise.and 1023 (Bitwise.shiftRightBy 5 high) - 788)
+            toFloat (65536 * Bitwise.and 31 high + Bitwise.and 65535 bits)
+                * 2
+                ^ toFloat (Bitwise.and 1023 (Bitwise.shiftRightBy 5 high) - 788)
     in
     if high >= 32768 then
         -size
@@ -1169,7 +1211,10 @@ makeBook width lengths numbers =
         inOrder =
             FlatArray.fromList (fastEntries 0 0 codes [])
     in
-    { fast = FlatArray.initialize (2 ^ fastBits) (\bits -> at (Bitwise.shiftRightBy (16 - fastBits) (turned bits)) inOrder)
+    { fast =
+        FlatArray.initialize
+            (2 ^ fastBits)
+            (\bits -> at (Bitwise.shiftRightBy (16 - fastBits) (turned bits)) inOrder)
     , starts = List.map Tuple.first codes |> FlatArray.fromList
     , entries = entries
     , width = width
@@ -1193,7 +1238,9 @@ giveCodes lengths value free done =
                     giveCodes rest
                         (value + 1)
                         (List.filter (\( other, _ ) -> other > length) free
-                            ++ List.map (\other -> ( other, code + 2 ^ (32 - other) )) (List.reverse (List.range (freeLength + 1) length))
+                            ++ List.map
+                                (\other -> ( other, code + 2 ^ (32 - other) ))
+                                (List.reverse (List.range (freeLength + 1) length))
                             ++ shorter
                         )
                         (( code, length + 64 * value ) :: done)
@@ -1316,7 +1363,14 @@ parseFloor books =
                             |> andThen
                                 (\choice ->
                                     times (2 ^ bits) (bitsOf 8 |> andThen parseMaybeBook)
-                                        |> map (\partBooks -> { size = size, bits = bits, choice = choice, books = Array.fromList partBooks })
+                                        |> map
+                                            (\partBooks ->
+                                                { size = size
+                                                , bits = bits
+                                                , choice = choice
+                                                , books = Array.fromList partBooks
+                                                }
+                                            )
                                 )
                     )
 
@@ -1362,7 +1416,10 @@ parseFloor books =
                                                     let
                                                         order : List ( Int, Int )
                                                         order =
-                                                            List.indexedMap (\i x -> ( x, i )) (0 :: 2 ^ rangeBits :: xs) |> List.sort
+                                                            List.indexedMap
+                                                                (\i x -> ( x, i ))
+                                                                (0 :: 2 ^ rangeBits :: xs)
+                                                                |> List.sort
                                                     in
                                                     if hasSame order then
                                                         fail damaged
@@ -1507,14 +1564,21 @@ readHeights words parts pos done =
                         ( heights, start )
 
                     else
-                        case Array.get (Bitwise.and (Bitwise.shiftLeftBy part.bits 1 - 1) choices) part.books |> Maybe.withDefault Nothing of
+                        case
+                            Array.get (Bitwise.and (Bitwise.shiftLeftBy part.bits 1 - 1) choices) part.books
+                                |> Maybe.withDefault Nothing
+                        of
                             Just book ->
                                 let
                                     entry : Int
                                     entry =
                                         lookUp words book start
                                 in
-                                go (left - 1) (Bitwise.shiftRightBy part.bits choices) (start + Bitwise.and 63 entry) (entry // 64 :: heights)
+                                go
+                                    (left - 1)
+                                    (Bitwise.shiftRightBy part.bits choices)
+                                    (start + Bitwise.and 63 entry)
+                                    (entry // 64 :: heights)
 
                             Nothing ->
                                 go (left - 1) (Bitwise.shiftRightBy part.bits choices) start (0 :: heights)
@@ -1542,7 +1606,10 @@ placeHeights range points coded heights =
 
                 between : Int
                 between =
-                    onLine ( Tuple.second point.left, heightOf point.left ) ( Tuple.second point.right, heightOf point.right ) point.x
+                    onLine
+                        ( Tuple.second point.left, heightOf point.left )
+                        ( Tuple.second point.right, heightOf point.right )
+                        point.x
 
                 room : Int
                 room =
@@ -1679,7 +1746,12 @@ parseResidue books =
                                     else
                                         succeed 0
                                 )
-                            |> map (\high -> List.map (\bit -> Bitwise.and 1 (Bitwise.shiftRightBy bit (low + 8 * high)) == 1) (List.range 0 7))
+                            |> map
+                                (\high ->
+                                    List.map
+                                        (\bit -> Bitwise.and 1 (Bitwise.shiftRightBy bit (low + 8 * high)) == 1)
+                                        (List.range 0 7)
+                                )
                     )
 
         parseUsed : Bool -> Parser (Maybe Book)
@@ -1721,7 +1793,10 @@ parseResidue books =
                                                     |> andThen
                                                         (\kindBook ->
                                                             times (kindCount + 1) parseUses
-                                                                |> andThen (\kinds -> forEach kinds (\uses -> forEach uses parseUsed))
+                                                                |> andThen
+                                                                    (\kinds ->
+                                                                        forEach kinds (\uses -> forEach uses parseUsed)
+                                                                    )
                                                                 |> map
                                                                     (\kinds ->
                                                                         { start = start
@@ -1729,7 +1804,9 @@ parseResidue books =
                                                                         , partSize = partSize + 1
                                                                         , isInterleaved = isInterleaved
                                                                         , kindBook = kindBook
-                                                                        , books = Array.fromList (List.map withoutLastUnused kinds)
+                                                                        , books =
+                                                                            Array.fromList
+                                                                                (List.map withoutLastUnused kinds)
                                                                         }
                                                                     )
                                                         )
@@ -1782,7 +1859,9 @@ readResidue words total residue size channelCount pos =
                 parts
 
              else
-                List.indexedMap Tuple.pair parts |> List.filter (\( i, _ ) -> modBy channelCount i == channel) |> List.map Tuple.second
+                List.indexedMap Tuple.pair parts
+                    |> List.filter (\( i, _ ) -> modBy channelCount i == channel)
+                    |> List.map Tuple.second
             )
                 |> List.foldr
                     (\part after ->
@@ -1826,7 +1905,10 @@ readFirst words total residue channelCount left pos done =
                             entry =
                                 lookUp words residue.kindBook start
                         in
-                        ( List.take left (digits residue.kindBook.width (Array.length residue.books) (entry // 64) []) :: found, start + Bitwise.and 63 entry )
+                        ( List.take left (digits residue.kindBook.width (Array.length residue.books) (entry // 64) [])
+                            :: found
+                        , start + Bitwise.and 63 entry
+                        )
                     )
                     ( [], pos )
                     (List.range 1 channelCount)
@@ -1974,7 +2056,13 @@ addRow rowCount numbers left row lines done =
     else
         case lines of
             line :: rest ->
-                addRow rowCount numbers (left - 1) (row // rowCount) rest (line + number (modBy rowCount row) numbers :: done)
+                addRow
+                    rowCount
+                    numbers
+                    (left - 1)
+                    (row // rowCount)
+                    rest
+                    (line + number (modBy rowCount row) numbers :: done)
 
             [] ->
                 addRow rowCount numbers (left - 1) (row // rowCount) [] (number (modBy rowCount row) numbers :: done)
@@ -2060,7 +2148,9 @@ readWaves words total kind mapping pos =
 
         ( floors, floorsEnd ) =
             List.foldl
-                (\floor ( done, start ) -> readFloor words total floor start |> Tuple.mapFirst (\corners -> corners :: done))
+                (\floor ( done, start ) ->
+                    readFloor words total floor start |> Tuple.mapFirst (\corners -> corners :: done)
+                )
                 ( [], pos )
                 mapping.floors
                 |> Tuple.mapFirst List.reverse
@@ -2078,7 +2168,8 @@ readWaves words total kind mapping pos =
             Set.member channel withFloor
                 || List.any
                     (\( loud, difference ) ->
-                        (channel == loud && Set.member difference withFloor) || (channel == difference && Set.member loud withFloor)
+                        (channel == loud && Set.member difference withFloor)
+                            || (channel == difference && Set.member loud withFloor)
                     )
                     mapping.pairs
 
@@ -2098,7 +2189,14 @@ readWaves words total kind mapping pos =
                             in
                             ( List.indexedMap Tuple.pair channels
                                 |> List.foldl
-                                    (\( i, channel ) -> Dict.insert channel (FlatArray.initialize half (\line -> number (line * List.length channels + i) all)))
+                                    (\( i, channel ) ->
+                                        Dict.insert
+                                            channel
+                                            (FlatArray.initialize
+                                                half
+                                                (\line -> number (line * List.length channels + i) all)
+                                            )
+                                    )
                                     done
                             , end
                             )
@@ -2115,7 +2213,10 @@ readWaves words total kind mapping pos =
                             ( found, end ) =
                                 readResidue words total residue half (List.length coded) start
                         in
-                        ( List.map2 Tuple.pair coded found |> List.foldl (\( channel, channelLines ) -> Dict.insert channel channelLines) done, end )
+                        ( List.map2 Tuple.pair coded found
+                            |> List.foldl (\( channel, channelLines ) -> Dict.insert channel channelLines) done
+                        , end
+                        )
                 )
                 ( Dict.empty, floorsEnd )
                 mapping.residues
@@ -2285,7 +2386,8 @@ mixTo length side mixed channels =
     let
         parts : List ( Float, FlatArray Float )
         parts =
-            List.map2 (\share channel -> ( side share, channel )) mixed channels |> List.filter (\( share, _ ) -> share > 0)
+            List.map2 (\share channel -> ( side share, channel )) mixed channels
+                |> List.filter (\( share, _ ) -> share > 0)
     in
     FlatArray.initialize length (\i -> List.foldl (\( share, channel ) sum -> sum + share * number i channel) 0 parts)
 
@@ -2442,7 +2544,8 @@ next read file decoder =
             else
                 Just
                     ( samples
-                    , Decoder { filled | ready = FlatArray.slice end (FlatArray.length filled.ready) filled.ready, skip = 0 }
+                    , Decoder
+                        { filled | ready = FlatArray.slice end (FlatArray.length filled.ready) filled.ready, skip = 0 }
                     )
 
         Broken ->

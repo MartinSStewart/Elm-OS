@@ -110,7 +110,13 @@ checkDeclarations job =
             interfaces job.imports
     in
     toChecked { text = job.text, imports = job.imports, fields = True }
-        (Compiler.Checker.checkDeclarations Compiler.Parse.Module.Application applicationPackage ifaces (Set.fromList job.names) text)
+        (Compiler.Checker.checkDeclarations
+            Compiler.Parse.Module.Application
+            applicationPackage
+            ifaces
+            (Set.fromList job.names)
+            text
+        )
         (Rules.Check.typed ifaces text)
 
 
@@ -132,7 +138,11 @@ interfaces imports =
         imports
 
 
-toChecked : Job -> Compiler.Checker.WithTypes -> (Compiler.Checker.WithTypes -> Maybe Rules.Ast.CheckedModule) -> Checked
+toChecked :
+    Job
+    -> Compiler.Checker.WithTypes
+    -> (Compiler.Checker.WithTypes -> Maybe Rules.Ast.CheckedModule)
+    -> Checked
 toChecked job checked toTree =
     { hash = textHash job.text
     , interface =
@@ -151,7 +161,8 @@ toChecked job checked toTree =
     , problems = List.map toProblem checked.result.problems
     , inferred =
         if job.fields then
-            Maybe.map (\source -> Code.Annotate.inferred source checked.result.annotations) checked.result.source |> Maybe.withDefault Dict.empty
+            Maybe.map (\source -> Code.Annotate.inferred source checked.result.annotations) checked.result.source
+                |> Maybe.withDefault Dict.empty
 
         else
             Dict.empty

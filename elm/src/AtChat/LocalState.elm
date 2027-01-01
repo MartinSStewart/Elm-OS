@@ -216,7 +216,12 @@ type alias DiscordFrontendGuild =
     , icon : Maybe FileHash
     , channels : SeqDict (Discord.Id Discord.ChannelId) DiscordFrontendChannel
     , categories : SeqDict (Discord.Id Discord.ChannelId) DiscordCategory
-    , membersAndOwner : MembersAndOwner (Discord.Id Discord.UserId) { joinedAt : Maybe Time.Posix, roles : SeqSet (Discord.Id Discord.RoleId) }
+    , membersAndOwner :
+        MembersAndOwner
+            (Discord.Id Discord.UserId)
+            { joinedAt : Maybe Time.Posix
+            , roles : SeqSet (Discord.Id Discord.RoleId)
+            }
     , stickers : SeqSet (Id StickerId)
     , customEmojis : SeqSet (Id CustomEmojiId)
     , roles : SeqDict (Discord.Id Discord.RoleId) DiscordRole
@@ -1035,7 +1040,10 @@ memberIsEditTypingFrontend userId time channelId threadRoute guild =
                     | lastTypedAt =
                         SeqDict.insert
                             userId
-                            { channelId = channelId, threadRoute = Id.threadRouteWithJustMessage threadRoute, time = time }
+                            { channelId = channelId
+                            , threadRoute = Id.threadRouteWithJustMessage threadRoute
+                            , time = time
+                            }
                             guild.lastTypedAt
                 }
                     |> Ok
@@ -1243,8 +1251,18 @@ editMessageFrontendHelper :
     -> Nonempty (RichText userId channelId)
     -> ChangeAttachments
     -> ThreadRouteWithMessage
-    -> { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
-    -> Result () { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
+    ->
+        { b
+            | messages : MessageArray ChannelMessageId userId channelId
+            , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+        }
+    ->
+        Result
+            ()
+            { b
+                | messages : MessageArray ChannelMessageId userId channelId
+                , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+            }
 editMessageFrontendHelper time editedBy newContent attachedFiles threadRoute channel =
     case threadRoute of
         ViewThreadWithMessage threadMessageIndex messageId ->
@@ -1298,14 +1316,32 @@ editEncryptedMessageFrontendHelper :
     -> SeqSet FileHash
     -> EncryptedData (MessageContent userId (Id ChannelId))
     -> ThreadRouteWithMessage
-    -> { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
-    -> Result () { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
+    ->
+        { b
+            | messages : MessageArray ChannelMessageId userId channelId
+            , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+        }
+    ->
+        Result
+            ()
+            { b
+                | messages : MessageArray ChannelMessageId userId channelId
+                , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+            }
 editEncryptedMessageFrontendHelper time editedBy fileHashes newContent threadRoute channel =
     case threadRoute of
         ViewThreadWithMessage threadMessageIndex messageId ->
             case SeqDict.get threadMessageIndex channel.threads of
                 Just thread ->
-                    case editEncryptedMessageFrontendHelperNoThread time editedBy fileHashes newContent messageId thread of
+                    case
+                        editEncryptedMessageFrontendHelperNoThread
+                            time
+                            editedBy
+                            fileHashes
+                            newContent
+                            messageId
+                            thread
+                    of
                         Ok thread2 ->
                             Ok { channel | threads = SeqDict.insert threadMessageIndex thread2 channel.threads }
 
@@ -1466,7 +1502,9 @@ markAllChannelsAndThreadsAsViewedFrontend guildId guild user =
                     SeqDict.foldl
                         (\threadId thread state2 ->
                             SeqDict.insert
-                                ( GuildOrDmId (GuildOrDmId_Guild { guildId = guildId, channelId = channelId }), threadId )
+                                ( GuildOrDmId (GuildOrDmId_Guild { guildId = guildId, channelId = channelId })
+                                , threadId
+                                )
                                 (DmChannel.latestFrontendThreadMessageId thread)
                                 state2
                         )
@@ -1831,7 +1869,10 @@ usersMentionedOrRepliedToFrontend threadRouteWithRepliedTo content channel =
         |> List.foldl SeqSet.insert (RichText.mentionsUser content)
 
 
-repliedToUserIdFrontend : Maybe (Id messageId) -> { a | messages : MessageArray messageId userId channelId } -> Maybe userId
+repliedToUserIdFrontend :
+    Maybe (Id messageId)
+    -> { a | messages : MessageArray messageId userId channelId }
+    -> Maybe userId
 repliedToUserIdFrontend maybeRepliedTo channel =
     case maybeRepliedTo of
         Just repliedTo ->

@@ -22,13 +22,29 @@ suite =
         [ Test.test "a vector file from before the frame moved to the origin is moved with it"
             (\_ ->
                 VectorEditor.Shape.decode """{"layers":[{"color":"ff8000ff","paths":[[[0,0,1,2,3,4]]]}]}"""
-                    |> Expect.equal (Just [ { color = Color.rgb255 255 128 0, paths = [ [ { position = { x = 28, y = 128 }, handlePrevious = { x = 1, y = 2 }, handleNext = { x = 3, y = 4 } } ] ] } ])
+                    |> Expect.equal
+                        (Just
+                            [ { color = Color.rgb255 255 128 0
+                              , paths =
+                                    [ [ { position = { x = 28, y = 128 }
+                                        , handlePrevious = { x = 1, y = 2 }
+                                        , handleNext = { x = 3, y = 4 }
+                                        }
+                                      ]
+                                    ]
+                              }
+                            ]
+                        )
             )
         , Test.test "SHA-256 gives the standard answers"
             (\_ ->
                 Expect.equal
                     (List.map (\text -> Sha256.hex (Bytes.Encode.encode (Bytes.Encode.string text)))
-                        [ "", "abc", "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", String.repeat 1000 "a" ]
+                        [ ""
+                        , "abc"
+                        , "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+                        , String.repeat 1000 "a"
+                        ]
                     )
                     [ "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
                     , "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -40,7 +56,13 @@ suite =
             (\_ ->
                 -- printf '\006abcdef' | sha256sum (gen.js puts the length, 3 * 2 = 6, first)
                 (Drawing.save "x" { width = 1, height = 1 } (Bytes.Encode.encode (Bytes.Encode.string "abc"))).key
-                    |> Expect.equal (Sha256.hex (Bytes.Encode.encode (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 6, Bytes.Encode.string "abc" ])) ++ "-u-0")
+                    |> Expect.equal
+                        (Sha256.hex
+                            (Bytes.Encode.encode
+                                (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 6, Bytes.Encode.string "abc" ])
+                            )
+                            ++ "-u-0"
+                        )
             )
         , Test.describe "WebP files read back as they were written"
             (List.map
@@ -56,8 +78,12 @@ suite =
                 , ( "one clear pixel", Image.fromArray 1 1 (Array.repeat 1 0) )
                 , ( "one pixel", Image.fromArray 1 1 (Array.repeat 1 0x336699FF) )
                 , ( "two colours", Image.fromArray 9 1 (Array.initialize 9 (\i -> 0xFF0000FF + modBy 2 i)) )
-                , ( "every pixel different, big", Image.fromArray 300 200 (Array.initialize 60000 (\i -> i * 2654435761 |> modBy 4294967296)) )
-                , ( "every pixel different", Image.fromArray 13 11 (Array.initialize 143 (\i -> i * 2654435 |> modBy 4294967296)) )
+                , ( "every pixel different, big"
+                  , Image.fromArray 300 200 (Array.initialize 60000 (\i -> i * 2654435761 |> modBy 4294967296))
+                  )
+                , ( "every pixel different"
+                  , Image.fromArray 13 11 (Array.initialize 143 (\i -> i * 2654435 |> modBy 4294967296))
+                  )
                 , ( "stripes down", Image.fromArray 40 30 (Array.initialize 1200 (\i -> modBy 40 i * 99991 + 255)) )
                 , ( "a drawing"
                   , Image.fromArray 100
@@ -123,13 +149,19 @@ suite =
                 in
                 Expect.equal
                     ( [ new ], [ new ], [] )
-                    ( Drawing.withSaved new [ old ], Drawing.without (saved "old") [ new ], Drawing.without (saved "new") [ new ] )
+                    ( Drawing.withSaved new [ old ]
+                    , Drawing.without (saved "old") [ new ]
+                    , Drawing.without (saved "new") [ new ]
+                    )
             )
         , Test.test "a vector drawing's pixels: solid inside, half covered ones half see-through, holes empty"
             (\_ ->
                 let
                     corner x y =
-                        { position = { x = x, y = y }, handlePrevious = { x = 0, y = 0 }, handleNext = { x = 0, y = 0 } }
+                        { position = { x = x, y = y }
+                        , handlePrevious = { x = 0, y = 0 }
+                        , handleNext = { x = 0, y = 0 }
+                        }
 
                     rectangle left top right bottom =
                         [ corner left top, corner right top, corner right bottom, corner left bottom ]
@@ -168,8 +200,14 @@ suite =
                 let
                     layers =
                         [ { paths =
-                                [ [ { position = { x = 1.5, y = -2 }, handlePrevious = { x = 0, y = 3 }, handleNext = { x = -4.25, y = 0 } }
-                                  , { position = { x = 10, y = 20 }, handlePrevious = { x = 1, y = 1 }, handleNext = { x = 2, y = 2 } }
+                                [ [ { position = { x = 1.5, y = -2 }
+                                    , handlePrevious = { x = 0, y = 3 }
+                                    , handleNext = { x = -4.25, y = 0 }
+                                    }
+                                  , { position = { x = 10, y = 20 }
+                                    , handlePrevious = { x = 1, y = 1 }
+                                    , handleNext = { x = 2, y = 2 }
+                                    }
                                   ]
                                 ]
                           , color = Color.rgba255 255 128 0 200
@@ -261,7 +299,10 @@ editorList =
             )
         , Test.test "an asset is listed unless one is saved under its function name"
             (\_ ->
-                Drawing.unsavedAssets Drawing.Vector [ entry old ] [ entry old, { kind = Drawing.Vector, function = "sprite_Chess_king", key = "k-u-0" } ]
+                Drawing.unsavedAssets
+                    Drawing.Vector
+                    [ entry old ]
+                    [ entry old, { kind = Drawing.Vector, function = "sprite_Chess_king", key = "k-u-0" } ]
                     |> List.map Drawing.assetName
                     |> Expect.equal [ "Chess king" ]
             )

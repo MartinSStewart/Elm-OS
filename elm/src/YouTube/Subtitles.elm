@@ -56,9 +56,15 @@ decode =
                 case content of
                     Just _ ->
                         Json.Decode.at
-                            [ "content", "engagementPanelSectionListRenderer", "content", "sectionListRenderer", "contents" ]
+                            [ "content"
+                            , "engagementPanelSectionListRenderer"
+                            , "content"
+                            , "sectionListRenderer"
+                            , "contents"
+                            ]
                             (Json.Decode.list (Json.Decode.field "itemSectionRenderer" decodeSection))
-                            |> Json.Decode.map (\sections -> List.concat sections |> List.filterMap identity |> toSubtitles)
+                            |> Json.Decode.map
+                                (\sections -> List.concat sections |> List.filterMap identity |> toSubtitles)
 
                     Nothing ->
                         Json.Decode.succeed []
@@ -93,7 +99,9 @@ decodeParagraph =
                     |> Json.Decode.map (\seconds -> round (seconds * 1000))
                 )
                 (Json.Decode.at [ "item", "timelineItemViewModel", "contentItems" ]
-                    (Json.Decode.list (Json.Decode.at [ "transcriptSegmentViewModel", "simpleText" ] Json.Decode.string))
+                    (Json.Decode.list
+                        (Json.Decode.at [ "transcriptSegmentViewModel", "simpleText" ] Json.Decode.string)
+                    )
                     |> Json.Decode.map (String.join " ")
                 )
             )

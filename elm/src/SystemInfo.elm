@@ -355,7 +355,9 @@ view appName model size =
                                 , label = Ui.text label
                                 }
                             )
-                            [ ( SystemInfo.Types.ComputerTab, "Computer" ), ( SystemInfo.Types.ActiveTimeTab, "Time in apps" ) ]
+                            [ ( SystemInfo.Types.ComputerTab, "Computer" )
+                            , ( SystemInfo.Types.ActiveTimeTab, "Time in apps" )
+                            ]
                         )
 
                 below : Quantity Int Units.UiPixels
@@ -445,7 +447,11 @@ computerRows model size2 =
                             ++ " MB"
                             ++ (case stats.elmMemory of
                                     Just { used, total } ->
-                                        " (the Elm program " ++ String.fromInt used ++ " of the " ++ String.fromInt total ++ " it may use)"
+                                        " (the Elm program "
+                                            ++ String.fromInt used
+                                            ++ " of the "
+                                            ++ String.fromInt total
+                                            ++ " it may use)"
 
                                     Nothing ->
                                         ""
@@ -461,7 +467,12 @@ computerRows model size2 =
                                     gigabytes mebibytes =
                                         Weather.fixed 1 (toFloat mebibytes / 1024)
                                 in
-                                gigabytes used ++ " / " ++ gigabytes total ++ " GB, " ++ gigabytes (total - used) ++ " GB free"
+                                gigabytes used
+                                    ++ " / "
+                                    ++ gigabytes total
+                                    ++ " GB, "
+                                    ++ gigabytes (total - used)
+                                    ++ " GB free"
 
                             Nothing ->
                                 "none, so nothing is saved"
@@ -696,7 +707,11 @@ timingLines : Bool -> List SystemInfo.Types.FrameTiming -> Coord Units.UiPixels 
 timingLines onGpu frames size =
     let
         -- Between two of a frame's times since the ask: Nothing unless both are known.
-        between : (SystemInfo.Types.FrameTiming -> Maybe Float) -> (SystemInfo.Types.FrameTiming -> Maybe Float) -> SystemInfo.Types.FrameTiming -> Maybe Float
+        between :
+            (SystemInfo.Types.FrameTiming -> Maybe Float)
+            -> (SystemInfo.Types.FrameTiming -> Maybe Float)
+            -> SystemInfo.Types.FrameTiming
+            -> Maybe Float
         between from to frame =
             Maybe.map2 (-) (to frame) (from frame)
 
@@ -1167,7 +1182,9 @@ activeTimeRows appName model width =
                         Ui.empty
 
                     _ ->
-                        Ui.colorText Color.dimTextColor (spent (Quantity.divideBy (toFloat (max 1 counted)) all.total) ++ " a day on average")
+                        Ui.colorText
+                            Color.dimTextColor
+                            (spent (Quantity.divideBy (toFloat (max 1 counted)) all.total) ++ " a day on average")
                 ]
 
         hourChart : List (Ui.Element UiId)
@@ -1211,7 +1228,9 @@ activeTimeRows appName model width =
                 tallest =
                     List.foldl (\( _, value ) highest -> Quantity.max value highest) Quantity.zero values
             in
-            [ Ui.colorText Color.dimTextColor ("By day (the tallest is " ++ spent tallest ++ "). Click a day to see its hours.")
+            [ Ui.colorText
+                Color.dimTextColor
+                ("By day (the tallest is " ++ spent tallest ++ "). Click a day to see its hours.")
             , chart width
                 (Quantity.max (Duration.minutes 1) tallest)
                 (List.map
@@ -1275,7 +1294,11 @@ activeTimeRows appName model width =
                 [ Ui.left (Units.ui nameWidth) (Ui.monoText (appName app))
                 , bar
                     { width = barRoom, height = 10 }
-                    { left = 0, top = 0, width = max 2 (round (toFloat barRoom * Quantity.ratio time longest)), height = 10 }
+                    { left = 0
+                    , top = 0
+                    , width = max 2 (round (toFloat barRoom * Quantity.ratio time longest))
+                    , height = 10
+                    }
                 , Ui.right { width = Units.ui timeWidth } (Ui.monoText (spent time))
                 ]
     in

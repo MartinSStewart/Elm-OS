@@ -25,7 +25,13 @@ number i array =
 Fourier transform (as cosine, sine, cosine...), and where that leaves each of its results.
 -}
 type alias Transform =
-    { size : Int, before : FlatArray Float, after : FlatArray Float, places : FlatArray Int, steps : List Int, volume : Float }
+    { size : Int
+    , before : FlatArray Float
+    , after : FlatArray Float
+    , places : FlatArray Int
+    , steps : List Int
+    , volume : Float
+    }
 
 
 {-| For this many lines, a power of 2 from 32 to 4096. The results are multiplied by `volume`.
@@ -183,10 +189,20 @@ fourier size rootStep steps done values =
             values
 
         8 :: rest ->
-            fourier size rootStep rest (8 * done) (FlatArray.fromList (eights values (size // 4) (rootStep * done) done (size // 8 - 1) []))
+            fourier
+                size
+                rootStep
+                rest
+                (8 * done)
+                (FlatArray.fromList (eights values (size // 4) (rootStep * done) done (size // 8 - 1) []))
 
         _ :: rest ->
-            fourier size rootStep rest (2 * done) (FlatArray.fromList (pairs values size (rootStep * done) done (size // 2 - 1) []))
+            fourier
+                size
+                rootStep
+                rest
+                (2 * done)
+                (FlatArray.fromList (pairs values size (rootStep * done) done (size // 2 - 1) []))
 
 
 {-| The two results of each two numbers up to this one, in front of the list, as `eights`.

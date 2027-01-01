@@ -183,7 +183,12 @@ parsePosix string =
                             in
                             Maybe.map2
                                 (\startChange endChange ->
-                                    Daylight { standard = standard, daylight = daylight, start = startChange, end = endChange }
+                                    Daylight
+                                        { standard = standard
+                                        , daylight = daylight
+                                        , start = startChange
+                                        , end = endChange
+                                        }
                                 )
                                 (parseChange start)
                                 (parseChange end)
@@ -305,7 +310,12 @@ parseChange string =
                 _ ->
                     ( string, Just 120 )
     in
-    case ( String.startsWith "M" date, List.filterMap String.toInt (String.split "." (String.dropLeft 1 date)), time ) of
+    case
+        ( String.startsWith "M" date
+        , List.filterMap String.toInt (String.split "." (String.dropLeft 1 date))
+        , time
+        )
+    of
         ( True, [ month, week, weekday ], Just minutes ) ->
             Just { month = month, week = week, weekday = weekday, minutes = minutes }
 

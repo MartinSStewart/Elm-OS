@@ -64,9 +64,13 @@ problems isPositive functions calls =
         callsFrom : Dict String (List Call)
         callsFrom =
             List.map (\call -> { call | changes = List.filter (holds isPositive) call.changes }) calls
-                |> List.foldr (\call -> Dict.update call.from (\others -> Just (call :: Maybe.withDefault [] others))) Dict.empty
+                |> List.foldr
+                    (\call -> Dict.update call.from (\others -> Just (call :: Maybe.withDefault [] others)))
+                    Dict.empty
     in
-    List.map (\function -> ( function, function.id, Dict.get function.id callsFrom |> Maybe.withDefault [] |> List.map .to )) functions
+    List.map
+        (\function -> ( function, function.id, Dict.get function.id callsFrom |> Maybe.withDefault [] |> List.map .to ))
+        functions
         |> Data.Graph.stronglyConnComp
         |> List.filterMap
             (\group ->
@@ -128,7 +132,13 @@ endlessCall functions calls =
                     , List.concatMap
                         (\around ->
                             List.range 0 (around.arguments - 1)
-                                |> List.map (\index -> Same (around.id ++ "$" ++ String.fromInt index) (around.id ++ "$" ++ String.fromInt index) [])
+                                |> List.map
+                                    (\index ->
+                                        Same
+                                            (around.id ++ "$" ++ String.fromInt index)
+                                            (around.id ++ "$" ++ String.fromInt index)
+                                            []
+                                    )
                         )
                         function.inside
                     )
@@ -138,7 +148,9 @@ endlessCall functions calls =
 
         all : List Call
         all =
-            List.map (\call -> { call | changes = call.changes ++ (Dict.get call.to inside |> Maybe.withDefault []) }) calls
+            List.map
+                (\call -> { call | changes = call.changes ++ (Dict.get call.to inside |> Maybe.withDefault []) })
+                calls
 
         measures : Set String
         measures =
@@ -206,7 +218,8 @@ connected rounds calls measures =
             List.concatMap .changes calls
                 |> List.foldl
                     (\change soFar ->
-                        arcsOf measures change |> List.foldl (\( from, to, _ ) found -> Set.insert from (Set.insert to found)) soFar
+                        arcsOf measures change
+                            |> List.foldl (\( from, to, _ ) found -> Set.insert from (Set.insert to found)) soFar
                     )
                     measures
     in
@@ -311,14 +324,20 @@ followedBy second first =
     let
         next : Dict String (List ( String, Int ))
         next =
-            Dict.foldl (\( from, to ) how -> Dict.update from (\others -> Just (( to, how ) :: Maybe.withDefault [] others))) Dict.empty second.arcs
+            Dict.foldl
+                (\( from, to ) how -> Dict.update from (\others -> Just (( to, how ) :: Maybe.withDefault [] others)))
+                Dict.empty
+                second.arcs
     in
     { from = first.from
     , to = second.to
     , arcs =
         Dict.foldl
             (\( from, between ) how soFar ->
-                List.foldl (\( to, then_ ) -> addArc from to (max how then_)) soFar (Dict.get between next |> Maybe.withDefault [])
+                List.foldl
+                    (\( to, then_ ) -> addArc from to (max how then_))
+                    soFar
+                    (Dict.get between next |> Maybe.withDefault [])
             )
             Dict.empty
             first.arcs
@@ -375,4 +394,8 @@ effectName one =
     one.from
         ++ ">"
         ++ one.to
-        ++ String.concat (List.map (\( ( from, to ), how ) -> "\n" ++ from ++ ">" ++ to ++ String.fromInt how) (Dict.toList one.arcs))
+        ++ String.concat
+            (List.map
+                (\( ( from, to ), how ) -> "\n" ++ from ++ ">" ++ to ++ String.fromInt how)
+                (Dict.toList one.arcs)
+            )

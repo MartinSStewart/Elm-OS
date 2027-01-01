@@ -17,14 +17,29 @@ suite =
             (\_ ->
                 let
                     colors =
-                        [ Color.rgb255 200 30 40, Color.rgb255 10 200 90, Color.rgb255 128 128 128, Color.black, Color.white, Color.rgb255 40 80 200 ]
+                        [ Color.rgb255 200 30 40
+                        , Color.rgb255 10 200 90
+                        , Color.rgb255 128 128 128
+                        , Color.black
+                        , Color.white
+                        , Color.rgb255 40 80 200
+                        ]
 
                     back space color =
                         Paint.ColorSpace.fromChannels space 255 (Paint.ColorSpace.toChannels space color)
                 in
                 Expect.equal
                     (List.map Color.toInt colors)
-                    (List.map (\color -> List.foldl (\space c -> back space c) color [ Paint.Types.Hsl, Paint.Types.Hsv, Paint.Types.Lab, Paint.Types.Rgb ] |> Color.toInt) colors)
+                    (List.map
+                        (\color ->
+                            List.foldl
+                                (\space c -> back space c)
+                                color
+                                [ Paint.Types.Hsl, Paint.Types.Hsv, Paint.Types.Lab, Paint.Types.Rgb ]
+                                |> Color.toInt
+                        )
+                        colors
+                    )
             )
         , Test.test "red in HSL is 0 degrees, 100% and 50%, and white's CIELAB L is 100"
             (\_ ->

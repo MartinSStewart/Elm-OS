@@ -149,7 +149,9 @@ clean piece canceller =
             quietenRest { left = FlatArray.slice 0 hop left, echo = FlatArray.slice 0 hop echo } canceller.rest
 
         ( second, rest ) =
-            quietenRest { left = FlatArray.slice hop pieceLength left, echo = FlatArray.slice hop pieceLength echo } middle
+            quietenRest
+                { left = FlatArray.slice hop pieceLength left, echo = FlatArray.slice hop pieceLength echo }
+                middle
     in
     ( FlatArray.append first second, { learned | rest = rest } )
 
@@ -393,7 +395,33 @@ hear them.
 -}
 middles : FlatArray Float
 middles =
-    [ 1, 3, 5, 7, 9, 11, 13.5, 16.5, 20, 24, 28.5, 34, 40.5, 48, 57, 68, 81, 96, 114, 135, 160, 192, 232, 282, 345, 430 ]
+    [ 1
+    , 3
+    , 5
+    , 7
+    , 9
+    , 11
+    , 13.5
+    , 16.5
+    , 20
+    , 24
+    , 28.5
+    , 34
+    , 40.5
+    , 48
+    , 57
+    , 68
+    , 81
+    , 96
+    , 114
+    , 135
+    , 160
+    , 192
+    , 232
+    , 282
+    , 345
+    , 430
+    ]
         |> FlatArray.fromList
 
 

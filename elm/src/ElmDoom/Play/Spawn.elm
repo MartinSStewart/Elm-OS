@@ -55,7 +55,13 @@ spawnPlayer env mthing world =
                         world
 
             ( mo, spawned ) =
-                PMobj.spawnMobj env (Fixed.fromInt mthing.x) (Fixed.fromInt mthing.y) Defs.onFloorZ MobjType.Player reborn
+                PMobj.spawnMobj
+                    env
+                    (Fixed.fromInt mthing.x)
+                    (Fixed.fromInt mthing.y)
+                    Defs.onFloorZ
+                    MobjType.Player
+                    reborn
 
             health =
                 World.player n spawned |> Maybe.map .health |> Maybe.withDefault 0
@@ -196,7 +202,10 @@ spawnMapThing env mthing world =
                     -- don't spawn keycards and players in deathmatch
                     world
 
-                else if env.params.nomonsters && (type_ == MobjType.Skull || Flags.has Flags.mfCountKill info.flags) then
+                else if
+                    env.params.nomonsters
+                        && (type_ == MobjType.Skull || Flags.has Flags.mfCountKill info.flags)
+                then
                     world
 
                 else

@@ -360,7 +360,11 @@ picture pageUrl attributes after =
             else
                 Picture
                     (resolveUrl pageUrl src)
-                    (HtmlParser.getAttribute "alt" attributes |> Maybe.withDefault "" |> String.words |> String.join " ")
+                    (HtmlParser.getAttribute "alt" attributes
+                        |> Maybe.withDefault ""
+                        |> String.words
+                        |> String.join " "
+                    )
                     :: after
 
         Nothing ->
@@ -419,7 +423,20 @@ isHidden attributes =
 -}
 hiddenTags : List String
 hiddenTags =
-    [ "script", "style", "noscript", "template", "svg", "iframe", "object", "canvas", "meta", "link", "button", "select", "textarea" ]
+    [ "script"
+    , "style"
+    , "noscript"
+    , "template"
+    , "svg"
+    , "iframe"
+    , "object"
+    , "canvas"
+    , "meta"
+    , "link"
+    , "button"
+    , "select"
+    , "textarea"
+    ]
 
 
 {-| Tags with a blank line before and after.
@@ -433,7 +450,26 @@ paragraphTags =
 -}
 lineTags : List String
 lineTags =
-    [ "div", "section", "article", "header", "footer", "nav", "main", "aside", "form", "fieldset", "tr", "dt", "dd", "details", "summary", "address", "figcaption", "caption", "center" ]
+    [ "div"
+    , "section"
+    , "article"
+    , "header"
+    , "footer"
+    , "nav"
+    , "main"
+    , "aside"
+    , "form"
+    , "fieldset"
+    , "tr"
+    , "dt"
+    , "dd"
+    , "details"
+    , "summary"
+    , "address"
+    , "figcaption"
+    , "caption"
+    , "center"
+    ]
 
 
 
@@ -643,7 +679,15 @@ breakLine kind reading =
     if reading.pending == 0 && (kind == reading.kind || List.isEmpty reading.spans) then
         { reading | kind = kind }
 
-    else if reading.pending == 1 && kind == reading.kind && reading.length < longBlock && not (List.isEmpty reading.spans) then
+    else if
+        reading.pending
+            == 1
+            && kind
+            == reading.kind
+            && reading.length
+            < longBlock
+            && not (List.isEmpty reading.spans)
+    then
         let
             broken : Reading
             broken =
@@ -670,7 +714,13 @@ endBlock spaceAfter reading =
             trimEnd reading
     in
     if List.isEmpty trimmed.spans then
-        { reading | spans = [], length = 0, afterMarker = False, pending = 0, spaceBefore = reading.spaceBefore || spaceAfter }
+        { reading
+            | spans = []
+            , length = 0
+            , afterMarker = False
+            , pending = 0
+            , spaceBefore = reading.spaceBefore || spaceAfter
+        }
 
     else
         { reading
@@ -874,7 +924,8 @@ hasScheme : String -> Bool
 hasScheme url =
     case String.split ":" url of
         first :: _ :: _ ->
-            not (String.isEmpty first) && String.all (\char -> Char.isAlphaNum char || char == '+' || char == '-' || char == '.') first
+            not (String.isEmpty first)
+                && String.all (\char -> Char.isAlphaNum char || char == '+' || char == '-' || char == '.') first
 
         _ ->
             False

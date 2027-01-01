@@ -534,7 +534,11 @@ pickUp env n special world =
                     -- (checked after healing, so the first message never shows)
                     let
                         msg =
-                            if Maybe.map .health (World.player n given) |> Maybe.map (\h -> h < 25) |> Maybe.withDefault False then
+                            if
+                                Maybe.map .health (World.player n given)
+                                    |> Maybe.map (\h -> h < 25)
+                                    |> Maybe.withDefault False
+                            then
                                 "Picked up a medikit that you REALLY need!"
 
                             else

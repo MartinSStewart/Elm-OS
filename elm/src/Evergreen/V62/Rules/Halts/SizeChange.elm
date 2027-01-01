@@ -19,7 +19,11 @@ import Set exposing (Set)
 defined in, whose arguments it can use too.
 -}
 type alias Function =
-    { id : String, name : String, region : Evergreen.V60.Rules.Ast.Region, inside : List { id : String, arguments : Int } }
+    { id : String
+    , name : String
+    , region : Evergreen.V60.Rules.Ast.Region
+    , inside : List { id : String, arguments : Int }
+    }
 
 
 type alias Call =

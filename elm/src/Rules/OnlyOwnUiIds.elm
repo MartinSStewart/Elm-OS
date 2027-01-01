@@ -183,7 +183,14 @@ check systemIds all =
             List.concatMap
                 (\( declaration, { uses } ) ->
                     List.filterMap (useError systemIds apps makes moduleName) uses
-                        |> List.map (\error -> { moduleName = moduleName, declaration = Just declaration, error = error, fix = Nothing })
+                        |> List.map
+                            (\error ->
+                                { moduleName = moduleName
+                                , declaration = Just declaration
+                                , error = error
+                                , fix = Nothing
+                                }
+                            )
                 )
                 declarations
         )
@@ -273,7 +280,11 @@ spread stepsLeft usedBy left makes =
                 else
                     spread (stepsLeft - 1)
                         usedBy
-                        (List.foldl (\user more -> ( user, app ) :: more) rest (Dict.get value usedBy |> Maybe.withDefault []))
+                        (List.foldl
+                            (\user more -> ( user, app ) :: more)
+                            rest
+                            (Dict.get value usedBy |> Maybe.withDefault [])
+                        )
                         (Dict.insert value (Set.insert app soFar) makes)
 
 
@@ -303,14 +314,23 @@ useError systemIds apps makes moduleName use =
             else
                 Just
                     { region = use.region
-                    , message = "`UiId." ++ use.name ++ "` makes an id of the " ++ use.name ++ " app, which only its own modules can do"
+                    , message =
+                        "`UiId."
+                            ++ use.name
+                            ++ "` makes an id of the "
+                            ++ use.name
+                            ++ " app, which only its own modules can do"
                     , details =
                         [ "An element with another app's id acts as that app's element: a click on it does what a click in the other app does."
                         , "Use this app's own ids, or take the id as an argument."
                         ]
                     }
 
-        else if List.any (\maker -> maker.moduleName == moduleName && List.member use.name maker.variants) systemIds then
+        else if
+            List.any
+                (\maker -> maker.moduleName == moduleName && List.member use.name maker.variants)
+                systemIds
+        then
             Nothing
 
         else
@@ -336,7 +356,14 @@ useError systemIds apps makes moduleName use =
             others ->
                 Just
                     { region = use.region
-                    , message = "`" ++ use.moduleName ++ "." ++ use.name ++ "` makes ids of another app (" ++ String.join ", " others ++ "), which only its own modules can do"
+                    , message =
+                        "`"
+                            ++ use.moduleName
+                            ++ "."
+                            ++ use.name
+                            ++ "` makes ids of another app ("
+                            ++ String.join ", " others
+                            ++ "), which only its own modules can do"
                     , details =
                         [ "It uses that app's variant of UiId, itself or through a function it uses, so what it gives can act as that app's elements."
                         , "Use this app's own ids, or have the function take the id as an argument."

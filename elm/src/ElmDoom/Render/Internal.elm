@@ -332,7 +332,9 @@ viewSize blocks detailshift screenWidth =
                     else
                         let
                             t =
-                                Int32.shiftRight 16 (Int32.add (Int32.sub centerxfrac (Fixed.mul tan focallength)) (Fixed.fracunit - 1))
+                                Int32.shiftRight
+                                    16
+                                    (Int32.add (Int32.sub centerxfrac (Fixed.mul tan focallength)) (Fixed.fracunit - 1))
                         in
                         if t < -1 then
                             -1
@@ -527,7 +529,15 @@ buildTexture static tex cache =
                                 ( mem, c2 ) =
                                     lumpMem static lump c
                             in
-                            ( { originX = p.originX, originY = p.originY, lump = lump, mem = mem, width = Mem.s16 0 mem } :: acc, c2 )
+                            ( { originX = p.originX
+                              , originY = p.originY
+                              , lump = lump
+                              , mem = mem
+                              , width = Mem.s16 0 mem
+                              }
+                                :: acc
+                            , c2
+                            )
 
                         Nothing ->
                             -- R_InitTextures stops the game for a missing patch

@@ -79,8 +79,12 @@ model old =
 migrate_Main_Model : Evergreen.V60.Main.Model -> Evergreen.V61.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
-    , windowSlots = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , windowSlots =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -206,7 +210,12 @@ migrate_AtChat_Model old =
     , dmKeys = old.dmKeys
     , decrypted = SeqDict.map (\_ -> Maybe.map migrate_AtChat_Content) old.decrypted
     , ivCounter = old.ivCounter
-    , pictures = SeqDict.map (\_ -> \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }) old.pictures
+    , pictures =
+        SeqDict.map
+            (\_ ->
+                \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }
+            )
+            old.pictures
     , pictureCounter = old.pictureCounter
     , uploadCounter = 0
 
@@ -227,7 +236,9 @@ migrate_Blogs_Model old =
     }
 
 
-migrate_DebugInfo_Types_FrameTiming : Evergreen.V57.DebugInfo.Types.FrameTiming -> Evergreen.V61.DebugInfo.Types.FrameTiming
+migrate_DebugInfo_Types_FrameTiming :
+    Evergreen.V57.DebugInfo.Types.FrameTiming
+    -> Evergreen.V61.DebugInfo.Types.FrameTiming
 migrate_DebugInfo_Types_FrameTiming old =
     { interval = old.interval
     , elm = old.elm
@@ -239,7 +250,9 @@ migrate_DebugInfo_Types_FrameTiming old =
     }
 
 
-migrate_DebugInfo_Types_RendererInfo : Evergreen.V57.DebugInfo.Types.RendererInfo -> Evergreen.V61.DebugInfo.Types.RendererInfo
+migrate_DebugInfo_Types_RendererInfo :
+    Evergreen.V57.DebugInfo.Types.RendererInfo
+    -> Evergreen.V61.DebugInfo.Types.RendererInfo
 migrate_DebugInfo_Types_RendererInfo old =
     { gpu = old.gpu
     , name = old.name
@@ -254,7 +267,9 @@ migrate_DebugInfo_Types_Sleeps old =
     }
 
 
-migrate_DebugInfo_Types_SystemStats : Evergreen.V57.DebugInfo.Types.SystemStats -> Evergreen.V61.DebugInfo.Types.SystemStats
+migrate_DebugInfo_Types_SystemStats :
+    Evergreen.V57.DebugInfo.Types.SystemStats
+    -> Evergreen.V61.DebugInfo.Types.SystemStats
 migrate_DebugInfo_Types_SystemStats old =
     { cores = old.cores
     , cpu = old.cpu
@@ -376,7 +391,9 @@ migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V60.Ui.Model old_id -> Evergr
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
     , uiState = migrate_Ui_UiState migrate_id old.uiState
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -821,7 +838,9 @@ migrate_Blogs_SearchState old =
     }
 
 
-migrate_DebugInfo_Types_SleepReport : Evergreen.V57.DebugInfo.Types.SleepReport -> Evergreen.V61.DebugInfo.Types.SleepReport
+migrate_DebugInfo_Types_SleepReport :
+    Evergreen.V57.DebugInfo.Types.SleepReport
+    -> Evergreen.V61.DebugInfo.Types.SleepReport
 migrate_DebugInfo_Types_SleepReport old =
     { at = old.at
     , asleepS = old.asleepS
@@ -993,7 +1012,10 @@ migrate_Ui_UiState : (old_id -> new_id) -> Evergreen.V60.Ui.UiState old_id -> Ev
 migrate_Ui_UiState migrate_id old =
     case old of
         Evergreen.V60.Ui.UiState w3_x0 ->
-            Evergreen.V60.Ui.UiState (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V60.Ui.UiState
+                (SeqDict.fromList
+                    (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0))
+                )
 
 
 migrate_AtChat_Types_UiId : Evergreen.V59.AtChat.Types.UiId -> Evergreen.V61.AtChat.Types.UiId
@@ -1203,7 +1225,18 @@ migrate_WebViewer_Page old =
             Evergreen.V61.WebViewer.Loading w3_x0
 
         Evergreen.V59.WebViewer.Loaded w3_x0 ->
-            Evergreen.V61.WebViewer.Loaded ((\w3_r1 -> { url = w3_r1.url, status = w3_r1.status, html = w3_r1.html, blocks = w3_r1.blocks, article = w3_r1.article, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V61.WebViewer.Loaded
+                ((\w3_r1 ->
+                    { url = w3_r1.url
+                    , status = w3_r1.status
+                    , html = w3_r1.html
+                    , blocks = w3_r1.blocks
+                    , article = w3_r1.article
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V59.WebViewer.SoundPage w3_x0 ->
             Evergreen.V61.WebViewer.SoundPage (migrate_WebViewer_Sound w3_x0)
@@ -1347,10 +1380,21 @@ migrate_VideoFile_VideoFile : Evergreen.V59.VideoFile.VideoFile -> Evergreen.V61
 migrate_VideoFile_VideoFile old =
     case old of
         Evergreen.V59.VideoFile.VideoFile w3_x0 ->
-            Evergreen.V61.VideoFile.VideoFile ((\w3_r1 -> { id = w3_r1.id, bytes = w3_r1.bytes, track = migrate_Mp4_VideoTrack w3_r1.track, audio = Maybe.map migrate_AudioFile_AudioFile w3_r1.audio }) w3_x0)
+            Evergreen.V61.VideoFile.VideoFile
+                ((\w3_r1 ->
+                    { id = w3_r1.id
+                    , bytes = w3_r1.bytes
+                    , track = migrate_Mp4_VideoTrack w3_r1.track
+                    , audio = Maybe.map migrate_AudioFile_AudioFile w3_r1.audio
+                    }
+                 )
+                    w3_x0
+                )
 
 
-migrate_MediaViewer_Videos_Download : Evergreen.V59.MediaViewer.Videos.Download -> Evergreen.V61.MediaViewer.Videos.Download
+migrate_MediaViewer_Videos_Download :
+    Evergreen.V59.MediaViewer.Videos.Download
+    -> Evergreen.V61.MediaViewer.Videos.Download
 migrate_MediaViewer_Videos_Download old =
     { number = old.number
     , title = old.title
@@ -1362,7 +1406,10 @@ migrate_AudioFile_AudioFile : Evergreen.V59.AudioFile.AudioFile -> Evergreen.V61
 migrate_AudioFile_AudioFile old =
     case old of
         Evergreen.V59.AudioFile.AudioFile w3_x0 ->
-            Evergreen.V61.AudioFile.AudioFile ((\w3_r1 -> { id = w3_r1.id, bytes = w3_r1.bytes, format = migrate_AudioFile_Format w3_r1.format }) w3_x0)
+            Evergreen.V61.AudioFile.AudioFile
+                ((\w3_r1 -> { id = w3_r1.id, bytes = w3_r1.bytes, format = migrate_AudioFile_Format w3_r1.format })
+                    w3_x0
+                )
 
 
 migrate_PictureZoom_Leaving : Evergreen.V60.PictureZoom.Leaving -> Evergreen.V61.PictureZoom.Leaving
@@ -1452,7 +1499,15 @@ migrate_Wikipedia_PageState old =
             Evergreen.V61.Wikipedia.Results w3_x0
 
         Evergreen.V59.Wikipedia.Article w3_x0 ->
-            Evergreen.V61.Wikipedia.Article ((\w3_r1 -> { title = w3_r1.title, blocks = w3_r1.blocks, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V61.Wikipedia.Article
+                ((\w3_r1 ->
+                    { title = w3_r1.title
+                    , blocks = w3_r1.blocks
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V59.Wikipedia.Failed w3_x0 ->
             Evergreen.V61.Wikipedia.Failed w3_x0

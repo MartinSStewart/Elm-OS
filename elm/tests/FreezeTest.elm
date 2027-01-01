@@ -14,7 +14,8 @@ suite =
     Test.describe "Comparing code with an earlier version's copy"
         [ Test.test "broken lines are no change"
             (\_ ->
-                WireGen.Freeze.normalise "a =\n    f\n        (g\n            [ x\n            , { y = 1\n              }\n            ]\n        )\n"
+                WireGen.Freeze.normalise
+                    "a =\n    f\n        (g\n            [ x\n            , { y = 1\n              }\n            ]\n        )\n"
                     |> Expect.equal (WireGen.Freeze.normalise "a =\n    f (g [ x, { y = 1 } ])\n")
             )
         , Test.test "a field read and a function that reads it aren't the same"

@@ -216,14 +216,26 @@ chosen format file =
                             AsWebP ->
                                 { name = file.name ++ ".webp"
                                 , mimeType = "image/webp"
-                                , bytes = LargeData.set (WebPEncode.encode (Image.fromArray vectorPixels vectorPixels (VectorEditor.Shape.pixels vectorPixels layers)))
+                                , bytes =
+                                    LargeData.set
+                                        (WebPEncode.encode
+                                            (Image.fromArray
+                                                vectorPixels
+                                                vectorPixels
+                                                (VectorEditor.Shape.pixels vectorPixels layers)
+                                            )
+                                        )
                                 , imageSize = Just ( vectorPixels, vectorPixels )
                                 }
 
                             AsSvg ->
                                 { name = file.name ++ ".svg"
                                 , mimeType = "image/svg+xml"
-                                , bytes = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string (VectorEditor.Shape.svg vectorPixels layers)))
+                                , bytes =
+                                    LargeData.set
+                                        (Bytes.Encode.encode
+                                            (Bytes.Encode.string (VectorEditor.Shape.svg vectorPixels layers))
+                                        )
                                 , imageSize = Just ( vectorPixels, vectorPixels )
                                 }
                     )
@@ -259,9 +271,19 @@ files tab sources =
                             Just
                                 { id = saved.shownAt
                                 , name = withExtension extension saved.name
-                                , detail = String.fromInt saved.info.width ++ " x " ++ String.fromInt saved.info.height ++ ", " ++ size saved.fileSize
+                                , detail =
+                                    String.fromInt saved.info.width
+                                        ++ " x "
+                                        ++ String.fromInt saved.info.height
+                                        ++ ", "
+                                        ++ size saved.fileSize
                                 , preview = SavedPreview saved.preview
-                                , contents = Ready { mimeType = mimeType, bytes = saved.file, imageSize = Just ( saved.info.width, saved.info.height ) }
+                                , contents =
+                                    Ready
+                                        { mimeType = mimeType
+                                        , bytes = saved.file
+                                        , imageSize = Just ( saved.info.width, saved.info.height )
+                                        }
                                 }
 
                         MediaViewer.Recording _ ->
@@ -279,7 +301,12 @@ files tab sources =
                     , name = saved.name ++ ".webp"
                     , detail = "Paint, " ++ String.fromInt saved.width ++ " x " ++ String.fromInt saved.height
                     , preview = PaintPreview saved.file
-                    , contents = Ready { mimeType = "image/webp", bytes = saved.file, imageSize = Just ( saved.width, saved.height ) }
+                    , contents =
+                        Ready
+                            { mimeType = "image/webp"
+                            , bytes = saved.file
+                            , imageSize = Just ( saved.width, saved.height )
+                            }
                     }
                 )
                 sources.paintings
@@ -287,7 +314,11 @@ files tab sources =
                     (\saved ->
                         { id = "vector/" ++ saved.name
                         , name = saved.name
-                        , detail = "Vector editor, made " ++ String.fromInt vectorPixels ++ " x " ++ String.fromInt vectorPixels
+                        , detail =
+                            "Vector editor, made "
+                                ++ String.fromInt vectorPixels
+                                ++ " x "
+                                ++ String.fromInt vectorPixels
                         , preview = VectorPreview saved.file
                         , contents = VectorDrawing saved.file
                         }
@@ -375,7 +406,9 @@ files tab sources =
                         , name = text.file.name
                         , detail = "From Syncthing, " ++ size text.size
                         , preview = NoPreview
-                        , contents = Ready { mimeType = textMimeType text.file.name, bytes = text.bytes, imageSize = Nothing }
+                        , contents =
+                            Ready
+                                { mimeType = textMimeType text.file.name, bytes = text.bytes, imageSize = Nothing }
                         }
                     )
                     (Syncthing.textFiles sources.syncthing)
@@ -392,7 +425,12 @@ videoFile video =
             (\bytes ->
                 { id = video.url
                 , name = withExtension ".mp4" video.title
-                , detail = String.fromInt width ++ " x " ++ String.fromInt height ++ ", " ++ size (LargeData.width bytes)
+                , detail =
+                    String.fromInt width
+                        ++ " x "
+                        ++ String.fromInt height
+                        ++ ", "
+                        ++ size (LargeData.width bytes)
                 , preview = NoPreview
                 , contents = Ready { mimeType = "video/mp4", bytes = bytes, imageSize = Nothing }
                 }
@@ -416,7 +454,10 @@ textMimeType name =
 
 withExtension : String -> String -> String
 withExtension extension name =
-    if String.endsWith extension (String.toLower name) || (extension == ".jpg" && String.endsWith ".jpeg" (String.toLower name)) then
+    if
+        String.endsWith extension (String.toLower name)
+            || (extension == ".jpg" && String.endsWith ".jpeg" (String.toLower name))
+    then
         name
 
     else
@@ -444,7 +485,12 @@ gap =
     6
 
 
-view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Sources -> { for : UiId.App, tab : FilePicker.Types.Tab } -> Ui.Element UiId
+view :
+    Ui.LazyCache UiId
+    -> Coord Units.UiPixels
+    -> Sources
+    -> { for : UiId.App, tab : FilePicker.Types.Tab }
+    -> Ui.Element UiId
 view lazyCache window sources picking =
     let
         listed : List File
@@ -464,7 +510,12 @@ view lazyCache window sources picking =
                             , label = Ui.text (tabName tab)
                             }
                         )
-                        [ FilePicker.Types.Pictures, FilePicker.Types.Drawings, FilePicker.Types.Songs, FilePicker.Types.Videos, FilePicker.Types.TextFiles ]
+                        [ FilePicker.Types.Pictures
+                        , FilePicker.Types.Drawings
+                        , FilePicker.Types.Songs
+                        , FilePicker.Types.Videos
+                        , FilePicker.Types.TextFiles
+                        ]
                     )
                     |> Ui.fixed2
                 , button FilePicker.Types.CancelButton "Cancel"

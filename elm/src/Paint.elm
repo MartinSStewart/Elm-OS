@@ -394,7 +394,11 @@ resize windowSize width height model =
         fit windowSize
             { remembered
                 | canvas = { width = width, height = height, chunks = Array.map .hash chunks }
-                , pixels = Array.foldl (\chunk dict -> Dict.insert chunk.hash chunk.pixels dict) remembered.pixels chunks
+                , pixels =
+                    Array.foldl
+                        (\chunk dict -> Dict.insert chunk.hash chunk.pixels dict)
+                        remembered.pixels
+                        chunks
                 , stroke = Nothing
             }
             |> prune
@@ -1301,7 +1305,10 @@ canvasPixels model =
 -}
 openSaved : Coord Units.UiPixels -> String -> Model -> Model
 openSaved windowSize name model =
-    case Drawing.fileNamed Drawing.Painted name model.saved |> Maybe.andThen (\file -> WebP.decode (LargeData.get file)) of
+    case
+        Drawing.fileNamed Drawing.Painted name model.saved
+            |> Maybe.andThen (\file -> WebP.decode (LargeData.get file))
+    of
         Just picture ->
             let
                 pixels =
@@ -1309,7 +1316,13 @@ openSaved windowSize name model =
             in
             -- A canvas the picture's own size, so that saving it again doesn't
             -- change its size.
-            openPicture windowSize ( pixels.width, pixels.height ) pixels.width pixels.height (Image.toArray pixels) model
+            openPicture
+                windowSize
+                ( pixels.width, pixels.height )
+                pixels.width
+                pixels.height
+                (Image.toArray pixels)
+                model
 
         Nothing ->
             model
@@ -1518,7 +1531,11 @@ onKey event keyPress model =
     else if event.ctrl && (keyPress.key == Keyboard.Character "y" || keyPress.key == Keyboard.Character "Y") then
         ( refit event.size model (redo model), NoOutMsg )
 
-    else if event.ctrl || event.alt || (keyPress.repeat && (keyPress.key == Keyboard.Character "k" || keyPress.key == Keyboard.Character "l")) then
+    else if
+        event.ctrl
+            || event.alt
+            || (keyPress.repeat && (keyPress.key == Keyboard.Character "k" || keyPress.key == Keyboard.Character "l"))
+    then
         -- (Held down, K and L would switch back and forth.)
         ( model, NoOutMsg )
 
@@ -1751,7 +1768,11 @@ click windowSize id model =
             in
             prune
                 { remembered
-                    | canvas = { width = model.canvas.width, height = model.canvas.height, chunks = Array.map (\_ -> chunk.hash) model.canvas.chunks }
+                    | canvas =
+                        { width = model.canvas.width
+                        , height = model.canvas.height
+                        , chunks = Array.map (\_ -> chunk.hash) model.canvas.chunks
+                        }
                     , pixels = Dict.insert chunk.hash chunk.pixels remembered.pixels
                     , lastPoint = Nothing
                 }
@@ -1876,7 +1897,15 @@ title model width =
 space that's left. `mouse` is where the mouse is in the window, if it is over it: the canvas
 shows what the brush would paint there.
 -}
-view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> String -> Pictures -> Model -> Ui.Element UiId
+view :
+    Ui.LazyCache UiId
+    -> Coord Units.UiPixels
+    -> Maybe (Coord Units.UiPixels)
+    -> Maybe (Ui.Element UiId)
+    -> String
+    -> Pictures
+    -> Model
+    -> Ui.Element UiId
 view lazyCache windowSize mouse usages typedSize pictures model =
     let
         box =
@@ -1939,7 +1968,8 @@ canvasView box mouse model =
 
                                 else
                                     brushOutline at model
-                                        |> Sprite.clipTo { left = 0, top = 0, right = toFloat width, bottom = toFloat height }
+                                        |> Sprite.clipTo
+                                            { left = 0, top = 0, right = toFloat width, bottom = toFloat height }
 
                             Nothing ->
                                 []
@@ -2121,14 +2151,27 @@ sidebar usages typedSize model =
         (Ui.column gap
             ([ preview model
              , Ui.radioRow (Ui.padXY 6 3)
-                (List.map (spaceOption model) [ ( Paint.Types.Rgb, "RGB" ), ( Paint.Types.Hsl, "HSL" ), ( Paint.Types.Hsv, "HSV" ), ( Paint.Types.Lab, "Lab" ) ])
+                (List.map
+                    (spaceOption model)
+                    [ ( Paint.Types.Rgb, "RGB" )
+                    , ( Paint.Types.Hsl, "HSL" )
+                    , ( Paint.Types.Hsv, "HSV" )
+                    , ( Paint.Types.Lab, "Lab" )
+                    ]
+                )
              ]
                 ++ sliders
                 ++ List.map (Ui.row 4) (OneOrGreater.chunksOf (OneOrGreater.atLeastOne 6) swatches)
-                ++ [ Ui.checkbox { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3, isChecked = model.pickingColor }
+                ++ [ Ui.checkbox
+                        { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3, isChecked = model.pickingColor }
                         (App.hotkeyLabel "Pic" "k" " a colour")
                    , Ui.radioRow (Ui.padXY 6 3)
-                        (List.map (toolOption model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ])
+                        (List.map
+                            (toolOption model)
+                            [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" )
+                            , ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" )
+                            ]
+                        )
                    , Ui.radioRow (Ui.padXY 3 3) (List.map (brushOption model) brushes)
                    , Ui.row 4
                         [ zoomButton Paint.Types.ZoomOutButton "-"
@@ -2144,7 +2187,9 @@ sidebar usages typedSize model =
                         Ui.text "Canvas size"
 
                      else
-                        Ui.colorText Color.errorColor ("Up to " ++ String.fromInt maxCanvasWidth ++ " × " ++ String.fromInt maxCanvasHeight)
+                        Ui.colorText
+                            Color.errorColor
+                            ("Up to " ++ String.fromInt maxCanvasWidth ++ " × " ++ String.fromInt maxCanvasHeight)
                    , Ui.row 4
                         [ Ui.textInput { id = sizeId, style = sizeStyle, isValid = sizeIsValid }
                         , Ui.button { id = UiId.Paint Paint.Types.ResizeButton, pad = Ui.padXY 6 0 } (Ui.text "Resize")
@@ -2431,13 +2476,23 @@ thumbnail box file =
                         , height = small.height
                         , rows =
                             FlatArray.initialize small.height
-                                (\y -> FlatArray.initialize small.width (\x -> Image.pixelAt pixels (x * step) (y * step)))
+                                (\y ->
+                                    FlatArray.initialize small.width (\x -> Image.pixelAt pixels (x * step) (y * step))
+                                )
                         }
             in
             Ui.center { size = box }
                 (Ui.inFront
                     [ ( Coord.origin
-                      , Ui.triangles { size = size, triangles = Sprite.rectangle (Color.checkerColor True) { topLeft = Coord.origin, bottomRight = size } Coord.origin size }
+                      , Ui.triangles
+                            { size = size
+                            , triangles =
+                                Sprite.rectangle
+                                    (Color.checkerColor True)
+                                    { topLeft = Coord.origin, bottomRight = size }
+                                    Coord.origin
+                                    size
+                            }
                       )
                     , ( Coord.origin
                       , Ui.image

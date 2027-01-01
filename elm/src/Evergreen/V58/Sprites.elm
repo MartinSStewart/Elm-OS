@@ -189,7 +189,11 @@ layers =
                 (\scale ->
                     let
                         layer isFill =
-                            { sprite = 2 * i + scale - 1, isFill = isFill, width = scale * s.width, height = scale * s.height }
+                            { sprite = 2 * i + scale - 1
+                            , isFill = isFill
+                            , width = scale * s.width
+                            , height = scale * s.height
+                            }
                     in
                     if s.outline then
                         [ layer True, layer False ]

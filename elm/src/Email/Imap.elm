@@ -269,7 +269,9 @@ bytesToString bytes =
                 Bytes.Decode.succeed (Bytes.Decode.Done (String.fromList (List.reverse chars)))
 
             else
-                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, Char.fromCode byte :: chars )) Bytes.Decode.unsignedInt8
+                Bytes.Decode.map
+                    (\byte -> Bytes.Decode.Loop ( left - 1, Char.fromCode byte :: chars ))
+                    Bytes.Decode.unsignedInt8
     in
     Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) step) bytes |> Maybe.withDefault ""
 

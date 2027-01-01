@@ -170,7 +170,9 @@ decodeResults =
                         Json.Decode.at [ "query", "pages" ]
                             (Json.Decode.list
                                 (Json.Decode.map3
-                                    (\index title description -> ( index, { title = title, description = description } ))
+                                    (\index title description ->
+                                        ( index, { title = title, description = description } )
+                                    )
                                     (Json.Decode.field "index" Json.Decode.int)
                                     (Json.Decode.field "title" Json.Decode.string)
                                     (Json.Decode.maybe (Json.Decode.field "description" Json.Decode.string)

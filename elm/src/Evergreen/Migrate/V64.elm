@@ -250,8 +250,12 @@ model old =
 migrate_Main_Model : Evergreen.V63.Main.Model -> Evergreen.V64.Main.Model
 migrate_Main_Model old =
     { displays = List.map migrate_Display_Display old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
-    , windowSlots = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , windowSlots =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
     , mouse = migrate_Coord_Coord old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -286,7 +290,9 @@ migrate_Main_Model old =
     , bootInfo = old.bootInfo
     , brightness = old.brightness
     , volume = old.volume
-    , appVolumes = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
+    , appVolumes =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
     , news = migrate_News_Types_NewsState old.news
     , hackerNews = migrate_HackerNews_Model old.hackerNews
     , email = migrate_Email_Model old.email
@@ -303,7 +309,10 @@ migrate_Main_Model old =
     , notifications = old.notifications
     , uiState = migrate_Ui_Model migrate_UiId_UiId old.uiState
     , showUiBorders = old.showUiBorders
-    , uiSourceMap = Maybe.map (\w3_r2 -> { display = w3_r2.display, sources = List.map migrate_Ui_Source w3_r2.sources }) old.uiSourceMap
+    , uiSourceMap =
+        Maybe.map
+            (\w3_r2 -> { display = w3_r2.display, sources = List.map migrate_Ui_Source w3_r2.sources })
+            old.uiSourceMap
     , mediaViewer = migrate_MediaViewer_Model old.mediaViewer
     , install = migrate_Install_Model old.install
     , git = migrate_Git_Types_Model old.git
@@ -370,7 +379,10 @@ migrate_AsciiCollab_Model old =
     , middleButton = Maybe.map migrate_AsciiCollab_Press old.middleButton
     , lastLeftUp = Maybe.map (\w3_r2 -> { at = w3_r2.at, position = migrate_Coord_Coord w3_r2.position }) old.lastLeftUp
     , hovered = migrate_AsciiCollab_Hovered old.hovered
-    , contextMenu = Maybe.map (\w3_r2 -> { userId = migrate_AsciiCollab_Types_UserId w3_r2.userId, at = migrate_Coord_Coord w3_r2.at }) old.contextMenu
+    , contextMenu =
+        Maybe.map
+            (\w3_r2 -> { userId = migrate_AsciiCollab_Types_UserId w3_r2.userId, at = migrate_Coord_Coord w3_r2.at })
+            old.contextMenu
     , highlightedAt = old.highlightedAt
     , notifyMe = migrate_AsciiCollab_NotifyMe old.notifyMe
     , pendingChanges = List.map migrate_AsciiCollab_Types_LocalChange old.pendingChanges
@@ -403,7 +415,12 @@ migrate_AtChat_Model old =
     , dmKeys = old.dmKeys
     , decrypted = SeqDict.map (\_ -> Maybe.map migrate_AtChat_Content) old.decrypted
     , ivCounter = old.ivCounter
-    , pictures = SeqDict.map (\_ -> \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }) old.pictures
+    , pictures =
+        SeqDict.map
+            (\_ ->
+                \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }
+            )
+            old.pictures
     , pictureCounter = old.pictureCounter
     , uploadCounter = old.uploadCounter
     , call = old.call
@@ -519,10 +536,13 @@ migrate_Code_Model old =
 
 migrate_Coord_Coord : Evergreen.V59.Coord.Coord old_units -> Evergreen.V64.Coord.Coord new_units
 migrate_Coord_Coord old =
-    (\( w3_t1_0, w3_t1_1 ) -> ( Quantity.unsafe (Quantity.unwrap w3_t1_0), Quantity.unsafe (Quantity.unwrap w3_t1_1) )) old
+    (\( w3_t1_0, w3_t1_1 ) -> ( Quantity.unsafe (Quantity.unwrap w3_t1_0), Quantity.unsafe (Quantity.unwrap w3_t1_1) ))
+        old
 
 
-migrate_DebugInfo_Types_FrameTiming : Evergreen.V61.DebugInfo.Types.FrameTiming -> Evergreen.V64.DebugInfo.Types.FrameTiming
+migrate_DebugInfo_Types_FrameTiming :
+    Evergreen.V61.DebugInfo.Types.FrameTiming
+    -> Evergreen.V64.DebugInfo.Types.FrameTiming
 migrate_DebugInfo_Types_FrameTiming old =
     { interval = old.interval
     , elm = old.elm
@@ -534,7 +554,9 @@ migrate_DebugInfo_Types_FrameTiming old =
     }
 
 
-migrate_DebugInfo_Types_RendererInfo : Evergreen.V61.DebugInfo.Types.RendererInfo -> Evergreen.V64.DebugInfo.Types.RendererInfo
+migrate_DebugInfo_Types_RendererInfo :
+    Evergreen.V61.DebugInfo.Types.RendererInfo
+    -> Evergreen.V64.DebugInfo.Types.RendererInfo
 migrate_DebugInfo_Types_RendererInfo old =
     { gpu = old.gpu
     , name = old.name
@@ -549,7 +571,9 @@ migrate_DebugInfo_Types_Sleeps old =
     }
 
 
-migrate_DebugInfo_Types_SystemStats : Evergreen.V61.DebugInfo.Types.SystemStats -> Evergreen.V64.DebugInfo.Types.SystemStats
+migrate_DebugInfo_Types_SystemStats :
+    Evergreen.V61.DebugInfo.Types.SystemStats
+    -> Evergreen.V64.DebugInfo.Types.SystemStats
 migrate_DebugInfo_Types_SystemStats old =
     { cores = old.cores
     , cpu = old.cpu
@@ -631,7 +655,17 @@ migrate_HackerNews_Model old =
     { data = migrate_HackerNews_HackerNewsState old.data
     , morePosts = migrate_HackerNews_MorePosts old.morePosts
     , page = migrate_HackerNews_Page old.page
-    , comments = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_HackerNews_Types_PostId w3_p1_k, (\w3_r2 -> { opened = w3_r2.opened, state = migrate_HackerNews_CommentsState w3_r2.state }) w3_p1_v )) (SeqDict.toList old.comments))
+    , comments =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_HackerNews_Types_PostId w3_p1_k
+                    , (\w3_r2 -> { opened = w3_r2.opened, state = migrate_HackerNews_CommentsState w3_r2.state })
+                        w3_p1_v
+                    )
+                )
+                (SeqDict.toList old.comments)
+            )
     , openCount = old.openCount
     }
 
@@ -660,10 +694,25 @@ migrate_Main_ScreenCapture : Evergreen.V63.Main.ScreenCapture -> Evergreen.V64.M
 migrate_Main_ScreenCapture old =
     case old of
         Evergreen.V63.Main.PrintScreenHeld w3_x0 ->
-            Evergreen.V64.Main.PrintScreenHeld ((\w3_r1 -> { display = migrate_Display_Display w3_r1.display, screenshot = migrate_Ui_Screenshot w3_r1.screenshot, since = w3_r1.since }) w3_x0)
+            Evergreen.V64.Main.PrintScreenHeld
+                ((\w3_r1 ->
+                    { display = migrate_Display_Display w3_r1.display
+                    , screenshot = migrate_Ui_Screenshot w3_r1.screenshot
+                    , since = w3_r1.since
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Main.Recording w3_x0 ->
-            Evergreen.V64.Main.Recording ((\w3_r1 -> { display = migrate_Display_Display w3_r1.display, recording = migrate_Ui_ScreenRecording w3_r1.recording }) w3_x0)
+            Evergreen.V64.Main.Recording
+                ((\w3_r1 ->
+                    { display = migrate_Display_Display w3_r1.display
+                    , recording = migrate_Ui_ScreenRecording w3_r1.recording
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_MediaViewer_Item : Evergreen.V63.MediaViewer.Item -> Evergreen.V64.MediaViewer.Item
@@ -689,7 +738,12 @@ migrate_MediaViewer_Model old =
     , deleting = old.deleting
     , position = old.position
     , playingSince = old.playingSince
-    , leftOff = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_VideoFile_FileId_FileId w3_p1_k, w3_p1_v )) (SeqDict.toList old.leftOff))
+    , leftOff =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_VideoFile_FileId_FileId w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.leftOff)
+            )
     , videos = migrate_MediaViewer_Videos_Model old.videos
     }
 
@@ -718,7 +772,12 @@ migrate_Network_Network old =
     , wifiStatus = migrate_Network_WifiStatus old.wifiStatus
     , wired = List.map migrate_Network_WiredLink old.wired
     , selected = Maybe.map migrate_Network_WifiNetwork old.selected
-    , savedWifiPasswords = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Network_Types_Ssid w3_p1_k, w3_p1_v )) (SeqDict.toList old.savedWifiPasswords))
+    , savedWifiPasswords =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_Network_Types_Ssid w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.savedWifiPasswords)
+            )
     , showPassword = old.showPassword
     }
 
@@ -814,7 +873,9 @@ migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V63.Ui.Model old_id -> Evergr
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
     , uiState = migrate_Ui_UiState migrate_id old.uiState
-    , mouseStill = (\w3_r1 -> { at = migrate_Coord_Coord w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , mouseStill =
+        (\w3_r1 -> { at = migrate_Coord_Coord w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -1123,7 +1184,10 @@ migrate_VectorEditor_Model old =
     , mouse = old.mouse
     , mouseDownAt = old.mouseDownAt
     , panning = old.panning
-    , placing = Maybe.map (\w3_r2 -> { index = migrate_VectorEditor_NodeId w3_r2.index, position = w3_r2.position }) old.placing
+    , placing =
+        Maybe.map
+            (\w3_r2 -> { index = migrate_VectorEditor_NodeId w3_r2.index, position = w3_r2.position })
+            old.placing
     , ctrl = old.ctrl
     , iconSize = old.iconSize
     , saved = old.saved
@@ -1166,7 +1230,12 @@ migrate_WorldMap_Model old =
     , zoom = old.zoom
     , zoomScrolled = old.zoomScrolled
     , dragging = old.dragging
-    , tiles = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_WorldMap_TileId w3_p1_k, migrate_WorldMap_Tile w3_p1_v )) (SeqDict.toList old.tiles))
+    , tiles =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_WorldMap_TileId w3_p1_k, migrate_WorldMap_Tile w3_p1_v ))
+                (SeqDict.toList old.tiles)
+            )
     , refused = old.refused
     , typed = old.typed
     , search = migrate_WorldMap_Search old.search
@@ -1242,7 +1311,15 @@ migrate_AsciiCollab_NotifyMe old =
             Evergreen.V64.AsciiCollab.NotShown
 
         Evergreen.V59.AsciiCollab.Form w3_x0 ->
-            Evergreen.V64.AsciiCollab.Form ((\w3_r1 -> { status = migrate_AsciiCollab_SubmitStatus w3_r1.status, email = w3_r1.email, frequency = Maybe.map migrate_AsciiCollab_Types_Frequency w3_r1.frequency }) w3_x0)
+            Evergreen.V64.AsciiCollab.Form
+                ((\w3_r1 ->
+                    { status = migrate_AsciiCollab_SubmitStatus w3_r1.status
+                    , email = w3_r1.email
+                    , frequency = Maybe.map migrate_AsciiCollab_Types_Frequency w3_r1.frequency
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V59.AsciiCollab.Confirmed ->
             Evergreen.V64.AsciiCollab.Confirmed
@@ -1277,7 +1354,9 @@ migrate_AsciiCollab_Cursor_Cursor old =
     }
 
 
-migrate_AsciiCollab_Types_LocalChange : Evergreen.V59.AsciiCollab.Types.LocalChange -> Evergreen.V64.AsciiCollab.Types.LocalChange
+migrate_AsciiCollab_Types_LocalChange :
+    Evergreen.V59.AsciiCollab.Types.LocalChange
+    -> Evergreen.V64.AsciiCollab.Types.LocalChange
 migrate_AsciiCollab_Types_LocalChange old =
     case old of
         Evergreen.V59.AsciiCollab.Types.LocalGridChange w3_x0 ->
@@ -1293,7 +1372,9 @@ migrate_AsciiCollab_Types_LocalChange old =
             Evergreen.V64.AsciiCollab.Types.LocalAddUndo
 
         Evergreen.V59.AsciiCollab.Types.LocalHideUser w3_x0 w3_x1 ->
-            Evergreen.V64.AsciiCollab.Types.LocalHideUser (migrate_AsciiCollab_Types_UserId w3_x0) (migrate_Coord_Coord w3_x1)
+            Evergreen.V64.AsciiCollab.Types.LocalHideUser
+                (migrate_AsciiCollab_Types_UserId w3_x0)
+                (migrate_Coord_Coord w3_x1)
 
         Evergreen.V59.AsciiCollab.Types.LocalUnhideUser w3_x0 ->
             Evergreen.V64.AsciiCollab.Types.LocalUnhideUser (migrate_AsciiCollab_Types_UserId w3_x0)
@@ -1600,7 +1681,9 @@ migrate_CodeEditor_History old =
     }
 
 
-migrate_DebugInfo_Types_SleepReport : Evergreen.V61.DebugInfo.Types.SleepReport -> Evergreen.V64.DebugInfo.Types.SleepReport
+migrate_DebugInfo_Types_SleepReport :
+    Evergreen.V61.DebugInfo.Types.SleepReport
+    -> Evergreen.V64.DebugInfo.Types.SleepReport
 migrate_DebugInfo_Types_SleepReport old =
     { at = old.at
     , asleepS = old.asleepS
@@ -1808,7 +1891,9 @@ migrate_HackerNews_CommentsState old =
             Evergreen.V64.HackerNews.CommentsLoadFailed w3_x0
 
 
-migrate_HackerNews_HackerNewsState : Evergreen.V63.HackerNews.HackerNewsState -> Evergreen.V64.HackerNews.HackerNewsState
+migrate_HackerNews_HackerNewsState :
+    Evergreen.V63.HackerNews.HackerNewsState
+    -> Evergreen.V64.HackerNews.HackerNewsState
 migrate_HackerNews_HackerNewsState old =
     case old of
         Evergreen.V63.HackerNews.NotLoading ->
@@ -1888,14 +1973,26 @@ migrate_Install_Types_Status old =
 
 migrate_Ui_ScreenRecording : Evergreen.V63.Ui.ScreenRecording -> Evergreen.V64.Ui.ScreenRecording
 migrate_Ui_ScreenRecording old =
-    { nodes = List.foldl (\w3_p1_v w3_p1_acc -> Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)) Interned.empty (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
+    { nodes =
+        List.foldl
+            (\w3_p1_v w3_p1_acc ->
+                Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)
+            )
+            Interned.empty
+            (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
     , frames = migrate_NonemptyArray_NonemptyArray migrate_Ui_Frame old.frames
     }
 
 
 migrate_Ui_Screenshot : Evergreen.V63.Ui.Screenshot -> Evergreen.V64.Ui.Screenshot
 migrate_Ui_Screenshot old =
-    { nodes = List.foldl (\w3_p1_v w3_p1_acc -> Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)) Interned.empty (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
+    { nodes =
+        List.foldl
+            (\w3_p1_v w3_p1_acc ->
+                Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)
+            )
+            Interned.empty
+            (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
     , frame = migrate_Ui_Frame old.frame
     }
 
@@ -1908,7 +2005,9 @@ migrate_MediaViewer_Videos_Video old =
     }
 
 
-migrate_SavedPictures_SavedPicture : Evergreen.V57.SavedPictures.SavedPicture -> Evergreen.V64.SavedPictures.SavedPicture
+migrate_SavedPictures_SavedPicture :
+    Evergreen.V57.SavedPictures.SavedPicture
+    -> Evergreen.V64.SavedPictures.SavedPicture
 migrate_SavedPictures_SavedPicture old =
     { shownAt = old.shownAt
     , address = old.address
@@ -2155,7 +2254,13 @@ migrate_Ui_UiState : (old_id -> new_id) -> Evergreen.V63.Ui.UiState old_id -> Ev
 migrate_Ui_UiState migrate_id old =
     case old of
         Evergreen.V63.Ui.UiState w3_x0 ->
-            Evergreen.V64.Ui.UiState (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_Ui_ElementState w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V64.Ui.UiState
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_Ui_ElementState w3_p1_v ))
+                        (SeqDict.toList w3_x0)
+                    )
+                )
 
 
 migrate_AsciiCollab_Types_UiId : Evergreen.V59.AsciiCollab.Types.UiId -> Evergreen.V64.AsciiCollab.Types.UiId
@@ -2189,7 +2294,12 @@ migrate_AsciiCollab_Types_UiId old =
             Evergreen.V64.AsciiCollab.Types.UnhideButton (migrate_AsciiCollab_Types_UserId w3_x0)
 
         Evergreen.V59.AsciiCollab.Types.HideButton w3_x0 ->
-            Evergreen.V64.AsciiCollab.Types.HideButton ((\w3_r1 -> { userId = migrate_AsciiCollab_Types_UserId w3_r1.userId, at = migrate_Coord_Coord w3_r1.at }) w3_x0)
+            Evergreen.V64.AsciiCollab.Types.HideButton
+                ((\w3_r1 ->
+                    { userId = migrate_AsciiCollab_Types_UserId w3_r1.userId, at = migrate_Coord_Coord w3_r1.at }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V59.AsciiCollab.Types.NotifyBackdrop ->
             Evergreen.V64.AsciiCollab.Types.NotifyBackdrop
@@ -3773,7 +3883,18 @@ migrate_WebViewer_Page old =
             Evergreen.V64.WebViewer.Loading w3_x0
 
         Evergreen.V63.WebViewer.Loaded w3_x0 ->
-            Evergreen.V64.WebViewer.Loaded ((\w3_r1 -> { url = w3_r1.url, status = w3_r1.status, html = w3_r1.html, blocks = List.map migrate_WebViewer_Types_Block w3_r1.blocks, article = w3_r1.article, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V64.WebViewer.Loaded
+                ((\w3_r1 ->
+                    { url = w3_r1.url
+                    , status = w3_r1.status
+                    , html = w3_r1.html
+                    , blocks = List.map migrate_WebViewer_Types_Block w3_r1.blocks
+                    , article = w3_r1.article
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.WebViewer.SoundPage w3_x0 ->
             Evergreen.V64.WebViewer.SoundPage (migrate_WebViewer_Sound w3_x0)
@@ -3909,7 +4030,26 @@ migrate_YouTube_Player_Player : Evergreen.V63.YouTube.Player.Player -> Evergreen
 migrate_YouTube_Player_Player old =
     case old of
         Evergreen.V63.YouTube.Player.Player w3_x0 ->
-            Evergreen.V64.YouTube.Player.Player ((\w3_r1 -> { id = w3_r1.id, info = Maybe.map migrate_YouTube_Api_Info w3_r1.info, asking = migrate_YouTube_Player_Asking w3_r1.asking, isStale = w3_r1.isStale, stage = migrate_YouTube_Player_Stage w3_r1.stage, quality = w3_r1.quality, position = w3_r1.position, playingSince = w3_r1.playingSince, wantsToPlay = w3_r1.wantsToPlay, lastFrame = w3_r1.lastFrame, waitingFor = SeqDict.map (\_ -> migrate_YouTube_Player_Wanted) w3_r1.waitingFor, failures = w3_r1.failures, retryAt = w3_r1.retryAt, error = w3_r1.error }) w3_x0)
+            Evergreen.V64.YouTube.Player.Player
+                ((\w3_r1 ->
+                    { id = w3_r1.id
+                    , info = Maybe.map migrate_YouTube_Api_Info w3_r1.info
+                    , asking = migrate_YouTube_Player_Asking w3_r1.asking
+                    , isStale = w3_r1.isStale
+                    , stage = migrate_YouTube_Player_Stage w3_r1.stage
+                    , quality = w3_r1.quality
+                    , position = w3_r1.position
+                    , playingSince = w3_r1.playingSince
+                    , wantsToPlay = w3_r1.wantsToPlay
+                    , lastFrame = w3_r1.lastFrame
+                    , waitingFor = SeqDict.map (\_ -> migrate_YouTube_Player_Wanted) w3_r1.waitingFor
+                    , failures = w3_r1.failures
+                    , retryAt = w3_r1.retryAt
+                    , error = w3_r1.error
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_AsciiCollab_SubmitStatus : Evergreen.V59.AsciiCollab.SubmitStatus -> Evergreen.V64.AsciiCollab.SubmitStatus
@@ -3928,7 +4068,9 @@ migrate_AsciiCollab_SubmitStatus old =
             Evergreen.V64.AsciiCollab.WaitingOnConfirmation
 
 
-migrate_AsciiCollab_Types_Frequency : Evergreen.V59.AsciiCollab.Types.Frequency -> Evergreen.V64.AsciiCollab.Types.Frequency
+migrate_AsciiCollab_Types_Frequency :
+    Evergreen.V59.AsciiCollab.Types.Frequency
+    -> Evergreen.V64.AsciiCollab.Types.Frequency
 migrate_AsciiCollab_Types_Frequency old =
     case old of
         Evergreen.V59.AsciiCollab.Types.Every3Hours ->
@@ -3947,7 +4089,9 @@ migrate_AsciiCollab_Types_Frequency old =
             Evergreen.V64.AsciiCollab.Types.Monthly
 
 
-migrate_AsciiCollab_LocalGrid_LocalModel : Evergreen.V59.AsciiCollab.LocalGrid.LocalModel -> Evergreen.V64.AsciiCollab.LocalGrid.LocalModel
+migrate_AsciiCollab_LocalGrid_LocalModel :
+    Evergreen.V59.AsciiCollab.LocalGrid.LocalModel
+    -> Evergreen.V64.AsciiCollab.LocalGrid.LocalModel
 migrate_AsciiCollab_LocalGrid_LocalModel old =
     { localMsgs = List.map migrate_AsciiCollab_Types_Change old.localMsgs
     , localModel = migrate_AsciiCollab_LocalGrid_LocalGrid old.localModel
@@ -3955,7 +4099,9 @@ migrate_AsciiCollab_LocalGrid_LocalModel old =
     }
 
 
-migrate_AsciiCollab_Types_LocalGridChangeData : Evergreen.V59.AsciiCollab.Types.LocalGridChangeData -> Evergreen.V64.AsciiCollab.Types.LocalGridChangeData
+migrate_AsciiCollab_Types_LocalGridChangeData :
+    Evergreen.V59.AsciiCollab.Types.LocalGridChangeData
+    -> Evergreen.V64.AsciiCollab.Types.LocalGridChangeData
 migrate_AsciiCollab_Types_LocalGridChangeData old =
     { cellPosition = migrate_Coord_Coord old.cellPosition
     , localPosition = old.localPosition
@@ -3963,11 +4109,25 @@ migrate_AsciiCollab_Types_LocalGridChangeData old =
     }
 
 
-migrate_AtChat_Message_MessageContent : (old_userId -> new_userId) -> (old_channelId -> new_channelId) -> Evergreen.V59.AtChat.Message.MessageContent old_userId old_channelId -> Evergreen.V64.AtChat.Message.MessageContent new_userId new_channelId
+migrate_AtChat_Message_MessageContent :
+    (old_userId -> new_userId)
+    -> (old_channelId -> new_channelId)
+    -> Evergreen.V59.AtChat.Message.MessageContent old_userId old_channelId
+    -> Evergreen.V64.AtChat.Message.MessageContent new_userId new_channelId
 migrate_AtChat_Message_MessageContent migrate_userId migrate_channelId old =
-    { content = migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) old.content
+    { content =
+        migrate_Nonempty_Nonempty
+            (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId)
+            old.content
     , embeds = Array.map migrate_AtChat_Embed_Embed old.embeds
-    , attachedFiles = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList old.attachedFiles))
+    , attachedFiles =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                )
+                (SeqDict.toList old.attachedFiles)
+            )
     }
 
 
@@ -4168,7 +4328,15 @@ migrate_WebViewer_Types_Block : Evergreen.V56.WebViewer.Types.Block -> Evergreen
 migrate_WebViewer_Types_Block old =
     case old of
         Evergreen.V56.WebViewer.Types.TextBlock w3_x0 ->
-            Evergreen.V64.WebViewer.Types.TextBlock ((\w3_r1 -> { kind = migrate_WebViewer_Types_Kind w3_r1.kind, spaceBefore = w3_r1.spaceBefore, spans = List.map migrate_WebViewer_Types_Span w3_r1.spans }) w3_x0)
+            Evergreen.V64.WebViewer.Types.TextBlock
+                ((\w3_r1 ->
+                    { kind = migrate_WebViewer_Types_Kind w3_r1.kind
+                    , spaceBefore = w3_r1.spaceBefore
+                    , spans = List.map migrate_WebViewer_Types_Span w3_r1.spans
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V56.WebViewer.Types.ImageBlock w3_x0 ->
             Evergreen.V64.WebViewer.Types.ImageBlock w3_x0
@@ -4314,7 +4482,10 @@ migrate_Install_Types_Table old =
             Evergreen.V64.Install.Types.NoTable
 
 
-migrate_NonemptyArray_NonemptyArray : (old_a -> new_a) -> Evergreen.V52.NonemptyArray.NonemptyArray old_a -> Evergreen.V52.NonemptyArray.NonemptyArray new_a
+migrate_NonemptyArray_NonemptyArray :
+    (old_a -> new_a)
+    -> Evergreen.V52.NonemptyArray.NonemptyArray old_a
+    -> Evergreen.V52.NonemptyArray.NonemptyArray new_a
 migrate_NonemptyArray_NonemptyArray migrate_a old =
     case old of
         Evergreen.V52.NonemptyArray.NonemptyArray w3_x0 w3_x1 ->
@@ -4325,19 +4496,63 @@ migrate_Ui_ElementCompact : Evergreen.V63.Ui.ElementCompact -> Evergreen.V64.Ui.
 migrate_Ui_ElementCompact old =
     case old of
         Evergreen.V63.Ui.CompactTextInput w3_x0 ->
-            Evergreen.V64.Ui.CompactTextInput ((\w3_r1 -> { state = migrate_TextInput_Model w3_r1.state, style = migrate_TextInput_Style w3_r1.style, isValid = w3_r1.isValid }) w3_x0)
+            Evergreen.V64.Ui.CompactTextInput
+                ((\w3_r1 ->
+                    { state = migrate_TextInput_Model w3_r1.state
+                    , style = migrate_TextInput_Style w3_r1.style
+                    , isValid = w3_r1.isValid
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Ui.CompactTextInputMultiline w3_x0 ->
-            Evergreen.V64.Ui.CompactTextInputMultiline ((\w3_r1 -> { state = migrate_TextInputMultiline_Model w3_r1.state, style = migrate_TextInputMultiline_Style w3_r1.style }) w3_x0)
+            Evergreen.V64.Ui.CompactTextInputMultiline
+                ((\w3_r1 ->
+                    { state = migrate_TextInputMultiline_Model w3_r1.state
+                    , style = migrate_TextInputMultiline_Style w3_r1.style
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Ui.CompactCodeEditor w3_x0 ->
-            Evergreen.V64.Ui.CompactCodeEditor ((\w3_r1 -> { state = migrate_CodeEditor_Model w3_r1.state, style = migrate_CodeEditor_Style w3_r1.style, underlines = migrate_CodeEditor_Underlines w3_r1.underlines }) w3_x0)
+            Evergreen.V64.Ui.CompactCodeEditor
+                ((\w3_r1 ->
+                    { state = migrate_CodeEditor_Model w3_r1.state
+                    , style = migrate_CodeEditor_Style w3_r1.style
+                    , underlines = migrate_CodeEditor_Underlines w3_r1.underlines
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Ui.CompactText w3_x0 ->
-            Evergreen.V64.Ui.CompactText ((\w3_r1 -> { fontSize = migrate_Sprite_FontSize w3_r1.fontSize, segments = List.map migrate_Sprite_Segment w3_r1.segments, cachedSize = migrate_Coord_Coord w3_r1.cachedSize }) w3_x0)
+            Evergreen.V64.Ui.CompactText
+                ((\w3_r1 ->
+                    { fontSize = migrate_Sprite_FontSize w3_r1.fontSize
+                    , segments = List.map migrate_Sprite_Segment w3_r1.segments
+                    , cachedSize = migrate_Coord_Coord w3_r1.cachedSize
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Ui.CompactButton w3_x0 w3_x1 ->
-            Evergreen.V64.Ui.CompactButton ((\w3_r1 -> { state = migrate_Button_Model w3_r1.state, pad = migrate_Ui_Padding w3_r1.pad, style = migrate_Ui_Style w3_r1.style, borderAndFillFocus = migrate_Ui_Style w3_r1.borderAndFillFocus, borderAndFillHover = migrate_Ui_Style w3_r1.borderAndFillHover, cachedSize = migrate_Coord_Coord w3_r1.cachedSize, inFront = List.map migrate_Ui_NodeId w3_r1.inFront }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V64.Ui.CompactButton
+                ((\w3_r1 ->
+                    { state = migrate_Button_Model w3_r1.state
+                    , pad = migrate_Ui_Padding w3_r1.pad
+                    , style = migrate_Ui_Style w3_r1.style
+                    , borderAndFillFocus = migrate_Ui_Style w3_r1.borderAndFillFocus
+                    , borderAndFillHover = migrate_Ui_Style w3_r1.borderAndFillHover
+                    , cachedSize = migrate_Coord_Coord w3_r1.cachedSize
+                    , inFront = List.map migrate_Ui_NodeId w3_r1.inFront
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
         Evergreen.V63.Ui.CompactRow w3_x0 w3_x1 ->
             Evergreen.V64.Ui.CompactRow (migrate_Ui_RowColumn w3_x0) (List.map migrate_Ui_NodeId w3_x1)
@@ -4346,22 +4561,58 @@ migrate_Ui_ElementCompact old =
             Evergreen.V64.Ui.CompactColumn (migrate_Ui_RowColumn w3_x0) (List.map migrate_Ui_NodeId w3_x1)
 
         Evergreen.V63.Ui.CompactSingle w3_x0 w3_x1 ->
-            Evergreen.V64.Ui.CompactSingle ((\w3_r1 -> { pad = migrate_Ui_Padding w3_r1.pad, style = migrate_Ui_Style w3_r1.style, cachedSize = migrate_Coord_Coord w3_r1.cachedSize, hasId = w3_r1.hasId }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V64.Ui.CompactSingle
+                ((\w3_r1 ->
+                    { pad = migrate_Ui_Padding w3_r1.pad
+                    , style = migrate_Ui_Style w3_r1.style
+                    , cachedSize = migrate_Coord_Coord w3_r1.cachedSize
+                    , hasId = w3_r1.hasId
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
         Evergreen.V63.Ui.CompactInFront w3_x0 w3_x1 ->
-            Evergreen.V64.Ui.CompactInFront ((\w3_r1 -> { cachedSize = migrate_Coord_Coord w3_r1.cachedSize }) w3_x0) (List.map (\( w3_t2_0, w3_t2_1 ) -> ( migrate_Coord_Coord w3_t2_0, migrate_Ui_NodeId w3_t2_1 )) w3_x1)
+            Evergreen.V64.Ui.CompactInFront
+                ((\w3_r1 -> { cachedSize = migrate_Coord_Coord w3_r1.cachedSize }) w3_x0)
+                (List.map (\( w3_t2_0, w3_t2_1 ) -> ( migrate_Coord_Coord w3_t2_0, migrate_Ui_NodeId w3_t2_1 )) w3_x1)
 
         Evergreen.V63.Ui.CompactQuads w3_x0 ->
-            Evergreen.V64.Ui.CompactQuads ((\w3_r1 -> { size = migrate_Coord_Coord w3_r1.size, triangles = List.map migrate_Sprite_Triangle w3_r1.triangles }) w3_x0)
+            Evergreen.V64.Ui.CompactQuads
+                ((\w3_r1 ->
+                    { size = migrate_Coord_Coord w3_r1.size
+                    , triangles = List.map migrate_Sprite_Triangle w3_r1.triangles
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Ui.CompactPicture w3_x0 ->
-            Evergreen.V64.Ui.CompactPicture ((\w3_r1 -> { size = migrate_Coord_Coord w3_r1.size, scale = w3_r1.scale, image = migrate_Image_Image w3_r1.image, sampling = migrate_Sprite_Sampling w3_r1.sampling }) w3_x0)
+            Evergreen.V64.Ui.CompactPicture
+                ((\w3_r1 ->
+                    { size = migrate_Coord_Coord w3_r1.size
+                    , scale = w3_r1.scale
+                    , image = migrate_Image_Image w3_r1.image
+                    , sampling = migrate_Sprite_Sampling w3_r1.sampling
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Ui.CompactEmpty ->
             Evergreen.V64.Ui.CompactEmpty
 
         Evergreen.V63.Ui.CompactViewport w3_x0 w3_x1 ->
-            Evergreen.V64.Ui.CompactViewport ((\w3_r1 -> { state = migrate_Ui_ViewportModel w3_r1.state, viewportHeight = Quantity.unsafe (Quantity.unwrap w3_r1.viewportHeight) }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V64.Ui.CompactViewport
+                ((\w3_r1 ->
+                    { state = migrate_Ui_ViewportModel w3_r1.state
+                    , viewportHeight = Quantity.unsafe (Quantity.unwrap w3_r1.viewportHeight)
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
 
 migrate_Ui_Frame : Evergreen.V63.Ui.Frame -> Evergreen.V64.Ui.Frame
@@ -4376,13 +4627,33 @@ migrate_VideoFile_VideoFile : Evergreen.V63.VideoFile.VideoFile -> Evergreen.V64
 migrate_VideoFile_VideoFile old =
     case old of
         Evergreen.V63.VideoFile.VideoFile w3_x0 ->
-            Evergreen.V64.VideoFile.VideoFile ((\w3_r1 -> { id = migrate_VideoFile_FileId_FileId w3_r1.id, bytes = w3_r1.bytes, track = w3_r1.track, audio = w3_r1.audio }) w3_x0)
+            Evergreen.V64.VideoFile.VideoFile
+                ((\w3_r1 ->
+                    { id = migrate_VideoFile_FileId_FileId w3_r1.id
+                    , bytes = w3_r1.bytes
+                    , track = w3_r1.track
+                    , audio = w3_r1.audio
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.VideoFile.InPieces w3_x0 ->
-            Evergreen.V64.VideoFile.InPieces ((\w3_r1 -> { id = migrate_VideoFile_FileId_FileId w3_r1.id, track = w3_r1.track, pieces = w3_r1.pieces, have = Dict.map (\_ -> migrate_VideoFile_Piece) w3_r1.have }) w3_x0)
+            Evergreen.V64.VideoFile.InPieces
+                ((\w3_r1 ->
+                    { id = migrate_VideoFile_FileId_FileId w3_r1.id
+                    , track = w3_r1.track
+                    , pieces = w3_r1.pieces
+                    , have = Dict.map (\_ -> migrate_VideoFile_Piece) w3_r1.have
+                    }
+                 )
+                    w3_x0
+                )
 
 
-migrate_MediaViewer_Videos_Download : Evergreen.V63.MediaViewer.Videos.Download -> Evergreen.V64.MediaViewer.Videos.Download
+migrate_MediaViewer_Videos_Download :
+    Evergreen.V63.MediaViewer.Videos.Download
+    -> Evergreen.V64.MediaViewer.Videos.Download
 migrate_MediaViewer_Videos_Download old =
     { number = old.number
     , title = old.title
@@ -4749,7 +5020,15 @@ migrate_Wikipedia_PageState old =
             Evergreen.V64.Wikipedia.Results w3_x0
 
         Evergreen.V63.Wikipedia.Article w3_x0 ->
-            Evergreen.V64.Wikipedia.Article ((\w3_r1 -> { title = w3_r1.title, blocks = List.map migrate_WebViewer_Types_Block w3_r1.blocks, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V64.Wikipedia.Article
+                ((\w3_r1 ->
+                    { title = w3_r1.title
+                    , blocks = List.map migrate_WebViewer_Types_Block w3_r1.blocks
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Wikipedia.Failed w3_x0 ->
             Evergreen.V64.Wikipedia.Failed w3_x0
@@ -4895,14 +5174,18 @@ migrate_YouTube_Player_Wanted old =
             Evergreen.V64.YouTube.Player.PieceWanted (migrate_Streamed_Track w3_x0) w3_x1
 
 
-migrate_AsciiCollab_LocalGrid_LocalGrid : Evergreen.V59.AsciiCollab.LocalGrid.LocalGrid -> Evergreen.V64.AsciiCollab.LocalGrid.LocalGrid
+migrate_AsciiCollab_LocalGrid_LocalGrid :
+    Evergreen.V59.AsciiCollab.LocalGrid.LocalGrid
+    -> Evergreen.V64.AsciiCollab.LocalGrid.LocalGrid
 migrate_AsciiCollab_LocalGrid_LocalGrid old =
     { grid = migrate_AsciiCollab_Types_Grid old.grid
     , undoHistory = old.undoHistory
     , redoHistory = old.redoHistory
     , user = migrate_AsciiCollab_Types_UserId old.user
     , hiddenUsers = SeqSet.fromList (List.map migrate_AsciiCollab_Types_UserId (SeqSet.toList old.hiddenUsers))
-    , adminHiddenUsers = SeqSet.fromList (List.map migrate_AsciiCollab_Types_UserId (SeqSet.toList old.adminHiddenUsers))
+    , adminHiddenUsers =
+        SeqSet.fromList
+            (List.map migrate_AsciiCollab_Types_UserId (SeqSet.toList old.adminHiddenUsers))
     , viewBounds = migrate_AsciiCollab_Types_Bounds old.viewBounds
     , undoCurrent = old.undoCurrent
     }
@@ -4928,7 +5211,10 @@ migrate_AsciiCollab_Types_Ascii old =
             Evergreen.V64.AsciiCollab.Types.Ascii w3_x0
 
 
-migrate_AsciiCollab_Types_Nonempty : (old_a -> new_a) -> Evergreen.V59.AsciiCollab.Types.Nonempty old_a -> Evergreen.V64.AsciiCollab.Types.Nonempty new_a
+migrate_AsciiCollab_Types_Nonempty :
+    (old_a -> new_a)
+    -> Evergreen.V59.AsciiCollab.Types.Nonempty old_a
+    -> Evergreen.V64.AsciiCollab.Types.Nonempty new_a
 migrate_AsciiCollab_Types_Nonempty migrate_a old =
     case old of
         Evergreen.V59.AsciiCollab.Types.Nonempty w3_x0 w3_x1 ->
@@ -4945,7 +5231,9 @@ migrate_AtChat_Embed_Embed old =
             Evergreen.V64.AtChat.Embed.EmbedLoaded (migrate_AtChat_Embed_EmbedData w3_x0)
 
 
-migrate_AtChat_FileStatus_Attachment : Evergreen.V59.AtChat.FileStatus.Attachment -> Evergreen.V64.AtChat.FileStatus.Attachment
+migrate_AtChat_FileStatus_Attachment :
+    Evergreen.V59.AtChat.FileStatus.Attachment
+    -> Evergreen.V64.AtChat.FileStatus.Attachment
 migrate_AtChat_FileStatus_Attachment old =
     case old of
         Evergreen.V59.AtChat.FileStatus.Stored w3_x0 ->
@@ -4962,7 +5250,11 @@ migrate_AtChat_Id_Id old =
             Evergreen.V59.AtChat.Id.Id w3_x0
 
 
-migrate_AtChat_RichText_RichText : (old_userId -> new_userId) -> (old_channelId -> new_channelId) -> Evergreen.V59.AtChat.RichText.RichText old_userId old_channelId -> Evergreen.V64.AtChat.RichText.RichText new_userId new_channelId
+migrate_AtChat_RichText_RichText :
+    (old_userId -> new_userId)
+    -> (old_channelId -> new_channelId)
+    -> Evergreen.V59.AtChat.RichText.RichText old_userId old_channelId
+    -> Evergreen.V64.AtChat.RichText.RichText new_userId new_channelId
 migrate_AtChat_RichText_RichText migrate_userId migrate_channelId old =
     case old of
         Evergreen.V59.AtChat.RichText.UserMention w3_x0 ->
@@ -4975,25 +5267,35 @@ migrate_AtChat_RichText_RichText migrate_userId migrate_channelId old =
             Evergreen.V64.AtChat.RichText.NormalText w3_x0 w3_x1
 
         Evergreen.V59.AtChat.RichText.Bold w3_x0 ->
-            Evergreen.V64.AtChat.RichText.Bold (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
+            Evergreen.V64.AtChat.RichText.Bold
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
 
         Evergreen.V59.AtChat.RichText.Italic w3_x0 ->
-            Evergreen.V64.AtChat.RichText.Italic (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
+            Evergreen.V64.AtChat.RichText.Italic
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
 
         Evergreen.V59.AtChat.RichText.Underline w3_x0 ->
-            Evergreen.V64.AtChat.RichText.Underline (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
+            Evergreen.V64.AtChat.RichText.Underline
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
 
         Evergreen.V59.AtChat.RichText.Strikethrough w3_x0 ->
-            Evergreen.V64.AtChat.RichText.Strikethrough (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
+            Evergreen.V64.AtChat.RichText.Strikethrough
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
 
         Evergreen.V59.AtChat.RichText.Spoiler w3_x0 ->
-            Evergreen.V64.AtChat.RichText.Spoiler (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
+            Evergreen.V64.AtChat.RichText.Spoiler
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x0)
 
         Evergreen.V59.AtChat.RichText.BlockQuote w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.RichText.BlockQuote (migrate_AtChat_RichText_HasLeadingLineBreak w3_x0) (List.map (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x1)
+            Evergreen.V64.AtChat.RichText.BlockQuote
+                (migrate_AtChat_RichText_HasLeadingLineBreak w3_x0)
+                (List.map (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x1)
 
         Evergreen.V59.AtChat.RichText.Heading w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.RichText.Heading (migrate_AtChat_RichText_HeadingLevel w3_x0) (migrate_AtChat_RichText_HasLeadingLineBreak w3_x1) (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x2)
+            Evergreen.V64.AtChat.RichText.Heading
+                (migrate_AtChat_RichText_HeadingLevel w3_x0)
+                (migrate_AtChat_RichText_HasLeadingLineBreak w3_x1)
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId) w3_x2)
 
         Evergreen.V59.AtChat.RichText.Hyperlink w3_x0 ->
             Evergreen.V64.AtChat.RichText.Hyperlink w3_x0
@@ -5020,13 +5322,21 @@ migrate_AtChat_RichText_RichText migrate_userId migrate_channelId old =
             Evergreen.V64.AtChat.RichText.CustomEmoji w3_x0
 
         Evergreen.V59.AtChat.RichText.BulletPoint w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.RichText.BulletPoint (migrate_AtChat_RichText_HasLeadingLineBreak w3_x0) (migrate_Nonempty_Nonempty (List.map (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId)) w3_x1)
+            Evergreen.V64.AtChat.RichText.BulletPoint
+                (migrate_AtChat_RichText_HasLeadingLineBreak w3_x0)
+                (migrate_Nonempty_Nonempty
+                    (List.map (migrate_AtChat_RichText_RichText migrate_userId migrate_channelId))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.RichText.Timestamp w3_x0 ->
             Evergreen.V64.AtChat.RichText.Timestamp w3_x0
 
 
-migrate_Nonempty_Nonempty : (old_a -> new_a) -> Evergreen.V59.Nonempty.Nonempty old_a -> Evergreen.V59.Nonempty.Nonempty new_a
+migrate_Nonempty_Nonempty :
+    (old_a -> new_a)
+    -> Evergreen.V59.Nonempty.Nonempty old_a
+    -> Evergreen.V59.Nonempty.Nonempty new_a
 migrate_Nonempty_Nonempty migrate_a old =
     case old of
         Evergreen.V59.Nonempty.Nonempty w3_x0 w3_x1 ->
@@ -5073,14 +5383,32 @@ migrate_AtChat_Composing old =
             Evergreen.V64.AtChat.ConfirmingDelete w3_x0
 
 
-migrate_AtChat_Local_Local : (old_msg -> new_msg) -> (old_model -> new_model) -> Evergreen.V59.AtChat.Local.Local old_msg old_model -> Evergreen.V59.AtChat.Local.Local new_msg new_model
+migrate_AtChat_Local_Local :
+    (old_msg -> new_msg)
+    -> (old_model -> new_model)
+    -> Evergreen.V59.AtChat.Local.Local old_msg old_model
+    -> Evergreen.V59.AtChat.Local.Local new_msg new_model
 migrate_AtChat_Local_Local migrate_msg migrate_model old =
     case old of
         Evergreen.V59.AtChat.Local.Local w3_x0 ->
-            Evergreen.V59.AtChat.Local.Local ((\w3_r1 -> { localMsgs = Dict.map (\_ -> \w3_r3 -> { createdAt = w3_r3.createdAt, msg = migrate_msg w3_r3.msg }) w3_r1.localMsgs, localModel = migrate_model w3_r1.localModel, serverModel = migrate_model w3_r1.serverModel, counter = w3_r1.counter }) w3_x0)
+            Evergreen.V59.AtChat.Local.Local
+                ((\w3_r1 ->
+                    { localMsgs =
+                        Dict.map
+                            (\_ -> \w3_r3 -> { createdAt = w3_r3.createdAt, msg = migrate_msg w3_r3.msg })
+                            w3_r1.localMsgs
+                    , localModel = migrate_model w3_r1.localModel
+                    , serverModel = migrate_model w3_r1.serverModel
+                    , counter = w3_r1.counter
+                    }
+                 )
+                    w3_x0
+                )
 
 
-migrate_AtChat_LocalState_LocalState : Evergreen.V59.AtChat.LocalState.LocalState -> Evergreen.V64.AtChat.LocalState.LocalState
+migrate_AtChat_LocalState_LocalState :
+    Evergreen.V59.AtChat.LocalState.LocalState
+    -> Evergreen.V64.AtChat.LocalState.LocalState
 migrate_AtChat_LocalState_LocalState old =
     { adminData = migrate_AtChat_LocalState_AdminStatus old.adminData
     , guilds = SeqDict.map (\_ -> migrate_AtChat_LocalState_FrontendGuild) old.guilds
@@ -5118,7 +5446,21 @@ migrate_Blogs_Types_Comment : Evergreen.V63.Blogs.Types.Comment -> Evergreen.V64
 migrate_Blogs_Types_Comment old =
     case old of
         Evergreen.V63.Blogs.Types.Comment w3_x0 ->
-            Evergreen.V64.Blogs.Types.Comment ((\w3_r1 -> { index = w3_r1.index, author = w3_r1.author, date = w3_r1.date, likes = w3_r1.likes, content = List.map migrate_WebViewer_Types_Span w3_r1.content, children = List.map migrate_Blogs_Types_Comment w3_r1.children, descendants = w3_r1.descendants, isExpanded = w3_r1.isExpanded, indentsReplies = w3_r1.indentsReplies }) w3_x0)
+            Evergreen.V64.Blogs.Types.Comment
+                ((\w3_r1 ->
+                    { index = w3_r1.index
+                    , author = w3_r1.author
+                    , date = w3_r1.date
+                    , likes = w3_r1.likes
+                    , content = List.map migrate_WebViewer_Types_Span w3_r1.content
+                    , children = List.map migrate_Blogs_Types_Comment w3_r1.children
+                    , descendants = w3_r1.descendants
+                    , isExpanded = w3_r1.isExpanded
+                    , indentsReplies = w3_r1.indentsReplies
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_Blogs_Types_Found : Evergreen.V63.Blogs.Types.Found -> Evergreen.V64.Blogs.Types.Found
@@ -5187,7 +5529,20 @@ migrate_HackerNews_Types_Comment : Evergreen.V56.HackerNews.Types.Comment -> Eve
 migrate_HackerNews_Types_Comment old =
     case old of
         Evergreen.V56.HackerNews.Types.Comment w3_x0 ->
-            Evergreen.V64.HackerNews.Types.Comment ((\w3_r1 -> { index = w3_r1.index, author = w3_r1.author, date = w3_r1.date, grey = w3_r1.grey, content = List.map migrate_HackerNews_Types_Span w3_r1.content, children = List.map migrate_HackerNews_Types_Comment w3_r1.children, descendants = w3_r1.descendants, isExpanded = w3_r1.isExpanded }) w3_x0)
+            Evergreen.V64.HackerNews.Types.Comment
+                ((\w3_r1 ->
+                    { index = w3_r1.index
+                    , author = w3_r1.author
+                    , date = w3_r1.date
+                    , grey = w3_r1.grey
+                    , content = List.map migrate_HackerNews_Types_Span w3_r1.content
+                    , children = List.map migrate_HackerNews_Types_Comment w3_r1.children
+                    , descendants = w3_r1.descendants
+                    , isExpanded = w3_r1.isExpanded
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_HackerNews_Types_Span : Evergreen.V56.HackerNews.Types.Span -> Evergreen.V64.HackerNews.Types.Span
@@ -5284,7 +5639,19 @@ migrate_Sprite_Triangle : Evergreen.V63.Sprite.Triangle old_units -> Evergreen.V
 migrate_Sprite_Triangle old =
     case old of
         Evergreen.V63.Sprite.Triangle w3_x0 ->
-            Evergreen.V64.Sprite.Triangle ((\w3_r1 -> { a = migrate_Sprite_Vertex w3_r1.a, b = migrate_Sprite_Vertex w3_r1.b, c = migrate_Sprite_Vertex w3_r1.c, color = w3_r1.color, sampling = migrate_Sprite_Sampling w3_r1.sampling, tile = Maybe.map migrate_Sprite_Tile w3_r1.tile, uvSpace = migrate_Sprite_UvSpace w3_r1.uvSpace }) w3_x0)
+            Evergreen.V64.Sprite.Triangle
+                ((\w3_r1 ->
+                    { a = migrate_Sprite_Vertex w3_r1.a
+                    , b = migrate_Sprite_Vertex w3_r1.b
+                    , c = migrate_Sprite_Vertex w3_r1.c
+                    , color = w3_r1.color
+                    , sampling = migrate_Sprite_Sampling w3_r1.sampling
+                    , tile = Maybe.map migrate_Sprite_Tile w3_r1.tile
+                    , uvSpace = migrate_Sprite_UvSpace w3_r1.uvSpace
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_TextInput_Model : Evergreen.V63.TextInput.Model -> Evergreen.V64.TextInput.Model
@@ -5391,7 +5758,14 @@ migrate_News_Types_Item : Evergreen.V63.News.Types.Item -> Evergreen.V64.News.Ty
 migrate_News_Types_Item old =
     case old of
         Evergreen.V63.News.Types.Item w3_x0 ->
-            Evergreen.V64.News.Types.Item ((\w3_r1 -> { content = List.map migrate_News_Types_Inline w3_r1.content, children = List.map migrate_News_Types_Item w3_r1.children }) w3_x0)
+            Evergreen.V64.News.Types.Item
+                ((\w3_r1 ->
+                    { content = List.map migrate_News_Types_Inline w3_r1.content
+                    , children = List.map migrate_News_Types_Item w3_r1.children
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_Reddit_Api_Comment : Evergreen.V63.Reddit.Api.Comment -> Evergreen.V64.Reddit.Api.Comment
@@ -5473,7 +5847,8 @@ migrate_Streamed_Streamed : Evergreen.V63.Streamed.Streamed -> Evergreen.V64.Str
 migrate_Streamed_Streamed old =
     case old of
         Evergreen.V63.Streamed.Streamed w3_x0 ->
-            Evergreen.V64.Streamed.Streamed ((\w3_r1 -> { video = migrate_VideoFile_VideoFile w3_r1.video, sound = w3_r1.sound }) w3_x0)
+            Evergreen.V64.Streamed.Streamed
+                ((\w3_r1 -> { video = migrate_VideoFile_VideoFile w3_r1.video, sound = w3_r1.sound }) w3_x0)
 
 
 migrate_Streamed_Track : Evergreen.V63.Streamed.Track -> Evergreen.V64.Streamed.Track
@@ -5486,11 +5861,14 @@ migrate_Streamed_Track old =
             Evergreen.V64.Streamed.Sound
 
 
-migrate_AsciiCollab_Types_Bounds : Evergreen.V59.AsciiCollab.Types.Bounds old_unit -> Evergreen.V64.AsciiCollab.Types.Bounds new_unit
+migrate_AsciiCollab_Types_Bounds :
+    Evergreen.V59.AsciiCollab.Types.Bounds old_unit
+    -> Evergreen.V64.AsciiCollab.Types.Bounds new_unit
 migrate_AsciiCollab_Types_Bounds old =
     case old of
         Evergreen.V59.AsciiCollab.Types.Bounds w3_x0 ->
-            Evergreen.V64.AsciiCollab.Types.Bounds ((\w3_r1 -> { min = migrate_Coord_Coord w3_r1.min, max = migrate_Coord_Coord w3_r1.max }) w3_x0)
+            Evergreen.V64.AsciiCollab.Types.Bounds
+                ((\w3_r1 -> { min = migrate_Coord_Coord w3_r1.min, max = migrate_Coord_Coord w3_r1.max }) w3_x0)
 
 
 migrate_AsciiCollab_Types_Grid : Evergreen.V59.AsciiCollab.Types.Grid -> Evergreen.V64.AsciiCollab.Types.Grid
@@ -5500,21 +5878,33 @@ migrate_AsciiCollab_Types_Grid old =
             Evergreen.V64.AsciiCollab.Types.Grid (Dict.map (\_ -> migrate_AsciiCollab_Types_Cell) w3_x0)
 
 
-migrate_AsciiCollab_Types_ClientChange : Evergreen.V59.AsciiCollab.Types.ClientChange -> Evergreen.V64.AsciiCollab.Types.ClientChange
+migrate_AsciiCollab_Types_ClientChange :
+    Evergreen.V59.AsciiCollab.Types.ClientChange
+    -> Evergreen.V64.AsciiCollab.Types.ClientChange
 migrate_AsciiCollab_Types_ClientChange old =
     case old of
         Evergreen.V59.AsciiCollab.Types.ViewBoundsChange w3_x0 w3_x1 ->
-            Evergreen.V64.AsciiCollab.Types.ViewBoundsChange (migrate_AsciiCollab_Types_Bounds w3_x0) (List.map (\( w3_t2_0, w3_t2_1 ) -> ( migrate_Coord_Coord w3_t2_0, migrate_AsciiCollab_Types_Cell w3_t2_1 )) w3_x1)
+            Evergreen.V64.AsciiCollab.Types.ViewBoundsChange
+                (migrate_AsciiCollab_Types_Bounds w3_x0)
+                (List.map
+                    (\( w3_t2_0, w3_t2_1 ) -> ( migrate_Coord_Coord w3_t2_0, migrate_AsciiCollab_Types_Cell w3_t2_1 ))
+                    w3_x1
+                )
 
 
-migrate_AsciiCollab_Types_ServerChange : Evergreen.V59.AsciiCollab.Types.ServerChange -> Evergreen.V64.AsciiCollab.Types.ServerChange
+migrate_AsciiCollab_Types_ServerChange :
+    Evergreen.V59.AsciiCollab.Types.ServerChange
+    -> Evergreen.V64.AsciiCollab.Types.ServerChange
 migrate_AsciiCollab_Types_ServerChange old =
     case old of
         Evergreen.V59.AsciiCollab.Types.ServerGridChange w3_x0 ->
             Evergreen.V64.AsciiCollab.Types.ServerGridChange (migrate_AsciiCollab_Types_GridChangeData w3_x0)
 
         Evergreen.V59.AsciiCollab.Types.ServerUndoPoint w3_x0 ->
-            Evergreen.V64.AsciiCollab.Types.ServerUndoPoint ((\w3_r1 -> { userId = migrate_AsciiCollab_Types_UserId w3_r1.userId, undoPoints = w3_r1.undoPoints }) w3_x0)
+            Evergreen.V64.AsciiCollab.Types.ServerUndoPoint
+                ((\w3_r1 -> { userId = migrate_AsciiCollab_Types_UserId w3_r1.userId, undoPoints = w3_r1.undoPoints })
+                    w3_x0
+                )
 
         Evergreen.V59.AsciiCollab.Types.ServerToggleUserVisibilityForAll w3_x0 ->
             Evergreen.V64.AsciiCollab.Types.ServerToggleUserVisibilityForAll (migrate_AsciiCollab_Types_UserId w3_x0)
@@ -5529,7 +5919,9 @@ migrate_AtChat_Embed_EmbedData old =
     }
 
 
-migrate_AtChat_FileStatus_FileData : Evergreen.V59.AtChat.FileStatus.FileData -> Evergreen.V64.AtChat.FileStatus.FileData
+migrate_AtChat_FileStatus_FileData :
+    Evergreen.V59.AtChat.FileStatus.FileData
+    -> Evergreen.V64.AtChat.FileStatus.FileData
 migrate_AtChat_FileStatus_FileData old =
     { fileName = old.fileName
     , fileSize = old.fileSize
@@ -5540,7 +5932,9 @@ migrate_AtChat_FileStatus_FileData old =
     }
 
 
-migrate_AtChat_FileStatus_PeerToPeerFile : Evergreen.V59.AtChat.FileStatus.PeerToPeerFile -> Evergreen.V64.AtChat.FileStatus.PeerToPeerFile
+migrate_AtChat_FileStatus_PeerToPeerFile :
+    Evergreen.V59.AtChat.FileStatus.PeerToPeerFile
+    -> Evergreen.V64.AtChat.FileStatus.PeerToPeerFile
 migrate_AtChat_FileStatus_PeerToPeerFile old =
     { fileName = old.fileName
     , fileSize = old.fileSize
@@ -5549,7 +5943,9 @@ migrate_AtChat_FileStatus_PeerToPeerFile old =
     }
 
 
-migrate_AtChat_RichText_EscapedChar : Evergreen.V59.AtChat.RichText.EscapedChar -> Evergreen.V64.AtChat.RichText.EscapedChar
+migrate_AtChat_RichText_EscapedChar :
+    Evergreen.V59.AtChat.RichText.EscapedChar
+    -> Evergreen.V64.AtChat.RichText.EscapedChar
 migrate_AtChat_RichText_EscapedChar old =
     case old of
         Evergreen.V59.AtChat.RichText.EscapedSquareBracket ->
@@ -5577,7 +5973,9 @@ migrate_AtChat_RichText_EscapedChar old =
             Evergreen.V64.AtChat.RichText.EscapedSpoilered
 
 
-migrate_AtChat_RichText_HasLeadingLineBreak : Evergreen.V59.AtChat.RichText.HasLeadingLineBreak -> Evergreen.V64.AtChat.RichText.HasLeadingLineBreak
+migrate_AtChat_RichText_HasLeadingLineBreak :
+    Evergreen.V59.AtChat.RichText.HasLeadingLineBreak
+    -> Evergreen.V64.AtChat.RichText.HasLeadingLineBreak
 migrate_AtChat_RichText_HasLeadingLineBreak old =
     case old of
         Evergreen.V59.AtChat.RichText.HasLeadingLineBreak ->
@@ -5587,7 +5985,9 @@ migrate_AtChat_RichText_HasLeadingLineBreak old =
             Evergreen.V64.AtChat.RichText.NoLeadingLineBreak
 
 
-migrate_AtChat_RichText_HeadingLevel : Evergreen.V59.AtChat.RichText.HeadingLevel -> Evergreen.V64.AtChat.RichText.HeadingLevel
+migrate_AtChat_RichText_HeadingLevel :
+    Evergreen.V59.AtChat.RichText.HeadingLevel
+    -> Evergreen.V64.AtChat.RichText.HeadingLevel
 migrate_AtChat_RichText_HeadingLevel old =
     case old of
         Evergreen.V59.AtChat.RichText.H1 ->
@@ -5636,7 +6036,9 @@ migrate_AtChat_UploadState old =
             Evergreen.V64.AtChat.UploadFailed w3_x0
 
 
-migrate_AtChat_DmChannel_DiscordFrontendDmChannel : Evergreen.V59.AtChat.DmChannel.DiscordFrontendDmChannel -> Evergreen.V64.AtChat.DmChannel.DiscordFrontendDmChannel
+migrate_AtChat_DmChannel_DiscordFrontendDmChannel :
+    Evergreen.V59.AtChat.DmChannel.DiscordFrontendDmChannel
+    -> Evergreen.V64.AtChat.DmChannel.DiscordFrontendDmChannel
 migrate_AtChat_DmChannel_DiscordFrontendDmChannel old =
     { messages = migrate_AtChat_MessageArray_MessageArray identity identity old.messages
     , visibleMessages = old.visibleMessages
@@ -5646,7 +6048,9 @@ migrate_AtChat_DmChannel_DiscordFrontendDmChannel old =
     }
 
 
-migrate_AtChat_DmChannel_FrontendDmChannel : Evergreen.V59.AtChat.DmChannel.FrontendDmChannel -> Evergreen.V64.AtChat.DmChannel.FrontendDmChannel
+migrate_AtChat_DmChannel_FrontendDmChannel :
+    Evergreen.V59.AtChat.DmChannel.FrontendDmChannel
+    -> Evergreen.V64.AtChat.DmChannel.FrontendDmChannel
 migrate_AtChat_DmChannel_FrontendDmChannel old =
     { messages = migrate_AtChat_MessageArray_MessageArray identity identity old.messages
     , visibleMessages = old.visibleMessages
@@ -5658,7 +6062,9 @@ migrate_AtChat_DmChannel_FrontendDmChannel old =
     }
 
 
-migrate_AtChat_LocalState_AdminStatus : Evergreen.V59.AtChat.LocalState.AdminStatus -> Evergreen.V64.AtChat.LocalState.AdminStatus
+migrate_AtChat_LocalState_AdminStatus :
+    Evergreen.V59.AtChat.LocalState.AdminStatus
+    -> Evergreen.V64.AtChat.LocalState.AdminStatus
 migrate_AtChat_LocalState_AdminStatus old =
     case old of
         Evergreen.V59.AtChat.LocalState.IsAdmin w3_x0 ->
@@ -5671,7 +6077,9 @@ migrate_AtChat_LocalState_AdminStatus old =
             Evergreen.V64.AtChat.LocalState.IsNotAdmin
 
 
-migrate_AtChat_LocalState_DiscordFrontendGuild : Evergreen.V59.AtChat.LocalState.DiscordFrontendGuild -> Evergreen.V64.AtChat.LocalState.DiscordFrontendGuild
+migrate_AtChat_LocalState_DiscordFrontendGuild :
+    Evergreen.V59.AtChat.LocalState.DiscordFrontendGuild
+    -> Evergreen.V64.AtChat.LocalState.DiscordFrontendGuild
 migrate_AtChat_LocalState_DiscordFrontendGuild old =
     { name = old.name
     , icon = Maybe.map migrate_AtChat_FileStatus_FileHash old.icon
@@ -5685,20 +6093,28 @@ migrate_AtChat_LocalState_DiscordFrontendGuild old =
     }
 
 
-migrate_AtChat_LocalState_FrontendGuild : Evergreen.V59.AtChat.LocalState.FrontendGuild -> Evergreen.V64.AtChat.LocalState.FrontendGuild
+migrate_AtChat_LocalState_FrontendGuild :
+    Evergreen.V59.AtChat.LocalState.FrontendGuild
+    -> Evergreen.V64.AtChat.LocalState.FrontendGuild
 migrate_AtChat_LocalState_FrontendGuild old =
     { createdAt = old.createdAt
     , createdBy = old.createdBy
     , name = old.name
     , icon = Maybe.map migrate_AtChat_FileStatus_FileHash old.icon
     , channels = SeqDict.map (\_ -> migrate_AtChat_LocalState_FrontendChannel) old.channels
-    , membersAndOwner = migrate_AtChat_MembersAndOwner_MembersAndOwner identity migrate_AtChat_LocalState_GuildMember old.membersAndOwner
+    , membersAndOwner =
+        migrate_AtChat_MembersAndOwner_MembersAndOwner
+            identity
+            migrate_AtChat_LocalState_GuildMember
+            old.membersAndOwner
     , invites = old.invites
     , lastTypedAt = SeqDict.map (\_ -> migrate_AtChat_Thread_LastTypedAt identity) old.lastTypedAt
     }
 
 
-migrate_AtChat_LocalState_JoinGuildError : Evergreen.V59.AtChat.LocalState.JoinGuildError -> Evergreen.V64.AtChat.LocalState.JoinGuildError
+migrate_AtChat_LocalState_JoinGuildError :
+    Evergreen.V59.AtChat.LocalState.JoinGuildError
+    -> Evergreen.V64.AtChat.LocalState.JoinGuildError
 migrate_AtChat_LocalState_JoinGuildError old =
     case old of
         Evergreen.V59.AtChat.LocalState.AlreadyJoined ->
@@ -5711,7 +6127,9 @@ migrate_AtChat_LocalState_JoinGuildError old =
             Evergreen.V64.AtChat.LocalState.YouAreBanned
 
 
-migrate_AtChat_LocalState_SlackFrontendDmChannel : Evergreen.V59.AtChat.LocalState.SlackFrontendDmChannel -> Evergreen.V64.AtChat.LocalState.SlackFrontendDmChannel
+migrate_AtChat_LocalState_SlackFrontendDmChannel :
+    Evergreen.V59.AtChat.LocalState.SlackFrontendDmChannel
+    -> Evergreen.V64.AtChat.LocalState.SlackFrontendDmChannel
 migrate_AtChat_LocalState_SlackFrontendDmChannel old =
     { teamId = old.teamId
     , members = old.members
@@ -5721,7 +6139,9 @@ migrate_AtChat_LocalState_SlackFrontendDmChannel old =
     }
 
 
-migrate_AtChat_LocalState_SlackFrontendWorkspace : Evergreen.V59.AtChat.LocalState.SlackFrontendWorkspace -> Evergreen.V64.AtChat.LocalState.SlackFrontendWorkspace
+migrate_AtChat_LocalState_SlackFrontendWorkspace :
+    Evergreen.V59.AtChat.LocalState.SlackFrontendWorkspace
+    -> Evergreen.V64.AtChat.LocalState.SlackFrontendWorkspace
 migrate_AtChat_LocalState_SlackFrontendWorkspace old =
     { name = old.name
     , icon = Maybe.map migrate_AtChat_FileStatus_FileHash old.icon
@@ -5747,7 +6167,9 @@ migrate_AtChat_User_LocalUser old =
     }
 
 
-migrate_AtChat_UserSession_FrontendUserSession : Evergreen.V59.AtChat.UserSession.FrontendUserSession -> Evergreen.V64.AtChat.UserSession.FrontendUserSession
+migrate_AtChat_UserSession_FrontendUserSession :
+    Evergreen.V59.AtChat.UserSession.FrontendUserSession
+    -> Evergreen.V64.AtChat.UserSession.FrontendUserSession
 migrate_AtChat_UserSession_FrontendUserSession old =
     { notificationMode = migrate_AtChat_UserSession_NotificationMode old.notificationMode
     , currentlyViewing = SeqDict.map (\_ -> migrate_AtChat_UserSession_Viewing) old.currentlyViewing
@@ -5756,7 +6178,9 @@ migrate_AtChat_UserSession_FrontendUserSession old =
     }
 
 
-migrate_AtChat_Protocol_LocalChange : Evergreen.V59.AtChat.Protocol.LocalChange -> Evergreen.V64.AtChat.Protocol.LocalChange
+migrate_AtChat_Protocol_LocalChange :
+    Evergreen.V59.AtChat.Protocol.LocalChange
+    -> Evergreen.V64.AtChat.Protocol.LocalChange
 migrate_AtChat_Protocol_LocalChange old =
     case old of
         Evergreen.V59.AtChat.Protocol.Local_Invalid ->
@@ -5766,13 +6190,53 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_Admin (migrate_AtChat_Pages_Admin_AdminChange w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Local_SendMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 w3_x6 ->
-            Evergreen.V64.AtChat.Protocol.Local_SendMessage w3_x0 w3_x1 w3_x2 w3_x3 (migrate_AtChat_Message_ThreadRouteWithRepliedTo w3_x4) (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList w3_x5))) w3_x6
+            Evergreen.V64.AtChat.Protocol.Local_SendMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                w3_x3
+                (migrate_AtChat_Message_ThreadRouteWithRepliedTo w3_x4)
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) ->
+                            ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                        )
+                        (SeqDict.toList w3_x5)
+                    )
+                )
+                w3_x6
 
         Evergreen.V59.AtChat.Protocol.Local_Discord_SendMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 ->
-            Evergreen.V64.AtChat.Protocol.Local_Discord_SendMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList w3_x5)))
+            Evergreen.V64.AtChat.Protocol.Local_Discord_SendMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                w3_x3
+                w3_x4
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) ->
+                            ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                        )
+                        (SeqDict.toList w3_x5)
+                    )
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_Slack_SendMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 ->
-            Evergreen.V64.AtChat.Protocol.Local_Slack_SendMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList w3_x5)))
+            Evergreen.V64.AtChat.Protocol.Local_Slack_SendMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                w3_x3
+                w3_x4
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) ->
+                            ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                        )
+                        (SeqDict.toList w3_x5)
+                    )
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_Slack_SendEditMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 ->
             Evergreen.V64.AtChat.Protocol.Local_Slack_SendEditMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4
@@ -5802,7 +6266,10 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_LeaveGuild w3_x0
 
         Evergreen.V59.AtChat.Protocol.Local_NewInviteLink w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_NewInviteLink w3_x0 w3_x1 (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_NewInviteLink
+                w3_x0
+                w3_x1
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Local_DeleteInviteLink w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Local_DeleteInviteLink w3_x0 w3_x1
@@ -5811,7 +6278,10 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_BanMember w3_x0 w3_x1
 
         Evergreen.V59.AtChat.Protocol.Local_NewGuild w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_NewGuild w3_x0 w3_x1 (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_NewGuild
+                w3_x0
+                w3_x1
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Local_MemberTyping w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Local_MemberTyping w3_x0 w3_x1
@@ -5823,7 +6293,20 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_RemoveReactionEmoji w3_x0 w3_x1 w3_x2
 
         Evergreen.V59.AtChat.Protocol.Local_SendEditMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 ->
-            Evergreen.V64.AtChat.Protocol.Local_SendEditMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList w3_x5)))
+            Evergreen.V64.AtChat.Protocol.Local_SendEditMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                w3_x3
+                w3_x4
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) ->
+                            ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                        )
+                        (SeqDict.toList w3_x5)
+                    )
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_Discord_SendEditGuildMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 w3_x6 ->
             Evergreen.V64.AtChat.Protocol.Local_Discord_SendEditGuildMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 w3_x6
@@ -5847,43 +6330,91 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_SetName w3_x0
 
         Evergreen.V59.AtChat.Protocol.Local_LoadChannelMessages w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_LoadChannelMessages w3_x0 w3_x1 (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_DmChannel_LoadedMessages w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_LoadChannelMessages
+                w3_x0
+                w3_x1
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_DmChannel_LoadedMessages w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Local_LoadThreadMessages w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.Protocol.Local_LoadThreadMessages w3_x0 w3_x1 w3_x2 (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x3)
+            Evergreen.V64.AtChat.Protocol.Local_LoadThreadMessages
+                w3_x0
+                w3_x1
+                w3_x2
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x3
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_Slack_LoadChannelMessages w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_Slack_LoadChannelMessages w3_x0 w3_x1 (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_Slack_LoadChannelMessages
+                w3_x0
+                w3_x1
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x2
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_Slack_LoadThreadMessages w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.Protocol.Local_Slack_LoadThreadMessages w3_x0 w3_x1 w3_x2 (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x3)
+            Evergreen.V64.AtChat.Protocol.Local_Slack_LoadThreadMessages
+                w3_x0
+                w3_x1
+                w3_x2
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x3
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_Discord_LoadChannelMessages w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_Discord_LoadChannelMessages w3_x0 w3_x1 (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_Discord_LoadChannelMessages
+                w3_x0
+                w3_x1
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x2
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_Discord_LoadThreadMessages w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.Protocol.Local_Discord_LoadThreadMessages w3_x0 w3_x1 w3_x2 (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x3)
+            Evergreen.V64.AtChat.Protocol.Local_Discord_LoadThreadMessages
+                w3_x0
+                w3_x1
+                w3_x2
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x3
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_SetGuildNotificationLevel w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Local_SetGuildNotificationLevel w3_x0 (migrate_AtChat_User_NotificationLevel w3_x1)
+            Evergreen.V64.AtChat.Protocol.Local_SetGuildNotificationLevel
+                w3_x0
+                (migrate_AtChat_User_NotificationLevel w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Local_SetDiscordGuildNotificationLevel w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_SetDiscordGuildNotificationLevel w3_x0 w3_x1 (migrate_AtChat_User_NotificationLevel w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_SetDiscordGuildNotificationLevel
+                w3_x0
+                w3_x1
+                (migrate_AtChat_User_NotificationLevel w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Local_SetSlackWorkspaceNotificationLevel w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_SetSlackWorkspaceNotificationLevel w3_x0 w3_x1 (migrate_AtChat_User_NotificationLevel w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_SetSlackWorkspaceNotificationLevel
+                w3_x0
+                w3_x1
+                (migrate_AtChat_User_NotificationLevel w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Local_SetNotificationMode w3_x0 ->
             Evergreen.V64.AtChat.Protocol.Local_SetNotificationMode (migrate_AtChat_UserSession_NotificationMode w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Local_ExpandUserOptionSection w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Local_ExpandUserOptionSection (migrate_AtChat_UserSession_UserOptionSection w3_x0) w3_x1
+            Evergreen.V64.AtChat.Protocol.Local_ExpandUserOptionSection
+                (migrate_AtChat_UserSession_UserOptionSection w3_x0)
+                w3_x1
 
         Evergreen.V59.AtChat.Protocol.Local_CollapseUserOptionSection w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Local_CollapseUserOptionSection (migrate_AtChat_UserSession_UserOptionSection w3_x0)
+            Evergreen.V64.AtChat.Protocol.Local_CollapseUserOptionSection
+                (migrate_AtChat_UserSession_UserOptionSection w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Local_SetSheepGameQuestions w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Local_SetSheepGameQuestions (migrate_AtChat_IdArray_IdArray migrate_AtChat_UserSession_SheepGameQuestion w3_x0)
+            Evergreen.V64.AtChat.Protocol.Local_SetSheepGameQuestions
+                (migrate_AtChat_IdArray_IdArray migrate_AtChat_UserSession_SheepGameQuestion w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Local_SetEmailNotifications w3_x0 ->
             Evergreen.V64.AtChat.Protocol.Local_SetEmailNotifications (migrate_AtChat_User_EmailNotifications w3_x0)
@@ -5892,7 +6423,8 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_SetEmbedVisibility (migrate_AtChat_User_EmbedVisibility w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Local_SetDeletedMessageVisibility w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Local_SetDeletedMessageVisibility (migrate_AtChat_User_DeletedMessageVisibility w3_x0)
+            Evergreen.V64.AtChat.Protocol.Local_SetDeletedMessageVisibility
+                (migrate_AtChat_User_DeletedMessageVisibility w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Local_ScheduleAccountDeletion w3_x0 ->
             Evergreen.V64.AtChat.Protocol.Local_ScheduleAccountDeletion w3_x0
@@ -5937,7 +6469,10 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_Game w3_x0 (migrate_AtChat_Game_LocalChange w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Local_Drawing w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_Drawing w3_x0 (migrate_AtChat_Drawing_AnchorType w3_x1) (migrate_AtChat_Drawing_LocalChange w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_Drawing
+                w3_x0
+                (migrate_AtChat_Drawing_AnchorType w3_x1)
+                (migrate_AtChat_Drawing_LocalChange w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Local_SetMuteChannel w3_x0 w3_x1 w3_x2 ->
             Evergreen.V64.AtChat.Protocol.Local_SetMuteChannel w3_x0 w3_x1 w3_x2
@@ -5985,16 +6520,41 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_DeclineE2eeRequest w3_x0
 
         Evergreen.V59.AtChat.Protocol.Local_SetPublicKey w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Local_SetPublicKey w3_x0 (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Protocol_ChannelDataToEncrypt)) w3_x1)
+            Evergreen.V64.AtChat.Protocol.Local_SetPublicKey
+                w3_x0
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Protocol_ChannelDataToEncrypt))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_EncryptOldMessages w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Local_EncryptOldMessages w3_x0 (List.map (\( w3_t2_0, w3_t2_1, w3_t2_2 ) -> ( w3_t2_0, SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_t2_1)), migrate_AtChat_Encryption_EncryptedData w3_t2_2 )) w3_x1)
+            Evergreen.V64.AtChat.Protocol.Local_EncryptOldMessages
+                w3_x0
+                (List.map
+                    (\( w3_t2_0, w3_t2_1, w3_t2_2 ) ->
+                        ( w3_t2_0
+                        , SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_t2_1))
+                        , migrate_AtChat_Encryption_EncryptedData w3_t2_2
+                        )
+                    )
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_DisableE2ee w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Local_DisableE2ee w3_x0 (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_Protocol_ChannelDataToDecrypt w3_x1)
+            Evergreen.V64.AtChat.Protocol.Local_DisableE2ee
+                w3_x0
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_Protocol_ChannelDataToDecrypt w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Local_DecryptOldMessages w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_DecryptOldMessages w3_x0 w3_x1 (List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_AtChat_Message_MessageContent identity identity w3_t2_1 )) w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_DecryptOldMessages
+                w3_x0
+                w3_x1
+                (List.map
+                    (\( w3_t2_0, w3_t2_1 ) ->
+                        ( w3_t2_0, migrate_AtChat_Message_MessageContent identity identity w3_t2_1 )
+                    )
+                    w3_x2
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_SetE2eeRisksAccepted w3_x0 ->
             Evergreen.V64.AtChat.Protocol.Local_SetE2eeRisksAccepted w3_x0
@@ -6003,26 +6563,87 @@ migrate_AtChat_Protocol_LocalChange old =
             Evergreen.V64.AtChat.Protocol.Local_SetGuildOrder w3_x0
 
         Evergreen.V59.AtChat.Protocol.Local_AcceptE2ee w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Local_AcceptE2ee w3_x0 w3_x1 (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Protocol_ChannelDataToEncrypt)) w3_x2)
+            Evergreen.V64.AtChat.Protocol.Local_AcceptE2ee
+                w3_x0
+                w3_x1
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Protocol_ChannelDataToEncrypt))
+                    w3_x2
+                )
 
         Evergreen.V59.AtChat.Protocol.Local_SendEncryptedMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 ->
-            Evergreen.V64.AtChat.Protocol.Local_SendEncryptedMessage w3_x0 w3_x1 (SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_x2))) (migrate_AtChat_Encryption_EncryptedData w3_x3) w3_x4 (migrate_AtChat_Message_ThreadRouteWithRepliedTo w3_x5)
+            Evergreen.V64.AtChat.Protocol.Local_SendEncryptedMessage
+                w3_x0
+                w3_x1
+                (SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_x2)))
+                (migrate_AtChat_Encryption_EncryptedData w3_x3)
+                w3_x4
+                (migrate_AtChat_Message_ThreadRouteWithRepliedTo w3_x5)
 
         Evergreen.V59.AtChat.Protocol.Local_SendEncryptedEditMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 ->
-            Evergreen.V64.AtChat.Protocol.Local_SendEncryptedEditMessage w3_x0 w3_x1 w3_x2 (SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_x3))) (migrate_AtChat_Encryption_EncryptedData w3_x4)
+            Evergreen.V64.AtChat.Protocol.Local_SendEncryptedEditMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                (SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_x3)))
+                (migrate_AtChat_Encryption_EncryptedData w3_x4)
 
 
-migrate_AtChat_Protocol_ServerChange : Evergreen.V59.AtChat.Protocol.ServerChange -> Evergreen.V64.AtChat.Protocol.ServerChange
+migrate_AtChat_Protocol_ServerChange :
+    Evergreen.V59.AtChat.Protocol.ServerChange
+    -> Evergreen.V64.AtChat.Protocol.ServerChange
 migrate_AtChat_Protocol_ServerChange old =
     case old of
         Evergreen.V59.AtChat.Protocol.Server_SendMessage w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Server_SendMessage ((\w3_r1 -> { senderId = w3_r1.senderId, sender = migrate_AtChat_User_FrontendUser w3_r1.sender, sentAt = w3_r1.sentAt, guildOrDmId = w3_r1.guildOrDmId, content = migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_r1.content, threadRoute = migrate_AtChat_Message_ThreadRouteWithRepliedTo w3_r1.threadRoute, attachedFiles = SeqDict.fromList (List.map (\( w3_p2_k, w3_p2_v ) -> ( migrate_AtChat_Id_Id w3_p2_k, migrate_AtChat_FileStatus_Attachment w3_p2_v )) (SeqDict.toList w3_r1.attachedFiles)), stickers = SeqDict.map (\_ -> migrate_AtChat_Sticker_StickerData) w3_r1.stickers, repliedToData = migrate_AtChat_Protocol_RepliedToData w3_r1.repliedToData }) w3_x0)
+            Evergreen.V64.AtChat.Protocol.Server_SendMessage
+                ((\w3_r1 ->
+                    { senderId = w3_r1.senderId
+                    , sender = migrate_AtChat_User_FrontendUser w3_r1.sender
+                    , sentAt = w3_r1.sentAt
+                    , guildOrDmId = w3_r1.guildOrDmId
+                    , content =
+                        migrate_Nonempty_Nonempty
+                            (migrate_AtChat_RichText_RichText identity identity)
+                            w3_r1.content
+                    , threadRoute = migrate_AtChat_Message_ThreadRouteWithRepliedTo w3_r1.threadRoute
+                    , attachedFiles =
+                        SeqDict.fromList
+                            (List.map
+                                (\( w3_p2_k, w3_p2_v ) ->
+                                    ( migrate_AtChat_Id_Id w3_p2_k, migrate_AtChat_FileStatus_Attachment w3_p2_v )
+                                )
+                                (SeqDict.toList w3_r1.attachedFiles)
+                            )
+                    , stickers = SeqDict.map (\_ -> migrate_AtChat_Sticker_StickerData) w3_r1.stickers
+                    , repliedToData = migrate_AtChat_Protocol_RepliedToData w3_r1.repliedToData
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_SendMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 ->
-            Evergreen.V64.AtChat.Protocol.Server_Slack_SendMessage w3_x0 w3_x1 w3_x2 (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x3) (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList w3_x4))) (Maybe.map (migrate_AtChat_Message_Message identity identity) w3_x5)
+            Evergreen.V64.AtChat.Protocol.Server_Slack_SendMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x3)
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) ->
+                            ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                        )
+                        (SeqDict.toList w3_x4)
+                    )
+                )
+                (Maybe.map (migrate_AtChat_Message_Message identity identity) w3_x5)
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_EditMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 ->
-            Evergreen.V64.AtChat.Protocol.Server_Slack_EditMessage w3_x0 w3_x1 w3_x2 w3_x3 (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x4)
+            Evergreen.V64.AtChat.Protocol.Server_Slack_EditMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                w3_x3
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x4)
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_DeleteMessage w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Server_Slack_DeleteMessage w3_x0 w3_x1
@@ -6031,7 +6652,9 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_Slack_UnlinkUser w3_x0
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_UserLoaded w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Server_Slack_UserLoaded w3_x0 (migrate_AtChat_UserSession_SlackFrontendUser w3_x1)
+            Evergreen.V64.AtChat.Protocol.Server_Slack_UserLoaded
+                w3_x0
+                (migrate_AtChat_UserSession_SlackFrontendUser w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_WorkspaceRenamed w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Server_Slack_WorkspaceRenamed w3_x0 w3_x1
@@ -6043,16 +6666,39 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_Slack_NeedsAuthAgain w3_x0
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_GotMessageEmbed w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_Slack_GotMessageEmbed w3_x0 w3_x1 ((\( w3_t1_0, w3_t1_1 ) -> ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )) w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_Slack_GotMessageEmbed
+                w3_x0
+                w3_x1
+                ((\( w3_t1_0, w3_t1_1 ) ->
+                    ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )
+                 )
+                    w3_x2
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_LinkedUserLoaded w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_Slack_LinkedUserLoaded w3_x0 w3_x1 ((\w3_r1 -> { workspaces = SeqDict.map (\_ -> migrate_AtChat_LocalState_SlackFrontendWorkspace) w3_r1.workspaces, dmChannels = SeqDict.map (\_ -> migrate_AtChat_LocalState_SlackFrontendDmChannel) w3_r1.dmChannels, users = SeqDict.map (\_ -> migrate_AtChat_UserSession_SlackFrontendUser) w3_r1.users, customEmojis = SeqDict.map (\_ -> migrate_AtChat_CustomEmoji_CustomEmojiData) w3_r1.customEmojis, markNewDmsAsViewed = w3_r1.markNewDmsAsViewed }) w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_Slack_LinkedUserLoaded
+                w3_x0
+                w3_x1
+                ((\w3_r1 ->
+                    { workspaces = SeqDict.map (\_ -> migrate_AtChat_LocalState_SlackFrontendWorkspace) w3_r1.workspaces
+                    , dmChannels = SeqDict.map (\_ -> migrate_AtChat_LocalState_SlackFrontendDmChannel) w3_r1.dmChannels
+                    , users = SeqDict.map (\_ -> migrate_AtChat_UserSession_SlackFrontendUser) w3_r1.users
+                    , customEmojis = SeqDict.map (\_ -> migrate_AtChat_CustomEmoji_CustomEmojiData) w3_r1.customEmojis
+                    , markNewDmsAsViewed = w3_r1.markNewDmsAsViewed
+                    }
+                 )
+                    w3_x2
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_CustomEmojisLoaded w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Server_Slack_CustomEmojisLoaded (SeqDict.map (\_ -> migrate_AtChat_CustomEmoji_CustomEmojiData) w3_x0)
+            Evergreen.V64.AtChat.Protocol.Server_Slack_CustomEmojisLoaded
+                (SeqDict.map (\_ -> migrate_AtChat_CustomEmoji_CustomEmojiData) w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_CustomEmojiAdded w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_Slack_CustomEmojiAdded w3_x0 w3_x1 (migrate_AtChat_CustomEmoji_CustomEmojiData w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_Slack_CustomEmojiAdded
+                w3_x0
+                w3_x1
+                (migrate_AtChat_CustomEmoji_CustomEmojiData w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Server_Slack_AddReactionEmoji w3_x0 w3_x1 w3_x2 w3_x3 ->
             Evergreen.V64.AtChat.Protocol.Server_Slack_AddReactionEmoji w3_x0 w3_x1 w3_x2 w3_x3
@@ -6061,13 +6707,30 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_Slack_RemoveReactionEmoji w3_x0 w3_x1 w3_x2 w3_x3
 
         Evergreen.V59.AtChat.Protocol.Server_Discord_SendMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 w3_x6 ->
-            Evergreen.V64.AtChat.Protocol.Server_Discord_SendMessage w3_x0 w3_x1 (migrate_AtChat_UserSession_DiscordFrontendUser w3_x2) (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x3) w3_x4 (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList w3_x5))) (SeqDict.map (\_ -> migrate_AtChat_Sticker_StickerData) w3_x6)
+            Evergreen.V64.AtChat.Protocol.Server_Discord_SendMessage
+                w3_x0
+                w3_x1
+                (migrate_AtChat_UserSession_DiscordFrontendUser w3_x2)
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x3)
+                w3_x4
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) ->
+                            ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                        )
+                        (SeqDict.toList w3_x5)
+                    )
+                )
+                (SeqDict.map (\_ -> migrate_AtChat_Sticker_StickerData) w3_x6)
 
         Evergreen.V59.AtChat.Protocol.Server_NewChannel w3_x0 w3_x1 w3_x2 w3_x3 ->
             Evergreen.V64.AtChat.Protocol.Server_NewChannel w3_x0 w3_x1 w3_x2 w3_x3
 
         Evergreen.V59.AtChat.Protocol.Server_ImportedChannel w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_ImportedChannel w3_x0 w3_x1 (migrate_AtChat_LocalState_FrontendChannel w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_ImportedChannel
+                w3_x0
+                w3_x1
+                (migrate_AtChat_LocalState_FrontendChannel w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Server_EditChannel w3_x0 w3_x1 w3_x2 w3_x3 ->
             Evergreen.V64.AtChat.Protocol.Server_EditChannel w3_x0 w3_x1 w3_x2 w3_x3
@@ -6094,7 +6757,20 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_MemberLeft w3_x0 w3_x1
 
         Evergreen.V59.AtChat.Protocol.Server_YouJoinedGuildByInvite w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Server_YouJoinedGuildByInvite (Result.mapError migrate_AtChat_LocalState_JoinGuildError (Result.map (\w3_r2 -> { guildId = w3_r2.guildId, guild = migrate_AtChat_LocalState_FrontendGuild w3_r2.guild, owner = migrate_AtChat_User_FrontendUser w3_r2.owner, members = SeqDict.map (\_ -> migrate_AtChat_User_FrontendUser) w3_r2.members }) w3_x0))
+            Evergreen.V64.AtChat.Protocol.Server_YouJoinedGuildByInvite
+                (Result.mapError
+                    migrate_AtChat_LocalState_JoinGuildError
+                    (Result.map
+                        (\w3_r2 ->
+                            { guildId = w3_r2.guildId
+                            , guild = migrate_AtChat_LocalState_FrontendGuild w3_r2.guild
+                            , owner = migrate_AtChat_User_FrontendUser w3_r2.owner
+                            , members = SeqDict.map (\_ -> migrate_AtChat_User_FrontendUser) w3_r2.members
+                            }
+                        )
+                        w3_x0
+                    )
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_MemberTyping w3_x0 w3_x1 w3_x2 w3_x3 ->
             Evergreen.V64.AtChat.Protocol.Server_MemberTyping w3_x0 w3_x1 w3_x2 w3_x3
@@ -6112,13 +6788,19 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_CallRecordingStarted w3_x0 w3_x1 w3_x2 w3_x3
 
         Evergreen.V59.AtChat.Protocol.Server_CallRecordingUploadProgress w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_CallRecordingUploadProgress w3_x0 w3_x1 (migrate_AtChat_Message_CallRecordingFile identity w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_CallRecordingUploadProgress
+                w3_x0
+                w3_x1
+                (migrate_AtChat_Message_CallRecordingFile identity w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Server_CallRecordingUploadFinished w3_x0 w3_x1 w3_x2 ->
             Evergreen.V64.AtChat.Protocol.Server_CallRecordingUploadFinished w3_x0 w3_x1 w3_x2
 
         Evergreen.V59.AtChat.Protocol.Server_CallRecordingZipBuilt w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_CallRecordingZipBuilt w3_x0 w3_x1 (migrate_AtChat_Message_CallRecordingZip w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_CallRecordingZipBuilt
+                w3_x0
+                w3_x1
+                (migrate_AtChat_Message_CallRecordingZip w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Server_RemoveReactionEmoji w3_x0 w3_x1 w3_x2 w3_x3 ->
             Evergreen.V64.AtChat.Protocol.Server_RemoveReactionEmoji w3_x0 w3_x1 w3_x2 w3_x3
@@ -6136,13 +6818,38 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_DiscordRemoveReactionDmEmoji w3_x0 w3_x1 w3_x2 w3_x3
 
         Evergreen.V59.AtChat.Protocol.Server_SendEditMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 ->
-            Evergreen.V64.AtChat.Protocol.Server_SendEditMessage w3_x0 w3_x1 w3_x2 w3_x3 (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x4) (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList w3_x5)))
+            Evergreen.V64.AtChat.Protocol.Server_SendEditMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                w3_x3
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x4)
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) ->
+                            ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                        )
+                        (SeqDict.toList w3_x5)
+                    )
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordSendEditGuildMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 w3_x6 ->
-            Evergreen.V64.AtChat.Protocol.Server_DiscordSendEditGuildMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x5) (migrate_AtChat_Message_ChangeAttachments w3_x6)
+            Evergreen.V64.AtChat.Protocol.Server_DiscordSendEditGuildMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                w3_x3
+                w3_x4
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x5)
+                (migrate_AtChat_Message_ChangeAttachments w3_x6)
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordSendEditDmMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 ->
-            Evergreen.V64.AtChat.Protocol.Server_DiscordSendEditDmMessage w3_x0 w3_x1 w3_x2 (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x3) (migrate_AtChat_Message_ChangeAttachments w3_x4)
+            Evergreen.V64.AtChat.Protocol.Server_DiscordSendEditDmMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                (migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) w3_x3)
+                (migrate_AtChat_Message_ChangeAttachments w3_x4)
 
         Evergreen.V59.AtChat.Protocol.Server_MemberEditTyping w3_x0 w3_x1 w3_x2 w3_x3 ->
             Evergreen.V64.AtChat.Protocol.Server_MemberEditTyping w3_x0 w3_x1 w3_x2 w3_x3
@@ -6175,13 +6882,19 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_PushNotificationsReset w3_x0
 
         Evergreen.V59.AtChat.Protocol.Server_SetGuildNotificationLevel w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Server_SetGuildNotificationLevel w3_x0 (migrate_AtChat_User_NotificationLevel w3_x1)
+            Evergreen.V64.AtChat.Protocol.Server_SetGuildNotificationLevel
+                w3_x0
+                (migrate_AtChat_User_NotificationLevel w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Server_SetDiscordGuildNotificationLevel w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Server_SetDiscordGuildNotificationLevel w3_x0 (migrate_AtChat_User_NotificationLevel w3_x1)
+            Evergreen.V64.AtChat.Protocol.Server_SetDiscordGuildNotificationLevel
+                w3_x0
+                (migrate_AtChat_User_NotificationLevel w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Server_SetSlackWorkspaceNotificationLevel w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Server_SetSlackWorkspaceNotificationLevel w3_x0 (migrate_AtChat_User_NotificationLevel w3_x1)
+            Evergreen.V64.AtChat.Protocol.Server_SetSlackWorkspaceNotificationLevel
+                w3_x0
+                (migrate_AtChat_User_NotificationLevel w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Server_PushNotificationFailed w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Server_PushNotificationFailed w3_x0 w3_x1
@@ -6202,7 +6915,9 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_TextEditor w3_x0
 
         Evergreen.V59.AtChat.Protocol.Server_LinkDiscordUser w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Server_LinkDiscordUser w3_x0 (migrate_AtChat_LinkedAndOtherDiscordUsers_DiscordFrontendCurrentUser w3_x1)
+            Evergreen.V64.AtChat.Protocol.Server_LinkDiscordUser
+                w3_x0
+                (migrate_AtChat_LinkedAndOtherDiscordUsers_DiscordFrontendCurrentUser w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Server_UnlinkDiscordUser w3_x0 ->
             Evergreen.V64.AtChat.Protocol.Server_UnlinkDiscordUser w3_x0
@@ -6220,13 +6935,38 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_DiscordNeedsAuthAgain w3_x0
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordUserLoadingDataIsDone w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Server_DiscordUserLoadingDataIsDone w3_x0 (Result.mapError identity (Result.map (\w3_r2 -> { discordGuilds = SeqDict.map (\_ -> migrate_AtChat_LocalState_DiscordFrontendGuild) w3_r2.discordGuilds, discordDms = SeqDict.map (\_ -> migrate_AtChat_DmChannel_DiscordFrontendDmChannel) w3_r2.discordDms, discordUsers = SeqDict.map (\_ -> migrate_AtChat_UserSession_DiscordFrontendUser) w3_r2.discordUsers, markEverythingAsViewed = w3_r2.markEverythingAsViewed }) w3_x1))
+            Evergreen.V64.AtChat.Protocol.Server_DiscordUserLoadingDataIsDone
+                w3_x0
+                (Result.mapError
+                    identity
+                    (Result.map
+                        (\w3_r2 ->
+                            { discordGuilds =
+                                SeqDict.map
+                                    (\_ -> migrate_AtChat_LocalState_DiscordFrontendGuild)
+                                    w3_r2.discordGuilds
+                            , discordDms =
+                                SeqDict.map
+                                    (\_ -> migrate_AtChat_DmChannel_DiscordFrontendDmChannel)
+                                    w3_r2.discordDms
+                            , discordUsers =
+                                SeqDict.map
+                                    (\_ -> migrate_AtChat_UserSession_DiscordFrontendUser)
+                                    w3_r2.discordUsers
+                            , markEverythingAsViewed = w3_r2.markEverythingAsViewed
+                            }
+                        )
+                        w3_x1
+                    )
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_StartReloadingDiscordUser w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Server_StartReloadingDiscordUser w3_x0 w3_x1
 
         Evergreen.V59.AtChat.Protocol.Server_LoadingDiscordChannelChanged w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Server_LoadingDiscordChannelChanged w3_x0 (Maybe.map (migrate_AtChat_LocalState_LoadingDiscordChannel identity) w3_x1)
+            Evergreen.V64.AtChat.Protocol.Server_LoadingDiscordChannelChanged
+                w3_x0
+                (Maybe.map (migrate_AtChat_LocalState_LoadingDiscordChannel identity) w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Server_LoadAdminData w3_x0 ->
             Evergreen.V64.AtChat.Protocol.Server_LoadAdminData (migrate_AtChat_Pages_Admin_InitAdminData w3_x0)
@@ -6238,19 +6978,52 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_BackupGenerated (migrate_AtChat_LocalState_LastBackup w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Server_GotGuildMessageEmbed w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.Protocol.Server_GotGuildMessageEmbed w3_x0 w3_x1 w3_x2 ((\( w3_t1_0, w3_t1_1 ) -> ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )) w3_x3)
+            Evergreen.V64.AtChat.Protocol.Server_GotGuildMessageEmbed
+                w3_x0
+                w3_x1
+                w3_x2
+                ((\( w3_t1_0, w3_t1_1 ) ->
+                    ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )
+                 )
+                    w3_x3
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_GotDmMessageEmbed w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_GotDmMessageEmbed w3_x0 w3_x1 ((\( w3_t1_0, w3_t1_1 ) -> ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )) w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_GotDmMessageEmbed
+                w3_x0
+                w3_x1
+                ((\( w3_t1_0, w3_t1_1 ) ->
+                    ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )
+                 )
+                    w3_x2
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_GotDiscordGuildMessageEmbed w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.Protocol.Server_GotDiscordGuildMessageEmbed w3_x0 w3_x1 w3_x2 ((\( w3_t1_0, w3_t1_1 ) -> ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )) w3_x3)
+            Evergreen.V64.AtChat.Protocol.Server_GotDiscordGuildMessageEmbed
+                w3_x0
+                w3_x1
+                w3_x2
+                ((\( w3_t1_0, w3_t1_1 ) ->
+                    ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )
+                 )
+                    w3_x3
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_GotDiscordDmMessageEmbed w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_GotDiscordDmMessageEmbed w3_x0 w3_x1 ((\( w3_t1_0, w3_t1_1 ) -> ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )) w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_GotDiscordDmMessageEmbed
+                w3_x0
+                w3_x1
+                ((\( w3_t1_0, w3_t1_1 ) ->
+                    ( w3_t1_0, Result.mapError identity (Result.map migrate_AtChat_Embed_EmbedData w3_t1_1) )
+                 )
+                    w3_x2
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordGuildJoinedOrCreated w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_DiscordGuildJoinedOrCreated w3_x0 w3_x1 (migrate_AtChat_LocalState_DiscordFrontendGuild w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_DiscordGuildJoinedOrCreated
+                w3_x0
+                w3_x1
+                (migrate_AtChat_LocalState_DiscordFrontendGuild w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordGuildLeftOrDeleted w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Server_DiscordGuildLeftOrDeleted w3_x0 w3_x1
@@ -6262,16 +7035,26 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_DiscordChannelDeleted w3_x0 w3_x1
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordUpdateCategory w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_DiscordUpdateCategory w3_x0 w3_x1 (migrate_AtChat_LocalState_DiscordCategory w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_DiscordUpdateCategory
+                w3_x0
+                w3_x1
+                (migrate_AtChat_LocalState_DiscordCategory w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordCategoryDeleted w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Server_DiscordCategoryDeleted w3_x0 w3_x1
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordUpdateGuild w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.Protocol.Server_DiscordUpdateGuild w3_x0 w3_x1 (Maybe.map migrate_AtChat_FileStatus_FileHash w3_x2) (SeqDict.map (\_ -> migrate_AtChat_LocalState_DiscordRole) w3_x3)
+            Evergreen.V64.AtChat.Protocol.Server_DiscordUpdateGuild
+                w3_x0
+                w3_x1
+                (Maybe.map migrate_AtChat_FileStatus_FileHash w3_x2)
+                (SeqDict.map (\_ -> migrate_AtChat_LocalState_DiscordRole) w3_x3)
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordUpdateRole w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Protocol.Server_DiscordUpdateRole w3_x0 w3_x1 (migrate_AtChat_LocalState_DiscordRole w3_x2)
+            Evergreen.V64.AtChat.Protocol.Server_DiscordUpdateRole
+                w3_x0
+                w3_x1
+                (migrate_AtChat_LocalState_DiscordRole w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordUpdateGuildCustomEmojis w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Server_DiscordUpdateGuildCustomEmojis w3_x0 w3_x1
@@ -6283,10 +7066,12 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_DiscordGuildMemberJoined w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5
 
         Evergreen.V59.AtChat.Protocol.Server_LinkedDiscordUserStickersLoaded w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Server_LinkedDiscordUserStickersLoaded (SeqDict.map (\_ -> migrate_AtChat_Sticker_StickerData) w3_x0)
+            Evergreen.V64.AtChat.Protocol.Server_LinkedDiscordUserStickersLoaded
+                (SeqDict.map (\_ -> migrate_AtChat_Sticker_StickerData) w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Server_LinkedDiscordUserCustomEmojisLoaded w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Server_LinkedDiscordUserCustomEmojisLoaded (SeqDict.map (\_ -> migrate_AtChat_CustomEmoji_CustomEmojiData) w3_x0)
+            Evergreen.V64.AtChat.Protocol.Server_LinkedDiscordUserCustomEmojisLoaded
+                (SeqDict.map (\_ -> migrate_AtChat_CustomEmoji_CustomEmojiData) w3_x0)
 
         Evergreen.V59.AtChat.Protocol.Server_VoiceChatChange w3_x0 ->
             Evergreen.V64.AtChat.Protocol.Server_VoiceChatChange w3_x0
@@ -6295,7 +7080,11 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_Game w3_x0 w3_x1 (migrate_AtChat_Game_LocalChange w3_x2)
 
         Evergreen.V59.AtChat.Protocol.Server_Drawing w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.Protocol.Server_Drawing w3_x0 w3_x1 (migrate_AtChat_Drawing_AnchorType w3_x2) (migrate_AtChat_Drawing_LocalChange w3_x3)
+            Evergreen.V64.AtChat.Protocol.Server_Drawing
+                w3_x0
+                w3_x1
+                (migrate_AtChat_Drawing_AnchorType w3_x2)
+                (migrate_AtChat_Drawing_LocalChange w3_x3)
 
         Evergreen.V59.AtChat.Protocol.Server_SetMuteChannel w3_x0 w3_x1 w3_x2 ->
             Evergreen.V64.AtChat.Protocol.Server_SetMuteChannel w3_x0 w3_x1 w3_x2
@@ -6337,7 +7126,9 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_SetMuteSlackDmThread w3_x0 w3_x1 w3_x2
 
         Evergreen.V59.AtChat.Protocol.Server_DiscordAvatarsLoaded w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Protocol.Server_DiscordAvatarsLoaded w3_x0 (migrate_AtChat_UserSession_DiscordFrontendUser w3_x1)
+            Evergreen.V64.AtChat.Protocol.Server_DiscordAvatarsLoaded
+                w3_x0
+                (migrate_AtChat_UserSession_DiscordFrontendUser w3_x1)
 
         Evergreen.V59.AtChat.Protocol.Server_E2eeRequested w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Protocol.Server_E2eeRequested w3_x0 w3_x1
@@ -6355,10 +7146,31 @@ migrate_AtChat_Protocol_ServerChange old =
             Evergreen.V64.AtChat.Protocol.Server_SetPublicKey w3_x0 w3_x1
 
         Evergreen.V59.AtChat.Protocol.Server_SendEncryptedMessage w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.Server_SendEncryptedMessage ((\w3_r1 -> { senderId = w3_r1.senderId, sender = migrate_AtChat_User_FrontendUser w3_r1.sender, sentAt = w3_r1.sentAt, id = w3_r1.id, content = migrate_AtChat_Encryption_EncryptedData w3_r1.content, threadRoute = migrate_AtChat_Message_ThreadRouteWithRepliedTo w3_r1.threadRoute, fileHashes = SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_r1.fileHashes)), repliedToData = migrate_AtChat_Protocol_RepliedToData w3_r1.repliedToData }) w3_x0)
+            Evergreen.V64.AtChat.Protocol.Server_SendEncryptedMessage
+                ((\w3_r1 ->
+                    { senderId = w3_r1.senderId
+                    , sender = migrate_AtChat_User_FrontendUser w3_r1.sender
+                    , sentAt = w3_r1.sentAt
+                    , id = w3_r1.id
+                    , content = migrate_AtChat_Encryption_EncryptedData w3_r1.content
+                    , threadRoute = migrate_AtChat_Message_ThreadRouteWithRepliedTo w3_r1.threadRoute
+                    , fileHashes =
+                        SeqSet.fromList
+                            (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_r1.fileHashes))
+                    , repliedToData = migrate_AtChat_Protocol_RepliedToData w3_r1.repliedToData
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Protocol.Server_SendEncryptedEditMessage w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 w3_x5 ->
-            Evergreen.V64.AtChat.Protocol.Server_SendEncryptedEditMessage w3_x0 w3_x1 w3_x2 w3_x3 (SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_x4))) (migrate_AtChat_Encryption_EncryptedData w3_x5)
+            Evergreen.V64.AtChat.Protocol.Server_SendEncryptedEditMessage
+                w3_x0
+                w3_x1
+                w3_x2
+                w3_x3
+                (SeqSet.fromList (List.map migrate_AtChat_FileStatus_FileHash (SeqSet.toList w3_x4)))
+                (migrate_AtChat_Encryption_EncryptedData w3_x5)
 
         Evergreen.V59.AtChat.Protocol.Server_DisableE2ee w3_x0 w3_x1 w3_x2 ->
             Evergreen.V64.AtChat.Protocol.Server_DisableE2ee w3_x0 w3_x1 w3_x2
@@ -6516,7 +7328,14 @@ migrate_Sprite_UvSpace old =
             Evergreen.V64.Sprite.InGlyph w3_x0
 
         Evergreen.V63.Sprite.InVideo w3_x0 ->
-            Evergreen.V64.Sprite.InVideo ((\w3_r1 -> { video = migrate_VideoFile_FileId_FileId w3_r1.video, time = Quantity.unsafe (Quantity.unwrap w3_r1.time) }) w3_x0)
+            Evergreen.V64.Sprite.InVideo
+                ((\w3_r1 ->
+                    { video = migrate_VideoFile_FileId_FileId w3_r1.video
+                    , time = Quantity.unsafe (Quantity.unwrap w3_r1.time)
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V63.Sprite.InPlacedVideo w3_x0 ->
             Evergreen.V64.Sprite.InPlacedVideo w3_x0
@@ -6574,10 +7393,27 @@ migrate_AsciiCollab_Types_Cell : Evergreen.V59.AsciiCollab.Types.Cell -> Evergre
 migrate_AsciiCollab_Types_Cell old =
     case old of
         Evergreen.V59.AsciiCollab.Types.Cell w3_x0 ->
-            Evergreen.V64.AsciiCollab.Types.Cell ((\w3_r1 -> { history = List.map (\w3_r3 -> { userId = migrate_AsciiCollab_Types_UserId w3_r3.userId, position = w3_r3.position, line = migrate_AsciiCollab_Types_Nonempty migrate_AsciiCollab_Types_Ascii w3_r3.line }) w3_r1.history, undoPoint = w3_r1.undoPoint }) w3_x0)
+            Evergreen.V64.AsciiCollab.Types.Cell
+                ((\w3_r1 ->
+                    { history =
+                        List.map
+                            (\w3_r3 ->
+                                { userId = migrate_AsciiCollab_Types_UserId w3_r3.userId
+                                , position = w3_r3.position
+                                , line = migrate_AsciiCollab_Types_Nonempty migrate_AsciiCollab_Types_Ascii w3_r3.line
+                                }
+                            )
+                            w3_r1.history
+                    , undoPoint = w3_r1.undoPoint
+                    }
+                 )
+                    w3_x0
+                )
 
 
-migrate_AsciiCollab_Types_GridChangeData : Evergreen.V59.AsciiCollab.Types.GridChangeData -> Evergreen.V64.AsciiCollab.Types.GridChangeData
+migrate_AsciiCollab_Types_GridChangeData :
+    Evergreen.V59.AsciiCollab.Types.GridChangeData
+    -> Evergreen.V64.AsciiCollab.Types.GridChangeData
 migrate_AsciiCollab_Types_GridChangeData old =
     { cellPosition = migrate_Coord_Coord old.cellPosition
     , localPosition = old.localPosition
@@ -6586,7 +7422,9 @@ migrate_AsciiCollab_Types_GridChangeData old =
     }
 
 
-migrate_AtChat_Embed_EmbedImageData : Evergreen.V59.AtChat.Embed.EmbedImageData -> Evergreen.V64.AtChat.Embed.EmbedImageData
+migrate_AtChat_Embed_EmbedImageData :
+    Evergreen.V59.AtChat.Embed.EmbedImageData
+    -> Evergreen.V64.AtChat.Embed.EmbedImageData
 migrate_AtChat_Embed_EmbedImageData old =
     { url = old.url
     , imageSize = migrate_Coord_Coord old.imageSize
@@ -6594,21 +7432,27 @@ migrate_AtChat_Embed_EmbedImageData old =
     }
 
 
-migrate_AtChat_FileStatus_ContentType : Evergreen.V59.AtChat.FileStatus.ContentType -> Evergreen.V64.AtChat.FileStatus.ContentType
+migrate_AtChat_FileStatus_ContentType :
+    Evergreen.V59.AtChat.FileStatus.ContentType
+    -> Evergreen.V64.AtChat.FileStatus.ContentType
 migrate_AtChat_FileStatus_ContentType old =
     case old of
         Evergreen.V59.AtChat.FileStatus.ContentType w3_x0 ->
             Evergreen.V64.AtChat.FileStatus.ContentType w3_x0
 
 
-migrate_AtChat_FileStatus_FileHash : Evergreen.V59.AtChat.FileStatus.FileHash -> Evergreen.V64.AtChat.FileStatus.FileHash
+migrate_AtChat_FileStatus_FileHash :
+    Evergreen.V59.AtChat.FileStatus.FileHash
+    -> Evergreen.V64.AtChat.FileStatus.FileHash
 migrate_AtChat_FileStatus_FileHash old =
     case old of
         Evergreen.V59.AtChat.FileStatus.FileHash w3_x0 ->
             Evergreen.V64.AtChat.FileStatus.FileHash w3_x0
 
 
-migrate_AtChat_FileStatus_FileMetadata : Evergreen.V59.AtChat.FileStatus.FileMetadata -> Evergreen.V64.AtChat.FileStatus.FileMetadata
+migrate_AtChat_FileStatus_FileMetadata :
+    Evergreen.V59.AtChat.FileStatus.FileMetadata
+    -> Evergreen.V64.AtChat.FileStatus.FileMetadata
 migrate_AtChat_FileStatus_FileMetadata old =
     case old of
         Evergreen.V59.AtChat.FileStatus.FileMetadata_Image w3_x0 ->
@@ -6618,39 +7462,72 @@ migrate_AtChat_FileStatus_FileMetadata old =
             Evergreen.V64.AtChat.FileStatus.FileMetadata_Video (migrate_AtChat_FileStatus_VideoMetadata w3_x0)
 
 
-migrate_AtChat_FileStatus_IsEncrypted : Evergreen.V59.AtChat.FileStatus.IsEncrypted -> Evergreen.V64.AtChat.FileStatus.IsEncrypted
+migrate_AtChat_FileStatus_IsEncrypted :
+    Evergreen.V59.AtChat.FileStatus.IsEncrypted
+    -> Evergreen.V64.AtChat.FileStatus.IsEncrypted
 migrate_AtChat_FileStatus_IsEncrypted old =
     case old of
         Evergreen.V59.AtChat.FileStatus.IsNotEncrypted ->
             Evergreen.V64.AtChat.FileStatus.IsNotEncrypted
 
         Evergreen.V59.AtChat.FileStatus.IsEncrypted w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.FileStatus.IsEncrypted (migrate_AtChat_FileStatus_AesPrivateKey w3_x0) (migrate_AtChat_FileStatus_EncryptedThumbnail w3_x1)
+            Evergreen.V64.AtChat.FileStatus.IsEncrypted
+                (migrate_AtChat_FileStatus_AesPrivateKey w3_x0)
+                (migrate_AtChat_FileStatus_EncryptedThumbnail w3_x1)
 
 
-migrate_AtChat_FileStatus_PeerToPeerId : Evergreen.V59.AtChat.FileStatus.PeerToPeerId -> Evergreen.V64.AtChat.FileStatus.PeerToPeerId
+migrate_AtChat_FileStatus_PeerToPeerId :
+    Evergreen.V59.AtChat.FileStatus.PeerToPeerId
+    -> Evergreen.V64.AtChat.FileStatus.PeerToPeerId
 migrate_AtChat_FileStatus_PeerToPeerId old =
     case old of
         Evergreen.V59.AtChat.FileStatus.PeerToPeerId w3_x0 ->
             Evergreen.V64.AtChat.FileStatus.PeerToPeerId w3_x0
 
 
-migrate_AtChat_Drawing_Drawing : (old_userId -> new_userId) -> Evergreen.V59.AtChat.Drawing.Drawing old_userId -> Evergreen.V64.AtChat.Drawing.Drawing new_userId
+migrate_AtChat_Drawing_Drawing :
+    (old_userId -> new_userId)
+    -> Evergreen.V59.AtChat.Drawing.Drawing old_userId
+    -> Evergreen.V64.AtChat.Drawing.Drawing new_userId
 migrate_AtChat_Drawing_Drawing migrate_userId old =
     { finished = List.map (\w3_r2 -> { createdBy = migrate_userId w3_r2.createdBy, points = w3_r2.points }) old.finished
-    , inProgress = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_userId w3_p1_k, migrate_AtChat_Drawing_Stroke w3_p1_v )) (SeqDict.toList old.inProgress))
-    , undone = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_userId w3_p1_k, List.map migrate_AtChat_Drawing_Stroke w3_p1_v )) (SeqDict.toList old.undone))
+    , inProgress =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_userId w3_p1_k, migrate_AtChat_Drawing_Stroke w3_p1_v ))
+                (SeqDict.toList old.inProgress)
+            )
+    , undone =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_userId w3_p1_k, List.map migrate_AtChat_Drawing_Stroke w3_p1_v ))
+                (SeqDict.toList old.undone)
+            )
     }
 
 
-migrate_AtChat_MessageArray_MessageArray : (old_userId -> new_userId) -> (old_channelId -> new_channelId) -> Evergreen.V59.AtChat.MessageArray.MessageArray old_messageId old_userId old_channelId -> Evergreen.V64.AtChat.MessageArray.MessageArray new_messageId new_userId new_channelId
+migrate_AtChat_MessageArray_MessageArray :
+    (old_userId -> new_userId)
+    -> (old_channelId -> new_channelId)
+    -> Evergreen.V59.AtChat.MessageArray.MessageArray old_messageId old_userId old_channelId
+    -> Evergreen.V64.AtChat.MessageArray.MessageArray new_messageId new_userId new_channelId
 migrate_AtChat_MessageArray_MessageArray migrate_userId migrate_channelId old =
     case old of
         Evergreen.V59.AtChat.MessageArray.MessageArray w3_x0 ->
-            Evergreen.V64.AtChat.MessageArray.MessageArray ((\w3_r1 -> { start = w3_r1.start, end = w3_r1.end, runs = Array.map (migrate_AtChat_MessageArray_Run migrate_userId migrate_channelId) w3_r1.runs }) w3_x0)
+            Evergreen.V64.AtChat.MessageArray.MessageArray
+                ((\w3_r1 ->
+                    { start = w3_r1.start
+                    , end = w3_r1.end
+                    , runs = Array.map (migrate_AtChat_MessageArray_Run migrate_userId migrate_channelId) w3_r1.runs
+                    }
+                 )
+                    w3_x0
+                )
 
 
-migrate_AtChat_DmChannel_E2eeStatus : Evergreen.V59.AtChat.DmChannel.E2eeStatus -> Evergreen.V64.AtChat.DmChannel.E2eeStatus
+migrate_AtChat_DmChannel_E2eeStatus :
+    Evergreen.V59.AtChat.DmChannel.E2eeStatus
+    -> Evergreen.V64.AtChat.DmChannel.E2eeStatus
 migrate_AtChat_DmChannel_E2eeStatus old =
     case old of
         Evergreen.V59.AtChat.DmChannel.E2eeDisabled w3_x0 ->
@@ -6670,13 +7547,18 @@ migrate_AtChat_Game_MatchData : Evergreen.V59.AtChat.Game.MatchData -> Evergreen
 migrate_AtChat_Game_MatchData old =
     case old of
         Evergreen.V59.AtChat.Game.MatchData w3_x0 ->
-            Evergreen.V64.AtChat.Game.MatchData ((\w3_r1 -> { data = migrate_AtChat_Game_FrontendGameData w3_r1.data, publicLink = w3_r1.publicLink }) w3_x0)
+            Evergreen.V64.AtChat.Game.MatchData
+                ((\w3_r1 -> { data = migrate_AtChat_Game_FrontendGameData w3_r1.data, publicLink = w3_r1.publicLink })
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Game.MatchNotLoaded w3_x0 ->
             Evergreen.V64.AtChat.Game.MatchNotLoaded (migrate_AtChat_Message_GameType w3_x0)
 
 
-migrate_AtChat_Thread_FrontendThread : Evergreen.V59.AtChat.Thread.FrontendThread -> Evergreen.V64.AtChat.Thread.FrontendThread
+migrate_AtChat_Thread_FrontendThread :
+    Evergreen.V59.AtChat.Thread.FrontendThread
+    -> Evergreen.V64.AtChat.Thread.FrontendThread
 migrate_AtChat_Thread_FrontendThread old =
     { messages = migrate_AtChat_MessageArray_MessageArray identity identity old.messages
     , visibleMessages = old.visibleMessages
@@ -6684,9 +7566,14 @@ migrate_AtChat_Thread_FrontendThread old =
     }
 
 
-migrate_AtChat_LocalState_AdminData : Evergreen.V59.AtChat.LocalState.AdminData -> Evergreen.V64.AtChat.LocalState.AdminData
+migrate_AtChat_LocalState_AdminData :
+    Evergreen.V59.AtChat.LocalState.AdminData
+    -> Evergreen.V64.AtChat.LocalState.AdminData
 migrate_AtChat_LocalState_AdminData old =
-    { users = migrate_AtChat_LocalState_AdminDataStatus (migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_User_BackendUser) old.users
+    { users =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_User_BackendUser)
+            old.users
     , emailNotificationsEnabled = old.emailNotificationsEnabled
     , twoFactorAuthentication = old.twoFactorAuthentication
     , privateVapidKey = migrate_AtChat_LocalState_PrivateVapidKey old.privateVapidKey
@@ -6694,46 +7581,101 @@ migrate_AtChat_LocalState_AdminData old =
     , notifyAdminsToken = old.notifyAdminsToken
     , notifyAdminsBotUserId = old.notifyAdminsBotUserId
     , postmarkKey = old.postmarkKey
-    , dmChannels = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DmChannel)) old.dmChannels
-    , discordDmChannels = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordDmChannel)) old.discordDmChannels
-    , discordUsers = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_LocalState_DiscordUserData_ForAdmin)) old.discordUsers
-    , discordGuilds = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordGuild)) old.discordGuilds
-    , slackWorkspaces = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_SlackWorkspace)) old.slackWorkspaces
-    , slackDmChannels = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_SlackDmChannel)) old.slackDmChannels
-    , guilds = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_Guild)) old.guilds
-    , deletedGuilds = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DeletedGuild)) old.deletedGuilds
-    , loadingDiscordChannels = SeqDict.map (\_ -> migrate_AtChat_LocalState_LoadingDiscordChannel identity) old.loadingDiscordChannels
+    , dmChannels =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DmChannel))
+            old.dmChannels
+    , discordDmChannels =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordDmChannel))
+            old.discordDmChannels
+    , discordUsers =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_LocalState_DiscordUserData_ForAdmin))
+            old.discordUsers
+    , discordGuilds =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordGuild))
+            old.discordGuilds
+    , slackWorkspaces =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_SlackWorkspace))
+            old.slackWorkspaces
+    , slackDmChannels =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_SlackDmChannel))
+            old.slackDmChannels
+    , guilds =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_Guild))
+            old.guilds
+    , deletedGuilds =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DeletedGuild))
+            old.deletedGuilds
+    , loadingDiscordChannels =
+        SeqDict.map
+            (\_ -> migrate_AtChat_LocalState_LoadingDiscordChannel identity)
+            old.loadingDiscordChannels
     , signupsEnabled = old.signupsEnabled
     , discordLinkingEnabled = old.discordLinkingEnabled
     , discordLinkLimit = old.discordLinkLimit
     , slackLinkingEnabled = old.slackLinkingEnabled
     , slackLinkLimit = old.slackLinkLimit
     , logs = migrate_AtChat_Pagination_Pagination migrate_AtChat_LocalState_LogWithTime old.logs
-    , connections = List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_LocalState_ConnectionData w3_t2_1 )) old.connections
+    , connections =
+        List.map
+            (\( w3_t2_0, w3_t2_1 ) ->
+                ( w3_t2_0, migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_LocalState_ConnectionData w3_t2_1 )
+            )
+            old.connections
     , filesCount = old.filesCount
     , toBackendLogs = migrate_AtChat_LocalState_AdminDataStatus identity old.toBackendLogs
     , backendMsgLogs = migrate_AtChat_LocalState_AdminDataStatus identity old.backendMsgLogs
     , vulnerabilityChecks = old.vulnerabilityChecks
     , serverSecretRefreshedAt = migrate_AtChat_LocalState_ServerSecretStatus old.serverSecretRefreshedAt
     , lastBackup = Maybe.map migrate_AtChat_LocalState_LastBackup old.lastBackup
-    , websocketCloseEvents = migrate_AtChat_LocalState_AdminDataStatus (Array.map migrate_AtChat_LocalState_WebsocketClosedEvent) old.websocketCloseEvents
-    , orphanedFiles = migrate_AtChat_LocalState_AdminDataStatus (\w3_e1 -> SeqDict.fromList (List.map (\( w3_p2_k, w3_p2_v ) -> ( migrate_AtChat_FileStatus_FileHash w3_p2_k, migrate_AtChat_FileStatus_BackendFileData w3_p2_v )) (SeqDict.toList w3_e1))) old.orphanedFiles
+    , websocketCloseEvents =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (Array.map migrate_AtChat_LocalState_WebsocketClosedEvent)
+            old.websocketCloseEvents
+    , orphanedFiles =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (\w3_e1 ->
+                SeqDict.fromList
+                    (List.map
+                        (\( w3_p2_k, w3_p2_v ) ->
+                            ( migrate_AtChat_FileStatus_FileHash w3_p2_k
+                            , migrate_AtChat_FileStatus_BackendFileData w3_p2_v
+                            )
+                        )
+                        (SeqDict.toList w3_e1)
+                    )
+            )
+            old.orphanedFiles
     , deleteOrphanedFiles = migrate_AtChat_LocalState_DeleteOrphanedFilesStatus old.deleteOrphanedFiles
-    , sessions = migrate_AtChat_LocalState_AdminDataStatus (SeqDict.map (\_ -> migrate_AtChat_UserSession_UserSession)) old.sessions
+    , sessions =
+        migrate_AtChat_LocalState_AdminDataStatus
+            (SeqDict.map (\_ -> migrate_AtChat_UserSession_UserSession))
+            old.sessions
     , wordSpellingGameEnglish = migrate_AtChat_LocalState_WordSpellingGameStatus old.wordSpellingGameEnglish
     , wordSpellingGameSwedish = migrate_AtChat_LocalState_WordSpellingGameStatus old.wordSpellingGameSwedish
     , seqDictWorks = old.seqDictWorks
     }
 
 
-migrate_AtChat_LocalState_DiscordCategory : Evergreen.V59.AtChat.LocalState.DiscordCategory -> Evergreen.V64.AtChat.LocalState.DiscordCategory
+migrate_AtChat_LocalState_DiscordCategory :
+    Evergreen.V59.AtChat.LocalState.DiscordCategory
+    -> Evergreen.V64.AtChat.LocalState.DiscordCategory
 migrate_AtChat_LocalState_DiscordCategory old =
     { name = old.name
     , position = old.position
     }
 
 
-migrate_AtChat_LocalState_DiscordFrontendChannel : Evergreen.V59.AtChat.LocalState.DiscordFrontendChannel -> Evergreen.V64.AtChat.LocalState.DiscordFrontendChannel
+migrate_AtChat_LocalState_DiscordFrontendChannel :
+    Evergreen.V59.AtChat.LocalState.DiscordFrontendChannel
+    -> Evergreen.V64.AtChat.LocalState.DiscordFrontendChannel
 migrate_AtChat_LocalState_DiscordFrontendChannel old =
     { name = old.name
     , description = old.description
@@ -6748,7 +7690,9 @@ migrate_AtChat_LocalState_DiscordFrontendChannel old =
     }
 
 
-migrate_AtChat_LocalState_DiscordRole : Evergreen.V59.AtChat.LocalState.DiscordRole -> Evergreen.V64.AtChat.LocalState.DiscordRole
+migrate_AtChat_LocalState_DiscordRole :
+    Evergreen.V59.AtChat.LocalState.DiscordRole
+    -> Evergreen.V64.AtChat.LocalState.DiscordRole
 migrate_AtChat_LocalState_DiscordRole old =
     { name = old.name
     , description = old.description
@@ -6756,7 +7700,10 @@ migrate_AtChat_LocalState_DiscordRole old =
     }
 
 
-migrate_AtChat_Thread_LastTypedAt : (old_channelId -> new_channelId) -> Evergreen.V59.AtChat.Thread.LastTypedAt old_channelId -> Evergreen.V64.AtChat.Thread.LastTypedAt new_channelId
+migrate_AtChat_Thread_LastTypedAt :
+    (old_channelId -> new_channelId)
+    -> Evergreen.V59.AtChat.Thread.LastTypedAt old_channelId
+    -> Evergreen.V64.AtChat.Thread.LastTypedAt new_channelId
 migrate_AtChat_Thread_LastTypedAt migrate_channelId old =
     { channelId = migrate_channelId old.channelId
     , threadRoute = old.threadRoute
@@ -6764,7 +7711,9 @@ migrate_AtChat_Thread_LastTypedAt migrate_channelId old =
     }
 
 
-migrate_AtChat_LocalState_FrontendChannel : Evergreen.V59.AtChat.LocalState.FrontendChannel -> Evergreen.V64.AtChat.LocalState.FrontendChannel
+migrate_AtChat_LocalState_FrontendChannel :
+    Evergreen.V59.AtChat.LocalState.FrontendChannel
+    -> Evergreen.V64.AtChat.LocalState.FrontendChannel
 migrate_AtChat_LocalState_FrontendChannel old =
     { createdAt = old.createdAt
     , createdBy = old.createdBy
@@ -6779,26 +7728,43 @@ migrate_AtChat_LocalState_FrontendChannel old =
     }
 
 
-migrate_AtChat_LocalState_GuildMember : Evergreen.V59.AtChat.LocalState.GuildMember -> Evergreen.V64.AtChat.LocalState.GuildMember
+migrate_AtChat_LocalState_GuildMember :
+    Evergreen.V59.AtChat.LocalState.GuildMember
+    -> Evergreen.V64.AtChat.LocalState.GuildMember
 migrate_AtChat_LocalState_GuildMember old =
     { joinedAt = old.joinedAt
     , lastPostedAt = old.lastPostedAt
     }
 
 
-migrate_AtChat_MembersAndOwner_MembersAndOwner : (old_userId -> new_userId) -> (old_a -> new_a) -> Evergreen.V59.AtChat.MembersAndOwner.MembersAndOwner old_userId old_a -> Evergreen.V59.AtChat.MembersAndOwner.MembersAndOwner new_userId new_a
+migrate_AtChat_MembersAndOwner_MembersAndOwner :
+    (old_userId -> new_userId)
+    -> (old_a -> new_a)
+    -> Evergreen.V59.AtChat.MembersAndOwner.MembersAndOwner old_userId old_a
+    -> Evergreen.V59.AtChat.MembersAndOwner.MembersAndOwner new_userId new_a
 migrate_AtChat_MembersAndOwner_MembersAndOwner migrate_userId migrate_a old =
     case old of
         Evergreen.V59.AtChat.MembersAndOwner.MembersAndOwner w3_x0 w3_x1 ->
-            Evergreen.V59.AtChat.MembersAndOwner.MembersAndOwner (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_userId w3_p1_k, migrate_a w3_p1_v )) (SeqDict.toList w3_x0))) (migrate_userId w3_x1)
+            Evergreen.V59.AtChat.MembersAndOwner.MembersAndOwner
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) -> ( migrate_userId w3_p1_k, migrate_a w3_p1_v ))
+                        (SeqDict.toList w3_x0)
+                    )
+                )
+                (migrate_userId w3_x1)
 
 
-migrate_AtChat_Thread_SlackFrontendThread : Evergreen.V59.AtChat.Thread.SlackFrontendThread -> Evergreen.V64.AtChat.Thread.SlackFrontendThread
+migrate_AtChat_Thread_SlackFrontendThread :
+    Evergreen.V59.AtChat.Thread.SlackFrontendThread
+    -> Evergreen.V64.AtChat.Thread.SlackFrontendThread
 migrate_AtChat_Thread_SlackFrontendThread old =
     migrate_AtChat_Thread_FrontendGenericThread identity identity old
 
 
-migrate_AtChat_LocalState_SlackFrontendChannel : Evergreen.V59.AtChat.LocalState.SlackFrontendChannel -> Evergreen.V64.AtChat.LocalState.SlackFrontendChannel
+migrate_AtChat_LocalState_SlackFrontendChannel :
+    Evergreen.V59.AtChat.LocalState.SlackFrontendChannel
+    -> Evergreen.V64.AtChat.LocalState.SlackFrontendChannel
 migrate_AtChat_LocalState_SlackFrontendChannel old =
     { name = old.name
     , isPrivate = old.isPrivate
@@ -6808,7 +7774,9 @@ migrate_AtChat_LocalState_SlackFrontendChannel old =
     }
 
 
-migrate_AtChat_CustomEmoji_CustomEmojiData : Evergreen.V59.AtChat.CustomEmoji.CustomEmojiData -> Evergreen.V64.AtChat.CustomEmoji.CustomEmojiData
+migrate_AtChat_CustomEmoji_CustomEmojiData :
+    Evergreen.V59.AtChat.CustomEmoji.CustomEmojiData
+    -> Evergreen.V64.AtChat.CustomEmoji.CustomEmojiData
 migrate_AtChat_CustomEmoji_CustomEmojiData old =
     { url = migrate_AtChat_CustomEmoji_CustomEmojiUrl old.url
     , name = migrate_AtChat_CustomEmoji_EmojiName old.name
@@ -6816,14 +7784,20 @@ migrate_AtChat_CustomEmoji_CustomEmojiData old =
     }
 
 
-migrate_AtChat_LinkedAndOtherDiscordUsers_LinkedAndOtherDiscordUsers : Evergreen.V59.AtChat.LinkedAndOtherDiscordUsers.LinkedAndOtherDiscordUsers -> Evergreen.V64.AtChat.LinkedAndOtherDiscordUsers.LinkedAndOtherDiscordUsers
+migrate_AtChat_LinkedAndOtherDiscordUsers_LinkedAndOtherDiscordUsers :
+    Evergreen.V59.AtChat.LinkedAndOtherDiscordUsers.LinkedAndOtherDiscordUsers
+    -> Evergreen.V64.AtChat.LinkedAndOtherDiscordUsers.LinkedAndOtherDiscordUsers
 migrate_AtChat_LinkedAndOtherDiscordUsers_LinkedAndOtherDiscordUsers old =
     case old of
         Evergreen.V59.AtChat.LinkedAndOtherDiscordUsers.LinkedAndOtherDiscordUsers w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.LinkedAndOtherDiscordUsers.LinkedAndOtherDiscordUsers (SeqDict.map (\_ -> migrate_AtChat_UserSession_DiscordFrontendUser) w3_x0) (SeqDict.map (\_ -> migrate_AtChat_LinkedAndOtherDiscordUsers_DiscordFrontendCurrentUser) w3_x1)
+            Evergreen.V64.AtChat.LinkedAndOtherDiscordUsers.LinkedAndOtherDiscordUsers
+                (SeqDict.map (\_ -> migrate_AtChat_UserSession_DiscordFrontendUser) w3_x0)
+                (SeqDict.map (\_ -> migrate_AtChat_LinkedAndOtherDiscordUsers_DiscordFrontendCurrentUser) w3_x1)
 
 
-migrate_AtChat_Sticker_StickerData : Evergreen.V59.AtChat.Sticker.StickerData -> Evergreen.V64.AtChat.Sticker.StickerData
+migrate_AtChat_Sticker_StickerData :
+    Evergreen.V59.AtChat.Sticker.StickerData
+    -> Evergreen.V64.AtChat.Sticker.StickerData
 migrate_AtChat_Sticker_StickerData old =
     { url = migrate_AtChat_Sticker_StickerUrl old.url
     , name = old.name
@@ -6831,7 +7805,9 @@ migrate_AtChat_Sticker_StickerData old =
     }
 
 
-migrate_AtChat_User_FrontendCurrentUser : Evergreen.V59.AtChat.User.FrontendCurrentUser -> Evergreen.V64.AtChat.User.FrontendCurrentUser
+migrate_AtChat_User_FrontendCurrentUser :
+    Evergreen.V59.AtChat.User.FrontendCurrentUser
+    -> Evergreen.V64.AtChat.User.FrontendCurrentUser
 migrate_AtChat_User_FrontendCurrentUser old =
     { name = old.name
     , color = old.color
@@ -6881,7 +7857,9 @@ migrate_AtChat_User_FrontendUser old =
     }
 
 
-migrate_AtChat_UserSession_SlackFrontendUser : Evergreen.V59.AtChat.UserSession.SlackFrontendUser -> Evergreen.V64.AtChat.UserSession.SlackFrontendUser
+migrate_AtChat_UserSession_SlackFrontendUser :
+    Evergreen.V59.AtChat.UserSession.SlackFrontendUser
+    -> Evergreen.V64.AtChat.UserSession.SlackFrontendUser
 migrate_AtChat_UserSession_SlackFrontendUser old =
     { name = old.name
     , icon = Maybe.map migrate_AtChat_FileStatus_FileHash old.icon
@@ -6890,7 +7868,9 @@ migrate_AtChat_UserSession_SlackFrontendUser old =
     }
 
 
-migrate_AtChat_UserSession_UserSession : Evergreen.V59.AtChat.UserSession.UserSession -> Evergreen.V64.AtChat.UserSession.UserSession
+migrate_AtChat_UserSession_UserSession :
+    Evergreen.V59.AtChat.UserSession.UserSession
+    -> Evergreen.V64.AtChat.UserSession.UserSession
 migrate_AtChat_UserSession_UserSession old =
     { userId = old.userId
     , notificationMode = migrate_AtChat_UserSession_NotificationMode old.notificationMode
@@ -6899,13 +7879,20 @@ migrate_AtChat_UserSession_UserSession old =
     , sessionIdHash = old.sessionIdHash
     , signedInAt = old.signedInAt
     , lastClientDisconnect = old.lastClientDisconnect
-    , expandedUserOptions = SeqSet.fromList (List.map migrate_AtChat_UserSession_UserOptionSection (SeqSet.toList old.expandedUserOptions))
-    , savedSheepGameQuestions = migrate_AtChat_IdArray_IdArray migrate_AtChat_UserSession_SheepGameQuestion old.savedSheepGameQuestions
+    , expandedUserOptions =
+        SeqSet.fromList
+            (List.map migrate_AtChat_UserSession_UserOptionSection (SeqSet.toList old.expandedUserOptions))
+    , savedSheepGameQuestions =
+        migrate_AtChat_IdArray_IdArray
+            migrate_AtChat_UserSession_SheepGameQuestion
+            old.savedSheepGameQuestions
     , lastViewedGuild = Maybe.map migrate_AtChat_UserSession_LastViewedGuild old.lastViewedGuild
     }
 
 
-migrate_AtChat_UserSession_Viewing : Evergreen.V59.AtChat.UserSession.Viewing -> Evergreen.V64.AtChat.UserSession.Viewing
+migrate_AtChat_UserSession_Viewing :
+    Evergreen.V59.AtChat.UserSession.Viewing
+    -> Evergreen.V64.AtChat.UserSession.Viewing
 migrate_AtChat_UserSession_Viewing old =
     case old of
         Evergreen.V59.AtChat.UserSession.Viewing_Dm w3_x0 ->
@@ -6921,25 +7908,31 @@ migrate_AtChat_UserSession_Viewing old =
             Evergreen.V64.AtChat.UserSession.Viewing_Channel (migrate_AtChat_UserSession_Viewing_ChannelData w3_x0)
 
         Evergreen.V59.AtChat.UserSession.Viewing_ChannelThread w3_x0 ->
-            Evergreen.V64.AtChat.UserSession.Viewing_ChannelThread (migrate_AtChat_UserSession_Viewing_ChannelThreadData w3_x0)
+            Evergreen.V64.AtChat.UserSession.Viewing_ChannelThread
+                (migrate_AtChat_UserSession_Viewing_ChannelThreadData w3_x0)
 
         Evergreen.V59.AtChat.UserSession.Viewing_DiscordChannel w3_x0 ->
-            Evergreen.V64.AtChat.UserSession.Viewing_DiscordChannel (migrate_AtChat_UserSession_Viewing_DiscordChannelData w3_x0)
+            Evergreen.V64.AtChat.UserSession.Viewing_DiscordChannel
+                (migrate_AtChat_UserSession_Viewing_DiscordChannelData w3_x0)
 
         Evergreen.V59.AtChat.UserSession.Viewing_DiscordChannelThread w3_x0 ->
-            Evergreen.V64.AtChat.UserSession.Viewing_DiscordChannelThread (migrate_AtChat_UserSession_Viewing_DiscordChannelThreadData w3_x0)
+            Evergreen.V64.AtChat.UserSession.Viewing_DiscordChannelThread
+                (migrate_AtChat_UserSession_Viewing_DiscordChannelThreadData w3_x0)
 
         Evergreen.V59.AtChat.UserSession.Viewing_SlackChannel w3_x0 ->
-            Evergreen.V64.AtChat.UserSession.Viewing_SlackChannel (migrate_AtChat_UserSession_Viewing_SlackChannelData w3_x0)
+            Evergreen.V64.AtChat.UserSession.Viewing_SlackChannel
+                (migrate_AtChat_UserSession_Viewing_SlackChannelData w3_x0)
 
         Evergreen.V59.AtChat.UserSession.Viewing_SlackChannelThread w3_x0 ->
-            Evergreen.V64.AtChat.UserSession.Viewing_SlackChannelThread (migrate_AtChat_UserSession_Viewing_SlackChannelThreadData w3_x0)
+            Evergreen.V64.AtChat.UserSession.Viewing_SlackChannelThread
+                (migrate_AtChat_UserSession_Viewing_SlackChannelThreadData w3_x0)
 
         Evergreen.V59.AtChat.UserSession.Viewing_SlackDm w3_x0 ->
             Evergreen.V64.AtChat.UserSession.Viewing_SlackDm (migrate_AtChat_UserSession_Viewing_SlackDmData w3_x0)
 
         Evergreen.V59.AtChat.UserSession.Viewing_SlackDmThread w3_x0 ->
-            Evergreen.V64.AtChat.UserSession.Viewing_SlackDmThread (migrate_AtChat_UserSession_Viewing_SlackDmThreadData w3_x0)
+            Evergreen.V64.AtChat.UserSession.Viewing_SlackDmThread
+                (migrate_AtChat_UserSession_Viewing_SlackDmThreadData w3_x0)
 
         Evergreen.V59.AtChat.UserSession.Viewing_None ->
             Evergreen.V64.AtChat.UserSession.Viewing_None
@@ -6948,7 +7941,9 @@ migrate_AtChat_UserSession_Viewing old =
             Evergreen.V64.AtChat.UserSession.Viewing_Overview
 
 
-migrate_AtChat_UserSession_NotificationMode : Evergreen.V59.AtChat.UserSession.NotificationMode -> Evergreen.V64.AtChat.UserSession.NotificationMode
+migrate_AtChat_UserSession_NotificationMode :
+    Evergreen.V59.AtChat.UserSession.NotificationMode
+    -> Evergreen.V64.AtChat.UserSession.NotificationMode
 migrate_AtChat_UserSession_NotificationMode old =
     case old of
         Evergreen.V59.AtChat.UserSession.NoNotifications ->
@@ -6961,7 +7956,9 @@ migrate_AtChat_UserSession_NotificationMode old =
             Evergreen.V64.AtChat.UserSession.PushNotifications
 
 
-migrate_AtChat_DmChannel_LoadedMessages : Evergreen.V59.AtChat.DmChannel.LoadedMessages -> Evergreen.V64.AtChat.DmChannel.LoadedMessages
+migrate_AtChat_DmChannel_LoadedMessages :
+    Evergreen.V59.AtChat.DmChannel.LoadedMessages
+    -> Evergreen.V64.AtChat.DmChannel.LoadedMessages
 migrate_AtChat_DmChannel_LoadedMessages old =
     { messages = SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity) old.messages
     , repliedToMatches = SeqDict.map (\_ -> migrate_AtChat_Game_LoadedMatch) old.repliedToMatches
@@ -6978,7 +7975,9 @@ migrate_AtChat_Drawing_AnchorType old =
             Evergreen.V64.AtChat.Drawing.DateDividerAnchor w3_x0 w3_x1
 
 
-migrate_AtChat_Drawing_LocalChange : Evergreen.V59.AtChat.Drawing.LocalChange -> Evergreen.V64.AtChat.Drawing.LocalChange
+migrate_AtChat_Drawing_LocalChange :
+    Evergreen.V59.AtChat.Drawing.LocalChange
+    -> Evergreen.V64.AtChat.Drawing.LocalChange
 migrate_AtChat_Drawing_LocalChange old =
     case old of
         Evergreen.V59.AtChat.Drawing.StartStroke w3_x0 ->
@@ -6997,7 +7996,9 @@ migrate_AtChat_Drawing_LocalChange old =
             Evergreen.V64.AtChat.Drawing.RedoStroke
 
 
-migrate_AtChat_Encryption_EncryptedData : Evergreen.V59.AtChat.Encryption.EncryptedData old_a -> Evergreen.V59.AtChat.Encryption.EncryptedData new_a
+migrate_AtChat_Encryption_EncryptedData :
+    Evergreen.V59.AtChat.Encryption.EncryptedData old_a
+    -> Evergreen.V59.AtChat.Encryption.EncryptedData new_a
 migrate_AtChat_Encryption_EncryptedData old =
     case old of
         Evergreen.V59.AtChat.Encryption.EncryptedData w3_x0 ->
@@ -7008,39 +8009,58 @@ migrate_AtChat_Game_LocalChange : Evergreen.V59.AtChat.Game.LocalChange -> Everg
 migrate_AtChat_Game_LocalChange old =
     case old of
         Evergreen.V59.AtChat.Game.CreatePublicLink w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Game.CreatePublicLink w3_x0 (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x1)
+            Evergreen.V64.AtChat.Game.CreatePublicLink
+                w3_x0
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x1)
 
         Evergreen.V59.AtChat.Game.LoadMatch w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Game.LoadMatch w3_x0 (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_Game_LoadedMatch w3_x1)
+            Evergreen.V64.AtChat.Game.LoadMatch
+                w3_x0
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_Game_LoadedMatch w3_x1)
 
         Evergreen.V59.AtChat.Game.LocalChange_Go w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Game.LocalChange_Go w3_x0 w3_x1
 
         Evergreen.V59.AtChat.Game.LocalChange_WordSpellingGame w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Game.LocalChange_WordSpellingGame w3_x0 (migrate_AtChat_WordSpellingGame_LocalChange w3_x1)
+            Evergreen.V64.AtChat.Game.LocalChange_WordSpellingGame
+                w3_x0
+                (migrate_AtChat_WordSpellingGame_LocalChange w3_x1)
 
         Evergreen.V59.AtChat.Game.LocalChange_SheepGame w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Game.LocalChange_SheepGame w3_x0 (migrate_AtChat_SheepGame_LocalChange w3_x1)
 
 
-migrate_AtChat_IdArray_IdArray : (old_v -> new_v) -> Evergreen.V59.AtChat.IdArray.IdArray old_k old_v -> Evergreen.V59.AtChat.IdArray.IdArray new_k new_v
+migrate_AtChat_IdArray_IdArray :
+    (old_v -> new_v)
+    -> Evergreen.V59.AtChat.IdArray.IdArray old_k old_v
+    -> Evergreen.V59.AtChat.IdArray.IdArray new_k new_v
 migrate_AtChat_IdArray_IdArray migrate_v old =
     case old of
         Evergreen.V59.AtChat.IdArray.IdArray w3_x0 ->
             Evergreen.V59.AtChat.IdArray.IdArray (Array.map migrate_v w3_x0)
 
 
-migrate_AtChat_Message_Message : (old_userId -> new_userId) -> (old_channelId -> new_channelId) -> Evergreen.V59.AtChat.Message.Message old_messageId old_userId old_channelId -> Evergreen.V64.AtChat.Message.Message new_messageId new_userId new_channelId
+migrate_AtChat_Message_Message :
+    (old_userId -> new_userId)
+    -> (old_channelId -> new_channelId)
+    -> Evergreen.V59.AtChat.Message.Message old_messageId old_userId old_channelId
+    -> Evergreen.V64.AtChat.Message.Message new_messageId new_userId new_channelId
 migrate_AtChat_Message_Message migrate_userId migrate_channelId old =
     case old of
         Evergreen.V59.AtChat.Message.UserTextMessage w3_x0 ->
-            Evergreen.V64.AtChat.Message.UserTextMessage (migrate_AtChat_Message_UserTextMessageData migrate_userId migrate_channelId w3_x0)
+            Evergreen.V64.AtChat.Message.UserTextMessage
+                (migrate_AtChat_Message_UserTextMessageData migrate_userId migrate_channelId w3_x0)
 
         Evergreen.V59.AtChat.Message.EncryptedUserTextMessage w3_x0 ->
-            Evergreen.V64.AtChat.Message.EncryptedUserTextMessage (migrate_AtChat_Message_EncryptedUserTextMessageData migrate_userId w3_x0)
+            Evergreen.V64.AtChat.Message.EncryptedUserTextMessage
+                (migrate_AtChat_Message_EncryptedUserTextMessageData migrate_userId w3_x0)
 
         Evergreen.V59.AtChat.Message.UserJoinedMessage w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.Message.UserJoinedMessage w3_x0 (migrate_userId w3_x1) (SeqDict.map (\_ -> migrate_NonemptySet_NonemptySet migrate_userId) w3_x2) (migrate_AtChat_Drawing_Drawing migrate_userId w3_x3)
+            Evergreen.V64.AtChat.Message.UserJoinedMessage
+                w3_x0
+                (migrate_userId w3_x1)
+                (SeqDict.map (\_ -> migrate_NonemptySet_NonemptySet migrate_userId) w3_x2)
+                (migrate_AtChat_Drawing_Drawing migrate_userId w3_x3)
 
         Evergreen.V59.AtChat.Message.DeletedMessage w3_x0 ->
             Evergreen.V64.AtChat.Message.DeletedMessage w3_x0
@@ -7052,7 +8072,9 @@ migrate_AtChat_Message_Message migrate_userId migrate_channelId old =
             Evergreen.V64.AtChat.Message.GameStarted (migrate_AtChat_Message_GameStartedData migrate_userId w3_x0)
 
 
-migrate_AtChat_Message_ThreadRouteWithRepliedTo : Evergreen.V59.AtChat.Message.ThreadRouteWithRepliedTo -> Evergreen.V64.AtChat.Message.ThreadRouteWithRepliedTo
+migrate_AtChat_Message_ThreadRouteWithRepliedTo :
+    Evergreen.V59.AtChat.Message.ThreadRouteWithRepliedTo
+    -> Evergreen.V64.AtChat.Message.ThreadRouteWithRepliedTo
 migrate_AtChat_Message_ThreadRouteWithRepliedTo old =
     case old of
         Evergreen.V59.AtChat.Message.NoThreadWithRepliedTo w3_x0 ->
@@ -7062,56 +8084,132 @@ migrate_AtChat_Message_ThreadRouteWithRepliedTo old =
             Evergreen.V64.AtChat.Message.ViewThreadWithRepliedTo w3_x0 w3_x1
 
 
-migrate_AtChat_Pages_Admin_AdminChange : Evergreen.V59.AtChat.Pages.Admin.AdminChange -> Evergreen.V64.AtChat.Pages.Admin.AdminChange
+migrate_AtChat_Pages_Admin_AdminChange :
+    Evergreen.V59.AtChat.Pages.Admin.AdminChange
+    -> Evergreen.V64.AtChat.Pages.Admin.AdminChange
 migrate_AtChat_Pages_Admin_AdminChange old =
     case old of
         Evergreen.V59.AtChat.Pages.Admin.ChangeUsers w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.ChangeUsers ((\w3_r1 -> { time = w3_r1.time, changedUsers = SeqDict.map (\_ -> migrate_AtChat_Pages_Admin_EditedBackendUser) w3_r1.changedUsers, newUsers = Array.map migrate_AtChat_Pages_Admin_EditedBackendUser w3_r1.newUsers, deletedUsers = w3_r1.deletedUsers }) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.ChangeUsers
+                ((\w3_r1 ->
+                    { time = w3_r1.time
+                    , changedUsers = SeqDict.map (\_ -> migrate_AtChat_Pages_Admin_EditedBackendUser) w3_r1.changedUsers
+                    , newUsers = Array.map migrate_AtChat_Pages_Admin_EditedBackendUser w3_r1.newUsers
+                    , deletedUsers = w3_r1.deletedUsers
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LogPageChanged w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Pages.Admin.LogPageChanged w3_x0 (migrate_AtChat_UserSession_ToBeFilledInByBackend (Array.map migrate_AtChat_LocalState_LogWithTime) w3_x1)
+            Evergreen.V64.AtChat.Pages.Admin.LogPageChanged
+                w3_x0
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (Array.map migrate_AtChat_LocalState_LogWithTime)
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadUsers w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadUsers (migrate_AtChat_UserSession_ToBeFilledInByBackend (migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_User_BackendUser) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadUsers
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_User_BackendUser)
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadGuilds w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadGuilds (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_Guild)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadGuilds
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_Guild))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadDeletedGuilds w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadDeletedGuilds (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DeletedGuild)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadDeletedGuilds
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DeletedGuild))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadDmChannels w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadDmChannels (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DmChannel)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadDmChannels
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DmChannel))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadDiscordGuilds w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadDiscordGuilds (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordGuild)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadDiscordGuilds
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordGuild))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadDiscordDmChannels w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadDiscordDmChannels (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordDmChannel)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadDiscordDmChannels
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordDmChannel))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadDiscordUsers w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadDiscordUsers (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_LocalState_DiscordUserData_ForAdmin)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadDiscordUsers
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_LocalState_DiscordUserData_ForAdmin))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadSlackWorkspaces w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadSlackWorkspaces (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_SlackWorkspace)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadSlackWorkspaces
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_SlackWorkspace))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadSlackDmChannels w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadSlackDmChannels (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_SlackDmChannel)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadSlackDmChannels
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_SlackDmChannel))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadSessions w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadSessions (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_UserSession_UserSession)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadSessions
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_UserSession_UserSession))
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadWebsocketCloseEvents w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadWebsocketCloseEvents (migrate_AtChat_UserSession_ToBeFilledInByBackend (Array.map migrate_AtChat_LocalState_WebsocketClosedEvent) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadWebsocketCloseEvents
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (Array.map migrate_AtChat_LocalState_WebsocketClosedEvent)
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadOrphanedFiles w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadOrphanedFiles (migrate_AtChat_UserSession_ToBeFilledInByBackend (\w3_e1 -> SeqDict.fromList (List.map (\( w3_p2_k, w3_p2_v ) -> ( migrate_AtChat_FileStatus_FileHash w3_p2_k, migrate_AtChat_FileStatus_BackendFileData w3_p2_v )) (SeqDict.toList w3_e1))) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadOrphanedFiles
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (\w3_e1 ->
+                        SeqDict.fromList
+                            (List.map
+                                (\( w3_p2_k, w3_p2_v ) ->
+                                    ( migrate_AtChat_FileStatus_FileHash w3_p2_k
+                                    , migrate_AtChat_FileStatus_BackendFileData w3_p2_v
+                                    )
+                                )
+                                (SeqDict.toList w3_e1)
+                            )
+                    )
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.Pages.Admin.LoadToBackendLogs w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadToBackendLogs (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadToBackendLogs
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x0)
 
         Evergreen.V59.AtChat.Pages.Admin.LoadBackendMsgLogs w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.LoadBackendMsgLogs (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.LoadBackendMsgLogs
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x0)
 
         Evergreen.V59.AtChat.Pages.Admin.SetEmailNotificationsEnabled w3_x0 ->
             Evergreen.V64.AtChat.Pages.Admin.SetEmailNotificationsEnabled w3_x0
@@ -7174,7 +8272,10 @@ migrate_AtChat_Pages_Admin_AdminChange old =
             Evergreen.V64.AtChat.Pages.Admin.StartReloadingDiscordDmChannel w3_x0 w3_x1 w3_x2
 
         Evergreen.V59.AtChat.Pages.Admin.ReloadDiscordGuild w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Pages.Admin.ReloadDiscordGuild w3_x0 w3_x1 (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x2)
+            Evergreen.V64.AtChat.Pages.Admin.ReloadDiscordGuild
+                w3_x0
+                w3_x1
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x2)
 
         Evergreen.V59.AtChat.Pages.Admin.DisconnectClient w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Pages.Admin.DisconnectClient w3_x0 w3_x1
@@ -7183,23 +8284,40 @@ migrate_AtChat_Pages_Admin_AdminChange old =
             Evergreen.V64.AtChat.Pages.Admin.DeleteSession w3_x0
 
         Evergreen.V59.AtChat.Pages.Admin.RegenerateServerSecret w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.RegenerateServerSecret (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.RegenerateServerSecret
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend identity w3_x0)
 
         Evergreen.V59.AtChat.Pages.Admin.DeleteOrphanedFiles w3_x0 ->
-            Evergreen.V64.AtChat.Pages.Admin.DeleteOrphanedFiles (migrate_AtChat_UserSession_ToBeFilledInByBackend (\w3_e1 -> Result.mapError identity (Result.map (List.map migrate_AtChat_FileStatus_FileHash) w3_e1)) w3_x0)
+            Evergreen.V64.AtChat.Pages.Admin.DeleteOrphanedFiles
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (\w3_e1 ->
+                        Result.mapError identity (Result.map (List.map migrate_AtChat_FileStatus_FileHash) w3_e1)
+                    )
+                    w3_x0
+                )
 
 
-migrate_AtChat_Protocol_ChannelDataToDecrypt : Evergreen.V59.AtChat.Protocol.ChannelDataToDecrypt -> Evergreen.V64.AtChat.Protocol.ChannelDataToDecrypt
+migrate_AtChat_Protocol_ChannelDataToDecrypt :
+    Evergreen.V59.AtChat.Protocol.ChannelDataToDecrypt
+    -> Evergreen.V64.AtChat.Protocol.ChannelDataToDecrypt
 migrate_AtChat_Protocol_ChannelDataToDecrypt old =
     { channel = SeqDict.map (\_ -> migrate_AtChat_Encryption_EncryptedData) old.channel
-    , threads = SeqDict.map (\_ -> migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_Encryption_EncryptedData) old.threads
+    , threads =
+        SeqDict.map
+            (\_ -> migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_Encryption_EncryptedData)
+            old.threads
     }
 
 
-migrate_AtChat_Protocol_ChannelDataToEncrypt : Evergreen.V59.AtChat.Protocol.ChannelDataToEncrypt -> Evergreen.V64.AtChat.Protocol.ChannelDataToEncrypt
+migrate_AtChat_Protocol_ChannelDataToEncrypt :
+    Evergreen.V59.AtChat.Protocol.ChannelDataToEncrypt
+    -> Evergreen.V64.AtChat.Protocol.ChannelDataToEncrypt
 migrate_AtChat_Protocol_ChannelDataToEncrypt old =
     { channel = SeqDict.map (\_ -> migrate_AtChat_Message_MessageContent identity identity) old.channel
-    , threads = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_MessageContent identity identity)) old.threads
+    , threads =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_MessageContent identity identity))
+            old.threads
     }
 
 
@@ -7210,50 +8328,98 @@ migrate_AtChat_RichText_Domain old =
             Evergreen.V64.AtChat.RichText.Domain w3_x0
 
 
-migrate_AtChat_SetViewing_SetViewing : Evergreen.V59.AtChat.SetViewing.SetViewing -> Evergreen.V64.AtChat.SetViewing.SetViewing
+migrate_AtChat_SetViewing_SetViewing :
+    Evergreen.V59.AtChat.SetViewing.SetViewing
+    -> Evergreen.V64.AtChat.SetViewing.SetViewing
 migrate_AtChat_SetViewing_SetViewing old =
     case old of
         Evergreen.V59.AtChat.SetViewing.ViewDm w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewDm (migrate_AtChat_UserSession_Viewing_DmData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_DmChannel_LoadedMessages w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewDm
+                (migrate_AtChat_UserSession_Viewing_DmData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_DmChannel_LoadedMessages w3_x1)
 
         Evergreen.V59.AtChat.SetViewing.ViewDmThread w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewDmThread (migrate_AtChat_UserSession_Viewing_DmThreadData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewDmThread
+                (migrate_AtChat_UserSession_Viewing_DmThreadData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.SetViewing.ViewDiscordDm w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewDiscordDm (migrate_AtChat_UserSession_Viewing_DiscordDmData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewDiscordDm
+                (migrate_AtChat_UserSession_Viewing_DiscordDmData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.SetViewing.ViewChannel w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewChannel (migrate_AtChat_UserSession_Viewing_ChannelData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_DmChannel_LoadedMessages w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewChannel
+                (migrate_AtChat_UserSession_Viewing_ChannelData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_DmChannel_LoadedMessages w3_x1)
 
         Evergreen.V59.AtChat.SetViewing.ViewChannelThread w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewChannelThread (migrate_AtChat_UserSession_Viewing_ChannelThreadData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewChannelThread
+                (migrate_AtChat_UserSession_Viewing_ChannelThreadData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.SetViewing.ViewDiscordChannel w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewDiscordChannel (migrate_AtChat_UserSession_Viewing_DiscordChannelData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_UserSession_ViewDiscordGuildData w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewDiscordChannel
+                (migrate_AtChat_UserSession_Viewing_DiscordChannelData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_UserSession_ViewDiscordGuildData w3_x1)
 
         Evergreen.V59.AtChat.SetViewing.ViewDiscordChannelThread w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewDiscordChannelThread (migrate_AtChat_UserSession_Viewing_DiscordChannelThreadData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_UserSession_ViewDiscordGuildData w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewDiscordChannelThread
+                (migrate_AtChat_UserSession_Viewing_DiscordChannelThreadData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_UserSession_ViewDiscordGuildData w3_x1)
 
         Evergreen.V59.AtChat.SetViewing.ViewSlackChannel w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewSlackChannel (migrate_AtChat_UserSession_Viewing_SlackChannelData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewSlackChannel
+                (migrate_AtChat_UserSession_Viewing_SlackChannelData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.SetViewing.ViewSlackDm w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewSlackDm (migrate_AtChat_UserSession_Viewing_SlackDmData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewSlackDm
+                (migrate_AtChat_UserSession_Viewing_SlackDmData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.SetViewing.ViewSlackChannelThread w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewSlackChannelThread (migrate_AtChat_UserSession_Viewing_SlackChannelThreadData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewSlackChannelThread
+                (migrate_AtChat_UserSession_Viewing_SlackChannelThreadData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.SetViewing.ViewSlackDmThread w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SetViewing.ViewSlackDmThread (migrate_AtChat_UserSession_Viewing_SlackDmThreadData w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) w3_x1)
+            Evergreen.V64.AtChat.SetViewing.ViewSlackDmThread
+                (migrate_AtChat_UserSession_Viewing_SlackDmThreadData w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend
+                    (SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+                    w3_x1
+                )
 
         Evergreen.V59.AtChat.SetViewing.StopViewingChannel ->
             Evergreen.V64.AtChat.SetViewing.StopViewingChannel
 
         Evergreen.V59.AtChat.SetViewing.ViewOverview w3_x0 ->
-            Evergreen.V64.AtChat.SetViewing.ViewOverview (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_UserSession_UnreadOverviewData w3_x0)
+            Evergreen.V64.AtChat.SetViewing.ViewOverview
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_UserSession_UnreadOverviewData w3_x0)
 
 
-migrate_AtChat_User_DeletedMessageVisibility : Evergreen.V59.AtChat.User.DeletedMessageVisibility -> Evergreen.V64.AtChat.User.DeletedMessageVisibility
+migrate_AtChat_User_DeletedMessageVisibility :
+    Evergreen.V59.AtChat.User.DeletedMessageVisibility
+    -> Evergreen.V64.AtChat.User.DeletedMessageVisibility
 migrate_AtChat_User_DeletedMessageVisibility old =
     case old of
         Evergreen.V59.AtChat.User.ShowDeletedMessages ->
@@ -7263,7 +8429,9 @@ migrate_AtChat_User_DeletedMessageVisibility old =
             Evergreen.V64.AtChat.User.HideDeletedMessages
 
 
-migrate_AtChat_User_EmailNotifications : Evergreen.V59.AtChat.User.EmailNotifications -> Evergreen.V64.AtChat.User.EmailNotifications
+migrate_AtChat_User_EmailNotifications :
+    Evergreen.V59.AtChat.User.EmailNotifications
+    -> Evergreen.V64.AtChat.User.EmailNotifications
 migrate_AtChat_User_EmailNotifications old =
     case old of
         Evergreen.V59.AtChat.User.NeverNotifyMe ->
@@ -7273,7 +8441,9 @@ migrate_AtChat_User_EmailNotifications old =
             Evergreen.V64.AtChat.User.NotifyMeWhenMentioned
 
 
-migrate_AtChat_User_EmbedVisibility : Evergreen.V59.AtChat.User.EmbedVisibility -> Evergreen.V64.AtChat.User.EmbedVisibility
+migrate_AtChat_User_EmbedVisibility :
+    Evergreen.V59.AtChat.User.EmbedVisibility
+    -> Evergreen.V64.AtChat.User.EmbedVisibility
 migrate_AtChat_User_EmbedVisibility old =
     case old of
         Evergreen.V59.AtChat.User.ShowEmbeds ->
@@ -7283,7 +8453,9 @@ migrate_AtChat_User_EmbedVisibility old =
             Evergreen.V64.AtChat.User.HideEmbeds
 
 
-migrate_AtChat_User_NotificationLevel : Evergreen.V59.AtChat.User.NotificationLevel -> Evergreen.V64.AtChat.User.NotificationLevel
+migrate_AtChat_User_NotificationLevel :
+    Evergreen.V59.AtChat.User.NotificationLevel
+    -> Evergreen.V64.AtChat.User.NotificationLevel
 migrate_AtChat_User_NotificationLevel old =
     case old of
         Evergreen.V59.AtChat.User.NotifyOnEveryMessage ->
@@ -7293,14 +8465,26 @@ migrate_AtChat_User_NotificationLevel old =
             Evergreen.V64.AtChat.User.NotifyOnMention
 
 
-migrate_AtChat_UserSession_SheepGameQuestion : Evergreen.V59.AtChat.UserSession.SheepGameQuestion -> Evergreen.V64.AtChat.UserSession.SheepGameQuestion
+migrate_AtChat_UserSession_SheepGameQuestion :
+    Evergreen.V59.AtChat.UserSession.SheepGameQuestion
+    -> Evergreen.V64.AtChat.UserSession.SheepGameQuestion
 migrate_AtChat_UserSession_SheepGameQuestion old =
     { text = old.text
-    , attachedFiles = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_FileStatus w3_p1_v )) (SeqDict.toList old.attachedFiles))
+    , attachedFiles =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_FileStatus w3_p1_v )
+                )
+                (SeqDict.toList old.attachedFiles)
+            )
     }
 
 
-migrate_AtChat_UserSession_ToBeFilledInByBackend : (old_a -> new_a) -> Evergreen.V59.AtChat.UserSession.ToBeFilledInByBackend old_a -> Evergreen.V64.AtChat.UserSession.ToBeFilledInByBackend new_a
+migrate_AtChat_UserSession_ToBeFilledInByBackend :
+    (old_a -> new_a)
+    -> Evergreen.V59.AtChat.UserSession.ToBeFilledInByBackend old_a
+    -> Evergreen.V64.AtChat.UserSession.ToBeFilledInByBackend new_a
 migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_a old =
     case old of
         Evergreen.V59.AtChat.UserSession.EmptyPlaceholder ->
@@ -7310,7 +8494,9 @@ migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_a old =
             Evergreen.V64.AtChat.UserSession.FilledInByBackend (migrate_a w3_x0)
 
 
-migrate_AtChat_UserSession_UserOptionSection : Evergreen.V59.AtChat.UserSession.UserOptionSection -> Evergreen.V64.AtChat.UserSession.UserOptionSection
+migrate_AtChat_UserSession_UserOptionSection :
+    Evergreen.V59.AtChat.UserSession.UserOptionSection
+    -> Evergreen.V64.AtChat.UserSession.UserOptionSection
 migrate_AtChat_UserSession_UserOptionSection old =
     case old of
         Evergreen.V59.AtChat.UserSession.UserOption_TwoFactorAuthentication ->
@@ -7344,7 +8530,9 @@ migrate_AtChat_UserSession_UserOptionSection old =
             Evergreen.V64.AtChat.UserSession.UserOption_GuildOrder
 
 
-migrate_AtChat_LinkedAndOtherDiscordUsers_DiscordFrontendCurrentUser : Evergreen.V59.AtChat.LinkedAndOtherDiscordUsers.DiscordFrontendCurrentUser -> Evergreen.V64.AtChat.LinkedAndOtherDiscordUsers.DiscordFrontendCurrentUser
+migrate_AtChat_LinkedAndOtherDiscordUsers_DiscordFrontendCurrentUser :
+    Evergreen.V59.AtChat.LinkedAndOtherDiscordUsers.DiscordFrontendCurrentUser
+    -> Evergreen.V64.AtChat.LinkedAndOtherDiscordUsers.DiscordFrontendCurrentUser
 migrate_AtChat_LinkedAndOtherDiscordUsers_DiscordFrontendCurrentUser old =
     { name = old.name
     , color = old.color
@@ -7356,24 +8544,39 @@ migrate_AtChat_LinkedAndOtherDiscordUsers_DiscordFrontendCurrentUser old =
     }
 
 
-migrate_AtChat_LocalState_LastBackup : Evergreen.V59.AtChat.LocalState.LastBackup -> Evergreen.V64.AtChat.LocalState.LastBackup
+migrate_AtChat_LocalState_LastBackup :
+    Evergreen.V59.AtChat.LocalState.LastBackup
+    -> Evergreen.V64.AtChat.LocalState.LastBackup
 migrate_AtChat_LocalState_LastBackup old =
     { createdAt = old.createdAt
     , contents = migrate_AtChat_LocalState_BackupContents old.contents
     }
 
 
-migrate_AtChat_LocalState_LoadingDiscordChannel : (old_messages -> new_messages) -> Evergreen.V59.AtChat.LocalState.LoadingDiscordChannel old_messages -> Evergreen.V64.AtChat.LocalState.LoadingDiscordChannel new_messages
+migrate_AtChat_LocalState_LoadingDiscordChannel :
+    (old_messages -> new_messages)
+    -> Evergreen.V59.AtChat.LocalState.LoadingDiscordChannel old_messages
+    -> Evergreen.V64.AtChat.LocalState.LoadingDiscordChannel new_messages
 migrate_AtChat_LocalState_LoadingDiscordChannel migrate_messages old =
     case old of
         Evergreen.V59.AtChat.LocalState.LoadingDiscordDmChannel w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.LocalState.LoadingDiscordDmChannel w3_x0 w3_x1 (migrate_AtChat_LocalState_LoadingDiscordChannelStep migrate_messages w3_x2)
+            Evergreen.V64.AtChat.LocalState.LoadingDiscordDmChannel
+                w3_x0
+                w3_x1
+                (migrate_AtChat_LocalState_LoadingDiscordChannelStep migrate_messages w3_x2)
 
         Evergreen.V59.AtChat.LocalState.LoadingDiscordGuildChannel w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.LocalState.LoadingDiscordGuildChannel w3_x0 w3_x1 w3_x2 (migrate_AtChat_LocalState_LoadingDiscordChannelStep migrate_messages w3_x3)
+            Evergreen.V64.AtChat.LocalState.LoadingDiscordGuildChannel
+                w3_x0
+                w3_x1
+                w3_x2
+                (migrate_AtChat_LocalState_LoadingDiscordChannelStep migrate_messages w3_x3)
 
 
-migrate_AtChat_Message_CallRecordingFile : (old_userId -> new_userId) -> Evergreen.V59.AtChat.Message.CallRecordingFile old_userId -> Evergreen.V64.AtChat.Message.CallRecordingFile new_userId
+migrate_AtChat_Message_CallRecordingFile :
+    (old_userId -> new_userId)
+    -> Evergreen.V59.AtChat.Message.CallRecordingFile old_userId
+    -> Evergreen.V64.AtChat.Message.CallRecordingFile new_userId
 migrate_AtChat_Message_CallRecordingFile migrate_userId old =
     { recordedBy = migrate_userId old.recordedBy
     , name = old.name
@@ -7384,7 +8587,9 @@ migrate_AtChat_Message_CallRecordingFile migrate_userId old =
     }
 
 
-migrate_AtChat_Message_CallRecordingZip : Evergreen.V59.AtChat.Message.CallRecordingZip -> Evergreen.V64.AtChat.Message.CallRecordingZip
+migrate_AtChat_Message_CallRecordingZip :
+    Evergreen.V59.AtChat.Message.CallRecordingZip
+    -> Evergreen.V64.AtChat.Message.CallRecordingZip
 migrate_AtChat_Message_CallRecordingZip old =
     { fileHash = migrate_AtChat_FileStatus_FileHash old.fileHash
     , size = old.size
@@ -7392,17 +8597,29 @@ migrate_AtChat_Message_CallRecordingZip old =
     }
 
 
-migrate_AtChat_Message_ChangeAttachments : Evergreen.V59.AtChat.Message.ChangeAttachments -> Evergreen.V64.AtChat.Message.ChangeAttachments
+migrate_AtChat_Message_ChangeAttachments :
+    Evergreen.V59.AtChat.Message.ChangeAttachments
+    -> Evergreen.V64.AtChat.Message.ChangeAttachments
 migrate_AtChat_Message_ChangeAttachments old =
     case old of
         Evergreen.V59.AtChat.Message.ChangeAttachments w3_x0 ->
-            Evergreen.V64.AtChat.Message.ChangeAttachments (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V64.AtChat.Message.ChangeAttachments
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) ->
+                            ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_Attachment w3_p1_v )
+                        )
+                        (SeqDict.toList w3_x0)
+                    )
+                )
 
         Evergreen.V59.AtChat.Message.DoNotChangeAttachments ->
             Evergreen.V64.AtChat.Message.DoNotChangeAttachments
 
 
-migrate_AtChat_Pages_Admin_InitAdminData : Evergreen.V59.AtChat.Pages.Admin.InitAdminData -> Evergreen.V64.AtChat.Pages.Admin.InitAdminData
+migrate_AtChat_Pages_Admin_InitAdminData :
+    Evergreen.V59.AtChat.Pages.Admin.InitAdminData
+    -> Evergreen.V64.AtChat.Pages.Admin.InitAdminData
 migrate_AtChat_Pages_Admin_InitAdminData old =
     { emailNotificationsEnabled = old.emailNotificationsEnabled
     , twoFactorAuthentication = old.twoFactorAuthentication
@@ -7411,14 +8628,22 @@ migrate_AtChat_Pages_Admin_InitAdminData old =
     , notifyAdminsToken = old.notifyAdminsToken
     , notifyAdminsBotUserId = old.notifyAdminsBotUserId
     , postmarkApiKey = old.postmarkApiKey
-    , loadingDiscordChannels = SeqDict.map (\_ -> migrate_AtChat_LocalState_LoadingDiscordChannel identity) old.loadingDiscordChannels
+    , loadingDiscordChannels =
+        SeqDict.map
+            (\_ -> migrate_AtChat_LocalState_LoadingDiscordChannel identity)
+            old.loadingDiscordChannels
     , signupsEnabled = old.signupsEnabled
     , discordLinkingEnabled = old.discordLinkingEnabled
     , discordLinkLimit = old.discordLinkLimit
     , slackLinkingEnabled = old.slackLinkingEnabled
     , slackLinkLimit = old.slackLinkLimit
     , logs = migrate_AtChat_Pagination_Pagination migrate_AtChat_LocalState_LogWithTime old.logs
-    , connections = List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_LocalState_ConnectionData w3_t2_1 )) old.connections
+    , connections =
+        List.map
+            (\( w3_t2_0, w3_t2_1 ) ->
+                ( w3_t2_0, migrate_NonemptyDict_NonemptyDict identity migrate_AtChat_LocalState_ConnectionData w3_t2_1 )
+            )
+            old.connections
     , filesCount = old.filesCount
     , vulnerabilityChecks = old.vulnerabilityChecks
     , checkToFrontendValidation = migrate_AtChat_Pages_Admin_TypeThatIsAlwaysInvalid old.checkToFrontendValidation
@@ -7430,7 +8655,9 @@ migrate_AtChat_Pages_Admin_InitAdminData old =
     }
 
 
-migrate_AtChat_Protocol_RepliedToData : Evergreen.V59.AtChat.Protocol.RepliedToData -> Evergreen.V64.AtChat.Protocol.RepliedToData
+migrate_AtChat_Protocol_RepliedToData :
+    Evergreen.V59.AtChat.Protocol.RepliedToData
+    -> Evergreen.V64.AtChat.Protocol.RepliedToData
 migrate_AtChat_Protocol_RepliedToData old =
     case old of
         Evergreen.V59.AtChat.Protocol.NoReplyData ->
@@ -7440,13 +8667,16 @@ migrate_AtChat_Protocol_RepliedToData old =
             Evergreen.V64.AtChat.Protocol.RepliedToMessage (migrate_AtChat_Message_Message identity identity w3_x0)
 
         Evergreen.V59.AtChat.Protocol.RepliedToThreadMessage w3_x0 ->
-            Evergreen.V64.AtChat.Protocol.RepliedToThreadMessage (migrate_AtChat_Message_Message identity identity w3_x0)
+            Evergreen.V64.AtChat.Protocol.RepliedToThreadMessage
+                (migrate_AtChat_Message_Message identity identity w3_x0)
 
         Evergreen.V59.AtChat.Protocol.RepliedToGame w3_x0 ->
             Evergreen.V64.AtChat.Protocol.RepliedToGame (migrate_AtChat_Game_LoadedMatch w3_x0)
 
 
-migrate_AtChat_UserSession_DiscordFrontendUser : Evergreen.V59.AtChat.UserSession.DiscordFrontendUser -> Evergreen.V64.AtChat.UserSession.DiscordFrontendUser
+migrate_AtChat_UserSession_DiscordFrontendUser :
+    Evergreen.V59.AtChat.UserSession.DiscordFrontendUser
+    -> Evergreen.V64.AtChat.UserSession.DiscordFrontendUser
 migrate_AtChat_UserSession_DiscordFrontendUser old =
     { name = old.name
     , icon = Maybe.map migrate_AtChat_FileStatus_FileHash old.icon
@@ -7493,7 +8723,9 @@ migrate_News_Types_Emphasis old =
             Evergreen.V64.News.Types.ToggleBoldItalic
 
 
-migrate_AtChat_Embed_EmbedImageFormat : Evergreen.V59.AtChat.Embed.EmbedImageFormat -> Evergreen.V64.AtChat.Embed.EmbedImageFormat
+migrate_AtChat_Embed_EmbedImageFormat :
+    Evergreen.V59.AtChat.Embed.EmbedImageFormat
+    -> Evergreen.V64.AtChat.Embed.EmbedImageFormat
 migrate_AtChat_Embed_EmbedImageFormat old =
     case old of
         Evergreen.V59.AtChat.Embed.Png ->
@@ -7542,7 +8774,9 @@ migrate_AtChat_Embed_EmbedImageFormat old =
             Evergreen.V64.AtChat.Embed.Qoi
 
 
-migrate_AtChat_FileStatus_ImageMetadata : Evergreen.V59.AtChat.FileStatus.ImageMetadata -> Evergreen.V64.AtChat.FileStatus.ImageMetadata
+migrate_AtChat_FileStatus_ImageMetadata :
+    Evergreen.V59.AtChat.FileStatus.ImageMetadata
+    -> Evergreen.V64.AtChat.FileStatus.ImageMetadata
 migrate_AtChat_FileStatus_ImageMetadata old =
     { imageSize = migrate_Coord_Coord old.imageSize
     , orientation = Maybe.map migrate_AtChat_FileStatus_Orientation old.orientation
@@ -7559,7 +8793,9 @@ migrate_AtChat_FileStatus_ImageMetadata old =
     }
 
 
-migrate_AtChat_FileStatus_VideoMetadata : Evergreen.V59.AtChat.FileStatus.VideoMetadata -> Evergreen.V64.AtChat.FileStatus.VideoMetadata
+migrate_AtChat_FileStatus_VideoMetadata :
+    Evergreen.V59.AtChat.FileStatus.VideoMetadata
+    -> Evergreen.V64.AtChat.FileStatus.VideoMetadata
 migrate_AtChat_FileStatus_VideoMetadata old =
     { videoSize = migrate_Coord_Coord old.videoSize
     , createdAt = old.createdAt
@@ -7571,14 +8807,18 @@ migrate_AtChat_FileStatus_VideoMetadata old =
     }
 
 
-migrate_AtChat_FileStatus_AesPrivateKey : Evergreen.V59.AtChat.FileStatus.AesPrivateKey -> Evergreen.V64.AtChat.FileStatus.AesPrivateKey
+migrate_AtChat_FileStatus_AesPrivateKey :
+    Evergreen.V59.AtChat.FileStatus.AesPrivateKey
+    -> Evergreen.V64.AtChat.FileStatus.AesPrivateKey
 migrate_AtChat_FileStatus_AesPrivateKey old =
     case old of
         Evergreen.V59.AtChat.FileStatus.AesPrivateKey w3_x0 ->
             Evergreen.V64.AtChat.FileStatus.AesPrivateKey w3_x0
 
 
-migrate_AtChat_FileStatus_EncryptedThumbnail : Evergreen.V59.AtChat.FileStatus.EncryptedThumbnail -> Evergreen.V64.AtChat.FileStatus.EncryptedThumbnail
+migrate_AtChat_FileStatus_EncryptedThumbnail :
+    Evergreen.V59.AtChat.FileStatus.EncryptedThumbnail
+    -> Evergreen.V64.AtChat.FileStatus.EncryptedThumbnail
 migrate_AtChat_FileStatus_EncryptedThumbnail old =
     case old of
         Evergreen.V59.AtChat.FileStatus.NoEncryptedThumbnail ->
@@ -7594,31 +8834,45 @@ migrate_AtChat_Drawing_Stroke old =
     }
 
 
-migrate_AtChat_MessageArray_Run : (old_userId -> new_userId) -> (old_channelId -> new_channelId) -> Evergreen.V59.AtChat.MessageArray.Run old_messageId old_userId old_channelId -> Evergreen.V64.AtChat.MessageArray.Run new_messageId new_userId new_channelId
+migrate_AtChat_MessageArray_Run :
+    (old_userId -> new_userId)
+    -> (old_channelId -> new_channelId)
+    -> Evergreen.V59.AtChat.MessageArray.Run old_messageId old_userId old_channelId
+    -> Evergreen.V64.AtChat.MessageArray.Run new_messageId new_userId new_channelId
 migrate_AtChat_MessageArray_Run migrate_userId migrate_channelId old =
     { start = old.start
     , values = Array.map (migrate_AtChat_Message_Message migrate_userId migrate_channelId) old.values
     }
 
 
-migrate_AtChat_DmChannel_E2eeEnabledData : Evergreen.V59.AtChat.DmChannel.E2eeEnabledData -> Evergreen.V64.AtChat.DmChannel.E2eeEnabledData
+migrate_AtChat_DmChannel_E2eeEnabledData :
+    Evergreen.V59.AtChat.DmChannel.E2eeEnabledData
+    -> Evergreen.V64.AtChat.DmChannel.E2eeEnabledData
 migrate_AtChat_DmChannel_E2eeEnabledData old =
     { enabledAt = old.enabledAt
     , requestedBy = old.requestedBy
     }
 
 
-migrate_AtChat_Game_FrontendGameData : Evergreen.V59.AtChat.Game.FrontendGameData -> Evergreen.V64.AtChat.Game.FrontendGameData
+migrate_AtChat_Game_FrontendGameData :
+    Evergreen.V59.AtChat.Game.FrontendGameData
+    -> Evergreen.V64.AtChat.Game.FrontendGameData
 migrate_AtChat_Game_FrontendGameData old =
     case old of
         Evergreen.V59.AtChat.Game.FrontendGameData_Go w3_x0 w3_x1 w3_x2 ->
             Evergreen.V64.AtChat.Game.FrontendGameData_Go w3_x0 w3_x1 w3_x2
 
         Evergreen.V59.AtChat.Game.FrontendGameData_WordSpellingGame w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Game.FrontendGameData_WordSpellingGame (migrate_AtChat_WordSpellingGame_ValidatedSetup w3_x0) (Array.map migrate_AtChat_WordSpellingGame_ActionWithTime w3_x1) (migrate_AtChat_WordSpellingGame_Shared w3_x2)
+            Evergreen.V64.AtChat.Game.FrontendGameData_WordSpellingGame
+                (migrate_AtChat_WordSpellingGame_ValidatedSetup w3_x0)
+                (Array.map migrate_AtChat_WordSpellingGame_ActionWithTime w3_x1)
+                (migrate_AtChat_WordSpellingGame_Shared w3_x2)
 
         Evergreen.V59.AtChat.Game.FrontendGameData_SheepGame w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Game.FrontendGameData_SheepGame (migrate_AtChat_SheepGame_ValidatedSetup w3_x0) (Array.map migrate_AtChat_SheepGame_ActionWithTime w3_x1) (migrate_AtChat_SheepGame_Shared w3_x2)
+            Evergreen.V64.AtChat.Game.FrontendGameData_SheepGame
+                (migrate_AtChat_SheepGame_ValidatedSetup w3_x0)
+                (Array.map migrate_AtChat_SheepGame_ActionWithTime w3_x1)
+                (migrate_AtChat_SheepGame_Shared w3_x2)
 
 
 migrate_AtChat_Message_GameType : Evergreen.V59.AtChat.Message.GameType -> Evergreen.V64.AtChat.Message.GameType
@@ -7634,14 +8888,19 @@ migrate_AtChat_Message_GameType old =
             Evergreen.V64.AtChat.Message.GameType_SheepGame
 
 
-migrate_AtChat_FileStatus_BackendFileData : Evergreen.V59.AtChat.FileStatus.BackendFileData -> Evergreen.V64.AtChat.FileStatus.BackendFileData
+migrate_AtChat_FileStatus_BackendFileData :
+    Evergreen.V59.AtChat.FileStatus.BackendFileData
+    -> Evergreen.V64.AtChat.FileStatus.BackendFileData
 migrate_AtChat_FileStatus_BackendFileData old =
     { fileSize = old.fileSize
     , imageSize = Maybe.map migrate_Coord_Coord old.imageSize
     }
 
 
-migrate_AtChat_LocalState_AdminDataStatus : (old_a -> new_a) -> Evergreen.V59.AtChat.LocalState.AdminDataStatus old_a -> Evergreen.V64.AtChat.LocalState.AdminDataStatus new_a
+migrate_AtChat_LocalState_AdminDataStatus :
+    (old_a -> new_a)
+    -> Evergreen.V59.AtChat.LocalState.AdminDataStatus old_a
+    -> Evergreen.V64.AtChat.LocalState.AdminDataStatus new_a
 migrate_AtChat_LocalState_AdminDataStatus migrate_a old =
     case old of
         Evergreen.V59.AtChat.LocalState.AdminDataNotLoaded ->
@@ -7654,7 +8913,9 @@ migrate_AtChat_LocalState_AdminDataStatus migrate_a old =
             Evergreen.V64.AtChat.LocalState.AdminDataLoaded (migrate_a w3_x0)
 
 
-migrate_AtChat_LocalState_AdminData_DeletedGuild : Evergreen.V59.AtChat.LocalState.AdminData_DeletedGuild -> Evergreen.V64.AtChat.LocalState.AdminData_DeletedGuild
+migrate_AtChat_LocalState_AdminData_DeletedGuild :
+    Evergreen.V59.AtChat.LocalState.AdminData_DeletedGuild
+    -> Evergreen.V64.AtChat.LocalState.AdminData_DeletedGuild
 migrate_AtChat_LocalState_AdminData_DeletedGuild old =
     { name = old.name
     , owner = old.owner
@@ -7663,7 +8924,9 @@ migrate_AtChat_LocalState_AdminData_DeletedGuild old =
     }
 
 
-migrate_AtChat_LocalState_AdminData_DiscordDmChannel : Evergreen.V59.AtChat.LocalState.AdminData_DiscordDmChannel -> Evergreen.V64.AtChat.LocalState.AdminData_DiscordDmChannel
+migrate_AtChat_LocalState_AdminData_DiscordDmChannel :
+    Evergreen.V59.AtChat.LocalState.AdminData_DiscordDmChannel
+    -> Evergreen.V64.AtChat.LocalState.AdminData_DiscordDmChannel
 migrate_AtChat_LocalState_AdminData_DiscordDmChannel old =
     { members = old.members
     , messageCount = old.messageCount
@@ -7671,7 +8934,9 @@ migrate_AtChat_LocalState_AdminData_DiscordDmChannel old =
     }
 
 
-migrate_AtChat_LocalState_AdminData_DiscordGuild : Evergreen.V59.AtChat.LocalState.AdminData_DiscordGuild -> Evergreen.V64.AtChat.LocalState.AdminData_DiscordGuild
+migrate_AtChat_LocalState_AdminData_DiscordGuild :
+    Evergreen.V59.AtChat.LocalState.AdminData_DiscordGuild
+    -> Evergreen.V64.AtChat.LocalState.AdminData_DiscordGuild
 migrate_AtChat_LocalState_AdminData_DiscordGuild old =
     { name = old.name
     , channels = SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_DiscordChannel) old.channels
@@ -7680,14 +8945,18 @@ migrate_AtChat_LocalState_AdminData_DiscordGuild old =
     }
 
 
-migrate_AtChat_LocalState_AdminData_DmChannel : Evergreen.V59.AtChat.LocalState.AdminData_DmChannel -> Evergreen.V64.AtChat.LocalState.AdminData_DmChannel
+migrate_AtChat_LocalState_AdminData_DmChannel :
+    Evergreen.V59.AtChat.LocalState.AdminData_DmChannel
+    -> Evergreen.V64.AtChat.LocalState.AdminData_DmChannel
 migrate_AtChat_LocalState_AdminData_DmChannel old =
     { messageCount = old.messageCount
     , threadCount = old.threadCount
     }
 
 
-migrate_AtChat_LocalState_AdminData_Guild : Evergreen.V59.AtChat.LocalState.AdminData_Guild -> Evergreen.V64.AtChat.LocalState.AdminData_Guild
+migrate_AtChat_LocalState_AdminData_Guild :
+    Evergreen.V59.AtChat.LocalState.AdminData_Guild
+    -> Evergreen.V64.AtChat.LocalState.AdminData_Guild
 migrate_AtChat_LocalState_AdminData_Guild old =
     { name = old.name
     , channels = SeqDict.map (\_ -> migrate_AtChat_LocalState_AdminData_GuildChannel) old.channels
@@ -7696,7 +8965,9 @@ migrate_AtChat_LocalState_AdminData_Guild old =
     }
 
 
-migrate_AtChat_LocalState_AdminData_SlackDmChannel : Evergreen.V59.AtChat.LocalState.AdminData_SlackDmChannel -> Evergreen.V64.AtChat.LocalState.AdminData_SlackDmChannel
+migrate_AtChat_LocalState_AdminData_SlackDmChannel :
+    Evergreen.V59.AtChat.LocalState.AdminData_SlackDmChannel
+    -> Evergreen.V64.AtChat.LocalState.AdminData_SlackDmChannel
 migrate_AtChat_LocalState_AdminData_SlackDmChannel old =
     { teamId = old.teamId
     , members = old.members
@@ -7705,27 +8976,49 @@ migrate_AtChat_LocalState_AdminData_SlackDmChannel old =
     }
 
 
-migrate_AtChat_LocalState_AdminData_SlackWorkspace : Evergreen.V59.AtChat.LocalState.AdminData_SlackWorkspace -> Evergreen.V64.AtChat.LocalState.AdminData_SlackWorkspace
+migrate_AtChat_LocalState_AdminData_SlackWorkspace :
+    Evergreen.V59.AtChat.LocalState.AdminData_SlackWorkspace
+    -> Evergreen.V64.AtChat.LocalState.AdminData_SlackWorkspace
 migrate_AtChat_LocalState_AdminData_SlackWorkspace old =
     { name = old.name
     , domain = old.domain
-    , channels = SeqDict.map (\_ -> \w3_r2 -> { name = w3_r2.name, isPrivate = w3_r2.isPrivate, linkedMembers = w3_r2.linkedMembers, messageCount = w3_r2.messageCount, firstMessage = Maybe.map (migrate_AtChat_Message_Message identity identity) w3_r2.firstMessage }) old.channels
+    , channels =
+        SeqDict.map
+            (\_ ->
+                \w3_r2 ->
+                    { name = w3_r2.name
+                    , isPrivate = w3_r2.isPrivate
+                    , linkedMembers = w3_r2.linkedMembers
+                    , messageCount = w3_r2.messageCount
+                    , firstMessage = Maybe.map (migrate_AtChat_Message_Message identity identity) w3_r2.firstMessage
+                    }
+            )
+            old.channels
     , linkedUsers = old.linkedUsers
     , userCount = old.userCount
     }
 
 
-migrate_AtChat_LocalState_ConnectionData : Evergreen.V59.AtChat.LocalState.ConnectionData -> Evergreen.V64.AtChat.LocalState.ConnectionData
+migrate_AtChat_LocalState_ConnectionData :
+    Evergreen.V59.AtChat.LocalState.ConnectionData
+    -> Evergreen.V64.AtChat.LocalState.ConnectionData
 migrate_AtChat_LocalState_ConnectionData old =
     { lastRequest = migrate_AtChat_LocalState_LastRequest old.lastRequest
     , call = migrate_AtChat_LocalState_CallStatus old.call
     , remoteCallData = old.remoteCallData
     , currentlyViewing = migrate_AtChat_UserSession_Viewing old.currentlyViewing
-    , peerToPeerFiles = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_FileStatus_PeerToPeerId w3_p1_k, w3_p1_v )) (SeqDict.toList old.peerToPeerFiles))
+    , peerToPeerFiles =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_FileStatus_PeerToPeerId w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.peerToPeerFiles)
+            )
     }
 
 
-migrate_AtChat_LocalState_DeleteOrphanedFilesStatus : Evergreen.V59.AtChat.LocalState.DeleteOrphanedFilesStatus -> Evergreen.V64.AtChat.LocalState.DeleteOrphanedFilesStatus
+migrate_AtChat_LocalState_DeleteOrphanedFilesStatus :
+    Evergreen.V59.AtChat.LocalState.DeleteOrphanedFilesStatus
+    -> Evergreen.V64.AtChat.LocalState.DeleteOrphanedFilesStatus
 migrate_AtChat_LocalState_DeleteOrphanedFilesStatus old =
     case old of
         Evergreen.V59.AtChat.LocalState.NotDeletingOrphanedFiles ->
@@ -7738,34 +9031,65 @@ migrate_AtChat_LocalState_DeleteOrphanedFilesStatus old =
             Evergreen.V64.AtChat.LocalState.DeletingOrphanedFilesFailed w3_x0
 
 
-migrate_AtChat_LocalState_DiscordUserData_ForAdmin : Evergreen.V59.AtChat.LocalState.DiscordUserData_ForAdmin -> Evergreen.V64.AtChat.LocalState.DiscordUserData_ForAdmin
+migrate_AtChat_LocalState_DiscordUserData_ForAdmin :
+    Evergreen.V59.AtChat.LocalState.DiscordUserData_ForAdmin
+    -> Evergreen.V64.AtChat.LocalState.DiscordUserData_ForAdmin
 migrate_AtChat_LocalState_DiscordUserData_ForAdmin old =
     case old of
         Evergreen.V59.AtChat.LocalState.BasicData_ForAdmin w3_x0 ->
-            Evergreen.V64.AtChat.LocalState.BasicData_ForAdmin ((\w3_r1 -> { user = w3_r1.user, icon = Maybe.map migrate_AtChat_FileStatus_FileHash w3_r1.icon }) w3_x0)
+            Evergreen.V64.AtChat.LocalState.BasicData_ForAdmin
+                ((\w3_r1 -> { user = w3_r1.user, icon = Maybe.map migrate_AtChat_FileStatus_FileHash w3_r1.icon })
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.LocalState.FullData_ForAdmin w3_x0 ->
-            Evergreen.V64.AtChat.LocalState.FullData_ForAdmin ((\w3_r1 -> { user = w3_r1.user, linkedTo = w3_r1.linkedTo, icon = Maybe.map migrate_AtChat_FileStatus_FileHash w3_r1.icon, linkedAt = w3_r1.linkedAt, isLoadingData = w3_r1.isLoadingData, gateway = migrate_AtChat_LocalState_DiscordGatewayStatus w3_r1.gateway }) w3_x0)
+            Evergreen.V64.AtChat.LocalState.FullData_ForAdmin
+                ((\w3_r1 ->
+                    { user = w3_r1.user
+                    , linkedTo = w3_r1.linkedTo
+                    , icon = Maybe.map migrate_AtChat_FileStatus_FileHash w3_r1.icon
+                    , linkedAt = w3_r1.linkedAt
+                    , isLoadingData = w3_r1.isLoadingData
+                    , gateway = migrate_AtChat_LocalState_DiscordGatewayStatus w3_r1.gateway
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V59.AtChat.LocalState.NeedsAuthAgain_ForAdmin w3_x0 ->
-            Evergreen.V64.AtChat.LocalState.NeedsAuthAgain_ForAdmin ((\w3_r1 -> { user = w3_r1.user, linkedTo = w3_r1.linkedTo, icon = Maybe.map migrate_AtChat_FileStatus_FileHash w3_r1.icon, linkedAt = w3_r1.linkedAt }) w3_x0)
+            Evergreen.V64.AtChat.LocalState.NeedsAuthAgain_ForAdmin
+                ((\w3_r1 ->
+                    { user = w3_r1.user
+                    , linkedTo = w3_r1.linkedTo
+                    , icon = Maybe.map migrate_AtChat_FileStatus_FileHash w3_r1.icon
+                    , linkedAt = w3_r1.linkedAt
+                    }
+                 )
+                    w3_x0
+                )
 
 
-migrate_AtChat_LocalState_LogWithTime : Evergreen.V59.AtChat.LocalState.LogWithTime -> Evergreen.V64.AtChat.LocalState.LogWithTime
+migrate_AtChat_LocalState_LogWithTime :
+    Evergreen.V59.AtChat.LocalState.LogWithTime
+    -> Evergreen.V64.AtChat.LocalState.LogWithTime
 migrate_AtChat_LocalState_LogWithTime old =
     { time = old.time
     , log = old.log
     }
 
 
-migrate_AtChat_LocalState_PrivateVapidKey : Evergreen.V59.AtChat.LocalState.PrivateVapidKey -> Evergreen.V64.AtChat.LocalState.PrivateVapidKey
+migrate_AtChat_LocalState_PrivateVapidKey :
+    Evergreen.V59.AtChat.LocalState.PrivateVapidKey
+    -> Evergreen.V64.AtChat.LocalState.PrivateVapidKey
 migrate_AtChat_LocalState_PrivateVapidKey old =
     case old of
         Evergreen.V59.AtChat.LocalState.PrivateVapidKey w3_x0 ->
             Evergreen.V64.AtChat.LocalState.PrivateVapidKey w3_x0
 
 
-migrate_AtChat_LocalState_ServerSecretStatus : Evergreen.V59.AtChat.LocalState.ServerSecretStatus -> Evergreen.V64.AtChat.LocalState.ServerSecretStatus
+migrate_AtChat_LocalState_ServerSecretStatus :
+    Evergreen.V59.AtChat.LocalState.ServerSecretStatus
+    -> Evergreen.V64.AtChat.LocalState.ServerSecretStatus
 migrate_AtChat_LocalState_ServerSecretStatus old =
     case old of
         Evergreen.V59.AtChat.LocalState.NotBeingRegenerated w3_x0 ->
@@ -7778,7 +9102,9 @@ migrate_AtChat_LocalState_ServerSecretStatus old =
             Evergreen.V64.AtChat.LocalState.RegenerationFailed w3_x0
 
 
-migrate_AtChat_LocalState_WebsocketClosedEvent : Evergreen.V59.AtChat.LocalState.WebsocketClosedEvent -> Evergreen.V64.AtChat.LocalState.WebsocketClosedEvent
+migrate_AtChat_LocalState_WebsocketClosedEvent :
+    Evergreen.V59.AtChat.LocalState.WebsocketClosedEvent
+    -> Evergreen.V64.AtChat.LocalState.WebsocketClosedEvent
 migrate_AtChat_LocalState_WebsocketClosedEvent old =
     case old of
         Evergreen.V59.AtChat.LocalState.WebsocketClosed_CloseAndReopenForUser w3_x0 w3_x1 ->
@@ -7794,7 +9120,9 @@ migrate_AtChat_LocalState_WebsocketClosedEvent old =
             Evergreen.V64.AtChat.LocalState.WebsocketClosed_ListenCloseEvent w3_x0 w3_x1 w3_x2 w3_x3
 
 
-migrate_AtChat_LocalState_WordSpellingGameStatus : Evergreen.V59.AtChat.LocalState.WordSpellingGameStatus -> Evergreen.V64.AtChat.LocalState.WordSpellingGameStatus
+migrate_AtChat_LocalState_WordSpellingGameStatus :
+    Evergreen.V59.AtChat.LocalState.WordSpellingGameStatus
+    -> Evergreen.V64.AtChat.LocalState.WordSpellingGameStatus
 migrate_AtChat_LocalState_WordSpellingGameStatus old =
     case old of
         Evergreen.V59.AtChat.LocalState.WordSpellingGameStatus_NotLoaded ->
@@ -7810,7 +9138,10 @@ migrate_AtChat_LocalState_WordSpellingGameStatus old =
             Evergreen.V64.AtChat.LocalState.WordSpellingGameStatus_Loaded
 
 
-migrate_AtChat_Pagination_Pagination : (old_a -> new_a) -> Evergreen.V59.AtChat.Pagination.Pagination old_a -> Evergreen.V59.AtChat.Pagination.Pagination new_a
+migrate_AtChat_Pagination_Pagination :
+    (old_a -> new_a)
+    -> Evergreen.V59.AtChat.Pagination.Pagination old_a
+    -> Evergreen.V59.AtChat.Pagination.Pagination new_a
 migrate_AtChat_Pagination_Pagination migrate_a old =
     { pages = SeqDict.map (\_ -> migrate_AtChat_Pagination_PageStatus migrate_a) old.pages
     , currentPage = old.currentPage
@@ -7860,14 +9191,28 @@ migrate_AtChat_User_BackendUser old =
     }
 
 
-migrate_NonemptyDict_NonemptyDict : (old_id -> new_id) -> (old_a -> new_a) -> Evergreen.V59.NonemptyDict.NonemptyDict old_id old_a -> Evergreen.V59.NonemptyDict.NonemptyDict new_id new_a
+migrate_NonemptyDict_NonemptyDict :
+    (old_id -> new_id)
+    -> (old_a -> new_a)
+    -> Evergreen.V59.NonemptyDict.NonemptyDict old_id old_a
+    -> Evergreen.V59.NonemptyDict.NonemptyDict new_id new_a
 migrate_NonemptyDict_NonemptyDict migrate_id migrate_a old =
     case old of
         Evergreen.V59.NonemptyDict.NonemptyDict w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V59.NonemptyDict.NonemptyDict (migrate_id w3_x0) (migrate_a w3_x1) (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_a w3_p1_v )) (SeqDict.toList w3_x2)))
+            Evergreen.V59.NonemptyDict.NonemptyDict
+                (migrate_id w3_x0)
+                (migrate_a w3_x1)
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_a w3_p1_v ))
+                        (SeqDict.toList w3_x2)
+                    )
+                )
 
 
-migrate_AtChat_Thread_DiscordFrontendThread : Evergreen.V59.AtChat.Thread.DiscordFrontendThread -> Evergreen.V64.AtChat.Thread.DiscordFrontendThread
+migrate_AtChat_Thread_DiscordFrontendThread :
+    Evergreen.V59.AtChat.Thread.DiscordFrontendThread
+    -> Evergreen.V64.AtChat.Thread.DiscordFrontendThread
 migrate_AtChat_Thread_DiscordFrontendThread old =
     { messages = migrate_AtChat_MessageArray_MessageArray identity identity old.messages
     , visibleMessages = old.visibleMessages
@@ -7875,14 +9220,20 @@ migrate_AtChat_Thread_DiscordFrontendThread old =
     }
 
 
-migrate_AtChat_LocalState_Archived : Evergreen.V59.AtChat.LocalState.Archived -> Evergreen.V64.AtChat.LocalState.Archived
+migrate_AtChat_LocalState_Archived :
+    Evergreen.V59.AtChat.LocalState.Archived
+    -> Evergreen.V64.AtChat.LocalState.Archived
 migrate_AtChat_LocalState_Archived old =
     { archivedAt = old.archivedAt
     , archivedBy = old.archivedBy
     }
 
 
-migrate_AtChat_Thread_FrontendGenericThread : (old_userId -> new_userId) -> (old_channelId -> new_channelId) -> Evergreen.V59.AtChat.Thread.FrontendGenericThread old_userId old_channelId -> Evergreen.V64.AtChat.Thread.FrontendGenericThread new_userId new_channelId
+migrate_AtChat_Thread_FrontendGenericThread :
+    (old_userId -> new_userId)
+    -> (old_channelId -> new_channelId)
+    -> Evergreen.V59.AtChat.Thread.FrontendGenericThread old_userId old_channelId
+    -> Evergreen.V64.AtChat.Thread.FrontendGenericThread new_userId new_channelId
 migrate_AtChat_Thread_FrontendGenericThread migrate_userId migrate_channelId old =
     { messages = migrate_AtChat_MessageArray_MessageArray migrate_userId migrate_channelId old.messages
     , visibleMessages = old.visibleMessages
@@ -7890,17 +9241,23 @@ migrate_AtChat_Thread_FrontendGenericThread migrate_userId migrate_channelId old
     }
 
 
-migrate_AtChat_CustomEmoji_CustomEmojiUrl : Evergreen.V59.AtChat.CustomEmoji.CustomEmojiUrl -> Evergreen.V64.AtChat.CustomEmoji.CustomEmojiUrl
+migrate_AtChat_CustomEmoji_CustomEmojiUrl :
+    Evergreen.V59.AtChat.CustomEmoji.CustomEmojiUrl
+    -> Evergreen.V64.AtChat.CustomEmoji.CustomEmojiUrl
 migrate_AtChat_CustomEmoji_CustomEmojiUrl old =
     case old of
         Evergreen.V59.AtChat.CustomEmoji.CustomEmojiInternal w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.CustomEmoji.CustomEmojiInternal (migrate_AtChat_FileStatus_FileHash w3_x0) (Maybe.map migrate_Coord_Coord w3_x1)
+            Evergreen.V64.AtChat.CustomEmoji.CustomEmojiInternal
+                (migrate_AtChat_FileStatus_FileHash w3_x0)
+                (Maybe.map migrate_Coord_Coord w3_x1)
 
         Evergreen.V59.AtChat.CustomEmoji.CustomEmojiLoading ->
             Evergreen.V64.AtChat.CustomEmoji.CustomEmojiLoading
 
 
-migrate_AtChat_CustomEmoji_EmojiName : Evergreen.V59.AtChat.CustomEmoji.EmojiName -> Evergreen.V64.AtChat.CustomEmoji.EmojiName
+migrate_AtChat_CustomEmoji_EmojiName :
+    Evergreen.V59.AtChat.CustomEmoji.EmojiName
+    -> Evergreen.V64.AtChat.CustomEmoji.EmojiName
 migrate_AtChat_CustomEmoji_EmojiName old =
     case old of
         Evergreen.V59.AtChat.CustomEmoji.EmojiName w3_x0 ->
@@ -7911,7 +9268,9 @@ migrate_AtChat_Sticker_StickerUrl : Evergreen.V59.AtChat.Sticker.StickerUrl -> E
 migrate_AtChat_Sticker_StickerUrl old =
     case old of
         Evergreen.V59.AtChat.Sticker.StickerInternal w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.Sticker.StickerInternal (migrate_AtChat_FileStatus_FileHash w3_x0) (Maybe.map migrate_Coord_Coord w3_x1)
+            Evergreen.V64.AtChat.Sticker.StickerInternal
+                (migrate_AtChat_FileStatus_FileHash w3_x0)
+                (Maybe.map migrate_Coord_Coord w3_x1)
 
         Evergreen.V59.AtChat.Sticker.DiscordStandardSticker w3_x0 ->
             Evergreen.V64.AtChat.Sticker.DiscordStandardSticker w3_x0
@@ -7933,7 +9292,9 @@ migrate_AtChat_User_LastDmViewed old =
             Evergreen.V64.AtChat.User.NoLastDmViewed
 
 
-migrate_AtChat_UserSession_LastViewedGuild : Evergreen.V59.AtChat.UserSession.LastViewedGuild -> Evergreen.V64.AtChat.UserSession.LastViewedGuild
+migrate_AtChat_UserSession_LastViewedGuild :
+    Evergreen.V59.AtChat.UserSession.LastViewedGuild
+    -> Evergreen.V64.AtChat.UserSession.LastViewedGuild
 migrate_AtChat_UserSession_LastViewedGuild old =
     case old of
         Evergreen.V59.AtChat.UserSession.LastViewedGuild w3_x0 ->
@@ -7946,7 +9307,9 @@ migrate_AtChat_UserSession_LastViewedGuild old =
             Evergreen.V64.AtChat.UserSession.LastViewedSlackWorkspace w3_x0
 
 
-migrate_AtChat_UserSession_PushSubscription : Evergreen.V59.AtChat.UserSession.PushSubscription -> Evergreen.V64.AtChat.UserSession.PushSubscription
+migrate_AtChat_UserSession_PushSubscription :
+    Evergreen.V59.AtChat.UserSession.PushSubscription
+    -> Evergreen.V64.AtChat.UserSession.PushSubscription
 migrate_AtChat_UserSession_PushSubscription old =
     case old of
         Evergreen.V59.AtChat.UserSession.NotSubscribed ->
@@ -7962,84 +9325,128 @@ migrate_AtChat_UserSession_PushSubscription old =
             Evergreen.V64.AtChat.UserSession.SubscriptionJsException w3_x0 w3_x1
 
 
-migrate_AtChat_UserSession_Viewing_ChannelData : Evergreen.V59.AtChat.UserSession.Viewing_ChannelData -> Evergreen.V64.AtChat.UserSession.Viewing_ChannelData
+migrate_AtChat_UserSession_Viewing_ChannelData :
+    Evergreen.V59.AtChat.UserSession.Viewing_ChannelData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_ChannelData
 migrate_AtChat_UserSession_Viewing_ChannelData old =
     { id = old.id
     , channelHeaderTab = Maybe.map migrate_AtChat_UserSession_ChannelHeaderTab old.channelHeaderTab
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_ChannelThreadData : Evergreen.V59.AtChat.UserSession.Viewing_ChannelThreadData -> Evergreen.V64.AtChat.UserSession.Viewing_ChannelThreadData
+migrate_AtChat_UserSession_Viewing_ChannelThreadData :
+    Evergreen.V59.AtChat.UserSession.Viewing_ChannelThreadData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_ChannelThreadData
 migrate_AtChat_UserSession_Viewing_ChannelThreadData old =
     { id = old.id
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_DiscordChannelData : Evergreen.V59.AtChat.UserSession.Viewing_DiscordChannelData -> Evergreen.V64.AtChat.UserSession.Viewing_DiscordChannelData
+migrate_AtChat_UserSession_Viewing_DiscordChannelData :
+    Evergreen.V59.AtChat.UserSession.Viewing_DiscordChannelData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_DiscordChannelData
 migrate_AtChat_UserSession_Viewing_DiscordChannelData old =
     { id = old.id
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_DiscordChannelThreadData : Evergreen.V59.AtChat.UserSession.Viewing_DiscordChannelThreadData -> Evergreen.V64.AtChat.UserSession.Viewing_DiscordChannelThreadData
+migrate_AtChat_UserSession_Viewing_DiscordChannelThreadData :
+    Evergreen.V59.AtChat.UserSession.Viewing_DiscordChannelThreadData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_DiscordChannelThreadData
 migrate_AtChat_UserSession_Viewing_DiscordChannelThreadData old =
     { id = old.id
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_DiscordDmData : Evergreen.V59.AtChat.UserSession.Viewing_DiscordDmData -> Evergreen.V64.AtChat.UserSession.Viewing_DiscordDmData
+migrate_AtChat_UserSession_Viewing_DiscordDmData :
+    Evergreen.V59.AtChat.UserSession.Viewing_DiscordDmData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_DiscordDmData
 migrate_AtChat_UserSession_Viewing_DiscordDmData old =
     { id = old.id
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_DmData : Evergreen.V59.AtChat.UserSession.Viewing_DmData -> Evergreen.V64.AtChat.UserSession.Viewing_DmData
+migrate_AtChat_UserSession_Viewing_DmData :
+    Evergreen.V59.AtChat.UserSession.Viewing_DmData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_DmData
 migrate_AtChat_UserSession_Viewing_DmData old =
     { id = old.id
     , channelHeaderTab = Maybe.map migrate_AtChat_UserSession_ChannelHeaderTab old.channelHeaderTab
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_DmThreadData : Evergreen.V59.AtChat.UserSession.Viewing_DmThreadData -> Evergreen.V64.AtChat.UserSession.Viewing_DmThreadData
+migrate_AtChat_UserSession_Viewing_DmThreadData :
+    Evergreen.V59.AtChat.UserSession.Viewing_DmThreadData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_DmThreadData
 migrate_AtChat_UserSession_Viewing_DmThreadData old =
     { id = old.id
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_SlackChannelData : Evergreen.V59.AtChat.UserSession.Viewing_SlackChannelData -> Evergreen.V64.AtChat.UserSession.Viewing_SlackChannelData
+migrate_AtChat_UserSession_Viewing_SlackChannelData :
+    Evergreen.V59.AtChat.UserSession.Viewing_SlackChannelData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_SlackChannelData
 migrate_AtChat_UserSession_Viewing_SlackChannelData old =
     { id = old.id
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_SlackChannelThreadData : Evergreen.V59.AtChat.UserSession.Viewing_SlackChannelThreadData -> Evergreen.V64.AtChat.UserSession.Viewing_SlackChannelThreadData
+migrate_AtChat_UserSession_Viewing_SlackChannelThreadData :
+    Evergreen.V59.AtChat.UserSession.Viewing_SlackChannelThreadData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_SlackChannelThreadData
 migrate_AtChat_UserSession_Viewing_SlackChannelThreadData old =
     { id = old.id
     , threadId = old.threadId
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_SlackDmData : Evergreen.V59.AtChat.UserSession.Viewing_SlackDmData -> Evergreen.V64.AtChat.UserSession.Viewing_SlackDmData
+migrate_AtChat_UserSession_Viewing_SlackDmData :
+    Evergreen.V59.AtChat.UserSession.Viewing_SlackDmData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_SlackDmData
 migrate_AtChat_UserSession_Viewing_SlackDmData old =
     { id = old.id
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
-migrate_AtChat_UserSession_Viewing_SlackDmThreadData : Evergreen.V59.AtChat.UserSession.Viewing_SlackDmThreadData -> Evergreen.V64.AtChat.UserSession.Viewing_SlackDmThreadData
+migrate_AtChat_UserSession_Viewing_SlackDmThreadData :
+    Evergreen.V59.AtChat.UserSession.Viewing_SlackDmThreadData
+    -> Evergreen.V64.AtChat.UserSession.Viewing_SlackDmThreadData
 migrate_AtChat_UserSession_Viewing_SlackDmThreadData old =
     { id = old.id
     , threadId = old.threadId
-    , previouslyLastViewedMessage = migrate_AtChat_UserSession_PreviouslyLastViewedMessage old.previouslyLastViewedMessage
+    , previouslyLastViewedMessage =
+        migrate_AtChat_UserSession_PreviouslyLastViewedMessage
+            old.previouslyLastViewedMessage
     }
 
 
@@ -8050,7 +9457,9 @@ migrate_AtChat_Game_LoadedMatch old =
     }
 
 
-migrate_AtChat_Drawing_MessageAnchor : Evergreen.V59.AtChat.Drawing.MessageAnchor -> Evergreen.V64.AtChat.Drawing.MessageAnchor
+migrate_AtChat_Drawing_MessageAnchor :
+    Evergreen.V59.AtChat.Drawing.MessageAnchor
+    -> Evergreen.V64.AtChat.Drawing.MessageAnchor
 migrate_AtChat_Drawing_MessageAnchor old =
     case old of
         Evergreen.V59.AtChat.Drawing.UserIconAnchor ->
@@ -8069,7 +9478,9 @@ migrate_AtChat_Drawing_MessageAnchor old =
             Evergreen.V64.AtChat.Drawing.CardAnchor
 
 
-migrate_AtChat_SheepGame_LocalChange : Evergreen.V59.AtChat.SheepGame.LocalChange -> Evergreen.V64.AtChat.SheepGame.LocalChange
+migrate_AtChat_SheepGame_LocalChange :
+    Evergreen.V59.AtChat.SheepGame.LocalChange
+    -> Evergreen.V64.AtChat.SheepGame.LocalChange
 migrate_AtChat_SheepGame_LocalChange old =
     case old of
         Evergreen.V59.AtChat.SheepGame.StartMatch w3_x0 w3_x1 ->
@@ -8079,17 +9490,24 @@ migrate_AtChat_SheepGame_LocalChange old =
             Evergreen.V64.AtChat.SheepGame.Action (migrate_AtChat_SheepGame_ActionWithTime w3_x0)
 
 
-migrate_AtChat_WordSpellingGame_LocalChange : Evergreen.V59.AtChat.WordSpellingGame.LocalChange -> Evergreen.V64.AtChat.WordSpellingGame.LocalChange
+migrate_AtChat_WordSpellingGame_LocalChange :
+    Evergreen.V59.AtChat.WordSpellingGame.LocalChange
+    -> Evergreen.V64.AtChat.WordSpellingGame.LocalChange
 migrate_AtChat_WordSpellingGame_LocalChange old =
     case old of
         Evergreen.V59.AtChat.WordSpellingGame.StartMatch w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.WordSpellingGame.StartMatch w3_x0 (migrate_AtChat_WordSpellingGame_ValidatedSetup w3_x1)
+            Evergreen.V64.AtChat.WordSpellingGame.StartMatch
+                w3_x0
+                (migrate_AtChat_WordSpellingGame_ValidatedSetup w3_x1)
 
         Evergreen.V59.AtChat.WordSpellingGame.Action w3_x0 ->
             Evergreen.V64.AtChat.WordSpellingGame.Action (migrate_AtChat_WordSpellingGame_ActionWithTime w3_x0)
 
 
-migrate_AtChat_Message_CallStartedData : (old_userId -> new_userId) -> Evergreen.V59.AtChat.Message.CallStartedData old_userId -> Evergreen.V64.AtChat.Message.CallStartedData new_userId
+migrate_AtChat_Message_CallStartedData :
+    (old_userId -> new_userId)
+    -> Evergreen.V59.AtChat.Message.CallStartedData old_userId
+    -> Evergreen.V64.AtChat.Message.CallStartedData new_userId
 migrate_AtChat_Message_CallStartedData migrate_userId old =
     { startedAt = old.startedAt
     , endedAt = old.endedAt
@@ -8102,7 +9520,10 @@ migrate_AtChat_Message_CallStartedData migrate_userId old =
     }
 
 
-migrate_AtChat_Message_EncryptedUserTextMessageData : (old_userId -> new_userId) -> Evergreen.V59.AtChat.Message.EncryptedUserTextMessageData old_messageId old_userId -> Evergreen.V64.AtChat.Message.EncryptedUserTextMessageData new_messageId new_userId
+migrate_AtChat_Message_EncryptedUserTextMessageData :
+    (old_userId -> new_userId)
+    -> Evergreen.V59.AtChat.Message.EncryptedUserTextMessageData old_messageId old_userId
+    -> Evergreen.V64.AtChat.Message.EncryptedUserTextMessageData new_messageId new_userId
 migrate_AtChat_Message_EncryptedUserTextMessageData migrate_userId old =
     { createdAt = old.createdAt
     , createdBy = migrate_userId old.createdBy
@@ -8115,7 +9536,10 @@ migrate_AtChat_Message_EncryptedUserTextMessageData migrate_userId old =
     }
 
 
-migrate_AtChat_Message_GameStartedData : (old_userId -> new_userId) -> Evergreen.V59.AtChat.Message.GameStartedData old_userId -> Evergreen.V64.AtChat.Message.GameStartedData new_userId
+migrate_AtChat_Message_GameStartedData :
+    (old_userId -> new_userId)
+    -> Evergreen.V59.AtChat.Message.GameStartedData old_userId
+    -> Evergreen.V64.AtChat.Message.GameStartedData new_userId
 migrate_AtChat_Message_GameStartedData migrate_userId old =
     { startedAt = old.startedAt
     , startedBy = migrate_userId old.startedBy
@@ -8126,7 +9550,11 @@ migrate_AtChat_Message_GameStartedData migrate_userId old =
     }
 
 
-migrate_AtChat_Message_UserTextMessageData : (old_userId -> new_userId) -> (old_channelId -> new_channelId) -> Evergreen.V59.AtChat.Message.UserTextMessageData old_messageId old_userId old_channelId -> Evergreen.V64.AtChat.Message.UserTextMessageData new_messageId new_userId new_channelId
+migrate_AtChat_Message_UserTextMessageData :
+    (old_userId -> new_userId)
+    -> (old_channelId -> new_channelId)
+    -> Evergreen.V59.AtChat.Message.UserTextMessageData old_messageId old_userId old_channelId
+    -> Evergreen.V64.AtChat.Message.UserTextMessageData new_messageId new_userId new_channelId
 migrate_AtChat_Message_UserTextMessageData migrate_userId migrate_channelId old =
     { createdAt = old.createdAt
     , createdBy = migrate_userId old.createdBy
@@ -8138,14 +9566,21 @@ migrate_AtChat_Message_UserTextMessageData migrate_userId migrate_channelId old 
     }
 
 
-migrate_NonemptySet_NonemptySet : (old_a -> new_a) -> Evergreen.V59.NonemptySet.NonemptySet old_a -> Evergreen.V59.NonemptySet.NonemptySet new_a
+migrate_NonemptySet_NonemptySet :
+    (old_a -> new_a)
+    -> Evergreen.V59.NonemptySet.NonemptySet old_a
+    -> Evergreen.V59.NonemptySet.NonemptySet new_a
 migrate_NonemptySet_NonemptySet migrate_a old =
     case old of
         Evergreen.V59.NonemptySet.NonemptySet w3_x0 w3_x1 ->
-            Evergreen.V59.NonemptySet.NonemptySet (migrate_a w3_x0) (SeqSet.fromList (List.map migrate_a (SeqSet.toList w3_x1)))
+            Evergreen.V59.NonemptySet.NonemptySet
+                (migrate_a w3_x0)
+                (SeqSet.fromList (List.map migrate_a (SeqSet.toList w3_x1)))
 
 
-migrate_AtChat_Message_RepliedTo : Evergreen.V59.AtChat.Message.RepliedTo old_messageId -> Evergreen.V64.AtChat.Message.RepliedTo new_messageId
+migrate_AtChat_Message_RepliedTo :
+    Evergreen.V59.AtChat.Message.RepliedTo old_messageId
+    -> Evergreen.V64.AtChat.Message.RepliedTo new_messageId
 migrate_AtChat_Message_RepliedTo old =
     case old of
         Evergreen.V59.AtChat.Message.NoReply ->
@@ -8158,7 +9593,9 @@ migrate_AtChat_Message_RepliedTo old =
             Evergreen.V64.AtChat.Message.RepliedToGame w3_x0 (migrate_AtChat_Message_RepliedToGame w3_x1)
 
 
-migrate_AtChat_Pages_Admin_EditedBackendUser : Evergreen.V59.AtChat.Pages.Admin.EditedBackendUser -> Evergreen.V64.AtChat.Pages.Admin.EditedBackendUser
+migrate_AtChat_Pages_Admin_EditedBackendUser :
+    Evergreen.V59.AtChat.Pages.Admin.EditedBackendUser
+    -> Evergreen.V64.AtChat.Pages.Admin.EditedBackendUser
 migrate_AtChat_Pages_Admin_EditedBackendUser old =
     { name = old.name
     , email = old.email
@@ -8168,35 +9605,82 @@ migrate_AtChat_Pages_Admin_EditedBackendUser old =
     }
 
 
-migrate_AtChat_UserSession_UnreadOverviewData : Evergreen.V59.AtChat.UserSession.UnreadOverviewData -> Evergreen.V64.AtChat.UserSession.UnreadOverviewData
+migrate_AtChat_UserSession_UnreadOverviewData :
+    Evergreen.V59.AtChat.UserSession.UnreadOverviewData
+    -> Evergreen.V64.AtChat.UserSession.UnreadOverviewData
 migrate_AtChat_UserSession_UnreadOverviewData old =
-    { guildChannels = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.guildChannels
-    , guildThreads = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.guildThreads
-    , dmChannels = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.dmChannels
+    { guildChannels =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.guildChannels
+    , guildThreads =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.guildThreads
+    , dmChannels =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.dmChannels
     , dmThreads = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.dmThreads
-    , discordGuildChannels = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.discordGuildChannels
-    , discordGuildThreads = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.discordGuildThreads
-    , discordDmChannels = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.discordDmChannels
+    , discordGuildChannels =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.discordGuildChannels
+    , discordGuildThreads =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.discordGuildThreads
+    , discordDmChannels =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.discordDmChannels
     , discordUsers = SeqDict.map (\_ -> migrate_AtChat_UserSession_DiscordFrontendUser) old.discordUsers
-    , slackChannels = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.slackChannels
-    , slackThreads = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.slackThreads
-    , slackDmChannels = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.slackDmChannels
-    , slackDmThreads = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity)) old.slackDmThreads
+    , slackChannels =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.slackChannels
+    , slackThreads =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.slackThreads
+    , slackDmChannels =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.slackDmChannels
+    , slackDmThreads =
+        SeqDict.map
+            (\_ -> SeqDict.map (\_ -> migrate_AtChat_Message_Message identity identity))
+            old.slackDmThreads
     }
 
 
-migrate_AtChat_UserSession_ViewDiscordGuildData : Evergreen.V59.AtChat.UserSession.ViewDiscordGuildData old_messageId -> Evergreen.V64.AtChat.UserSession.ViewDiscordGuildData new_messageId
+migrate_AtChat_UserSession_ViewDiscordGuildData :
+    Evergreen.V59.AtChat.UserSession.ViewDiscordGuildData old_messageId
+    -> Evergreen.V64.AtChat.UserSession.ViewDiscordGuildData new_messageId
 migrate_AtChat_UserSession_ViewDiscordGuildData old =
-    { messages = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_Message_Message identity identity w3_p1_v )) (SeqDict.toList old.messages))
+    { messages =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_Message_Message identity identity w3_p1_v )
+                )
+                (SeqDict.toList old.messages)
+            )
     , newUsers = SeqDict.map (\_ -> migrate_AtChat_UserSession_DiscordFrontendUser) old.newUsers
     }
 
 
-migrate_AtChat_FileStatus_FileStatus : Evergreen.V59.AtChat.FileStatus.FileStatus -> Evergreen.V64.AtChat.FileStatus.FileStatus
+migrate_AtChat_FileStatus_FileStatus :
+    Evergreen.V59.AtChat.FileStatus.FileStatus
+    -> Evergreen.V64.AtChat.FileStatus.FileStatus
 migrate_AtChat_FileStatus_FileStatus old =
     case old of
         Evergreen.V59.AtChat.FileStatus.FileUploading w3_x0 w3_x1 w3_x2 w3_x3 ->
-            Evergreen.V64.AtChat.FileStatus.FileUploading w3_x0 w3_x1 (migrate_AtChat_FileStatus_ContentType w3_x2) (migrate_AtChat_FileStatus_IsEncrypted w3_x3)
+            Evergreen.V64.AtChat.FileStatus.FileUploading
+                w3_x0
+                w3_x1
+                (migrate_AtChat_FileStatus_ContentType w3_x2)
+                (migrate_AtChat_FileStatus_IsEncrypted w3_x3)
 
         Evergreen.V59.AtChat.FileStatus.FileUploaded w3_x0 ->
             Evergreen.V64.AtChat.FileStatus.FileUploaded (migrate_AtChat_FileStatus_FileData w3_x0)
@@ -8205,10 +9689,17 @@ migrate_AtChat_FileStatus_FileStatus old =
             Evergreen.V64.AtChat.FileStatus.FilePeerToPeer (migrate_AtChat_FileStatus_PeerToPeerFile w3_x0)
 
         Evergreen.V59.AtChat.FileStatus.FileError w3_x0 w3_x1 w3_x2 w3_x3 w3_x4 ->
-            Evergreen.V64.AtChat.FileStatus.FileError w3_x0 w3_x1 (migrate_AtChat_FileStatus_ContentType w3_x2) w3_x3 (migrate_AtChat_FileStatus_IsEncrypted w3_x4)
+            Evergreen.V64.AtChat.FileStatus.FileError
+                w3_x0
+                w3_x1
+                (migrate_AtChat_FileStatus_ContentType w3_x2)
+                w3_x3
+                (migrate_AtChat_FileStatus_IsEncrypted w3_x4)
 
 
-migrate_AtChat_LocalState_BackupContents : Evergreen.V59.AtChat.LocalState.BackupContents -> Evergreen.V64.AtChat.LocalState.BackupContents
+migrate_AtChat_LocalState_BackupContents :
+    Evergreen.V59.AtChat.LocalState.BackupContents
+    -> Evergreen.V64.AtChat.LocalState.BackupContents
 migrate_AtChat_LocalState_BackupContents old =
     case old of
         Evergreen.V59.AtChat.LocalState.FullBackup ->
@@ -8218,7 +9709,10 @@ migrate_AtChat_LocalState_BackupContents old =
             Evergreen.V64.AtChat.LocalState.SubsetBackup
 
 
-migrate_AtChat_LocalState_LoadingDiscordChannelStep : (old_messages -> new_messages) -> Evergreen.V59.AtChat.LocalState.LoadingDiscordChannelStep old_messages -> Evergreen.V64.AtChat.LocalState.LoadingDiscordChannelStep new_messages
+migrate_AtChat_LocalState_LoadingDiscordChannelStep :
+    (old_messages -> new_messages)
+    -> Evergreen.V59.AtChat.LocalState.LoadingDiscordChannelStep old_messages
+    -> Evergreen.V64.AtChat.LocalState.LoadingDiscordChannelStep new_messages
 migrate_AtChat_LocalState_LoadingDiscordChannelStep migrate_messages old =
     case old of
         Evergreen.V59.AtChat.LocalState.LoadingDiscordChannelMessages ->
@@ -8231,28 +9725,36 @@ migrate_AtChat_LocalState_LoadingDiscordChannelStep migrate_messages old =
             Evergreen.V64.AtChat.LocalState.LoadingDiscordChannelAttachments w3_x0 (migrate_messages w3_x1)
 
 
-migrate_AtChat_Pages_Admin_TypeThatIsAlwaysInvalid : Evergreen.V59.AtChat.Pages.Admin.TypeThatIsAlwaysInvalid -> Evergreen.V64.AtChat.Pages.Admin.TypeThatIsAlwaysInvalid
+migrate_AtChat_Pages_Admin_TypeThatIsAlwaysInvalid :
+    Evergreen.V59.AtChat.Pages.Admin.TypeThatIsAlwaysInvalid
+    -> Evergreen.V64.AtChat.Pages.Admin.TypeThatIsAlwaysInvalid
 migrate_AtChat_Pages_Admin_TypeThatIsAlwaysInvalid old =
     case old of
         Evergreen.V59.AtChat.Pages.Admin.TypeThatIsAlwaysInvalid ->
             Evergreen.V64.AtChat.Pages.Admin.TypeThatIsAlwaysInvalid
 
 
-migrate_AtChat_FileStatus_ExposureTime : Evergreen.V59.AtChat.FileStatus.ExposureTime -> Evergreen.V64.AtChat.FileStatus.ExposureTime
+migrate_AtChat_FileStatus_ExposureTime :
+    Evergreen.V59.AtChat.FileStatus.ExposureTime
+    -> Evergreen.V64.AtChat.FileStatus.ExposureTime
 migrate_AtChat_FileStatus_ExposureTime old =
     { numerator = old.numerator
     , denominator = old.denominator
     }
 
 
-migrate_AtChat_FileStatus_Location : Evergreen.V59.AtChat.FileStatus.Location -> Evergreen.V64.AtChat.FileStatus.Location
+migrate_AtChat_FileStatus_Location :
+    Evergreen.V59.AtChat.FileStatus.Location
+    -> Evergreen.V64.AtChat.FileStatus.Location
 migrate_AtChat_FileStatus_Location old =
     { lat = old.lat
     , lon = old.lon
     }
 
 
-migrate_AtChat_FileStatus_Orientation : Evergreen.V59.AtChat.FileStatus.Orientation -> Evergreen.V64.AtChat.FileStatus.Orientation
+migrate_AtChat_FileStatus_Orientation :
+    Evergreen.V59.AtChat.FileStatus.Orientation
+    -> Evergreen.V64.AtChat.FileStatus.Orientation
 migrate_AtChat_FileStatus_Orientation old =
     case old of
         Evergreen.V59.AtChat.FileStatus.NoChange ->
@@ -8280,7 +9782,9 @@ migrate_AtChat_FileStatus_Orientation old =
             Evergreen.V64.AtChat.FileStatus.MirroredRotation270
 
 
-migrate_AtChat_SheepGame_ActionWithTime : Evergreen.V59.AtChat.SheepGame.ActionWithTime -> Evergreen.V64.AtChat.SheepGame.ActionWithTime
+migrate_AtChat_SheepGame_ActionWithTime :
+    Evergreen.V59.AtChat.SheepGame.ActionWithTime
+    -> Evergreen.V64.AtChat.SheepGame.ActionWithTime
 migrate_AtChat_SheepGame_ActionWithTime old =
     { userId = old.userId
     , time = old.time
@@ -8291,21 +9795,28 @@ migrate_AtChat_SheepGame_ActionWithTime old =
 migrate_AtChat_SheepGame_Shared : Evergreen.V59.AtChat.SheepGame.Shared -> Evergreen.V64.AtChat.SheepGame.Shared
 migrate_AtChat_SheepGame_Shared old =
     { phase = migrate_AtChat_SheepGame_Phase old.phase
-    , answers = SeqDict.map (\_ -> migrate_AtChat_IdArray_IdArray (Maybe.map migrate_AtChat_SheepGame_ValidatedInput)) old.answers
+    , answers =
+        SeqDict.map
+            (\_ -> migrate_AtChat_IdArray_IdArray (Maybe.map migrate_AtChat_SheepGame_ValidatedInput))
+            old.answers
     , groups = old.groups
     , notes = SeqDict.map (\_ -> Maybe.map migrate_AtChat_SheepGame_ValidatedInput) old.notes
     , questionsRevealed = old.questionsRevealed
     }
 
 
-migrate_AtChat_SheepGame_ValidatedSetup : Evergreen.V59.AtChat.SheepGame.ValidatedSetup -> Evergreen.V64.AtChat.SheepGame.ValidatedSetup
+migrate_AtChat_SheepGame_ValidatedSetup :
+    Evergreen.V59.AtChat.SheepGame.ValidatedSetup
+    -> Evergreen.V64.AtChat.SheepGame.ValidatedSetup
 migrate_AtChat_SheepGame_ValidatedSetup old =
     { questions = migrate_Nonempty_Nonempty migrate_AtChat_SheepGame_ValidatedInput old.questions
     , createdBy = old.createdBy
     }
 
 
-migrate_AtChat_WordSpellingGame_ActionWithTime : Evergreen.V59.AtChat.WordSpellingGame.ActionWithTime -> Evergreen.V64.AtChat.WordSpellingGame.ActionWithTime
+migrate_AtChat_WordSpellingGame_ActionWithTime :
+    Evergreen.V59.AtChat.WordSpellingGame.ActionWithTime
+    -> Evergreen.V64.AtChat.WordSpellingGame.ActionWithTime
 migrate_AtChat_WordSpellingGame_ActionWithTime old =
     { userId = old.userId
     , time = old.time
@@ -8313,7 +9824,9 @@ migrate_AtChat_WordSpellingGame_ActionWithTime old =
     }
 
 
-migrate_AtChat_WordSpellingGame_Shared : Evergreen.V59.AtChat.WordSpellingGame.Shared -> Evergreen.V64.AtChat.WordSpellingGame.Shared
+migrate_AtChat_WordSpellingGame_Shared :
+    Evergreen.V59.AtChat.WordSpellingGame.Shared
+    -> Evergreen.V64.AtChat.WordSpellingGame.Shared
 migrate_AtChat_WordSpellingGame_Shared old =
     { board = SeqDict.map (\_ -> migrate_AtChat_WordSpellingGame_LetterOrWildcard) old.board
     , players = migrate_Nonempty_Nonempty migrate_AtChat_WordSpellingGame_Player old.players
@@ -8321,11 +9834,22 @@ migrate_AtChat_WordSpellingGame_Shared old =
     , passingStartedAt = old.passingStartedAt
     , lastPlacement = Maybe.map migrate_AtChat_WordSpellingGame_AnimatedPlacement old.lastPlacement
     , attemptsLeft = old.attemptsLeft
-    , reactions = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_WordSpellingGame_ReactionTarget w3_p1_k, migrate_AtChat_WordSpellingGame_Reactions w3_p1_v )) (SeqDict.toList old.reactions))
+    , reactions =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_AtChat_WordSpellingGame_ReactionTarget w3_p1_k
+                    , migrate_AtChat_WordSpellingGame_Reactions w3_p1_v
+                    )
+                )
+                (SeqDict.toList old.reactions)
+            )
     }
 
 
-migrate_AtChat_WordSpellingGame_ValidatedSetup : Evergreen.V59.AtChat.WordSpellingGame.ValidatedSetup -> Evergreen.V64.AtChat.WordSpellingGame.ValidatedSetup
+migrate_AtChat_WordSpellingGame_ValidatedSetup :
+    Evergreen.V59.AtChat.WordSpellingGame.ValidatedSetup
+    -> Evergreen.V64.AtChat.WordSpellingGame.ValidatedSetup
 migrate_AtChat_WordSpellingGame_ValidatedSetup old =
     { timeControls = old.timeControls
     , traySize = old.traySize
@@ -8338,7 +9862,9 @@ migrate_AtChat_WordSpellingGame_ValidatedSetup old =
     }
 
 
-migrate_AtChat_LocalState_AdminData_DiscordChannel : Evergreen.V59.AtChat.LocalState.AdminData_DiscordChannel -> Evergreen.V64.AtChat.LocalState.AdminData_DiscordChannel
+migrate_AtChat_LocalState_AdminData_DiscordChannel :
+    Evergreen.V59.AtChat.LocalState.AdminData_DiscordChannel
+    -> Evergreen.V64.AtChat.LocalState.AdminData_DiscordChannel
 migrate_AtChat_LocalState_AdminData_DiscordChannel old =
     { name = old.name
     , messageCount = old.messageCount
@@ -8349,14 +9875,18 @@ migrate_AtChat_LocalState_AdminData_DiscordChannel old =
     }
 
 
-migrate_AtChat_LocalState_AdminData_GuildChannel : Evergreen.V59.AtChat.LocalState.AdminData_GuildChannel -> Evergreen.V64.AtChat.LocalState.AdminData_GuildChannel
+migrate_AtChat_LocalState_AdminData_GuildChannel :
+    Evergreen.V59.AtChat.LocalState.AdminData_GuildChannel
+    -> Evergreen.V64.AtChat.LocalState.AdminData_GuildChannel
 migrate_AtChat_LocalState_AdminData_GuildChannel old =
     { name = old.name
     , messageCount = old.messageCount
     }
 
 
-migrate_AtChat_LocalState_CallStatus : Evergreen.V59.AtChat.LocalState.CallStatus -> Evergreen.V64.AtChat.LocalState.CallStatus
+migrate_AtChat_LocalState_CallStatus :
+    Evergreen.V59.AtChat.LocalState.CallStatus
+    -> Evergreen.V64.AtChat.LocalState.CallStatus
 migrate_AtChat_LocalState_CallStatus old =
     case old of
         Evergreen.V59.AtChat.LocalState.NotInCall ->
@@ -8366,7 +9896,9 @@ migrate_AtChat_LocalState_CallStatus old =
             Evergreen.V64.AtChat.LocalState.ConnectedToCall w3_x0
 
 
-migrate_AtChat_LocalState_LastRequest : Evergreen.V59.AtChat.LocalState.LastRequest -> Evergreen.V64.AtChat.LocalState.LastRequest
+migrate_AtChat_LocalState_LastRequest :
+    Evergreen.V59.AtChat.LocalState.LastRequest
+    -> Evergreen.V64.AtChat.LocalState.LastRequest
 migrate_AtChat_LocalState_LastRequest old =
     case old of
         Evergreen.V59.AtChat.LocalState.NoRequestsMade ->
@@ -8376,14 +9908,19 @@ migrate_AtChat_LocalState_LastRequest old =
             Evergreen.V64.AtChat.LocalState.LastRequest w3_x0
 
 
-migrate_AtChat_LocalState_DiscordGatewayStatus : Evergreen.V59.AtChat.LocalState.DiscordGatewayStatus -> Evergreen.V64.AtChat.LocalState.DiscordGatewayStatus
+migrate_AtChat_LocalState_DiscordGatewayStatus :
+    Evergreen.V59.AtChat.LocalState.DiscordGatewayStatus
+    -> Evergreen.V64.AtChat.LocalState.DiscordGatewayStatus
 migrate_AtChat_LocalState_DiscordGatewayStatus old =
     { websocketIsOpen = old.websocketIsOpen
     , failedReconnectAttempts = old.failedReconnectAttempts
     }
 
 
-migrate_AtChat_Pagination_PageStatus : (old_a -> new_a) -> Evergreen.V59.AtChat.Pagination.PageStatus old_a -> Evergreen.V59.AtChat.Pagination.PageStatus new_a
+migrate_AtChat_Pagination_PageStatus :
+    (old_a -> new_a)
+    -> Evergreen.V59.AtChat.Pagination.PageStatus old_a
+    -> Evergreen.V59.AtChat.Pagination.PageStatus new_a
 migrate_AtChat_Pagination_PageStatus migrate_a old =
     case old of
         Evergreen.V59.AtChat.Pagination.PageLoading ->
@@ -8393,7 +9930,9 @@ migrate_AtChat_Pagination_PageStatus migrate_a old =
             Evergreen.V59.AtChat.Pagination.PageLoaded (Array.map migrate_a w3_x0)
 
 
-migrate_AtChat_User_BackendUserStatus : Evergreen.V59.AtChat.User.BackendUserStatus -> Evergreen.V64.AtChat.User.BackendUserStatus
+migrate_AtChat_User_BackendUserStatus :
+    Evergreen.V59.AtChat.User.BackendUserStatus
+    -> Evergreen.V64.AtChat.User.BackendUserStatus
 migrate_AtChat_User_BackendUserStatus old =
     case old of
         Evergreen.V59.AtChat.User.DeletedUser ->
@@ -8403,14 +9942,18 @@ migrate_AtChat_User_BackendUserStatus old =
             Evergreen.V64.AtChat.User.UserHasEmail w3_x0
 
 
-migrate_AtChat_UserSession_ChannelHeaderTab : Evergreen.V59.AtChat.UserSession.ChannelHeaderTab -> Evergreen.V64.AtChat.UserSession.ChannelHeaderTab
+migrate_AtChat_UserSession_ChannelHeaderTab :
+    Evergreen.V59.AtChat.UserSession.ChannelHeaderTab
+    -> Evergreen.V64.AtChat.UserSession.ChannelHeaderTab
 migrate_AtChat_UserSession_ChannelHeaderTab old =
     case old of
         Evergreen.V59.AtChat.UserSession.ChannelHeaderTab_VoiceChat ->
             Evergreen.V64.AtChat.UserSession.ChannelHeaderTab_VoiceChat
 
         Evergreen.V59.AtChat.UserSession.ChannelHeaderTab_Games w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.UserSession.ChannelHeaderTab_Games w3_x0 (Maybe.map migrate_AtChat_Message_RepliedToGame w3_x1)
+            Evergreen.V64.AtChat.UserSession.ChannelHeaderTab_Games
+                w3_x0
+                (Maybe.map migrate_AtChat_Message_RepliedToGame w3_x1)
 
         Evergreen.V59.AtChat.UserSession.ChannelHeaderTab_ChannelDescription ->
             Evergreen.V64.AtChat.UserSession.ChannelHeaderTab_ChannelDescription
@@ -8419,7 +9962,9 @@ migrate_AtChat_UserSession_ChannelHeaderTab old =
             Evergreen.V64.AtChat.UserSession.ChannelHeaderTab_Draw
 
 
-migrate_AtChat_UserSession_PreviouslyLastViewedMessage : Evergreen.V59.AtChat.UserSession.PreviouslyLastViewedMessage old_messageId -> Evergreen.V64.AtChat.UserSession.PreviouslyLastViewedMessage new_messageId
+migrate_AtChat_UserSession_PreviouslyLastViewedMessage :
+    Evergreen.V59.AtChat.UserSession.PreviouslyLastViewedMessage old_messageId
+    -> Evergreen.V64.AtChat.UserSession.PreviouslyLastViewedMessage new_messageId
 migrate_AtChat_UserSession_PreviouslyLastViewedMessage old =
     case old of
         Evergreen.V59.AtChat.UserSession.DontCare ->
@@ -8429,20 +9974,31 @@ migrate_AtChat_UserSession_PreviouslyLastViewedMessage old =
             Evergreen.V64.AtChat.UserSession.PreviouslyLastViewedMessage (migrate_AtChat_Id_Id w3_x0)
 
 
-migrate_AtChat_Game_BackendGameData : Evergreen.V59.AtChat.Game.BackendGameData -> Evergreen.V64.AtChat.Game.BackendGameData
+migrate_AtChat_Game_BackendGameData :
+    Evergreen.V59.AtChat.Game.BackendGameData
+    -> Evergreen.V64.AtChat.Game.BackendGameData
 migrate_AtChat_Game_BackendGameData old =
     case old of
         Evergreen.V59.AtChat.Game.GameData_Go w3_x0 w3_x1 ->
             Evergreen.V64.AtChat.Game.GameData_Go w3_x0 w3_x1
 
         Evergreen.V59.AtChat.Game.GameData_WordSpellingGame w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Game.GameData_WordSpellingGame (migrate_AtChat_WordSpellingGame_ValidatedSetup w3_x0) (Array.map migrate_AtChat_WordSpellingGame_ActionWithTime w3_x1) (migrate_AtChat_WordSpellingGame_Shared w3_x2)
+            Evergreen.V64.AtChat.Game.GameData_WordSpellingGame
+                (migrate_AtChat_WordSpellingGame_ValidatedSetup w3_x0)
+                (Array.map migrate_AtChat_WordSpellingGame_ActionWithTime w3_x1)
+                (migrate_AtChat_WordSpellingGame_Shared w3_x2)
 
         Evergreen.V59.AtChat.Game.GameData_SheepGame w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V64.AtChat.Game.GameData_SheepGame (migrate_AtChat_SheepGame_ValidatedSetup w3_x0) (Array.map migrate_AtChat_SheepGame_ActionWithTime w3_x1) (migrate_AtChat_SheepGame_Shared w3_x2)
+            Evergreen.V64.AtChat.Game.GameData_SheepGame
+                (migrate_AtChat_SheepGame_ValidatedSetup w3_x0)
+                (Array.map migrate_AtChat_SheepGame_ActionWithTime w3_x1)
+                (migrate_AtChat_SheepGame_Shared w3_x2)
 
 
-migrate_AtChat_Message_CallRecording : (old_userId -> new_userId) -> Evergreen.V59.AtChat.Message.CallRecording old_userId -> Evergreen.V64.AtChat.Message.CallRecording new_userId
+migrate_AtChat_Message_CallRecording :
+    (old_userId -> new_userId)
+    -> Evergreen.V59.AtChat.Message.CallRecording old_userId
+    -> Evergreen.V64.AtChat.Message.CallRecording new_userId
 migrate_AtChat_Message_CallRecording migrate_userId old =
     { startedAt = old.startedAt
     , participants = migrate_NonemptySet_NonemptySet migrate_userId old.participants
@@ -8452,16 +10008,28 @@ migrate_AtChat_Message_CallRecording migrate_userId old =
     }
 
 
-migrate_AtChat_Message_UserTextMessageDrawings : (old_userId -> new_userId) -> Evergreen.V59.AtChat.Message.UserTextMessageDrawings old_userId -> Evergreen.V64.AtChat.Message.UserTextMessageDrawings new_userId
+migrate_AtChat_Message_UserTextMessageDrawings :
+    (old_userId -> new_userId)
+    -> Evergreen.V59.AtChat.Message.UserTextMessageDrawings old_userId
+    -> Evergreen.V64.AtChat.Message.UserTextMessageDrawings new_userId
 migrate_AtChat_Message_UserTextMessageDrawings migrate_userId old =
     { timestampDrawings = migrate_AtChat_Drawing_Drawing migrate_userId old.timestampDrawings
     , userIconDrawings = migrate_AtChat_Drawing_Drawing migrate_userId old.userIconDrawings
-    , imageAttachmentDrawings = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_Drawing_Drawing migrate_userId w3_p1_v )) (SeqDict.toList old.imageAttachmentDrawings))
+    , imageAttachmentDrawings =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_Drawing_Drawing migrate_userId w3_p1_v )
+                )
+                (SeqDict.toList old.imageAttachmentDrawings)
+            )
     , embedDrawings = SeqDict.map (\_ -> migrate_AtChat_Drawing_Drawing migrate_userId) old.embedDrawings
     }
 
 
-migrate_AtChat_Message_RepliedToGame : Evergreen.V59.AtChat.Message.RepliedToGame -> Evergreen.V64.AtChat.Message.RepliedToGame
+migrate_AtChat_Message_RepliedToGame :
+    Evergreen.V59.AtChat.Message.RepliedToGame
+    -> Evergreen.V64.AtChat.Message.RepliedToGame
 migrate_AtChat_Message_RepliedToGame old =
     case old of
         Evergreen.V59.AtChat.Message.RepliedTo_WordSpellingGameMove w3_x0 ->
@@ -8478,7 +10046,9 @@ migrate_AtChat_SheepGame_Action : Evergreen.V59.AtChat.SheepGame.Action -> Everg
 migrate_AtChat_SheepGame_Action old =
     case old of
         Evergreen.V59.AtChat.SheepGame.SubmittedAnswer w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.SheepGame.SubmittedAnswer w3_x0 (Maybe.map migrate_AtChat_SheepGame_ValidatedInput w3_x1)
+            Evergreen.V64.AtChat.SheepGame.SubmittedAnswer
+                w3_x0
+                (Maybe.map migrate_AtChat_SheepGame_ValidatedInput w3_x1)
 
         Evergreen.V59.AtChat.SheepGame.LockedAnswers ->
             Evergreen.V64.AtChat.SheepGame.LockedAnswers
@@ -8518,19 +10088,30 @@ migrate_AtChat_SheepGame_Phase old =
             Evergreen.V64.AtChat.SheepGame.Revealing
 
 
-migrate_AtChat_SheepGame_ValidatedInput : Evergreen.V59.AtChat.SheepGame.ValidatedInput -> Evergreen.V64.AtChat.SheepGame.ValidatedInput
+migrate_AtChat_SheepGame_ValidatedInput :
+    Evergreen.V59.AtChat.SheepGame.ValidatedInput
+    -> Evergreen.V64.AtChat.SheepGame.ValidatedInput
 migrate_AtChat_SheepGame_ValidatedInput old =
     { text = migrate_Nonempty_Nonempty (migrate_AtChat_RichText_RichText identity identity) old.text
-    , attachedFiles = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_FileData w3_p1_v )) (SeqDict.toList old.attachedFiles))
+    , attachedFiles =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Id_Id w3_p1_k, migrate_AtChat_FileStatus_FileData w3_p1_v ))
+                (SeqDict.toList old.attachedFiles)
+            )
     , reactions = migrate_AtChat_SheepGame_Reactions old.reactions
     }
 
 
-migrate_AtChat_WordSpellingGame_Action : Evergreen.V59.AtChat.WordSpellingGame.Action -> Evergreen.V64.AtChat.WordSpellingGame.Action
+migrate_AtChat_WordSpellingGame_Action :
+    Evergreen.V59.AtChat.WordSpellingGame.Action
+    -> Evergreen.V64.AtChat.WordSpellingGame.Action
 migrate_AtChat_WordSpellingGame_Action old =
     case old of
         Evergreen.V59.AtChat.WordSpellingGame.PlaceWord w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.WordSpellingGame.PlaceWord (migrate_AtChat_WordSpellingGame_PlacedWord w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_WordSpellingGame_IsValid w3_x1)
+            Evergreen.V64.AtChat.WordSpellingGame.PlaceWord
+                (migrate_AtChat_WordSpellingGame_PlacedWord w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_WordSpellingGame_IsValid w3_x1)
 
         Evergreen.V59.AtChat.WordSpellingGame.ReplaceTrayOrPass ->
             Evergreen.V64.AtChat.WordSpellingGame.ReplaceTrayOrPass
@@ -8539,27 +10120,40 @@ migrate_AtChat_WordSpellingGame_Action old =
             Evergreen.V64.AtChat.WordSpellingGame.JoinGame
 
         Evergreen.V59.AtChat.WordSpellingGame.Premove w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.WordSpellingGame.Premove (migrate_AtChat_WordSpellingGame_PlacedWord w3_x0) (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_WordSpellingGame_IsValid w3_x1)
+            Evergreen.V64.AtChat.WordSpellingGame.Premove
+                (migrate_AtChat_WordSpellingGame_PlacedWord w3_x0)
+                (migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_WordSpellingGame_IsValid w3_x1)
 
         Evergreen.V59.AtChat.WordSpellingGame.CancelPremove ->
             Evergreen.V64.AtChat.WordSpellingGame.CancelPremove
 
         Evergreen.V59.AtChat.WordSpellingGame.AddedReaction w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.WordSpellingGame.AddedReaction (migrate_AtChat_WordSpellingGame_ReactionTarget w3_x0) w3_x1
+            Evergreen.V64.AtChat.WordSpellingGame.AddedReaction
+                (migrate_AtChat_WordSpellingGame_ReactionTarget w3_x0)
+                w3_x1
 
         Evergreen.V59.AtChat.WordSpellingGame.RemovedReaction w3_x0 w3_x1 ->
-            Evergreen.V64.AtChat.WordSpellingGame.RemovedReaction (migrate_AtChat_WordSpellingGame_ReactionTarget w3_x0) w3_x1
+            Evergreen.V64.AtChat.WordSpellingGame.RemovedReaction
+                (migrate_AtChat_WordSpellingGame_ReactionTarget w3_x0)
+                w3_x1
 
 
-migrate_AtChat_WordSpellingGame_AnimatedPlacement : Evergreen.V59.AtChat.WordSpellingGame.AnimatedPlacement -> Evergreen.V64.AtChat.WordSpellingGame.AnimatedPlacement
+migrate_AtChat_WordSpellingGame_AnimatedPlacement :
+    Evergreen.V59.AtChat.WordSpellingGame.AnimatedPlacement
+    -> Evergreen.V64.AtChat.WordSpellingGame.AnimatedPlacement
 migrate_AtChat_WordSpellingGame_AnimatedPlacement old =
     { startTime = old.startTime
-    , cells = List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_AtChat_WordSpellingGame_LetterOrWildcard w3_t2_1 )) old.cells
+    , cells =
+        List.map
+            (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_AtChat_WordSpellingGame_LetterOrWildcard w3_t2_1 ))
+            old.cells
     , isValid = migrate_AtChat_UserSession_ToBeFilledInByBackend migrate_AtChat_WordSpellingGame_IsValid old.isValid
     }
 
 
-migrate_AtChat_WordSpellingGame_LetterOrWildcard : Evergreen.V59.AtChat.WordSpellingGame.LetterOrWildcard -> Evergreen.V64.AtChat.WordSpellingGame.LetterOrWildcard
+migrate_AtChat_WordSpellingGame_LetterOrWildcard :
+    Evergreen.V59.AtChat.WordSpellingGame.LetterOrWildcard
+    -> Evergreen.V64.AtChat.WordSpellingGame.LetterOrWildcard
 migrate_AtChat_WordSpellingGame_LetterOrWildcard old =
     case old of
         Evergreen.V59.AtChat.WordSpellingGame.Letter w3_x0 ->
@@ -8569,28 +10163,44 @@ migrate_AtChat_WordSpellingGame_LetterOrWildcard old =
             Evergreen.V64.AtChat.WordSpellingGame.Wildcard
 
 
-migrate_AtChat_WordSpellingGame_Player : Evergreen.V59.AtChat.WordSpellingGame.Player -> Evergreen.V64.AtChat.WordSpellingGame.Player
+migrate_AtChat_WordSpellingGame_Player :
+    Evergreen.V59.AtChat.WordSpellingGame.Player
+    -> Evergreen.V64.AtChat.WordSpellingGame.Player
 migrate_AtChat_WordSpellingGame_Player old =
     { userId = old.userId
     , tray = migrate_AtChat_IdArray_IdArray migrate_AtChat_WordSpellingGame_LetterOrWildcard old.tray
     , score = old.score
-    , premove = Maybe.map (\( w3_t2_0, w3_t2_1, w3_t2_2 ) -> ( migrate_AtChat_WordSpellingGame_PlacedWord w3_t2_0, migrate_AtChat_WordSpellingGame_PlacementResult w3_t2_1, migrate_AtChat_WordSpellingGame_IsValid w3_t2_2 )) old.premove
+    , premove =
+        Maybe.map
+            (\( w3_t2_0, w3_t2_1, w3_t2_2 ) ->
+                ( migrate_AtChat_WordSpellingGame_PlacedWord w3_t2_0
+                , migrate_AtChat_WordSpellingGame_PlacementResult w3_t2_1
+                , migrate_AtChat_WordSpellingGame_IsValid w3_t2_2
+                )
+            )
+            old.premove
     }
 
 
-migrate_AtChat_WordSpellingGame_ReactionTarget : Evergreen.V59.AtChat.WordSpellingGame.ReactionTarget -> Evergreen.V64.AtChat.WordSpellingGame.ReactionTarget
+migrate_AtChat_WordSpellingGame_ReactionTarget :
+    Evergreen.V59.AtChat.WordSpellingGame.ReactionTarget
+    -> Evergreen.V64.AtChat.WordSpellingGame.ReactionTarget
 migrate_AtChat_WordSpellingGame_ReactionTarget old =
     case old of
         Evergreen.V59.AtChat.WordSpellingGame.MoveReaction w3_x0 ->
             Evergreen.V64.AtChat.WordSpellingGame.MoveReaction w3_x0
 
 
-migrate_AtChat_WordSpellingGame_Reactions : Evergreen.V59.AtChat.WordSpellingGame.Reactions -> Evergreen.V64.AtChat.WordSpellingGame.Reactions
+migrate_AtChat_WordSpellingGame_Reactions :
+    Evergreen.V59.AtChat.WordSpellingGame.Reactions
+    -> Evergreen.V64.AtChat.WordSpellingGame.Reactions
 migrate_AtChat_WordSpellingGame_Reactions old =
     old
 
 
-migrate_AtChat_WordSpellingGame_Language : Evergreen.V59.AtChat.WordSpellingGame.Language -> Evergreen.V64.AtChat.WordSpellingGame.Language
+migrate_AtChat_WordSpellingGame_Language :
+    Evergreen.V59.AtChat.WordSpellingGame.Language
+    -> Evergreen.V64.AtChat.WordSpellingGame.Language
 migrate_AtChat_WordSpellingGame_Language old =
     case old of
         Evergreen.V59.AtChat.WordSpellingGame.English ->
@@ -8600,7 +10210,9 @@ migrate_AtChat_WordSpellingGame_Language old =
             Evergreen.V64.AtChat.WordSpellingGame.Swedish
 
 
-migrate_AtChat_SheepGame_ReactionTarget : Evergreen.V59.AtChat.SheepGame.ReactionTarget -> Evergreen.V64.AtChat.SheepGame.ReactionTarget
+migrate_AtChat_SheepGame_ReactionTarget :
+    Evergreen.V59.AtChat.SheepGame.ReactionTarget
+    -> Evergreen.V64.AtChat.SheepGame.ReactionTarget
 migrate_AtChat_SheepGame_ReactionTarget old =
     case old of
         Evergreen.V59.AtChat.SheepGame.AnswerReaction w3_x0 w3_x1 ->
@@ -8610,12 +10222,16 @@ migrate_AtChat_SheepGame_ReactionTarget old =
             Evergreen.V64.AtChat.SheepGame.NotesReaction w3_x0
 
 
-migrate_AtChat_SheepGame_Reactions : Evergreen.V59.AtChat.SheepGame.Reactions -> Evergreen.V64.AtChat.SheepGame.Reactions
+migrate_AtChat_SheepGame_Reactions :
+    Evergreen.V59.AtChat.SheepGame.Reactions
+    -> Evergreen.V64.AtChat.SheepGame.Reactions
 migrate_AtChat_SheepGame_Reactions old =
     old
 
 
-migrate_AtChat_WordSpellingGame_IsValid : Evergreen.V59.AtChat.WordSpellingGame.IsValid -> Evergreen.V64.AtChat.WordSpellingGame.IsValid
+migrate_AtChat_WordSpellingGame_IsValid :
+    Evergreen.V59.AtChat.WordSpellingGame.IsValid
+    -> Evergreen.V64.AtChat.WordSpellingGame.IsValid
 migrate_AtChat_WordSpellingGame_IsValid old =
     case old of
         Evergreen.V59.AtChat.WordSpellingGame.IsValid w3_x0 ->
@@ -8625,7 +10241,9 @@ migrate_AtChat_WordSpellingGame_IsValid old =
             Evergreen.V64.AtChat.WordSpellingGame.IsNotValid
 
 
-migrate_AtChat_WordSpellingGame_PlacedWord : Evergreen.V59.AtChat.WordSpellingGame.PlacedWord -> Evergreen.V64.AtChat.WordSpellingGame.PlacedWord
+migrate_AtChat_WordSpellingGame_PlacedWord :
+    Evergreen.V59.AtChat.WordSpellingGame.PlacedWord
+    -> Evergreen.V64.AtChat.WordSpellingGame.PlacedWord
 migrate_AtChat_WordSpellingGame_PlacedWord old =
     { start = old.start
     , isVertical = old.isVertical
@@ -8633,16 +10251,30 @@ migrate_AtChat_WordSpellingGame_PlacedWord old =
     }
 
 
-migrate_AtChat_WordSpellingGame_Letter : Evergreen.V59.AtChat.WordSpellingGame.Letter -> Evergreen.V64.AtChat.WordSpellingGame.Letter
+migrate_AtChat_WordSpellingGame_Letter :
+    Evergreen.V59.AtChat.WordSpellingGame.Letter
+    -> Evergreen.V64.AtChat.WordSpellingGame.Letter
 migrate_AtChat_WordSpellingGame_Letter old =
     case old of
         Evergreen.V59.AtChat.WordSpellingGame.LetterChar w3_x0 ->
             Evergreen.V64.AtChat.WordSpellingGame.LetterChar w3_x0
 
 
-migrate_AtChat_WordSpellingGame_PlacementResult : Evergreen.V59.AtChat.WordSpellingGame.PlacementResult -> Evergreen.V64.AtChat.WordSpellingGame.PlacementResult
+migrate_AtChat_WordSpellingGame_PlacementResult :
+    Evergreen.V59.AtChat.WordSpellingGame.PlacementResult
+    -> Evergreen.V64.AtChat.WordSpellingGame.PlacementResult
 migrate_AtChat_WordSpellingGame_PlacementResult old =
-    { words = List.map (\w3_r2 -> { letters = List.map migrate_AtChat_WordSpellingGame_LetterOrWildcard w3_r2.letters, placedCount = w3_r2.placedCount }) old.words
+    { words =
+        List.map
+            (\w3_r2 ->
+                { letters = List.map migrate_AtChat_WordSpellingGame_LetterOrWildcard w3_r2.letters
+                , placedCount = w3_r2.placedCount
+                }
+            )
+            old.words
     , score = old.score
-    , placedCells = List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_AtChat_WordSpellingGame_LetterOrWildcard w3_t2_1 )) old.placedCells
+    , placedCells =
+        List.map
+            (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_AtChat_WordSpellingGame_LetterOrWildcard w3_t2_1 ))
+            old.placedCells
     }

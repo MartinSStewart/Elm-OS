@@ -58,8 +58,12 @@ model old =
 migrate_Main_Model : Evergreen.V61.Main.Model -> Evergreen.V62.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
-    , windowSlots = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , windowSlots =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -173,7 +177,12 @@ migrate_AtChat_Model old =
     , dmKeys = old.dmKeys
     , decrypted = SeqDict.map (\_ -> Maybe.map migrate_AtChat_Content) old.decrypted
     , ivCounter = old.ivCounter
-    , pictures = SeqDict.map (\_ -> \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }) old.pictures
+    , pictures =
+        SeqDict.map
+            (\_ ->
+                \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }
+            )
+            old.pictures
     , pictureCounter = old.pictureCounter
     , uploadCounter = old.uploadCounter
     , call = Nothing
@@ -245,7 +254,9 @@ migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V60.Ui.Model old_id -> Evergr
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
     , uiState = migrate_Ui_UiState migrate_id old.uiState
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -662,7 +673,10 @@ migrate_Ui_UiState : (old_id -> new_id) -> Evergreen.V60.Ui.UiState old_id -> Ev
 migrate_Ui_UiState migrate_id old =
     case old of
         Evergreen.V60.Ui.UiState w3_x0 ->
-            Evergreen.V60.Ui.UiState (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V60.Ui.UiState
+                (SeqDict.fromList
+                    (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0))
+                )
 
 
 migrate_AtChat_Types_UiId : Evergreen.V61.AtChat.Types.UiId -> Evergreen.V62.AtChat.Types.UiId
@@ -848,7 +862,9 @@ migrate_YouTube_Types_UiId old =
             Evergreen.V62.YouTube.Types.TextLink
 
 
-migrate_TypeCheck_Run_DeclarationsJob : Evergreen.V60.TypeCheck.Run.DeclarationsJob -> Evergreen.V62.TypeCheck.Run.DeclarationsJob
+migrate_TypeCheck_Run_DeclarationsJob :
+    Evergreen.V60.TypeCheck.Run.DeclarationsJob
+    -> Evergreen.V62.TypeCheck.Run.DeclarationsJob
 migrate_TypeCheck_Run_DeclarationsJob old =
     { text = old.text
     , imports = old.imports
@@ -968,7 +984,9 @@ migrate_TypeCheck_Run_Problem old =
     }
 
 
-migrate_TypeCheck_Saved_RulesCheck : Evergreen.V60.TypeCheck.Saved.RulesCheck -> Evergreen.V62.TypeCheck.Saved.RulesCheck
+migrate_TypeCheck_Saved_RulesCheck :
+    Evergreen.V60.TypeCheck.Saved.RulesCheck
+    -> Evergreen.V62.TypeCheck.Saved.RulesCheck
 migrate_TypeCheck_Saved_RulesCheck old =
     case old of
         Evergreen.V60.TypeCheck.Saved.RulesWaiting w3_x0 ->
@@ -1069,7 +1087,9 @@ migrate_AtChat_Composing old =
             Evergreen.V62.AtChat.ConfirmingDelete w3_x0
 
 
-migrate_Rules_Config_FromDeclaration : Evergreen.V60.Rules.Config.FromDeclaration -> Evergreen.V62.Rules.Config.FromDeclaration
+migrate_Rules_Config_FromDeclaration :
+    Evergreen.V60.Rules.Config.FromDeclaration
+    -> Evergreen.V62.Rules.Config.FromDeclaration
 migrate_Rules_Config_FromDeclaration old =
     case old of
         Evergreen.V60.Rules.Config.OnlyOwnUiIds w3_x0 ->
@@ -1089,10 +1109,19 @@ migrate_Rules_Config_FromImports old =
             Evergreen.V62.Rules.Config.QualifiedImportsImports w3_x0
 
 
-migrate_Rules_Project_Collected : (old_imports -> new_imports) -> (old_declaration -> new_declaration) -> Evergreen.V60.Rules.Project.Collected old_imports old_declaration -> Evergreen.V60.Rules.Project.Collected new_imports new_declaration
+migrate_Rules_Project_Collected :
+    (old_imports -> new_imports)
+    -> (old_declaration -> new_declaration)
+    -> Evergreen.V60.Rules.Project.Collected old_imports old_declaration
+    -> Evergreen.V60.Rules.Project.Collected new_imports new_declaration
 migrate_Rules_Project_Collected migrate_imports migrate_declaration old =
     { imports = List.map (Maybe.map migrate_imports) old.imports
-    , declarations = List.map (\w3_r2 -> { name = w3_r2.name, moved = w3_r2.moved, found = List.map (Maybe.map migrate_declaration) w3_r2.found }) old.declarations
+    , declarations =
+        List.map
+            (\w3_r2 ->
+                { name = w3_r2.name, moved = w3_r2.moved, found = List.map (Maybe.map migrate_declaration) w3_r2.found }
+            )
+            old.declarations
     }
 
 

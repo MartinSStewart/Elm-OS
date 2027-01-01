@@ -126,7 +126,9 @@ chunkPixels chunk =
                     Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse pixels))
 
                 else
-                    Bytes.Decode.map (\pixel -> Bytes.Decode.Loop ( n - 1, pixel :: pixels )) (Bytes.Decode.unsignedInt32 Bytes.BE)
+                    Bytes.Decode.map
+                        (\pixel -> Bytes.Decode.Loop ( n - 1, pixel :: pixels ))
+                        (Bytes.Decode.unsignedInt32 Bytes.BE)
             )
         )
         chunk.pixels
@@ -175,7 +177,12 @@ fromPixels picture =
                 chunkRows left
                     top
                     (y - 1)
-                    (rowPart (FlatArray.get y picture.rows |> Maybe.withDefault FlatArray.empty) left (left + chunkSize - 1) done)
+                    (rowPart
+                        (FlatArray.get y picture.rows |> Maybe.withDefault FlatArray.empty)
+                        left
+                        (left + chunkSize - 1)
+                        done
+                    )
     in
     { across = across
     , chunks =
@@ -298,7 +305,15 @@ addSums factor count left row redGreen blueAlpha sums done =
     else if count <= 0 then
         case sums of
             sum :: rest ->
-                addSums factor factor (left - 1) row 0 0 rest ({ redGreen = redGreen + sum.redGreen, blueAlpha = blueAlpha + sum.blueAlpha } :: done)
+                addSums
+                    factor
+                    factor
+                    (left - 1)
+                    row
+                    0
+                    0
+                    rest
+                    ({ redGreen = redGreen + sum.redGreen, blueAlpha = blueAlpha + sum.blueAlpha } :: done)
 
             [] ->
                 addSums factor factor (left - 1) row 0 0 [] ({ redGreen = redGreen, blueAlpha = blueAlpha } :: done)
@@ -310,7 +325,11 @@ addSums factor count left row redGreen blueAlpha sums done =
                     (count - 1)
                     left
                     rest
-                    (redGreen + Bitwise.shiftRightZfBy 24 pixel * 67108864 + Bitwise.and 255 (Bitwise.shiftRightZfBy 16 pixel))
+                    (redGreen
+                        + Bitwise.shiftRightZfBy 24 pixel
+                        * 67108864
+                        + Bitwise.and 255 (Bitwise.shiftRightZfBy 16 pixel)
+                    )
                     (blueAlpha + Bitwise.and 255 (Bitwise.shiftRightZfBy 8 pixel) * 67108864 + Bitwise.and 255 pixel)
                     sums
                     done

@@ -91,9 +91,20 @@ focused, and a `Lazy` or `Sourced` is left out, keeping only what it holds.
 -}
 type ElementCompact
     = CompactTextInput { state : Evergreen.V45.TextInput.Model, style : Evergreen.V45.TextInput.Style, isValid : Bool }
-    | CompactTextInputMultiline { state : Evergreen.V45.TextInputMultiline.Model, style : Evergreen.V45.TextInputMultiline.Style }
-    | CompactCodeEditor { state : Evergreen.V45.CodeEditor.Model, style : Evergreen.V45.CodeEditor.Style, underlines : Evergreen.V45.CodeEditor.Underlines }
-    | CompactText { fontSize : Evergreen.V45.Sprite.FontSize, segments : List Evergreen.V45.Sprite.Segment, cachedSize : Coord UiPixels }
+    | CompactTextInputMultiline
+        { state : Evergreen.V45.TextInputMultiline.Model
+        , style : Evergreen.V45.TextInputMultiline.Style
+        }
+    | CompactCodeEditor
+        { state : Evergreen.V45.CodeEditor.Model
+        , style : Evergreen.V45.CodeEditor.Style
+        , underlines : Evergreen.V45.CodeEditor.Underlines
+        }
+    | CompactText
+        { fontSize : Evergreen.V45.Sprite.FontSize
+        , segments : List Evergreen.V45.Sprite.Segment
+        , cachedSize : Coord UiPixels
+        }
     | CompactButton
         { state : Evergreen.V29.Button.Model
         , pad : Padding

@@ -65,7 +65,8 @@ undo { losing } id shared texts editorOf =
                                             let
                                                 text : String
                                                 text =
-                                                    SeqDict.get name newTexts |> Maybe.withDefault (CodeEditor.text editor)
+                                                    SeqDict.get name newTexts
+                                                        |> Maybe.withDefault (CodeEditor.text editor)
                                             in
                                             ( name
                                             , case CodeEditor.withoutShared id editor of
@@ -130,7 +131,10 @@ undo { losing } id shared texts editorOf =
                                     , CodeEditor.replaceDifferences
                                         (Code.Merge.merge
                                             (\_ theirs -> Just theirs)
-                                            { base = changed.after, ours = CodeEditor.text editor, theirs = changed.before }
+                                            { base = changed.after
+                                            , ours = CodeEditor.text editor
+                                            , theirs = changed.before
+                                            }
                                         ).text
                                         editor
                                     )

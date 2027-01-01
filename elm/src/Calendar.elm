@@ -338,7 +338,10 @@ deleteEvent day index model =
         | events =
             Dict.update day
                 (\events ->
-                    case List.indexedMap Tuple.pair (Maybe.withDefault [] events) |> List.filter (\( i, _ ) -> i /= index) of
+                    case
+                        List.indexedMap Tuple.pair (Maybe.withDefault [] events)
+                            |> List.filter (\( i, _ ) -> i /= index)
+                    of
                         [] ->
                             Nothing
 
@@ -360,7 +363,18 @@ timeOfText text =
                 [ hourText, minuteText ] ->
                     case ( String.toInt hourText, String.toInt minuteText ) of
                         ( Just hour, Just minute ) ->
-                            if hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && String.length minuteText == 2 then
+                            if
+                                hour
+                                    >= 0
+                                    && hour
+                                    < 24
+                                    && minute
+                                    >= 0
+                                    && minute
+                                    < 60
+                                    && String.length minuteText
+                                    == 2
+                            then
                                 Just ( hour * 60 + minute, String.join " " rest )
 
                             else
@@ -404,7 +418,14 @@ addLink time model =
         ( { model
             | typedLink = ""
             , linkProblem = Nothing
-            , links = model.links ++ [ { id = Calendar.LinkId.fromInt model.nextLinkId, url = url, calendar = Nothing, problem = Nothing } ]
+            , links =
+                model.links
+                    ++ [ { id = Calendar.LinkId.fromInt model.nextLinkId
+                         , url = url
+                         , calendar = Nothing
+                         , problem = Nothing
+                         }
+                       ]
             , nextLinkId = model.nextLinkId + 1
             , fetched =
                 case model.fetched of
@@ -726,7 +747,9 @@ agenda zone range model =
 
 clockText : Int -> String
 clockText minutes =
-    String.padLeft 2 '0' (String.fromInt (minutes // 60)) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 minutes))
+    String.padLeft 2 '0' (String.fromInt (minutes // 60))
+        ++ ":"
+        ++ String.padLeft 2 '0' (String.fromInt (modBy 60 minutes))
 
 
 
@@ -934,24 +957,35 @@ monthView data model =
                 , Ui.text zoneText
                 , Ui.row
                     4
-                    [ Ui.button { id = UiId.Calendar Calendar.Types.PreviousMonthButton, pad = Ui.padXY 10 3 } (Ui.text "<")
+                    [ Ui.button
+                        { id = UiId.Calendar Calendar.Types.PreviousMonthButton, pad = Ui.padXY 10 3 }
+                        (Ui.text "<")
                     , Ui.button { id = UiId.Calendar Calendar.Types.NextMonthButton, pad = Ui.padXY 10 3 } (Ui.text ">")
                     , Ui.button { id = UiId.Calendar Calendar.Types.TodayButton, pad = Ui.padXY 8 3 } (Ui.text "Today")
                     , Ui.el { pad = Ui.padXY 6 3, style = Ui.NoBorderOrFill } (Ui.text monthTitle)
                     ]
                 , Ui.row dayGap
-                    (List.map (\name -> cell (Ui.colorText Color.dimTextColor name)) [ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" ])
+                    (List.map
+                        (\name -> cell (Ui.colorText Color.dimTextColor name))
+                        [ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" ]
+                    )
                 , Ui.column dayGap
                     (List.map
                         (\week ->
-                            Ui.row dayGap (List.map (\weekday -> dayButton (first + week * 7 + weekday)) (List.range 0 6))
+                            Ui.row
+                                dayGap
+                                (List.map (\weekday -> dayButton (first + week * 7 + weekday)) (List.range 0 6))
                         )
                         (List.range 0 5)
                     )
                 , Ui.text "Online calendars (paste an iCal link)"
                 , Ui.row
                     6
-                    [ Ui.textInput { id = UiId.Calendar Calendar.Types.LinkInput, style = linkInputStyle, isValid = model.linkProblem == Nothing }
+                    [ Ui.textInput
+                        { id = UiId.Calendar Calendar.Types.LinkInput
+                        , style = linkInputStyle
+                        , isValid = model.linkProblem == Nothing
+                        }
                     , Ui.button { id = UiId.Calendar Calendar.Types.AddLinkButton, pad = Ui.padXY 8 3 } (Ui.text "Add")
                     ]
                 , case model.linkProblem of
@@ -974,7 +1008,10 @@ monthView data model =
             , viewportHeight = Units.ui (max 20 (data.height - Coord.yRaw (Ui.size top) - 4))
             }
             (Ui.elWithSize
-                { size = Coord.xy monthWidth (Coord.yRaw (Ui.size links)), pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+                { size = Coord.xy monthWidth (Coord.yRaw (Ui.size links))
+                , pad = Ui.noPadding
+                , style = Ui.NoBorderOrFill
+                }
                 (\_ -> links)
             )
         ]
@@ -1006,7 +1043,9 @@ linkView link =
     in
     Ui.row
         6
-        [ Ui.button { id = UiId.Calendar (Calendar.Types.RemoveLinkButton link.id), pad = Ui.padXY 6 1 } (Ui.text "Remove")
+        [ Ui.button
+            { id = UiId.Calendar (Calendar.Types.RemoveLinkButton link.id), pad = Ui.padXY 6 1 }
+            (Ui.text "Remove")
         , Ui.column 0
             [ Ui.text (Sprite.ellipsis App.bodySize App.sans (Units.ui (monthWidth - 80)) name)
             , Ui.colorText color (Sprite.ellipsis App.bodySize App.sans (Units.ui (monthWidth - 80)) status)
@@ -1030,7 +1069,8 @@ dayView size selected items =
                 [ App.heading (Clock.date (Date.fromRataDie selected))
                 , Ui.row
                     6
-                    [ Ui.textInput { id = UiId.Calendar Calendar.Types.EventInput, style = eventInputStyle, isValid = True }
+                    [ Ui.textInput
+                        { id = UiId.Calendar Calendar.Types.EventInput, style = eventInputStyle, isValid = True }
                     , Ui.button { id = UiId.Calendar Calendar.Types.AddEventButton, pad = Ui.padXY 8 3 } (Ui.text "Add")
                     ]
                 , Ui.colorText Color.dimTextColor "Start with a time, like 15:00, to be reminded 10 minutes before."
@@ -1051,7 +1091,9 @@ dayView size selected items =
                     (\_ -> titleText item)
                 , case item.index of
                     Just index ->
-                        Ui.button { id = UiId.Calendar (Calendar.Types.DeleteEventButton index), pad = Ui.padXY 6 1 } (Ui.text "Delete")
+                        Ui.button
+                            { id = UiId.Calendar (Calendar.Types.DeleteEventButton index), pad = Ui.padXY 6 1 }
+                            (Ui.text "Delete")
 
                     Nothing ->
                         Ui.empty

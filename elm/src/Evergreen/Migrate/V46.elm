@@ -37,7 +37,9 @@ model old =
 migrate_Main_Model : Evergreen.V45.Main.Model -> Evergreen.V46.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Main_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Main_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -90,7 +92,10 @@ migrate_Main_Model old =
     , reflashNeeded = old.reflashNeeded
     , uiState = migrate_Ui_Model migrate_UiId_UiId old.uiState
     , showUiBorders = old.showUiBorders
-    , uiSourceMap = Maybe.map (\w3_r2 -> { display = w3_r2.display, sources = List.map migrate_Ui_Source w3_r2.sources }) old.uiSourceMap
+    , uiSourceMap =
+        Maybe.map
+            (\w3_r2 -> { display = w3_r2.display, sources = List.map migrate_Ui_Source w3_r2.sources })
+            old.uiSourceMap
     , screenshotViewer = old.screenshotViewer
     , install = old.install
     , history = old.history
@@ -200,8 +205,15 @@ migrate_Ui_LazyCache old =
 migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V45.Ui.Model old_id -> Evergreen.V46.Ui.Model new_id
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
-    , uiState = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_Ui_ElementState w3_p1_v )) (SeqDict.toList old.uiState))
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , uiState =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_Ui_ElementState w3_p1_v ))
+                (SeqDict.toList old.uiState)
+            )
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -366,35 +378,71 @@ migrate_Ui_ElementState old =
             Evergreen.V46.Ui.ButtonState w3_x0
 
 
-migrate_Ui_ElementFull : (old_id -> new_id) -> (old_lazy -> new_lazy) -> Evergreen.V45.Ui.ElementFull old_id old_lazy -> Evergreen.V46.Ui.ElementFull new_id new_lazy
+migrate_Ui_ElementFull :
+    (old_id -> new_id)
+    -> (old_lazy -> new_lazy)
+    -> Evergreen.V45.Ui.ElementFull old_id old_lazy
+    -> Evergreen.V46.Ui.ElementFull new_id new_lazy
 migrate_Ui_ElementFull migrate_id migrate_lazy old =
     case old of
         Evergreen.V45.Ui.TextInput w3_x0 ->
-            Evergreen.V46.Ui.TextInput ((\w3_r1 -> { id = migrate_id w3_r1.id, style = w3_r1.style, isValid = w3_r1.isValid }) w3_x0)
+            Evergreen.V46.Ui.TextInput
+                ((\w3_r1 -> { id = migrate_id w3_r1.id, style = w3_r1.style, isValid = w3_r1.isValid }) w3_x0)
 
         Evergreen.V45.Ui.TextInputMultiline w3_x0 ->
             Evergreen.V46.Ui.TextInputMultiline ((\w3_r1 -> { id = migrate_id w3_r1.id, style = w3_r1.style }) w3_x0)
 
         Evergreen.V45.Ui.CodeEditor w3_x0 ->
-            Evergreen.V46.Ui.CodeEditor ((\w3_r1 -> { id = migrate_id w3_r1.id, style = w3_r1.style, underlines = w3_r1.underlines }) w3_x0)
+            Evergreen.V46.Ui.CodeEditor
+                ((\w3_r1 -> { id = migrate_id w3_r1.id, style = w3_r1.style, underlines = w3_r1.underlines }) w3_x0)
 
         Evergreen.V45.Ui.Text w3_x0 ->
-            Evergreen.V46.Ui.Text ((\w3_r1 -> { fontSize = w3_r1.fontSize, segments = w3_r1.segments, cachedSize = w3_r1.cachedSize, linkId = Maybe.map migrate_id w3_r1.linkId }) w3_x0)
+            Evergreen.V46.Ui.Text
+                ((\w3_r1 ->
+                    { fontSize = w3_r1.fontSize
+                    , segments = w3_r1.segments
+                    , cachedSize = w3_r1.cachedSize
+                    , linkId = Maybe.map migrate_id w3_r1.linkId
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V45.Ui.Button w3_x0 w3_x1 ->
-            Evergreen.V46.Ui.Button (migrate_Ui_ButtonData migrate_id migrate_lazy w3_x0) (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x1)
+            Evergreen.V46.Ui.Button
+                (migrate_Ui_ButtonData migrate_id migrate_lazy w3_x0)
+                (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x1)
 
         Evergreen.V45.Ui.Row w3_x0 w3_x1 ->
-            Evergreen.V46.Ui.Row (migrate_Ui_RowColumn w3_x0) (List.map (migrate_Ui_ElementFull migrate_id migrate_lazy) w3_x1)
+            Evergreen.V46.Ui.Row
+                (migrate_Ui_RowColumn w3_x0)
+                (List.map (migrate_Ui_ElementFull migrate_id migrate_lazy) w3_x1)
 
         Evergreen.V45.Ui.Column w3_x0 w3_x1 ->
-            Evergreen.V46.Ui.Column (migrate_Ui_RowColumn w3_x0) (List.map (migrate_Ui_ElementFull migrate_id migrate_lazy) w3_x1)
+            Evergreen.V46.Ui.Column
+                (migrate_Ui_RowColumn w3_x0)
+                (List.map (migrate_Ui_ElementFull migrate_id migrate_lazy) w3_x1)
 
         Evergreen.V45.Ui.Single w3_x0 w3_x1 ->
-            Evergreen.V46.Ui.Single ((\w3_r1 -> { pad = migrate_Ui_Padding w3_r1.pad, style = migrate_Ui_Style w3_r1.style, cachedSize = w3_r1.cachedSize, id = Maybe.map migrate_id w3_r1.id }) w3_x0) (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x1)
+            Evergreen.V46.Ui.Single
+                ((\w3_r1 ->
+                    { pad = migrate_Ui_Padding w3_r1.pad
+                    , style = migrate_Ui_Style w3_r1.style
+                    , cachedSize = w3_r1.cachedSize
+                    , id = Maybe.map migrate_id w3_r1.id
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x1)
 
         Evergreen.V45.Ui.InFront w3_x0 w3_x1 ->
-            Evergreen.V46.Ui.InFront w3_x0 (List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_Ui_ElementFull migrate_id migrate_lazy w3_t2_1 )) w3_x1)
+            Evergreen.V46.Ui.InFront
+                w3_x0
+                (List.map
+                    (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_Ui_ElementFull migrate_id migrate_lazy w3_t2_1 ))
+                    w3_x1
+                )
 
         Evergreen.V45.Ui.Quads w3_x0 ->
             Evergreen.V46.Ui.Quads w3_x0
@@ -403,10 +451,15 @@ migrate_Ui_ElementFull migrate_id migrate_lazy old =
             Evergreen.V46.Ui.Empty
 
         Evergreen.V45.Ui.Viewport w3_x0 w3_x1 ->
-            Evergreen.V46.Ui.Viewport (migrate_Ui_ViewportData migrate_id w3_x0) (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x1)
+            Evergreen.V46.Ui.Viewport
+                (migrate_Ui_ViewportData migrate_id w3_x0)
+                (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x1)
 
         Evergreen.V45.Ui.Lazy w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V46.Ui.Lazy (migrate_id w3_x0) (migrate_lazy w3_x1) (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x2)
+            Evergreen.V46.Ui.Lazy
+                (migrate_id w3_x0)
+                (migrate_lazy w3_x1)
+                (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x2)
 
         Evergreen.V45.Ui.Sourced w3_x0 w3_x1 ->
             Evergreen.V46.Ui.Sourced (migrate_Ui_Source w3_x0) (migrate_Ui_ElementFull migrate_id migrate_lazy w3_x1)
@@ -439,7 +492,17 @@ migrate_WebViewer_Page old =
             Evergreen.V46.WebViewer.Loading w3_x0
 
         Evergreen.V45.WebViewer.Loaded w3_x0 ->
-            Evergreen.V46.WebViewer.Loaded ((\w3_r1 -> { url = w3_r1.url, status = w3_r1.status, html = w3_r1.html, blocks = List.map migrate_WebViewer_Block w3_r1.blocks, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V46.WebViewer.Loaded
+                ((\w3_r1 ->
+                    { url = w3_r1.url
+                    , status = w3_r1.status
+                    , html = w3_r1.html
+                    , blocks = List.map migrate_WebViewer_Block w3_r1.blocks
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V45.WebViewer.Failed w3_x0 ->
             Evergreen.V46.WebViewer.Failed w3_x0
@@ -457,7 +520,11 @@ migrate_Ui_ViewportModel old =
     }
 
 
-migrate_Ui_ButtonData : (old_id -> new_id) -> (old_lazy -> new_lazy) -> Evergreen.V45.Ui.ButtonData old_id old_lazy -> Evergreen.V46.Ui.ButtonData new_id new_lazy
+migrate_Ui_ButtonData :
+    (old_id -> new_id)
+    -> (old_lazy -> new_lazy)
+    -> Evergreen.V45.Ui.ButtonData old_id old_lazy
+    -> Evergreen.V46.Ui.ButtonData new_id new_lazy
 migrate_Ui_ButtonData migrate_id migrate_lazy old =
     { id = migrate_id old.id
     , pad = migrate_Ui_Padding old.pad
@@ -504,7 +571,10 @@ migrate_Ui_Style old =
             Evergreen.V46.Ui.BorderFillAndDots w3_x0
 
 
-migrate_Ui_ViewportData : (old_id -> new_id) -> Evergreen.V45.Ui.ViewportData old_id -> Evergreen.V46.Ui.ViewportData new_id
+migrate_Ui_ViewportData :
+    (old_id -> new_id)
+    -> Evergreen.V45.Ui.ViewportData old_id
+    -> Evergreen.V46.Ui.ViewportData new_id
 migrate_Ui_ViewportData migrate_id old =
     { id = migrate_id old.id
     , viewportHeight = Quantity.unsafe (Quantity.unwrap old.viewportHeight)

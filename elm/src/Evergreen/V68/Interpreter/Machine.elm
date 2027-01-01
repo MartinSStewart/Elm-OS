@@ -91,10 +91,33 @@ type Next
     | OrRight Evergreen.V68.Interpreter.Types.Expression Evergreen.V68.Interpreter.Types.Scope Next
     | Branch Evergreen.V68.Interpreter.Types.Expression Evergreen.V68.Interpreter.Types.Expression Evergreen.V68.Interpreter.Types.Scope Next
     | Bind Evergreen.V68.Interpreter.Types.Pattern (List Evergreen.V68.Interpreter.Types.LetPart) Evergreen.V68.Interpreter.Types.Expression Evergreen.V68.Interpreter.Types.Scope Next
-    | Match (List ( Evergreen.V68.Interpreter.Types.Pattern, Evergreen.V68.Interpreter.Types.Expression )) Evergreen.V68.Interpreter.Types.Scope Next
+    | Match
+        (List
+            ( Evergreen.V68.Interpreter.Types.Pattern
+            , Evergreen.V68.Interpreter.Types.Expression
+            )
+        )
+        Evergreen.V68.Interpreter.Types.Scope
+        Next
     | FieldOf String Next
-    | UpdateFields (List ( String, Evergreen.V68.Interpreter.Types.Expression )) Evergreen.V68.Interpreter.Types.Scope Next
-    | FieldsLeft (Dict String Evergreen.V68.Interpreter.Types.Value) String (List ( String, Evergreen.V68.Interpreter.Types.Expression )) Evergreen.V68.Interpreter.Types.Scope Next
+    | UpdateFields
+        (List
+            ( String
+            , Evergreen.V68.Interpreter.Types.Expression
+            )
+        )
+        Evergreen.V68.Interpreter.Types.Scope
+        Next
+    | FieldsLeft
+        (Dict String Evergreen.V68.Interpreter.Types.Value)
+        String
+        (List
+            ( String
+            , Evergreen.V68.Interpreter.Types.Expression
+            )
+        )
+        Evergreen.V68.Interpreter.Types.Scope
+        Next
     | ItemsLeft IsList (List Evergreen.V68.Interpreter.Types.Expression) Evergreen.V68.Interpreter.Types.Scope (List Evergreen.V68.Interpreter.Types.Value) Next
     | KeepGlobal String Next
     | Looping Loop Next
@@ -106,7 +129,11 @@ type Next
 `left`: what is left to call it with, and what it gave so far, the last first.
 -}
 type alias Loop =
-    { kind : Evergreen.V68.Interpreter.Types.Loop, function : Evergreen.V68.Interpreter.Types.Value, left : List (List Evergreen.V68.Interpreter.Types.Value), done : List Evergreen.V68.Interpreter.Types.Value }
+    { kind : Evergreen.V68.Interpreter.Types.Loop
+    , function : Evergreen.V68.Interpreter.Types.Value
+    , left : List (List Evergreen.V68.Interpreter.Types.Value)
+    , done : List Evergreen.V68.Interpreter.Types.Value
+    }
 
 
 type IsList
@@ -127,7 +154,13 @@ type Pause
     | SawInner Evergreen.V68.Interpreter.Types.Code Evergreen.V68.Interpreter.Types.Value (List Evergreen.V68.Interpreter.Types.Value) Next
     | FoundCall Evergreen.V68.Interpreter.Types.Value (List Evergreen.V68.Interpreter.Types.Value) Next
     | FoundResult Int Evergreen.V68.Interpreter.Types.Value Next
-    | CallsProgram (List Evergreen.V68.Inspect.Value -> Maybe Evergreen.V68.Inspect.Value) Evergreen.V68.Interpreter.Types.Value (List Evergreen.V68.Interpreter.Types.Value) Next
+    | CallsProgram
+        (List Evergreen.V68.Inspect.Value
+         -> Maybe Evergreen.V68.Inspect.Value
+        )
+        Evergreen.V68.Interpreter.Types.Value
+        (List Evergreen.V68.Interpreter.Types.Value)
+        Next
     | Ended Evergreen.V68.Interpreter.Types.Value
     | Failed String
 

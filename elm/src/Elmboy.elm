@@ -450,7 +450,9 @@ aluInc operand flags =
         halfCarryFlag =
             Bitwise.and 0x0F operand + 1 > 0x0F
     in
-    ( maskedResult, Bitwise.or (Bitwise.and flags carryMask) (setAllFlags (maskedResult == 0x00) False halfCarryFlag False) )
+    ( maskedResult
+    , Bitwise.or (Bitwise.and flags carryMask) (setAllFlags (maskedResult == 0x00) False halfCarryFlag False)
+    )
 
 
 aluDec : Int -> Flags -> ALUResultWithFlags
@@ -462,7 +464,9 @@ aluDec operand flags =
         halfCarryFlag =
             Bitwise.and 0x0F operand == 0x00
     in
-    ( maskedResult, Bitwise.or (Bitwise.and flags carryMask) (setAllFlags (maskedResult == 0x00) True halfCarryFlag False) )
+    ( maskedResult
+    , Bitwise.or (Bitwise.and flags carryMask) (setAllFlags (maskedResult == 0x00) True halfCarryFlag False)
+    )
 
 
 aluAnd : Int -> Int -> ALUResultWithFlags
@@ -1618,7 +1622,10 @@ clockSweepUnit channel =
             { dutyCycle = channel.dutyCycle
             , wavePosition = channel.wavePosition
             , volume = channel.volume
-            , enabled = channel.enabled && frequencyCalculation calculatedFrequency channel.sweepShift channel.sweepNegate <= 2047
+            , enabled =
+                channel.enabled
+                    && frequencyCalculation calculatedFrequency channel.sweepShift channel.sweepNegate
+                    <= 2047
             , frequency = calculatedFrequency
             , sweepPeriod = channel.sweepPeriod
             , sweepNegate = channel.sweepNegate
@@ -1794,7 +1801,11 @@ pulseWriteNRx4 value channel =
         , volume = channel.envelopeStartingVolume
         , enabled =
             pulseDacEnabled channel.envelopeStartingVolume channel.envelopeAdd
-                && (channel.sweepShift == 0 || frequencyCalculation frequency channel.sweepShift channel.sweepNegate <= 2047)
+                && (channel.sweepShift
+                        == 0
+                        || frequencyCalculation frequency channel.sweepShift channel.sweepNegate
+                        <= 2047
+                   )
         , frequency = frequency
         , sweepPeriod = channel.sweepPeriod
         , sweepNegate = channel.sweepNegate
@@ -3816,9 +3827,17 @@ type alias RomMetadata =
 
 romMetadataFromBytes : Array Int -> RomMetadata
 romMetadataFromBytes bytes =
-    { name = Array.slice 0x0134 0x0144 bytes |> Array.map Char.fromCode |> Array.toList |> List.filter (\char -> char /= Char.fromCode 0) |> String.fromList
+    { name =
+        Array.slice 0x0134 0x0144 bytes
+            |> Array.map Char.fromCode
+            |> Array.toList
+            |> List.filter (\char -> char /= Char.fromCode 0)
+            |> String.fromList
     , cartridgeType = Array.get 0x0147 bytes |> Maybe.map fromId |> Maybe.withDefault Unknown
-    , romSize = Array.get 0x0148 bytes |> Maybe.map (\romSize -> Bitwise.shiftLeftBy romSize (32 * 1024)) |> Maybe.withDefault 0
+    , romSize =
+        Array.get 0x0148 bytes
+            |> Maybe.map (\romSize -> Bitwise.shiftLeftBy romSize (32 * 1024))
+            |> Maybe.withDefault 0
     , ramSize = Array.get 0x0149 bytes |> Maybe.map mapRamSize |> Maybe.withDefault 0
     }
 
@@ -4083,7 +4102,9 @@ cartridgeRamOffset address cartridge =
                         0
 
                     RAMBanking ->
-                        modBy (max 1 (cartridgeRamSize cartridge.bytes // ramBankSize)) (Bitwise.and 0x03 cartridge.selectedRamBank)
+                        modBy
+                            (max 1 (cartridgeRamSize cartridge.bytes // ramBankSize))
+                            (Bitwise.and 0x03 cartridge.selectedRamBank)
 
             else
                 cartridge.selectedRamBank
@@ -4669,7 +4690,9 @@ parseSprites objectAttributeMemory acc =
         in
         case parsedSprite of
             Just sprite ->
-                parseSprites (Array.slice 4 (Array.length objectAttributeMemory) objectAttributeMemory) (Array.push sprite acc)
+                parseSprites
+                    (Array.slice 4 (Array.length objectAttributeMemory) objectAttributeMemory)
+                    (Array.push sprite acc)
 
             Nothing ->
                 acc
@@ -5299,11 +5322,25 @@ viewportBackgroundLine screenY scrollY scrollX windowX windowY lcdc vram =
                 0
 
         background =
-            backgroundPixels backgroundMapY scrollX requiredBackgroundPixels lcdc backgroundMapMemoryOffset vram { buffer = 0, count = 0, words = [] }
+            backgroundPixels
+                backgroundMapY
+                scrollX
+                requiredBackgroundPixels
+                lcdc
+                backgroundMapMemoryOffset
+                vram
+                { buffer = 0, count = 0, words = [] }
 
         wholeLine =
             if requiredWindowPixels > 0 then
-                backgroundPixels (screenY - windowY) windowOffsetX requiredWindowPixels lcdc windowMapMemoryOffset vram background
+                backgroundPixels
+                    (screenY - windowY)
+                    windowOffsetX
+                    requiredWindowPixels
+                    lcdc
+                    windowMapMemoryOffset
+                    vram
+                    background
 
             else
                 background
@@ -5381,7 +5418,13 @@ addSprite screenY videoRam spriteHeight objectPalette0 objectPalette1 background
             addSpritePixels behindBackground palette background word (Bitwise.shiftRightZfBy (2 * offset) aligned) layer
     in
     if offset > 8 then
-        addSpritePixels behindBackground palette background (word + 1) (Bitwise.shiftLeftBy (2 * (16 - offset)) aligned) first
+        addSpritePixels
+            behindBackground
+            palette
+            background
+            (word + 1)
+            (Bitwise.shiftLeftBy (2 * (16 - offset)) aligned)
+            first
 
     else
         first
@@ -5802,7 +5845,12 @@ ppuEmulate cycles ppu =
                     identity
         in
         ppu
-            |> setEmulateData updatedMode updatedLine (ppuLcdStatus updatedMode updatedLine ppu.lineCompare ppu.lcdStatus) (remainderBy cyclesPerFrame lastEmulatedCycle) interrupt
+            |> setEmulateData
+                updatedMode
+                updatedLine
+                (ppuLcdStatus updatedMode updatedLine ppu.lineCompare ppu.lcdStatus)
+                (remainderBy cyclesPerFrame lastEmulatedCycle)
+                interrupt
             |> modeChangeEffect
 
 
@@ -9015,7 +9063,13 @@ catchUp gameBoy =
             else
                 setInterruptFlag updatedInterruptFlag gameBoy.cpu
     in
-    setComponents cpu ppu timer apu (min (ppuCyclesToNextEvent ppu) (min (timerCyclesToNextEvent timer) (apuCyclesToNextEvent apu))) gameBoy
+    setComponents
+        cpu
+        ppu
+        timer
+        apu
+        (min (ppuCyclesToNextEvent ppu) (min (timerCyclesToNextEvent timer) (apuCyclesToNextEvent apu)))
+        gameBoy
 
 
 {-| Moves the PPU, the timer and the sound on to before the running instruction, in which
@@ -9087,7 +9141,9 @@ isAstray gameBoy =
 
     else if (sp > 1 && sp <= 0x8000) || (sp > 0xA000 && sp <= 0xC000 && not gameBoy.cartridge.ramEnabled) then
         -- PUSH, CALL and RST.
-        List.member (mmuReadWord8 gameBoy pc) [ 0xC4, 0xC5, 0xC7, 0xCC, 0xCD, 0xCF, 0xD4, 0xD5, 0xD7, 0xDC, 0xDF, 0xE5, 0xE7, 0xEF, 0xF5, 0xF7, 0xFF ]
+        List.member
+            (mmuReadWord8 gameBoy pc)
+            [ 0xC4, 0xC5, 0xC7, 0xCC, 0xCD, 0xCF, 0xD4, 0xD5, 0xD7, 0xDC, 0xDF, 0xE5, 0xE7, 0xEF, 0xF5, 0xF7, 0xFF ]
 
     else
         False
@@ -9168,8 +9224,30 @@ crashLines gameBoy =
                 RAMBanking ->
                     1
     in
-    [ "PC " ++ hex 4 cpu.pc ++ "  SP " ++ hex 4 cpu.sp ++ "  AF " ++ hex 4 cpu.af ++ "  BC " ++ hex 4 cpu.bc ++ "  DE " ++ hex 4 cpu.de ++ "  HL " ++ hex 4 cpu.hl
-    , "ROM bank " ++ hex 2 cartridge.selectedRomBank ++ "  RAM bank " ++ hex 2 cartridge.selectedRamBank ++ "  mode " ++ String.fromInt mode ++ "  IE " ++ hex 2 cpu.interruptEnable ++ "  IF " ++ hex 2 cpu.interruptFlag ++ "  LY " ++ hex 2 gameBoy.ppu.line
+    [ "PC "
+        ++ hex 4 cpu.pc
+        ++ "  SP "
+        ++ hex 4 cpu.sp
+        ++ "  AF "
+        ++ hex 4 cpu.af
+        ++ "  BC "
+        ++ hex 4 cpu.bc
+        ++ "  DE "
+        ++ hex 4 cpu.de
+        ++ "  HL "
+        ++ hex 4 cpu.hl
+    , "ROM bank "
+        ++ hex 2 cartridge.selectedRomBank
+        ++ "  RAM bank "
+        ++ hex 2 cartridge.selectedRamBank
+        ++ "  mode "
+        ++ String.fromInt mode
+        ++ "  IE "
+        ++ hex 2 cpu.interruptEnable
+        ++ "  IF "
+        ++ hex 2 cpu.interruptFlag
+        ++ "  LY "
+        ++ hex 2 gameBoy.ppu.line
     , "from PC-8: " ++ bytes (cpu.pc - 8) 8 ++ " | " ++ bytes cpu.pc 8
     , "stack: " ++ words cpu.sp 12
     , "at DFE0: " ++ words 0xDFE0 16
@@ -9182,7 +9260,11 @@ how many of them can be passed over at once: up to the next event, and not past 
 -}
 haltedCyclesToSkip : Int -> GameBoy -> Int
 haltedCyclesToSkip cycles gameBoy =
-    if Bitwise.and gameBoy.cpu.interruptFlag gameBoy.cpu.interruptEnable == 0x00 && not gameBoy.joypad.triggeredInterrupt then
+    if
+        Bitwise.and gameBoy.cpu.interruptFlag gameBoy.cpu.interruptEnable
+            == 0x00
+            && not gameBoy.joypad.triggeredInterrupt
+    then
         max 0 (min (gameBoy.cyclesToNextEvent - gameBoy.unappliedCycles - 1) (cycles - 1) // 4 * 4)
 
     else
@@ -9205,7 +9287,10 @@ emulateInstruction gameBoy =
                 mmuReadWord8 gameBoyAfterInterruptHandling gameBoyAfterInterruptHandling.cpu.pc |> get
 
             gameBoyAfterOpcodeFetching =
-                setCPUAndCycles (writeRegisterPC (gameBoyAfterInterruptHandling.cpu.pc + 1) gameBoyAfterInterruptHandling.cpu) 4 gameBoyAfterInterruptHandling
+                setCPUAndCycles
+                    (writeRegisterPC (gameBoyAfterInterruptHandling.cpu.pc + 1) gameBoyAfterInterruptHandling.cpu)
+                    4
+                    gameBoyAfterInterruptHandling
         in
         opcode gameBoyAfterOpcodeFetching
 

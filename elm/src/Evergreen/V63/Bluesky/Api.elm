@@ -53,7 +53,13 @@ type alias Card =
 
 
 type Quote
-    = Quoted { uri : Evergreen.V63.Bluesky.PostUri.PostUri, author : Author, text : List Span, date : Maybe Int, hasMore : Bool }
+    = Quoted
+        { uri : Evergreen.V63.Bluesky.PostUri.PostUri
+        , author : Author
+        , text : List Span
+        , date : Maybe Int
+        , hasMore : Bool
+        }
       -- Deleted, blocked, or a list or a feed rather than a post.
     | QuoteUnavailable
 

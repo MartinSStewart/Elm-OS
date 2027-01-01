@@ -159,7 +159,12 @@ walk moduleName skipped definition =
             moduleName
             { state
                 | waiting =
-                    [ { function = function, definition = definition, names = Dict.empty, facts = Rules.Halts.Term.noFacts } ]
+                    [ { function = function
+                      , definition = definition
+                      , names = Dict.empty
+                      , facts = Rules.Halts.Term.noFacts
+                      }
+                    ]
             }
 
 
@@ -168,13 +173,21 @@ walkWaiting stepsLeft moduleName state =
     case state.waiting of
         next :: rest ->
             if stepsLeft <= 0 then
-                { functions = List.reverse state.found, calls = List.reverse state.calls, finished = False, number = state.number }
+                { functions = List.reverse state.found
+                , calls = List.reverse state.calls
+                , finished = False
+                , number = state.number
+                }
 
             else
                 walkWaiting (stepsLeft - 1) moduleName (walkFunction moduleName next { state | waiting = rest })
 
         [] ->
-            { functions = List.reverse state.found, calls = List.reverse state.calls, finished = state.stepsLeft > 0, number = state.number }
+            { functions = List.reverse state.found
+            , calls = List.reverse state.calls
+            , finished = state.stepsLeft > 0
+            , number = state.number
+            }
 
 
 walkFunction : String -> Waiting -> State -> State
@@ -183,7 +196,11 @@ walkFunction moduleName { function, definition, names, facts } state =
         arguments : List Value
         arguments =
             List.range 0 (function.arguments - 1)
-                |> List.map (\index -> Plain (Rules.Halts.Term.variable (String.fromInt function.number ++ "$" ++ String.fromInt index)))
+                |> List.map
+                    (\index ->
+                        Plain
+                            (Rules.Halts.Term.variable (String.fromInt function.number ++ "$" ++ String.fromInt index))
+                    )
 
         ( bound, known ) =
             bindAll definition.arguments arguments ( names, facts )
@@ -282,7 +299,11 @@ apply context function arguments state =
 
             FunctionValue count give ->
                 if List.length arguments < count then
-                    ( FunctionValue (count - List.length arguments) (\there more -> give (withFactsOf context there) (arguments ++ more)), state )
+                    ( FunctionValue
+                        (count - List.length arguments)
+                        (\there more -> give (withFactsOf context there) (arguments ++ more))
+                    , state
+                    )
 
                 else
                     let
@@ -350,7 +371,15 @@ withFactsOf made context =
 
 {-| A function that may lead back to the one that is looked at.
 -}
-callable : Rules.Ast.Region -> Target -> Int -> (Context -> List Value -> State -> ( List Rules.Halts.Term.Term, State )) -> (List Rules.Halts.Term.Term -> Rules.Halts.Term.Term) -> Context -> State -> ( Value, State )
+callable :
+    Rules.Ast.Region
+    -> Target
+    -> Int
+    -> (Context -> List Value -> State -> ( List Rules.Halts.Term.Term, State ))
+    -> (List Rules.Halts.Term.Term -> Rules.Halts.Term.Term)
+    -> Context
+    -> State
+    -> ( Value, State )
 callable region target count toTerms result context state =
     let
         call : Context -> List Value -> State -> ( Value, State )
@@ -362,7 +391,12 @@ callable region target count toTerms result context state =
             ( Plain (result terms)
             , { after
                 | calls =
-                    { from = there.function.number, to = target, region = region, arguments = terms, facts = there.facts }
+                    { from = there.function.number
+                    , to = target
+                    , region = region
+                    , arguments = terms
+                    , facts = there.facts
+                    }
                         :: after.calls
               }
             )
@@ -389,14 +423,24 @@ expr names (Rules.Ast.Expr { region, info, node }) context state =
         exprNode names region info node context { state | stepsLeft = state.stepsLeft - 1 }
 
 
-exprNode : Names -> Rules.Ast.Region -> Rules.Ast.Typed -> Rules.Ast.ExprNode Rules.Ast.Region Rules.Ast.Typed -> Context -> State -> ( Value, State )
+exprNode :
+    Names
+    -> Rules.Ast.Region
+    -> Rules.Ast.Typed
+    -> Rules.Ast.ExprNode Rules.Ast.Region Rules.Ast.Typed
+    -> Context
+    -> State
+    -> ( Value, State )
 exprNode names region info node context state =
     let
         constant : Rules.Halts.Term.Constant -> ( Value, State )
         constant value =
             ( Plain (Rules.Halts.Term.constant value), state )
 
-        fieldTerms : List (Rules.Ast.Field Rules.Ast.Region Rules.Ast.Typed) -> State -> ( List ( String, Rules.Halts.Term.Term ), State )
+        fieldTerms :
+            List (Rules.Ast.Field Rules.Ast.Region Rules.Ast.Typed)
+            -> State
+            -> ( List ( String, Rules.Halts.Term.Term ), State )
         fieldTerms =
             each (\field soFar -> exprTerm names context field.value soFar |> Tuple.mapFirst (Tuple.pair field.name))
     in
@@ -443,7 +487,12 @@ exprNode names region info node context state =
             apply context called values after
 
         Rules.Ast.If first others else_ ->
-            branches names (first :: List.map (\{ condition, then_ } -> { condition = condition, then_ = then_ }) others) else_ context state
+            branches
+                names
+                (first :: List.map (\{ condition, then_ } -> { condition = condition, then_ = then_ }) others)
+                else_
+                context
+                state
 
         Rules.Ast.Let definitions body ->
             let
@@ -477,7 +526,13 @@ exprNode names region info node context state =
                 (\there arguments before ->
                     each (toTerm there) arguments before
                         |> Tuple.mapFirst
-                            (\terms -> Plain (Rules.Halts.Term.part (Rules.Halts.Term.Field field) (Rules.Halts.Term.choice terms)))
+                            (\terms ->
+                                Plain
+                                    (Rules.Halts.Term.part
+                                        (Rules.Halts.Term.Field field)
+                                        (Rules.Halts.Term.choice terms)
+                                    )
+                            )
                 )
             , state
             )
@@ -491,10 +546,12 @@ exprNode names region info node context state =
                 ( term, before ) =
                     exprTerm names context updated state
             in
-            fieldTerms fields before |> Tuple.mapFirst (\terms -> Plain (Rules.Halts.Term.record (Just term) (Dict.fromList terms)))
+            fieldTerms fields before
+                |> Tuple.mapFirst (\terms -> Plain (Rules.Halts.Term.record (Just term) (Dict.fromList terms)))
 
         Rules.Ast.RecordLiteral _ fields _ ->
-            fieldTerms fields state |> Tuple.mapFirst (\terms -> Plain (Rules.Halts.Term.record Nothing (Dict.fromList terms)))
+            fieldTerms fields state
+                |> Tuple.mapFirst (\terms -> Plain (Rules.Halts.Term.record Nothing (Dict.fromList terms)))
 
         Rules.Ast.ListLiteral _ list _ ->
             each (exprTerm names context) list state |> Tuple.mapFirst (\terms -> Plain (Rules.Halts.Term.items terms))
@@ -545,7 +602,11 @@ nameValue names region info written context state =
                 Plain (make [])
 
             else
-                FunctionValue arguments (\there values before -> each (toTerm there) values before |> Tuple.mapFirst (\terms -> Plain (make terms)))
+                FunctionValue
+                    arguments
+                    (\there values before ->
+                        each (toTerm there) values before |> Tuple.mapFirst (\terms -> Plain (make terms))
+                    )
     in
     case info.origin of
         Rules.Ast.Local ->
@@ -586,7 +647,14 @@ nameValue names region info written context state =
                 ( value (count ()) (Rules.Halts.Term.applied fullName Nothing), state )
 
             else if home == context.moduleName then
-                callable region (TopLevel written) (count ()) (argumentTerms scheme) (Rules.Halts.Term.applied fullName (Just scheme)) context state
+                callable
+                    region
+                    (TopLevel written)
+                    (count ())
+                    (argumentTerms scheme)
+                    (Rules.Halts.Term.applied fullName (Just scheme))
+                    context
+                    state
 
             else
                 case count () of
@@ -656,7 +724,11 @@ givenTo arguments tipe state =
                 from =
                     List.filter
                         (\( argumentType, _ ) ->
-                            Set.member wanted (Rules.Halts.Term.typeVariables (Tuple.second (Rules.Halts.Term.argumentTypes argumentType)))
+                            Set.member
+                                wanted
+                                (Rules.Halts.Term.typeVariables
+                                    (Tuple.second (Rules.Halts.Term.argumentTypes argumentType))
+                                )
                         )
                         arguments
 
@@ -727,7 +799,11 @@ branches names conditions else_ context state =
                             exprTerm names { context | facts = known } condition stateBefore
 
                         ( result, after ) =
-                            expr names then_ { context | facts = Rules.Halts.Term.assume term True known } afterCondition
+                            expr
+                                names
+                                then_
+                                { context | facts = Rules.Halts.Term.assume term True known }
+                                afterCondition
                     in
                     ( result :: soFar, Rules.Halts.Term.assume term False known, after )
                 )
@@ -950,7 +1026,11 @@ bind (Rules.Ast.Pattern { node }) value ( names, facts ) =
 
         Plain term ->
             let
-                part : Rules.Halts.Term.Part -> Pattern -> ( Names, Rules.Halts.Term.Facts ) -> ( Names, Rules.Halts.Term.Facts )
+                part :
+                    Rules.Halts.Term.Part
+                    -> Pattern
+                    -> ( Names, Rules.Halts.Term.Facts )
+                    -> ( Names, Rules.Halts.Term.Facts )
                 part which pattern =
                     bind pattern (Plain (Rules.Halts.Term.part which term))
 
@@ -971,7 +1051,11 @@ bind (Rules.Ast.Pattern { node }) value ( names, facts ) =
 
                 Rules.Ast.RecordPattern fields _ ->
                     ( List.foldl
-                        (\field -> Dict.insert field.name (Given (Plain (Rules.Halts.Term.part (Rules.Halts.Term.Field field.name) term))))
+                        (\field ->
+                            Dict.insert
+                                field.name
+                                (Given (Plain (Rules.Halts.Term.part (Rules.Halts.Term.Field field.name) term)))
+                        )
                         names
                         fields
                     , facts
@@ -984,11 +1068,15 @@ bind (Rules.Ast.Pattern { node }) value ( names, facts ) =
                     ( names, facts )
 
                 Rules.Ast.TuplePattern first second others ->
-                    List.indexedMap (\index pattern -> part (Rules.Halts.Term.Item index) pattern) (first :: second :: others)
+                    List.indexedMap
+                        (\index pattern -> part (Rules.Halts.Term.Item index) pattern)
+                        (first :: second :: others)
                         |> List.foldl (\bindPart soFar -> bindPart soFar) ( names, facts )
 
                 Rules.Ast.ConstructorPattern constructor arguments ->
-                    List.indexedMap (\index pattern -> part (Rules.Halts.Term.Argument constructor.name index) pattern) arguments
+                    List.indexedMap
+                        (\index pattern -> part (Rules.Halts.Term.Argument constructor.name index) pattern)
+                        arguments
                         |> List.foldl (\bindPart soFar -> bindPart soFar)
                             ( names, constructorFacts constructor.name term facts )
 
@@ -1000,7 +1088,11 @@ bind (Rules.Ast.Pattern { node }) value ( names, facts ) =
                             )
                         )
                         ( term
-                        , ( names, Rules.Halts.Term.isZero (Rules.Halts.Term.plusConstant (toFloat -(List.length patterns)) length) facts )
+                        , ( names
+                          , Rules.Halts.Term.isZero
+                                (Rules.Halts.Term.plusConstant (toFloat -(List.length patterns)) length)
+                                facts
+                          )
                         )
                         patterns
                         |> Tuple.second
@@ -1023,7 +1115,12 @@ bind (Rules.Ast.Pattern { node }) value ( names, facts ) =
                     ( names, facts )
 
 
-isConstant : Rules.Halts.Term.Constant -> Rules.Halts.Term.Term -> Bool -> Rules.Halts.Term.Facts -> Rules.Halts.Term.Facts
+isConstant :
+    Rules.Halts.Term.Constant
+    -> Rules.Halts.Term.Term
+    -> Bool
+    -> Rules.Halts.Term.Facts
+    -> Rules.Halts.Term.Facts
 isConstant constant term =
     Rules.Halts.Term.assume (Rules.Halts.Term.applied "==" Nothing [ term, Rules.Halts.Term.constant constant ])
 
@@ -1035,7 +1132,9 @@ constructorFacts constructor term facts =
     let
         notEmpty : Rules.Halts.Term.Term -> Rules.Halts.Term.Facts
         notEmpty collection =
-            Rules.Halts.Term.withFact (Rules.Halts.Term.plusConstant -1 (Rules.Halts.Term.collectionLength collection)) facts
+            Rules.Halts.Term.withFact
+                (Rules.Halts.Term.plusConstant -1 (Rules.Halts.Term.collectionLength collection))
+                facts
 
         isIndex : Rules.Halts.Term.Term -> Rules.Halts.Term.Term -> Rules.Halts.Term.Facts
         isIndex index collection =
@@ -1073,7 +1172,11 @@ constructorFacts constructor term facts =
                     Rules.Halts.Term.withMember key dict facts
 
                 ( _, [ collection ] ) ->
-                    if List.member function [ "List.head", "List.tail", "String.uncons", "List.maximum", "List.minimum" ] then
+                    if
+                        List.member
+                            function
+                            [ "List.head", "List.tail", "String.uncons", "List.maximum", "List.minimum" ]
+                    then
                         notEmpty collection
 
                     else
@@ -1178,14 +1281,19 @@ letDefinitions names definitions context state =
     let
         givenBy : Dict String Int
         givenBy =
-            List.indexedMap (\index definition -> List.map (\given -> ( given, index )) (namesGiven definition)) definitions
+            List.indexedMap
+                (\index definition -> List.map (\given -> ( given, index )) (namesGiven definition))
+                definitions
                 |> List.concat
                 |> Dict.fromList
     in
     withCommentsBetween definitions
         |> List.indexedMap
             (\index definition ->
-                ( definition, index, Set.toList (namesUsed definition) |> List.filterMap (\used -> Dict.get used givenBy) )
+                ( definition
+                , index
+                , Set.toList (namesUsed definition) |> List.filterMap (\used -> Dict.get used givenBy)
+                )
             )
         |> Data.Graph.stronglyConnComp
         |> List.foldl (letGroup context) ( names, context.facts, state )
@@ -1200,7 +1308,10 @@ withCommentsBetween definitions =
         (\previous letDefinition ->
             case letDefinition of
                 Rules.Ast.LetDefinition { comments, definition } ->
-                    Rules.Ast.LetDefinition { comments = { comments | before = commentsAfter previous ++ comments.before }, definition = definition }
+                    Rules.Ast.LetDefinition
+                        { comments = { comments | before = commentsAfter previous ++ comments.before }
+                        , definition = definition
+                        }
 
                 Rules.Ast.LetDestructuring _ ->
                     letDefinition
@@ -1228,7 +1339,11 @@ commentsAfter previous =
             []
 
 
-letGroup : Context -> Data.Graph.SCC LetDefinition -> ( Names, Rules.Halts.Term.Facts, State ) -> ( Names, Rules.Halts.Term.Facts, State )
+letGroup :
+    Context
+    -> Data.Graph.SCC LetDefinition
+    -> ( Names, Rules.Halts.Term.Facts, State )
+    -> ( Names, Rules.Halts.Term.Facts, State )
 letGroup outside group ( names, facts, state ) =
     let
         context : Context
@@ -1292,7 +1407,9 @@ recursiveGroup context definitions names state =
                           , region = definition.region
                           , skipped = skipped
                           , arguments = List.length definition.arguments
-                          , inside = { number = context.function.number, arguments = context.function.arguments } :: context.function.inside
+                          , inside =
+                                { number = context.function.number, arguments = context.function.arguments }
+                                    :: context.function.inside
                           }
                         , definition
                         )
@@ -1309,7 +1426,9 @@ recursiveGroup context definitions names state =
         , found = List.foldl (\( function, _ ) found -> function :: found) state.found functions
         , waiting =
             List.map
-                (\( function, definition ) -> { function = function, definition = definition, names = bound, facts = context.facts })
+                (\( function, definition ) ->
+                    { function = function, definition = definition, names = bound, facts = context.facts }
+                )
                 functions
                 ++ state.waiting
       }

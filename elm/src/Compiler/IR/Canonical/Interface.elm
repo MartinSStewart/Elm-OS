@@ -349,7 +349,11 @@ decodeInterface =
     formatVersionDecoder
         |> Bytes.Decode.andThen
             (\() ->
-                Bytes.Decode.map5 (\home_ values_ unions_ aliases_ binops_ -> Interface { home = home_, values = values_, unions = unions_, aliases = aliases_, binops = binops_ })
+                Bytes.Decode.map5
+                    (\home_ values_ unions_ aliases_ binops_ ->
+                        Interface
+                            { home = home_, values = values_, unions = unions_, aliases = aliases_, binops = binops_ }
+                    )
                     Pkg.nameDecoder
                     (BD.stdDict BD.string Can.annotationDecoder)
                     (BD.stdDict BD.string unionDecoder)

@@ -16,6 +16,11 @@ import Evergreen.V54.Units
 import Quantity exposing (Quantity)
 
 
-init : { offset : Quantity Float Evergreen.V54.Units.UiPixels, target : Quantity Float Evergreen.V54.Units.UiPixels, momentum : Float, bottom : Quantity Float Evergreen.V54.Units.UiPixels }
+init :
+    { offset : Quantity Float Evergreen.V54.Units.UiPixels
+    , target : Quantity Float Evergreen.V54.Units.UiPixels
+    , momentum : Float
+    , bottom : Quantity Float Evergreen.V54.Units.UiPixels
+    }
 init =
     { offset = Quantity.zero, target = Quantity.zero, momentum = 0, bottom = Quantity.zero }

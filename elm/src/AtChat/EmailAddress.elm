@@ -21,7 +21,11 @@ fromString string =
         [ local, host ] ->
             case ( String.split "+" local, String.split "." host ) of
                 ( localPart :: tags, domain :: ((_ :: _) as tld) ) ->
-                    if List.any (\part -> part == "" || String.contains " " part) (localPart :: domain :: tld ++ tags) then
+                    if
+                        List.any
+                            (\part -> part == "" || String.contains " " part)
+                            (localPart :: domain :: tld ++ tags)
+                    then
                         Nothing
 
                     else

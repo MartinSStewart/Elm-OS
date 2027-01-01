@@ -124,7 +124,9 @@ fromImport import_ =
                                         Compiler.IR.Source.Upper (at name) ( [], Compiler.IR.Source.Private )
 
                                     Rules.Ast.ExposedTypeWithVariants name ->
-                                        Compiler.IR.Source.Upper (at name) ( [], Compiler.IR.Source.Public Compiler.Core.Annotation.zero )
+                                        Compiler.IR.Source.Upper
+                                            (at name)
+                                            ( [], Compiler.IR.Source.Public Compiler.Core.Annotation.zero )
 
                                     Rules.Ast.ExposedOperator name ->
                                         Compiler.IR.Source.Operator Compiler.Core.Annotation.zero name
@@ -188,7 +190,9 @@ fromDeclaration declaration =
                         )
                 )
 
-        variables : List { comments : List Compiler.IR.Source.FComment, name : String } -> List (Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String))
+        variables :
+            List { comments : List Compiler.IR.Source.FComment, name : String }
+            -> List (Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String))
         variables =
             List.map (\variable -> ( variable.comments, at variable.name ))
     in
@@ -210,7 +214,13 @@ fromDeclaration declaration =
 
         Rules.Ast.CustomTypeDeclaration data ->
             let
-                constructors : List (Compiler.IR.Source.C2Eol ( Compiler.Core.Annotation.Located String, List (Compiler.IR.Source.C1 Compiler.IR.Source.Type) ))
+                constructors :
+                    List
+                        (Compiler.IR.Source.C2Eol
+                            ( Compiler.Core.Annotation.Located String
+                            , List (Compiler.IR.Source.C1 Compiler.IR.Source.Type)
+                            )
+                        )
                 constructors =
                     List.map
                         (\constructor ->
@@ -224,7 +234,14 @@ fromDeclaration declaration =
             , case constructors of
                 first :: rest ->
                     Compiler.Parse.Declaration.Union (docs data.docs)
-                        (at (Compiler.IR.Source.Union ( comments2 data.nameComments, at data.name ) (variables data.variables) first rest))
+                        (at
+                            (Compiler.IR.Source.Union
+                                ( comments2 data.nameComments, at data.name )
+                                (variables data.variables)
+                                first
+                                rest
+                            )
+                        )
 
                 [] ->
                     -- Elm has no such type, so this prints something that doesn't parse, and
@@ -249,7 +266,11 @@ fromDeclaration declaration =
         Rules.Ast.PortDeclaration data ->
             ( comments2 data.comments
             , Compiler.Parse.Declaration.Port (docs data.docs)
-                (Compiler.IR.Source.Port data.typeComments ( comments2 data.nameComments, at data.name ) (annotation0 0 data.tipe))
+                (Compiler.IR.Source.Port
+                    data.typeComments
+                    ( comments2 data.nameComments, at data.name )
+                    (annotation0 0 data.tipe)
+                )
             )
 
         Rules.Ast.UnparsedDeclaration data ->
@@ -268,7 +289,9 @@ fromDeclaration declaration =
             )
 
 
-fromDefinitionAnnotation : Rules.Ast.Definition region info -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type))
+fromDefinitionAnnotation :
+    Rules.Ast.Definition region info
+    -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type))
 fromDefinitionAnnotation definition =
     Maybe.map
         (\annotation ->
@@ -325,7 +348,13 @@ fieldRow layout =
             1
 
 
-field : Rules.Ast.Field region info -> Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 Compiler.IR.Source.Expr )
+field :
+    Rules.Ast.Field region info
+    ->
+        Compiler.IR.Source.C2Eol
+            ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String)
+            , Compiler.IR.Source.C1 Compiler.IR.Source.Expr
+            )
 field data =
     ( commentsEol data.comments
     , ( ( data.nameComments, Compiler.Core.Annotation.At (regionAt 0 Rules.Ast.OneLine) data.name )
@@ -469,7 +498,12 @@ fromExpr row (Rules.Ast.Expr data) =
             node layout (Compiler.IR.Source.Tuple (expr2 row first) (expr2 row second) (List.map (expr2 row) rest))
 
         Rules.Ast.Shader source ->
-            node Rules.Ast.OneLine (Compiler.IR.Source.Shader source (Compiler.IR.Source.Shader.Types Data.Map.empty Data.Map.empty Data.Map.empty))
+            node
+                Rules.Ast.OneLine
+                (Compiler.IR.Source.Shader
+                    source
+                    (Compiler.IR.Source.Shader.Types Data.Map.empty Data.Map.empty Data.Map.empty)
+                )
 
         Rules.Ast.UnparsedExpr text ->
             node Rules.Ast.OneLine (Compiler.IR.Source.BadSyntax text)
@@ -480,7 +514,10 @@ fromExpr row (Rules.Ast.Expr data) =
 operands :
     Compiler.IR.Source.Expr
     -> List { region : region, operator : String, right : Rules.Ast.Expr region info }
-    -> ( List ( Compiler.IR.Source.Expr, Compiler.IR.Source.C2 (Compiler.Core.Annotation.Located String) ), Compiler.IR.Source.Expr )
+    ->
+        ( List ( Compiler.IR.Source.Expr, Compiler.IR.Source.C2 (Compiler.Core.Annotation.Located String) )
+        , Compiler.IR.Source.Expr
+        )
 operands first rest =
     case rest of
         [] ->
@@ -495,7 +532,9 @@ operands first rest =
                 |> Tuple.mapFirst (\parts -> ( first, ( comments2 rightData.comments, at operator ) ) :: parts)
 
 
-fromLet : Rules.Ast.LetDefinition region info -> Compiler.IR.Source.C2 (Compiler.Core.Annotation.Located Compiler.IR.Source.Def)
+fromLet :
+    Rules.Ast.LetDefinition region info
+    -> Compiler.IR.Source.C2 (Compiler.Core.Annotation.Located Compiler.IR.Source.Def)
 fromLet letDefinition =
     case letDefinition of
         Rules.Ast.LetDefinition { comments, definition } ->
@@ -505,7 +544,9 @@ fromLet letDefinition =
                     (List.map pattern1 definition.arguments)
                     -- Not `let ( bodyComments, body ) = expr1 0 definition.body`: eco 8a6c82a compiles this
                     -- group of functions wrongly with it, and the program crashes (natively only).
-                    (expr1 0 definition.body |> Tuple.mapFirst (\bodyComments -> definition.nameComments ++ bodyComments))
+                    (expr1 0 definition.body
+                        |> Tuple.mapFirst (\bodyComments -> definition.nameComments ++ bodyComments)
+                    )
                     (fromDefinitionAnnotation definition)
                 )
             )
@@ -551,7 +592,8 @@ fromPattern (Rules.Ast.Pattern data) =
                 Compiler.IR.Source.PVar name
 
             Rules.Ast.RecordPattern fields after ->
-                Compiler.IR.Source.PRecord ( after, List.map (\{ comments, name } -> ( comments2 comments, at name )) fields )
+                Compiler.IR.Source.PRecord
+                    ( after, List.map (\{ comments, name } -> ( comments2 comments, at name )) fields )
 
             Rules.Ast.AsPattern inner { comments, name } ->
                 Compiler.IR.Source.PAlias (pattern1 inner) ( comments1 comments, at name )
@@ -567,7 +609,11 @@ fromPattern (Rules.Ast.Pattern data) =
                     Compiler.IR.Source.PCtor Compiler.Core.Annotation.zero name (List.map pattern1 arguments)
 
                 else
-                    Compiler.IR.Source.PCtorQual Compiler.Core.Annotation.zero qualifier name (List.map pattern1 arguments)
+                    Compiler.IR.Source.PCtorQual
+                        Compiler.Core.Annotation.zero
+                        qualifier
+                        name
+                        (List.map pattern1 arguments)
 
             Rules.Ast.ListPattern items after ->
                 Compiler.IR.Source.PList ( after, List.map pattern2 items )
@@ -627,10 +673,18 @@ fromAnnotation row column (Rules.Ast.Annotation data) =
             in
             Compiler.Core.Annotation.Region start (Compiler.Core.Annotation.Position endRow column)
 
-        typeField : Rules.Ast.TypeField region info -> Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 Compiler.IR.Source.Type )
+        typeField :
+            Rules.Ast.TypeField region info
+            ->
+                Compiler.IR.Source.C2Eol
+                    ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String)
+                    , Compiler.IR.Source.C1 Compiler.IR.Source.Type
+                    )
         typeField typeFieldData =
             ( commentsEol typeFieldData.comments
-            , ( ( typeFieldData.nameComments, Compiler.Core.Annotation.At (regionAt 0 Rules.Ast.OneLine) typeFieldData.name )
+            , ( ( typeFieldData.nameComments
+                , Compiler.Core.Annotation.At (regionAt 0 Rules.Ast.OneLine) typeFieldData.name
+                )
               , annotation1 (fieldRow typeFieldData.layout) typeFieldData.tipe
               )
             )
@@ -648,7 +702,11 @@ fromAnnotation row column (Rules.Ast.Annotation data) =
                     Compiler.IR.Source.TType Compiler.Core.Annotation.zero name (List.map (annotation1 row) arguments)
 
                  else
-                    Compiler.IR.Source.TTypeQual Compiler.Core.Annotation.zero qualifier name (List.map (annotation1 row) arguments)
+                    Compiler.IR.Source.TTypeQual
+                        Compiler.Core.Annotation.zero
+                        qualifier
+                        name
+                        (List.map (annotation1 row) arguments)
                 )
 
         Rules.Ast.RecordType layout fields after ->
@@ -657,7 +715,14 @@ fromAnnotation row column (Rules.Ast.Annotation data) =
         Rules.Ast.ExtensibleRecordType layout extended fields after ->
             case List.map typeField fields of
                 first :: rest ->
-                    Compiler.Core.Annotation.At (region layout) (Compiler.IR.Source.TRecordExt ( comments2 extended.comments, at extended.name ) first rest after)
+                    Compiler.Core.Annotation.At
+                        (region layout)
+                        (Compiler.IR.Source.TRecordExt
+                            ( comments2 extended.comments, at extended.name )
+                            first
+                            rest
+                            after
+                        )
 
                 [] ->
                     Compiler.Core.Annotation.At (region layout) (Compiler.IR.Source.TVar extended.name)
@@ -667,17 +732,28 @@ fromAnnotation row column (Rules.Ast.Annotation data) =
 
         Rules.Ast.TupleType layout first second rest ->
             Compiler.Core.Annotation.At (region layout)
-                (Compiler.IR.Source.TTuple (annotationEol row 0 first) (annotationEol row 0 second) (List.map (annotationEol row 0) rest))
+                (Compiler.IR.Source.TTuple
+                    (annotationEol row 0 first)
+                    (annotationEol row 0 second)
+                    (List.map (annotationEol row 0) rest)
+                )
 
 
-fromFunction : Compiler.Core.Annotation.Region -> Int -> Rules.Ast.Annotation region info -> List (Rules.Ast.Annotation region info) -> Compiler.IR.Source.Type
+fromFunction :
+    Compiler.Core.Annotation.Region
+    -> Int
+    -> Rules.Ast.Annotation region info
+    -> List (Rules.Ast.Annotation region info)
+    -> Compiler.IR.Source.Type
 fromFunction region innerColumn first rest =
     case rest of
         [] ->
             annotation0 0 first
 
         [ result ] ->
-            Compiler.Core.Annotation.At region (Compiler.IR.Source.TLambda ( Nothing, annotation0 0 first ) (annotationEol 0 innerColumn result))
+            Compiler.Core.Annotation.At
+                region
+                (Compiler.IR.Source.TLambda ( Nothing, annotation0 0 first ) (annotationEol 0 innerColumn result))
 
         ((Rules.Ast.Annotation nextData) as next) :: after ->
             Compiler.Core.Annotation.At region

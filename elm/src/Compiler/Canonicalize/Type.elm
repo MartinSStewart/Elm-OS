@@ -140,11 +140,22 @@ canonicalize env (A.At typeRegion tipe) =
 given. It fails at `typeRegion` with more than `HeapLimits.maxRecordFields`
 fields, or when a field is named twice.
 -}
-canonicalizeRecord : Env.Env -> A.Region -> List (Src.C2Eol ( Src.C1 (A.Located Name.Name), Src.C1 Src.Type )) -> Maybe Name -> CResult i w (Can.Type Name)
+canonicalizeRecord :
+    Env.Env
+    -> A.Region
+    -> List (Src.C2Eol ( Src.C1 (A.Located Name.Name), Src.C1 Src.Type ))
+    -> Maybe Name
+    -> CResult i w (Can.Type Name)
 canonicalizeRecord env typeRegion fields maybeExt =
     if List.length fields > HeapLimits.maxRecordFields then
         -- The runtime's record object cannot hold more fields than this.
-        ReportingResult.throw (Error.TooLarge typeRegion (Error.TooManyRecordFields Nothing) (List.length fields) HeapLimits.maxRecordFields)
+        ReportingResult.throw
+            (Error.TooLarge
+                typeRegion
+                (Error.TooManyRecordFields Nothing)
+                (List.length fields)
+                HeapLimits.maxRecordFields
+            )
 
     else
         Dups.checkFields (canonicalizeFields env fields)
@@ -155,10 +166,16 @@ canonicalizeRecord env typeRegion fields maybeExt =
 {-| Pairs each record field's name with the computation that canonicalizes its
 type, tagged with the field's position in `fields`, counting from zero.
 -}
-canonicalizeFields : Env.Env -> List (Src.C2Eol ( Src.C1 (A.Located Name.Name), Src.C1 Src.Type )) -> List ( A.Located Name.Name, CResult i w (Can.FieldType Name) )
+canonicalizeFields :
+    Env.Env
+    -> List (Src.C2Eol ( Src.C1 (A.Located Name.Name), Src.C1 Src.Type ))
+    -> List ( A.Located Name.Name, CResult i w (Can.FieldType Name) )
 canonicalizeFields env fields =
     let
-        canonicalizeField : Int -> Src.C2Eol ( Src.C1 a, Src.C1 Src.Type ) -> ( a, ReportingResult.RResult i w Error.Error (Can.FieldType Name) )
+        canonicalizeField :
+            Int
+            -> Src.C2Eol ( Src.C1 a, Src.C1 Src.Type )
+            -> ( a, ReportingResult.RResult i w Error.Error (Can.FieldType Name) )
         canonicalizeField index ( _, ( ( _, name ), ( _, srcType ) ) ) =
             ( name, ReportingResult.map (Can.FieldType index) (canonicalize env srcType) )
     in
@@ -172,7 +189,9 @@ It stops at the first computation that fails, so only that one's errors are
 reported; the later ones never run.
 
 -}
-sequenceAElmDict : Dict comparable (ReportingResult.RResult i w e v) -> ReportingResult.RResult i w e (Dict comparable v)
+sequenceAElmDict :
+    Dict comparable (ReportingResult.RResult i w e v)
+    -> ReportingResult.RResult i w e (Dict comparable v)
 sequenceAElmDict dict =
     Dict.foldl
         (\k resultV accResult ->
@@ -205,7 +224,8 @@ canonicalizeType env region name args info =
             (\cargs ->
                 case info of
                     Env.Alias arity home argNames aliasedType ->
-                        Can.TAlias home name (List.map2 Tuple.pair argNames cargs) (Can.Holey aliasedType) |> checkArity arity region name args
+                        Can.TAlias home name (List.map2 Tuple.pair argNames cargs) (Can.Holey aliasedType)
+                            |> checkArity arity region name args
 
                     Env.Union arity home ->
                         Can.TType home name cargs |> checkArity arity region name args

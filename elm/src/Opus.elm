@@ -114,7 +114,11 @@ decode packet decoder =
                     (\( start, length ) ( samples, state ) ->
                         let
                             ( more, next ) =
-                                decodeFrame (lmOf frameSize) (endBandOf config) (FlatArray.slice start (start + length) bytes) state
+                                decodeFrame
+                                    (lmOf frameSize)
+                                    (endBandOf config)
+                                    (FlatArray.slice start (start + length) bytes)
+                                    state
                         in
                         ( samples ++ more, next )
                     )
@@ -556,7 +560,11 @@ ecBits bits ec =
                                     else
                                         0
                             in
-                            { e | endWindow = e.endWindow + byte * pow2 e.endBits, endBits = e.endBits + 8, endOffs = e.endOffs + 1 }
+                            { e
+                                | endWindow = e.endWindow + byte * pow2 e.endBits
+                                , endBits = e.endBits + 8
+                                , endOffs = e.endOffs + 1
+                            }
 
                         else
                             e
@@ -715,7 +723,28 @@ logN =
 eMeans : FlatArray Float
 eMeans =
     FlatArray.fromList
-        [ 6.4375, 6.25, 5.75, 5.3125, 5.0625, 4.8125, 4.5, 4.375, 4.875, 4.6875, 4.5625, 4.4375, 4.875, 4.625, 4.3125, 4.5, 4.375, 4.625, 4.75, 4.4375, 3.75 ]
+        [ 6.4375
+        , 6.25
+        , 5.75
+        , 5.3125
+        , 5.0625
+        , 4.8125
+        , 4.5
+        , 4.375
+        , 4.875
+        , 4.6875
+        , 4.5625
+        , 4.4375
+        , 4.875
+        , 4.625
+        , 4.3125
+        , 4.5
+        , 4.375
+        , 4.625
+        , 4.75
+        , 4.4375
+        , 3.75
+        ]
 
 
 tfSelect : FlatArray Int
@@ -739,7 +768,8 @@ window =
 
 orderY : FlatArray Int
 orderY =
-    FlatArray.fromList [ 1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5 ]
+    FlatArray.fromList
+        [ 1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5 ]
 
 
 cacheIndex : FlatArray Int
@@ -2202,7 +2232,11 @@ decodeTf end isTransient lm ec0 =
                 |> (\( done, ( _, ch ), ec ) -> ( List.reverse done, ch, ec ))
 
         ( select, ec3 ) =
-            if selectRsv && at (lm * 8 + 4 * transient + changed) tfSelect /= at (lm * 8 + 4 * transient + 2 + changed) tfSelect then
+            if
+                selectRsv
+                    && at (lm * 8 + 4 * transient + changed) tfSelect
+                    /= at (lm * 8 + 4 * transient + 2 + changed) tfSelect
+            then
                 ecBit 1 ec1
 
             else
@@ -2397,7 +2431,18 @@ allocationFor encoder storage end cap allocTrim bits lm =
     ( allocation, after.rng /= encoder.rng || after.totalBits /= encoder.totalBits )
 
 
-interpBits2Pulses : Int -> Int -> Array Int -> Array Int -> Array Int -> Array Int -> Int -> Int -> Int -> Ec -> ( Allocation, Ec )
+interpBits2Pulses :
+    Int
+    -> Int
+    -> Array Int
+    -> Array Int
+    -> Array Int
+    -> Array Int
+    -> Int
+    -> Int
+    -> Int
+    -> Ec
+    -> ( Allocation, Ec )
 interpBits2Pulses end skipStart bits1 bits2 thresh cap total0 skipRsv lm ec0 =
     let
         bands : List Int
@@ -2663,7 +2708,9 @@ interpBits2Pulses end skipStart bits1 bits2 thresh cap total0 skipRsv lm ec0 =
                             ( ebits2, prio2, excess2 ) =
                                 extraFine excess0 0 True balance
                         in
-                        ( ( Array.set j (bit - excess0) pulses, Array.set j ebits2 fine, Array.set j prio2 prio ), excess2 )
+                        ( ( Array.set j (bit - excess0) pulses, Array.set j ebits2 fine, Array.set j prio2 prio )
+                        , excess2
+                        )
                 )
                 ( ( bitsSpread, Array.repeat end 0, Array.repeat end False ), 0 )
                 coded
@@ -2681,7 +2728,9 @@ interpBits2Pulses end skipStart bits1 bits2 thresh cap total0 skipRsv lm ec0 =
                 codedResult
                 (List.range codedBands (end - 1))
     in
-    ( { codedBands = codedBands, balance = balanceEnd, pulses = pulsesAll, fineQuant = fineAll, finePriority = prioAll }, ec1 )
+    ( { codedBands = codedBands, balance = balanceEnd, pulses = pulsesAll, fineQuant = fineAll, finePriority = prioAll }
+    , ec1
+    )
 
 
 {-| Bits over a band's cap go to its fine energy, as far as they can.
@@ -3210,7 +3259,12 @@ computeQn n b offset pulseCap =
         let
             qn : Int
             qn =
-                Bitwise.shiftRightBy (14 - Bitwise.shiftRightBy 3 qb) (at (Bitwise.and qb 7) (FlatArray.fromList [ 16384, 17866, 19483, 21247, 23170, 25267, 27554, 30048 ]))
+                Bitwise.shiftRightBy
+                    (14 - Bitwise.shiftRightBy 3 qb)
+                    (at
+                        (Bitwise.and qb 7)
+                        (FlatArray.fromList [ 16384, 17866, 19483, 21247, 23170, 25267, 27554, 30048 ])
+                    )
         in
         Bitwise.shiftLeftBy 1 (Bitwise.shiftRightBy 1 (qn + 1))
 
@@ -3292,10 +3346,24 @@ computeTheta info n b blocks blocks0 lm fill ctx =
         split : Split
         split =
             if itheta == 0 then
-                { imid = 32767, iside = 0, delta = -16384, itheta = 0, qalloc = qalloc, b = b - qalloc, fill = Bitwise.and fill mask }
+                { imid = 32767
+                , iside = 0
+                , delta = -16384
+                , itheta = 0
+                , qalloc = qalloc
+                , b = b - qalloc
+                , fill = Bitwise.and fill mask
+                }
 
             else if itheta == 16384 then
-                { imid = 0, iside = 32767, delta = 16384, itheta = itheta, qalloc = qalloc, b = b - qalloc, fill = Bitwise.and fill (Bitwise.shiftLeftBy blocks mask) }
+                { imid = 0
+                , iside = 32767
+                , delta = 16384
+                , itheta = itheta
+                , qalloc = qalloc
+                , b = b - qalloc
+                , fill = Bitwise.and fill (Bitwise.shiftLeftBy blocks mask)
+                }
 
             else
                 let
@@ -3307,7 +3375,14 @@ computeTheta info n b blocks blocks0 lm fill ctx =
                     iside =
                         bitexactCos (16384 - itheta)
                 in
-                { imid = imid, iside = iside, delta = fracMul16 ((n - 1) * 128) (bitexactLog2tan iside imid), itheta = itheta, qalloc = qalloc, b = b - qalloc, fill = fill }
+                { imid = imid
+                , iside = iside
+                , delta = fracMul16 ((n - 1) * 128) (bitexactLog2tan iside imid)
+                , itheta = itheta
+                , qalloc = qalloc
+                , b = b - qalloc
+                , fill = fill
+                }
     in
     ( split, { ctx | ec = ec2 } )
 
@@ -3376,7 +3451,17 @@ getPulses q =
         Bitwise.shiftLeftBy (Bitwise.shiftRightBy 3 q - 1) (8 + Bitwise.and q 7)
 
 
-quantPartition : BandInfo -> Int -> Int -> Int -> Maybe (Array Float) -> Int -> Float -> Int -> Ctx -> ( Int, Array Float, Ctx )
+quantPartition :
+    BandInfo
+    -> Int
+    -> Int
+    -> Int
+    -> Maybe (Array Float)
+    -> Int
+    -> Float
+    -> Int
+    -> Ctx
+    -> ( Int, Array Float, Ctx )
 quantPartition info n b blocks lowband lm gain fill ctx =
     if lm /= -1 && b > cacheAt lm info.i (cacheAt lm info.i 0) + 12 && n > 2 then
         let
@@ -3461,14 +3546,32 @@ quantPartition info n b blocks lowband lm gain fill ctx =
                         sbits
 
                 ( cm2, y, ctx5 ) =
-                    quantPartition info half sbits2 blocks2 lowbandHigh lm2 (gain * side) (Bitwise.shiftRightBy blocks2 sp.fill) ctx4
+                    quantPartition
+                        info
+                        half
+                        sbits2
+                        blocks2
+                        lowbandHigh
+                        lm2
+                        (gain * side)
+                        (Bitwise.shiftRightBy blocks2 sp.fill)
+                        ctx4
             in
             ( Bitwise.or cm1 (Bitwise.shiftLeftBy (Bitwise.shiftRightBy 1 blocks) cm2), Array.append x y, ctx5 )
 
         else
             let
                 ( cm2, y, ctx4 ) =
-                    quantPartition info half sbits blocks2 lowbandHigh lm2 (gain * side) (Bitwise.shiftRightBy blocks2 sp.fill) ctx3
+                    quantPartition
+                        info
+                        half
+                        sbits
+                        blocks2
+                        lowbandHigh
+                        lm2
+                        (gain * side)
+                        (Bitwise.shiftRightBy blocks2 sp.fill)
+                        ctx3
 
                 rebalance : Int
                 rebalance =
@@ -3593,7 +3696,17 @@ bitDeinterleave =
 
 {-| A band's numbers, and those the next bands fold from (when asked for).
 -}
-quantBand : BandInfo -> Int -> Int -> Int -> Maybe (Array Float) -> Int -> Bool -> Int -> Ctx -> ( Int, ( Array Float, Maybe (Array Float) ), Ctx )
+quantBand :
+    BandInfo
+    -> Int
+    -> Int
+    -> Int
+    -> Maybe (Array Float)
+    -> Int
+    -> Bool
+    -> Int
+    -> Ctx
+    -> ( Int, ( Array Float, Maybe (Array Float) ), Ctx )
 quantBand info n b blocks0 lowband0 lm wantOut fill0 ctx =
     if n == 1 then
         let
@@ -3644,7 +3757,9 @@ quantBand info n b blocks0 lowband0 lm wantOut fill0 ctx =
                 List.foldl
                     (\k ( low, fill ) ->
                         ( Maybe.map (haar1 (Bitwise.shiftRightBy k n) (pow2 k)) low
-                        , Bitwise.or (at (Bitwise.and fill 15) bitInterleave) (Bitwise.shiftLeftBy 2 (at (Bitwise.shiftRightBy 4 fill) bitInterleave))
+                        , Bitwise.or
+                            (at (Bitwise.and fill 15) bitInterleave)
+                            (Bitwise.shiftLeftBy 2 (at (Bitwise.shiftRightBy 4 fill) bitInterleave))
                         )
                     )
                     ( lowband0, fill0 )
@@ -3659,7 +3774,10 @@ quantBand info n b blocks0 lowband0 lm wantOut fill0 ctx =
                 Bitwise.shiftRightBy recombine blocks0
 
             -- Dividing in time.
-            divide : Int -> ( Maybe (Array Float), ( Int, Int, Int ), ( Int, Int ) ) -> ( Maybe (Array Float), ( Int, Int, Int ), ( Int, Int ) )
+            divide :
+                Int
+                -> ( Maybe (Array Float), ( Int, Int, Int ), ( Int, Int ) )
+                -> ( Maybe (Array Float), ( Int, Int, Int ), ( Int, Int ) )
             divide steps ( low, ( fill, blocks, nB ), ( timeDivide, tfChange ) ) =
                 if steps > 0 && Bitwise.and nB 1 == 0 && tfChange < 0 then
                     divide (steps - 1)
@@ -3677,7 +3795,13 @@ quantBand info n b blocks0 lowband0 lm wantOut fill0 ctx =
             lowband3 : Maybe (Array Float)
             lowband3 =
                 if blocksB > 1 then
-                    Maybe.map (deinterleave (Bitwise.shiftRightBy recombine nB0) (Bitwise.shiftLeftBy recombine blocksB) longBlocks) lowband2
+                    Maybe.map
+                        (deinterleave
+                            (Bitwise.shiftRightBy recombine nB0)
+                            (Bitwise.shiftLeftBy recombine blocksB)
+                            longBlocks
+                        )
+                        lowband2
 
                 else
                     lowband2
@@ -3688,7 +3812,11 @@ quantBand info n b blocks0 lowband0 lm wantOut fill0 ctx =
             x1 : Array Float
             x1 =
                 if blocksB > 1 then
-                    interleave (Bitwise.shiftRightBy recombine nB0) (Bitwise.shiftLeftBy recombine blocksB) longBlocks x0
+                    interleave
+                        (Bitwise.shiftRightBy recombine nB0)
+                        (Bitwise.shiftLeftBy recombine blocksB)
+                        longBlocks
+                        x0
 
                 else
                     x0
@@ -3701,7 +3829,10 @@ quantBand info n b blocks0 lowband0 lm wantOut fill0 ctx =
                             blocksHalf =
                                 blocks // 2
                         in
-                        ( haar1 (nB * 2) blocksHalf x, Bitwise.or cm (Bitwise.shiftRightBy blocksHalf cm), ( blocksHalf, nB * 2 ) )
+                        ( haar1 (nB * 2) blocksHalf x
+                        , Bitwise.or cm (Bitwise.shiftRightBy blocksHalf cm)
+                        , ( blocksHalf, nB * 2 )
+                        )
                     )
                     ( x1, cm0, ( blocksB, nB0 ) )
                     (List.range 1 timeDivide2)
@@ -3756,8 +3887,24 @@ quantAllBands end isTransient spread tfRes allocation totalBits lm ctx0 =
 
         step :
             Int
-            -> { x : Array Float, norm : Array Float, masks : Array Int, ctx : Ctx, balance : Int, lowbandOffset : Int, updateLowband : Bool }
-            -> { x : Array Float, norm : Array Float, masks : Array Int, ctx : Ctx, balance : Int, lowbandOffset : Int, updateLowband : Bool }
+            ->
+                { x : Array Float
+                , norm : Array Float
+                , masks : Array Int
+                , ctx : Ctx
+                , balance : Int
+                , lowbandOffset : Int
+                , updateLowband : Bool
+                }
+            ->
+                { x : Array Float
+                , norm : Array Float
+                , masks : Array Int
+                , ctx : Ctx
+                , balance : Int
+                , lowbandOffset : Int
+                , updateLowband : Bool
+                }
         step i s =
             let
                 n : Int
@@ -3829,7 +3976,10 @@ quantAllBands end isTransient spread tfRes allocation totalBits lm ctx0 =
                                     (List.range lowbandOffset i)
                         in
                         ( Just eff
-                        , List.foldl (\k mask -> Bitwise.or mask (getI k s.masks)) 0 (List.range foldStart (max foldStart (foldEnd - 1)))
+                        , List.foldl
+                            (\k mask -> Bitwise.or mask (getI k s.masks))
+                            0
+                            (List.range foldStart (max foldStart (foldEnd - 1)))
                         )
 
                     else
@@ -3865,7 +4015,15 @@ quantAllBands end isTransient spread tfRes allocation totalBits lm ctx0 =
             , updateLowband = b > n * 8
             }
 
-        result : { x : Array Float, norm : Array Float, masks : Array Int, ctx : Ctx, balance : Int, lowbandOffset : Int, updateLowband : Bool }
+        result :
+            { x : Array Float
+            , norm : Array Float
+            , masks : Array Int
+            , ctx : Ctx
+            , balance : Int
+            , lowbandOffset : Int
+            , updateLowband : Bool
+            }
         result =
             List.foldl step
                 { x = Array.repeat (120 * m) 0
@@ -3891,7 +4049,17 @@ spliceInto start part whole =
     Array.foldl (\v ( i, w ) -> ( i + 1, Array.set i v w )) ( start, whole ) part |> Tuple.second
 
 
-antiCollapse : Int -> Int -> Array Int -> Array Float -> Array Float -> Array Float -> Array Int -> Int -> Array Float -> Array Float
+antiCollapse :
+    Int
+    -> Int
+    -> Array Int
+    -> Array Float
+    -> Array Float
+    -> Array Float
+    -> Array Int
+    -> Int
+    -> Array Float
+    -> Array Float
 antiCollapse end lm masks energy last1 last2 pulses seed0 x0 =
     List.foldl
         (\i ( x, seed ) ->
@@ -4039,7 +4207,16 @@ fourier factors xs =
                 subs : Array (Array ( Float, Float ))
                 subs =
                     Array.initialize p
-                        (\r -> Array.fromList (fourier rest (List.map (\j -> Array.get (j * p + r) indexed |> Maybe.withDefault ( 0, 0 )) (List.range 0 (m - 1)))))
+                        (\r ->
+                            Array.fromList
+                                (fourier
+                                    rest
+                                    (List.map
+                                        (\j -> Array.get (j * p + r) indexed |> Maybe.withDefault ( 0, 0 ))
+                                        (List.range 0 (m - 1))
+                                    )
+                                )
+                        )
 
                 scale : Int
                 scale =
@@ -4051,7 +4228,9 @@ fourier factors xs =
                         (\r ( sumRe, sumIm ) ->
                             let
                                 ( yr, yi ) =
-                                    Array.get r subs |> Maybe.andThen (Array.get (modBy m k)) |> Maybe.withDefault ( 0, 0 )
+                                    Array.get r subs
+                                        |> Maybe.andThen (Array.get (modBy m k))
+                                        |> Maybe.withDefault ( 0, 0 )
 
                                 t : Int
                                 t =
@@ -4402,7 +4581,9 @@ combFilter start n t0in t1in g0 g1 tapset0 tapset1 history =
 -}
 caps : Int -> Array Int
 caps lm =
-    Array.initialize bandCount (\i -> Bitwise.shiftRightBy 2 ((at (21 * 2 * lm + i) cacheCaps + 64) * bandWidth i * pow2 lm))
+    Array.initialize
+        bandCount
+        (\i -> Bitwise.shiftRightBy 2 ((at (21 * 2 * lm + i) cacheCaps + 64) * bandWidth i * pow2 lm))
 
 
 decodeFrame : Int -> Int -> FlatArray Int -> Decoder -> ( List Float, Decoder )
@@ -4479,7 +4660,10 @@ decodeFrame lm end bytes state =
                                 else
                                     ( 0, ecD )
                         in
-                        ( ( Bitwise.shiftLeftBy octave 16 + low - 1, 0.09375 * toFloat (qg + 1), tap ), ecE, ecTell ecE )
+                        ( ( Bitwise.shiftLeftBy octave 16 + low - 1, 0.09375 * toFloat (qg + 1), tap )
+                        , ecE
+                        , ecTell ecE
+                        )
 
                     else
                         ( ( 0, 0, 0 ), ecA, ecTell ecA )
@@ -4597,10 +4781,20 @@ decodeFrame lm end bytes state =
             history : Array Float
             history =
                 -- What the C's OPUS_MOVE leaves: the end keeps what was there.
-                Array.append (Array.slice n (historySize + overlap) state.history) (Array.slice (historySize + overlap - n) (historySize + overlap) state.history)
+                Array.append
+                    (Array.slice n (historySize + overlap) state.history)
+                    (Array.slice (historySize + overlap - n) (historySize + overlap) state.history)
 
             ( x, masks, ctx ) =
-                quantAllBands end isTransient spread tfRes allocation (len * 64 - antiCollapseRsv) lm { ec = ec12, remaining = 0, seed = state.seed }
+                quantAllBands
+                    end
+                    isTransient
+                    spread
+                    tfRes
+                    allocation
+                    (len * 64 - antiCollapseRsv)
+                    lm
+                    { ec = ec12, remaining = 0, seed = state.seed }
 
             ( antiCollapseOn, ec13 ) =
                 if antiCollapseRsv > 0 then
@@ -4680,10 +4874,27 @@ decodeFrame lm end bytes state =
             filtered : Array Float
             filtered =
                 synthesized
-                    |> combFilter outAt 120 periodOld period state.postfilterGainOld state.postfilterGain state.postfilterTapsetOld state.postfilterTapset
+                    |> combFilter
+                        outAt
+                        120
+                        periodOld
+                        period
+                        state.postfilterGainOld
+                        state.postfilterGain
+                        state.postfilterTapsetOld
+                        state.postfilterTapset
                     |> (\h ->
                             if lm /= 0 then
-                                combFilter (outAt + 120) (n - 120) period pitch state.postfilterGain gain state.postfilterTapset tapset h
+                                combFilter
+                                    (outAt + 120)
+                                    (n - 120)
+                                    period
+                                    pitch
+                                    state.postfilterGain
+                                    gain
+                                    state.postfilterTapset
+                                    tapset
+                                    h
 
                             else
                                 h

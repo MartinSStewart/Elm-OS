@@ -365,7 +365,9 @@ save typedName model =
         saved =
             Drawing.save name
                 { width = round VectorEditor.Shape.frame.size, height = round VectorEditor.Shape.frame.size }
-                (Bytes.Encode.encode (Bytes.Encode.string (VectorEditor.Shape.encode (List.map Tuple.second model.state.layers))))
+                (Bytes.Encode.encode
+                    (Bytes.Encode.string (VectorEditor.Shape.encode (List.map Tuple.second model.state.layers)))
+                )
     in
     { model | saved = saved :: List.filter (\other -> other.name /= name) model.saved }
 
@@ -499,7 +501,10 @@ nearest zoom point layer =
             Nothing
 
 
-nearestOnPolyline : VectorEditor.Fill.Point -> List VectorEditor.Fill.Point -> Maybe { position : VectorEditor.Fill.Point, distance : Float }
+nearestOnPolyline :
+    VectorEditor.Fill.Point
+    -> List VectorEditor.Fill.Point
+    -> Maybe { position : VectorEditor.Fill.Point, distance : Float }
 nearestOnPolyline point polyline =
     case polyline of
         first :: ((second :: _) as rest) ->
@@ -525,7 +530,11 @@ nearestOnPolyline point polyline =
             Nothing
 
 
-nearestOnSegment : VectorEditor.Fill.Point -> VectorEditor.Fill.Point -> VectorEditor.Fill.Point -> { position : VectorEditor.Fill.Point, distance : Float }
+nearestOnSegment :
+    VectorEditor.Fill.Point
+    -> VectorEditor.Fill.Point
+    -> VectorEditor.Fill.Point
+    -> { position : VectorEditor.Fill.Point, distance : Float }
 nearestOnSegment point a b =
     let
         along =
@@ -691,7 +700,8 @@ insideLayer : Float -> VectorEditor.Fill.Point -> Layer -> Bool
 insideLayer zoom point layer =
     List.map (VectorEditor.Shape.flattenPath zoom) layer.paths
         |> VectorEditor.Fill.edges
-        |> List.filter (\edge -> edge.y0 <= point.y && point.y < edge.y1 && VectorEditor.Fill.xAt edge point.y > point.x)
+        |> List.filter
+            (\edge -> edge.y0 <= point.y && point.y < edge.y1 && VectorEditor.Fill.xAt edge point.y > point.x)
         |> List.length
         |> modBy 2
         |> (==) 1
@@ -887,7 +897,12 @@ mouseUp windowSize modifiers model =
 {-| The mouse moved. `over` is where, if it is over the canvas; `by` how far it moved in UI
 pixels, which keeps track of it while a button is down and it has gone off the canvas.
 -}
-mouseMoved : Coord Units.UiPixels -> Modifiers -> { over : Maybe (Coord Units.UiPixels), by : Coord Units.UiPixels } -> Model -> Model
+mouseMoved :
+    Coord Units.UiPixels
+    -> Modifiers
+    -> { over : Maybe (Coord Units.UiPixels), by : Coord Units.UiPixels }
+    -> Model
+    -> Model
 mouseMoved windowSize modifiers { over, by } model =
     let
         delta =
@@ -1213,7 +1228,10 @@ onKey event press model =
     else if press.key == Keyboard.Delete && not model.picking then
         ( deleteSelected model, NoOutMsg )
 
-    else if (press.key == Keyboard.Character "l" && not press.repeat) || (press.key == Keyboard.Escape && model.picking) then
+    else if
+        (press.key == Keyboard.Character "l" && not press.repeat)
+            || (press.key == Keyboard.Escape && model.picking)
+    then
         -- (Held down, L would switch back and forth.)
         onClick event VectorEditor.Types.LoadButton model
 
@@ -1359,7 +1377,8 @@ title model width =
         (Ui.row 4
             [ Ui.textInput { id = UiId.VectorEditor VectorEditor.Types.NameInput, style = nameStyle, isValid = True }
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
-            , Ui.checkbox { id = UiId.VectorEditor VectorEditor.Types.LoadButton, pad = Ui.padXY 8 0, isChecked = model.picking }
+            , Ui.checkbox
+                { id = UiId.VectorEditor VectorEditor.Types.LoadButton, pad = Ui.padXY 8 0, isChecked = model.picking }
                 (App.hotkeyLabel "" "L" "oad")
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
@@ -1442,9 +1461,15 @@ sidebar screen windowSize usages model =
                     { id = UiId.VectorEditor (VectorEditor.Types.LayerButton id), pad = Ui.padXY 8 3 }
                     (id == currentId)
                     (Ui.text ("Layer " ++ String.fromInt id))
-                , Ui.button { id = UiId.VectorEditor (VectorEditor.Types.MoveLayerUpButton id), pad = Ui.padXY 6 3 } (Ui.text "Up")
-                , Ui.button { id = UiId.VectorEditor (VectorEditor.Types.MoveLayerDownButton id), pad = Ui.padXY 6 3 } (Ui.text "Down")
-                , Ui.button { id = UiId.VectorEditor (VectorEditor.Types.RemoveLayerButton id), pad = Ui.padXY 6 3 } (Ui.text "×")
+                , Ui.button
+                    { id = UiId.VectorEditor (VectorEditor.Types.MoveLayerUpButton id), pad = Ui.padXY 6 3 }
+                    (Ui.text "Up")
+                , Ui.button
+                    { id = UiId.VectorEditor (VectorEditor.Types.MoveLayerDownButton id), pad = Ui.padXY 6 3 }
+                    (Ui.text "Down")
+                , Ui.button
+                    { id = UiId.VectorEditor (VectorEditor.Types.RemoveLayerButton id), pad = Ui.padXY 6 3 }
+                    (Ui.text "×")
                 ]
 
         colorButton index color =
@@ -1472,8 +1497,12 @@ sidebar screen windowSize usages model =
                 { id = UiId.VectorEditor VectorEditor.Types.LayersViewport, viewportHeight = Units.ui layersHeight }
                 (Ui.column 4 (List.map layerRow (List.reverse model.state.layers)))
              , Ui.row 4
-                [ Ui.button { id = UiId.VectorEditor VectorEditor.Types.AddLayerButton, pad = Ui.padXY 8 3 } (Ui.text "Add layer")
-                , Ui.button { id = UiId.VectorEditor VectorEditor.Types.DuplicateButton, pad = Ui.padXY 8 3 } (Ui.text "Duplicate")
+                [ Ui.button
+                    { id = UiId.VectorEditor VectorEditor.Types.AddLayerButton, pad = Ui.padXY 8 3 }
+                    (Ui.text "Add layer")
+                , Ui.button
+                    { id = UiId.VectorEditor VectorEditor.Types.DuplicateButton, pad = Ui.padXY 8 3 }
+                    (Ui.text "Duplicate")
                 ]
              , Ui.text "Colour of the layer"
              ]
@@ -1526,7 +1555,9 @@ picker screen box pictures model =
                         Drawing.Changed { canRevert } ->
                             if canRevert then
                                 Ui.button
-                                    { id = UiId.VectorEditor (VectorEditor.Types.RevertButton picture.name), pad = Ui.padXY 8 3 }
+                                    { id = UiId.VectorEditor (VectorEditor.Types.RevertButton picture.name)
+                                    , pad = Ui.padXY 8 3
+                                    }
                                     (Ui.text "Revert")
 
                             else
@@ -1538,7 +1569,9 @@ picker screen box pictures model =
                         Drawing.New ->
                             Ui.empty
                     , Ui.button
-                        { id = UiId.VectorEditor (VectorEditor.Types.DeleteSavedButton picture.name), pad = Ui.padXY 8 3 }
+                        { id = UiId.VectorEditor (VectorEditor.Types.DeleteSavedButton picture.name)
+                        , pad = Ui.padXY 8 3
+                        }
                         (if model.deleting == Just picture.name then
                             Ui.colorText Color.errorColor
                                 (if pictures.deletingUsed then
@@ -1559,7 +1592,10 @@ picker screen box pictures model =
         (Ui.column 4
             (Ui.text "Saved drawings"
                 :: (if List.isEmpty pictures.listed then
-                        [ Ui.colorText Color.dimTextColor "None yet: Save keeps the drawing here, and code can draw it (Assets.Drawings)" ]
+                        [ Ui.colorText
+                            Color.dimTextColor
+                            "None yet: Save keeps the drawing here, and code can draw it (Assets.Drawings)"
+                        ]
 
                     else
                         List.map row pictures.listed
@@ -1831,7 +1867,11 @@ frameOutline toScreen =
         ++ line Color.linkColor 1 bottomLeft topLeft
 
 
-outline : Float -> (VectorEditor.Fill.Point -> VectorEditor.Fill.Point) -> List Node -> List (Sprite.Triangle Units.UiPixels)
+outline :
+    Float
+    -> (VectorEditor.Fill.Point -> VectorEditor.Fill.Point)
+    -> List Node
+    -> List (Sprite.Triangle Units.UiPixels)
 outline zoom toScreen path =
     let
         points =
@@ -1846,7 +1886,11 @@ outline zoom toScreen path =
             []
 
 
-nodeTriangles : (VectorEditor.Fill.Point -> VectorEditor.Fill.Point) -> Bool -> Node -> List (Sprite.Triangle Units.UiPixels)
+nodeTriangles :
+    (VectorEditor.Fill.Point -> VectorEditor.Fill.Point)
+    -> Bool
+    -> Node
+    -> List (Sprite.Triangle Units.UiPixels)
 nodeTriangles toScreen selected node =
     let
         color =

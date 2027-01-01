@@ -617,7 +617,13 @@ toDiff localizer ctx tipe1 tipe2 =
 their third, if any. Tuples of different sizes go to `toDiffOtherwise` as
 `pair`.
 -}
-toDiffTuple : L.Localizer -> RT.Context -> ( Type, Type ) -> ( Type, Type, Maybe Type ) -> ( Type, Type, Maybe Type ) -> Diff D.Doc
+toDiffTuple :
+    L.Localizer
+    -> RT.Context
+    -> ( Type, Type )
+    -> ( Type, Type, Maybe Type )
+    -> ( Type, Type, Maybe Type )
+    -> Diff D.Doc
 toDiffTuple localizer ctx pair ( a, b, maybeC ) ( x, y, maybeZ ) =
     let
         diffAB : Diff (List D.Doc -> D.Doc)
@@ -824,13 +830,20 @@ isSuper super tipe =
                     isInt h n || isFloat h n
 
                 Comparable ->
-                    isInt h n || isFloat h n || isString h n || isChar h n || isList h n && (List.head args |> Maybe.map (isSuper super) |> Maybe.withDefault False)
+                    isInt h n
+                        || isFloat h n
+                        || isString h n
+                        || isChar h n
+                        || isList h n
+                        && (List.head args |> Maybe.map (isSuper super) |> Maybe.withDefault False)
 
                 Appendable ->
                     isString h n || isList h n
 
                 CompAppend ->
-                    isString h n || isList h n && (List.head args |> Maybe.map (isSuper Comparable) |> Maybe.withDefault False)
+                    isString h n
+                        || isList h n
+                        && (List.head args |> Maybe.map (isSuper Comparable) |> Maybe.withDefault False)
 
         Tuple a b cs ->
             case super of

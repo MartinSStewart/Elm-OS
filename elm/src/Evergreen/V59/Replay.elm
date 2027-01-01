@@ -54,7 +54,14 @@ type alias Model =
 
 init : Model
 init =
-    { selected = Nothing, showRoutine = False, expanded = Set.empty, isStepping = False, places = [], openLines = Set.empty, stepper = Evergreen.V59.Replay.Stepper.empty }
+    { selected = Nothing
+    , showRoutine = False
+    , expanded = Set.empty
+    , isStepping = False
+    , places = []
+    , openLines = Set.empty
+    , stepper = Evergreen.V59.Replay.Stepper.empty
+    }
 
 
 

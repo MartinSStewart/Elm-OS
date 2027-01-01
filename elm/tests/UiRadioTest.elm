@@ -107,7 +107,11 @@ suite =
 
                     second : Float
                     second =
-                        bounds row |> List.drop 1 |> List.head |> Maybe.map (\cell -> toFloat cell.left) |> Maybe.withDefault 0
+                        bounds row
+                            |> List.drop 1
+                            |> List.head
+                            |> Maybe.map (\cell -> toFloat cell.left)
+                            |> Maybe.withDefault 0
 
                     -- What is drawn in the pixel at this place, over black.
                     isOutline : ( Float, Float ) -> Bool

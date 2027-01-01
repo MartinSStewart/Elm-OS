@@ -73,7 +73,8 @@ type alias State =
 -}
 isJpeg : Bytes -> Bool
 isJpeg bytes =
-    Bytes.Decode.decode (Bytes.Decode.map2 Tuple.pair Bytes.Decode.unsignedInt8 Bytes.Decode.unsignedInt8) bytes == Just ( 0xFF, 0xD8 )
+    Bytes.Decode.decode (Bytes.Decode.map2 Tuple.pair Bytes.Decode.unsignedInt8 Bytes.Decode.unsignedInt8) bytes
+        == Just ( 0xFF, 0xD8 )
 
 
 {-| The picture, shrunk to at most `limit` pixels across and down (Image.rows).
@@ -84,7 +85,19 @@ decode limit bytes =
         Err "not a JPEG"
 
     else
-        markers limit { words = ByteWords.fromBytes bytes, length = Bytes.width bytes } 2 { quant = Dict.empty, dc = Dict.empty, ac = Dict.empty, frame = Nothing, restart = 0, progressive = False, planes = Array.empty, scans = 0 }
+        markers
+            limit
+            { words = ByteWords.fromBytes bytes, length = Bytes.width bytes }
+            2
+            { quant = Dict.empty
+            , dc = Dict.empty
+            , ac = Dict.empty
+            , frame = Nothing
+            , restart = 0
+            , progressive = False
+            , planes = Array.empty
+            , scans = 0
+            }
 
 
 {-| The file's bytes (ByteWords.elm).
@@ -170,7 +183,15 @@ markers limit data pos state =
         else if marker == 0xC0 || marker == 0xC1 || marker == 0xC2 then
             case frame segment of
                 Just found ->
-                    if found.width <= 0 || found.height <= 0 || found.width * found.height > maxPixels (marker == 0xC2) then
+                    if
+                        found.width
+                            <= 0
+                            || found.height
+                            <= 0
+                            || found.width
+                            * found.height
+                            > maxPixels (marker == 0xC2)
+                    then
                         Err "JPEG too big"
 
                     else
@@ -259,7 +280,9 @@ huffmanTables segment pos state =
                 FlatArray.foldl (+) 0 counts
 
             table =
-                huffman (FlatArray.append (FlatArray.fromList [ 0 ]) counts) (FlatArray.slice (pos + 17) (pos + 17 + total) segment)
+                huffman
+                    (FlatArray.append (FlatArray.fromList [ 0 ]) counts)
+                    (FlatArray.slice (pos + 17) (pos + 17 + total) segment)
 
             id =
                 Bitwise.and info 15
@@ -295,7 +318,12 @@ frame segment =
                 )
                 (List.range 0 (count - 1))
     in
-    if at 0 segment /= 8 || not (count == 1 || count == 3) || List.any (\c -> c.h < 1 || c.v < 1 || c.h > 4 || c.v > 4) components then
+    if
+        at 0 segment
+            /= 8
+            || not (count == 1 || count == 3)
+            || List.any (\c -> c.h < 1 || c.v < 1 || c.h > 4 || c.v > 4) components
+    then
         Nothing
 
     else
@@ -318,7 +346,15 @@ huffman counts symbols =
     , fast =
         FlatArray.initialize (2 ^ fastBits)
             (\bitsAhead ->
-                slowSymbol counts symbols (\i -> Bitwise.and 1 (Bitwise.shiftRightBy (fastBits - 1 - i) bitsAhead)) fastBits 1 0 0 0
+                slowSymbol
+                    counts
+                    symbols
+                    (\i -> Bitwise.and 1 (Bitwise.shiftRightBy (fastBits - 1 - i) bitsAhead))
+                    fastBits
+                    1
+                    0
+                    0
+                    0
                     |> max 0
             )
     }
@@ -630,7 +666,13 @@ decodeFrame limit found components restart parts =
         startReader rest =
             case rest of
                 words :: more ->
-                    Just { words = words, rest = more, pos = 0, left = perPart, predictions = List.map (\_ -> 0) components }
+                    Just
+                        { words = words
+                        , rest = more
+                        , pos = 0
+                        , left = perPart
+                        , predictions = List.map (\_ -> 0) components
+                        }
 
                 [] ->
                     Nothing
@@ -646,7 +688,8 @@ decodeFrame limit found components restart parts =
                     reader : Reader
                     reader =
                         if before.left <= 0 then
-                            startReader before.rest |> Maybe.withDefault { before | words = FlatArray.empty, left = perPart }
+                            startReader before.rest
+                                |> Maybe.withDefault { before | words = FlatArray.empty, left = perPart }
 
                         else
                             before
@@ -690,7 +733,15 @@ decodeFrame limit found components restart parts =
 {-| One MCU: each component's blocks, in the order they come, at the end of its strips. The
 predictions and strips done are last first.
 -}
-readMcu : FlatArray Int -> List Part -> Int -> List Int -> List (List Strip) -> List Int -> List (List Strip) -> Maybe { pos : Int, predictions : List Int, strips : List (List Strip) }
+readMcu :
+    FlatArray Int
+    -> List Part
+    -> Int
+    -> List Int
+    -> List (List Strip)
+    -> List Int
+    -> List (List Strip)
+    -> Maybe { pos : Int, predictions : List Int, strips : List (List Strip) }
 readMcu words parts pos predictions strips predictionsDone stripsDone =
     case parts of
         part :: otherParts ->
@@ -721,7 +772,14 @@ readMcu words parts pos predictions strips predictionsDone stripsDone =
             Just { pos = pos, predictions = List.reverse predictionsDone, strips = List.reverse stripsDone }
 
 
-componentBlocks : FlatArray Int -> Part -> Int -> Int -> List Strip -> List Strip -> Maybe { pos : Int, prediction : Int, strips : List Strip }
+componentBlocks :
+    FlatArray Int
+    -> Part
+    -> Int
+    -> Int
+    -> List Strip
+    -> List Strip
+    -> Maybe { pos : Int, prediction : Int, strips : List Strip }
 componentBlocks words part pos prediction strips done =
     case strips of
         strip :: rest ->
@@ -993,7 +1051,11 @@ pixelRow width planes y =
                             cb :: blueRest ->
                                 case List.drop (red.words - pairs) (rowOf red) of
                                     cr :: redRest ->
-                                        halfColors lumaRest blueRest redRest (List.take (width - 8 * (pairs - 1)) (eightColors left right cb cr []))
+                                        halfColors
+                                            lumaRest
+                                            blueRest
+                                            redRest
+                                            (List.take (width - 8 * (pairs - 1)) (eightColors left right cb cr []))
 
                                     [] ->
                                         []
@@ -1017,7 +1079,11 @@ pixelRow width planes y =
                 in
                 case ( whole luma, whole blue, whole red ) of
                     ( last :: lumaRest, cb :: blueRest, cr :: redRest ) ->
-                        wholeColors lumaRest blueRest redRest (List.take (width - 4 * (words - 1)) (fourColors last cb cr []))
+                        wholeColors
+                            lumaRest
+                            blueRest
+                            redRest
+                            (List.take (width - 4 * (words - 1)) (fourColors last cb cr []))
 
                     _ ->
                         []
@@ -1056,7 +1122,8 @@ stretched plane row words =
             in
             byteOf (24 - 8 * Bitwise.and 3 place) (at (Bitwise.shiftRightBy 2 place) samples)
     in
-    List.foldl (\i done -> fourSamples (sample (4 * i)) (sample (4 * i + 1)) (sample (4 * i + 2)) (sample (4 * i + 3)) :: done)
+    List.foldl
+        (\i done -> fourSamples (sample (4 * i)) (sample (4 * i + 1)) (sample (4 * i + 2)) (sample (4 * i + 3)) :: done)
         []
         (List.range 0 (words - 1))
 
@@ -1413,10 +1480,24 @@ progressiveScan data header next state =
                 startPart remaining planes2 =
                     case remaining of
                         words :: more ->
-                            { words = words, rest = more, pos = 0, left = perPart, predictions = Array.repeat count 0, emptyRun = 0, planes = planes2 }
+                            { words = words
+                            , rest = more
+                            , pos = 0
+                            , left = perPart
+                            , predictions = Array.repeat count 0
+                            , emptyRun = 0
+                            , planes = planes2
+                            }
 
                         [] ->
-                            { words = FlatArray.empty, rest = [], pos = 0, left = perPart, predictions = Array.repeat count 0, emptyRun = 0, planes = planes2 }
+                            { words = FlatArray.empty
+                            , rest = []
+                            , pos = 0
+                            , left = perPart
+                            , predictions = Array.repeat count 0
+                            , emptyRun = 0
+                            , planes = planes2
+                            }
 
                 loop : Int -> ScanReader -> Result String (Array (Array Block))
                 loop mcu reader0 =
@@ -1503,7 +1584,10 @@ scanBlock band slot c index reader =
                                                 + extend size (peek reader.words pos2 size)
 
                                         stored =
-                                            store (pos2 + size) 0 { block | dc = prediction * Bitwise.shiftLeftBy band.low 1 }
+                                            store
+                                                (pos2 + size)
+                                                0
+                                                { block | dc = prediction * Bitwise.shiftLeftBy band.low 1 }
                                     in
                                     if found < 0 || size > 16 then
                                         Nothing
@@ -1533,7 +1617,13 @@ scanBlock band slot c index reader =
 
                                     else
                                         firstAc reader.words table band band.start reader.pos []
-                                            |> Maybe.map (\result -> store result.pos result.emptyRun { block | ac = insertBand band result.ac block.ac })
+                                            |> Maybe.map
+                                                (\result ->
+                                                    store
+                                                        result.pos
+                                                        result.emptyRun
+                                                        { block | ac = insertBand band result.ac block.ac }
+                                                )
 
                                 else if reader.emptyRun > 0 then
                                     let
@@ -1551,7 +1641,8 @@ scanBlock band slot c index reader =
                                             beforeBand band block.ac []
                                     in
                                     refineAc reader.words table band band.start reader.pos old done
-                                        |> Maybe.map (\result -> store result.pos result.emptyRun { block | ac = result.ac })
+                                        |> Maybe.map
+                                            (\result -> store result.pos result.emptyRun { block | ac = result.ac })
 
                             Nothing ->
                                 Nothing
@@ -1583,7 +1674,14 @@ valueOf packed =
 {-| The first scan of a band, for one block, from coefficient `k` on: `ac` is what it adds, the last
 first.
 -}
-firstAc : FlatArray Int -> Huffman -> Band -> Int -> Int -> List Int -> Maybe { pos : Int, emptyRun : Int, ac : List Int }
+firstAc :
+    FlatArray Int
+    -> Huffman
+    -> Band
+    -> Int
+    -> Int
+    -> List Int
+    -> Maybe { pos : Int, emptyRun : Int, ac : List Int }
 firstAc words table band k pos ac =
     if k > band.end then
         Just { pos = pos, emptyRun = 0, ac = ac }
@@ -1686,7 +1784,15 @@ putBack done rest =
 coefficient that isn't zero, and between them the ones that stop being zero. `old` are the block's
 coefficients from there on, and `done` the ones before, the last first.
 -}
-refineAc : FlatArray Int -> Huffman -> Band -> Int -> Int -> List Int -> List Int -> Maybe { pos : Int, emptyRun : Int, ac : List Int }
+refineAc :
+    FlatArray Int
+    -> Huffman
+    -> Band
+    -> Int
+    -> Int
+    -> List Int
+    -> List Int
+    -> Maybe { pos : Int, emptyRun : Int, ac : List Int }
 refineAc words table band k pos old done =
     if k > band.end then
         Just { pos = pos, emptyRun = 0, ac = putBack done old }
@@ -1755,7 +1861,15 @@ refineAc words table band k pos old done =
 {-| Goes past `zeros` coefficients that are zero, to the one after them that is, adding a
 bit to those passed that aren't.
 -}
-skipZeros : FlatArray Int -> Band -> Int -> Int -> Int -> List Int -> List Int -> { k : Int, pos : Int, old : List Int, done : List Int }
+skipZeros :
+    FlatArray Int
+    -> Band
+    -> Int
+    -> Int
+    -> Int
+    -> List Int
+    -> List Int
+    -> { k : Int, pos : Int, old : List Int, done : List Int }
 skipZeros words band zeros_ k pos old done =
     if k > band.end then
         { k = k, pos = pos, old = old, done = done }
@@ -1931,7 +2045,13 @@ blocks words part n pos prediction strip =
         else
             case acCoefficients words c.ac c.quant (pos2 + size) 1 [] of
                 Just { pos3, nonzero } ->
-                    blocks words part (n - 1) pos3 dc (addBlock part.shape (toFloat (dc * at 0 c.quant)) (columnsOf nonzero 0) nonzero strip)
+                    blocks
+                        words
+                        part
+                        (n - 1)
+                        pos3
+                        dc
+                        (addBlock part.shape (toFloat (dc * at 0 c.quant)) (columnsOf nonzero 0) nonzero strip)
 
                 Nothing ->
                     Nothing
@@ -1941,7 +2061,14 @@ blocks words part n pos prediction strip =
 each as `row * 8 + column + 64 * (its value, dequantized, + 2^20)` (one number below 2^27,
 so there is nothing to allocate but the list).
 -}
-acCoefficients : FlatArray Int -> Huffman -> FlatArray Int -> Int -> Int -> List Int -> Maybe { pos3 : Int, nonzero : List Int }
+acCoefficients :
+    FlatArray Int
+    -> Huffman
+    -> FlatArray Int
+    -> Int
+    -> Int
+    -> List Int
+    -> Maybe { pos3 : Int, nonzero : List Int }
 acCoefficients words table quant pos k nonzero =
     if k >= 64 then
         Just { pos3 = pos, nonzero = nonzero }
@@ -2018,7 +2145,71 @@ columnsOf nonzero columns =
 zigzag : FlatArray Int
 zigzag =
     FlatArray.fromList
-        [ 0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63 ]
+        [ 0
+        , 1
+        , 8
+        , 16
+        , 9
+        , 2
+        , 3
+        , 10
+        , 17
+        , 24
+        , 32
+        , 25
+        , 18
+        , 11
+        , 4
+        , 5
+        , 12
+        , 19
+        , 26
+        , 33
+        , 40
+        , 48
+        , 41
+        , 34
+        , 27
+        , 20
+        , 13
+        , 6
+        , 7
+        , 14
+        , 21
+        , 28
+        , 35
+        , 42
+        , 49
+        , 56
+        , 57
+        , 50
+        , 43
+        , 36
+        , 29
+        , 22
+        , 15
+        , 23
+        , 30
+        , 37
+        , 44
+        , 51
+        , 58
+        , 59
+        , 52
+        , 45
+        , 38
+        , 31
+        , 39
+        , 46
+        , 53
+        , 60
+        , 61
+        , 54
+        , 47
+        , 55
+        , 62
+        , 63
+        ]
 
 
 
@@ -2132,10 +2323,26 @@ addBlock shape dc columns nonzero strip =
                 shape.halfWide
         in
         if shape.halfHigh then
-            { a = addSamples half (Eight first.a0 second.a0 third.a0 fourth.a0 fifth.a0 sixth.a0 seventh.a0 eighth.a0) strip.a
-            , b = addSamples half (Eight first.a1 second.a1 third.a1 fourth.a1 fifth.a1 sixth.a1 seventh.a1 eighth.a1) strip.b
-            , c = addSamples half (Eight first.a2 second.a2 third.a2 fourth.a2 fifth.a2 sixth.a2 seventh.a2 eighth.a2) strip.c
-            , d = addSamples half (Eight first.a3 second.a3 third.a3 fourth.a3 fifth.a3 sixth.a3 seventh.a3 eighth.a3) strip.d
+            { a =
+                addSamples
+                    half
+                    (Eight first.a0 second.a0 third.a0 fourth.a0 fifth.a0 sixth.a0 seventh.a0 eighth.a0)
+                    strip.a
+            , b =
+                addSamples
+                    half
+                    (Eight first.a1 second.a1 third.a1 fourth.a1 fifth.a1 sixth.a1 seventh.a1 eighth.a1)
+                    strip.b
+            , c =
+                addSamples
+                    half
+                    (Eight first.a2 second.a2 third.a2 fourth.a2 fifth.a2 sixth.a2 seventh.a2 eighth.a2)
+                    strip.c
+            , d =
+                addSamples
+                    half
+                    (Eight first.a3 second.a3 third.a3 fourth.a3 fifth.a3 sixth.a3 seventh.a3 eighth.a3)
+                    strip.d
             , e = []
             , f = []
             , g = []
@@ -2143,14 +2350,46 @@ addBlock shape dc columns nonzero strip =
             }
 
         else
-            { a = addSamples half (Eight first.a0 second.a0 third.a0 fourth.a0 fifth.a0 sixth.a0 seventh.a0 eighth.a0) strip.a
-            , b = addSamples half (Eight first.a1 second.a1 third.a1 fourth.a1 fifth.a1 sixth.a1 seventh.a1 eighth.a1) strip.b
-            , c = addSamples half (Eight first.a2 second.a2 third.a2 fourth.a2 fifth.a2 sixth.a2 seventh.a2 eighth.a2) strip.c
-            , d = addSamples half (Eight first.a3 second.a3 third.a3 fourth.a3 fifth.a3 sixth.a3 seventh.a3 eighth.a3) strip.d
-            , e = addSamples half (Eight first.a4 second.a4 third.a4 fourth.a4 fifth.a4 sixth.a4 seventh.a4 eighth.a4) strip.e
-            , f = addSamples half (Eight first.a5 second.a5 third.a5 fourth.a5 fifth.a5 sixth.a5 seventh.a5 eighth.a5) strip.f
-            , g = addSamples half (Eight first.a6 second.a6 third.a6 fourth.a6 fifth.a6 sixth.a6 seventh.a6 eighth.a6) strip.g
-            , h = addSamples half (Eight first.a7 second.a7 third.a7 fourth.a7 fifth.a7 sixth.a7 seventh.a7 eighth.a7) strip.h
+            { a =
+                addSamples
+                    half
+                    (Eight first.a0 second.a0 third.a0 fourth.a0 fifth.a0 sixth.a0 seventh.a0 eighth.a0)
+                    strip.a
+            , b =
+                addSamples
+                    half
+                    (Eight first.a1 second.a1 third.a1 fourth.a1 fifth.a1 sixth.a1 seventh.a1 eighth.a1)
+                    strip.b
+            , c =
+                addSamples
+                    half
+                    (Eight first.a2 second.a2 third.a2 fourth.a2 fifth.a2 sixth.a2 seventh.a2 eighth.a2)
+                    strip.c
+            , d =
+                addSamples
+                    half
+                    (Eight first.a3 second.a3 third.a3 fourth.a3 fifth.a3 sixth.a3 seventh.a3 eighth.a3)
+                    strip.d
+            , e =
+                addSamples
+                    half
+                    (Eight first.a4 second.a4 third.a4 fourth.a4 fifth.a4 sixth.a4 seventh.a4 eighth.a4)
+                    strip.e
+            , f =
+                addSamples
+                    half
+                    (Eight first.a5 second.a5 third.a5 fourth.a5 fifth.a5 sixth.a5 seventh.a5 eighth.a5)
+                    strip.f
+            , g =
+                addSamples
+                    half
+                    (Eight first.a6 second.a6 third.a6 fourth.a6 fifth.a6 sixth.a6 seventh.a6 eighth.a6)
+                    strip.g
+            , h =
+                addSamples
+                    half
+                    (Eight first.a7 second.a7 third.a7 fourth.a7 fifth.a7 sixth.a7 seventh.a7 eighth.a7)
+                    strip.h
             }
 
 
@@ -2312,7 +2551,15 @@ idct8 e =
         oddD =
             e.a1 * cos7 - e.a3 * cos5 + e.a5 * cos3 - e.a7 * cos1
     in
-    Eight (evenA + oddA) (evenB + oddB) (evenC + oddC) (evenD + oddD) (evenD - oddD) (evenC - oddC) (evenB - oddB) (evenA - oddA)
+    Eight
+        (evenA + oddA)
+        (evenB + oddB)
+        (evenC + oddC)
+        (evenD + oddD)
+        (evenD - oddD)
+        (evenC - oddC)
+        (evenB - oddB)
+        (evenA - oddA)
 
 
 {-| What `idct8` gives, averaged two and two, in the first four. Two neighbours' cosines add up to

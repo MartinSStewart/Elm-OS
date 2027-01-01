@@ -278,7 +278,10 @@ grow stepsLeft stones side waiting seen chain =
                                         ( toVisit, visited, found )
 
                                 Nothing ->
-                                    ( toVisit, Set.insert index visited, { found | liberties = neighbour :: found.liberties } )
+                                    ( toVisit
+                                    , Set.insert index visited
+                                    , { found | liberties = neighbour :: found.liberties }
+                                    )
 
                     ( nextWaiting, nextSeen, nextChain ) =
                         List.foldl visit ( rest, seen, { chain | stones = next :: chain.stones } ) (neighbours next)
@@ -419,7 +422,14 @@ territory stones =
 
 {-| The empty points connected to those waiting, and whether Black and White border them.
 -}
-emptyRegion : Int -> Array (Maybe Side) -> List Point -> Set Int -> List Point -> ( Bool, Bool ) -> { points : List Point, seen : Set Int, borders : ( Bool, Bool ) }
+emptyRegion :
+    Int
+    -> Array (Maybe Side)
+    -> List Point
+    -> Set Int
+    -> List Point
+    -> ( Bool, Bool )
+    -> { points : List Point, seen : Set Int, borders : ( Bool, Bool ) }
 emptyRegion stepsLeft stones waiting seen found borders =
     if stepsLeft <= 0 then
         { points = found, seen = seen, borders = borders }
@@ -504,7 +514,11 @@ score ruleset { dead, open } position =
                 ground =
                     Array.indexedMap
                         (\index owner ->
-                            if Set.member index open || (Array.get index alive |> Maybe.andThen identity) /= Nothing then
+                            if
+                                Set.member index open
+                                    || (Array.get index alive |> Maybe.andThen identity)
+                                    /= Nothing
+                            then
                                 Nothing
 
                             else

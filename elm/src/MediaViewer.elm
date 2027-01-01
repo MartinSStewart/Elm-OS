@@ -329,7 +329,11 @@ itemRemoved { scale, window } items index model =
 {-| Many items were taken out by another app: those that aren't in `items` any more, of which `wasTaken` says which they
 were in `before`.
 -}
-itemsRemoved : { scale : Units.UiScale, window : Coord Units.UiPixels, before : List Item, items : List Item } -> (Item -> Bool) -> Model -> Model
+itemsRemoved :
+    { scale : Units.UiScale, window : Coord Units.UiPixels, before : List Item, items : List Item }
+    -> (Item -> Bool)
+    -> Model
+    -> Model
 itemsRemoved { scale, window, before, items } wasTaken model =
     case model.selected of
         Just selected ->
@@ -392,7 +396,13 @@ onAppClose items event model =
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
 on and the screenshots.
 -}
-onClick : Units.UiScale -> List Item -> App.Event MediaViewer.Types.UiId -> MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onClick :
+    Units.UiScale
+    -> List Item
+    -> App.Event MediaViewer.Types.UiId
+    -> MediaViewer.Types.UiId
+    -> Model
+    -> ( Model, OutMsg )
 onClick scale items event id modelBefore =
     let
         -- A click on anything else takes back the first press of Delete.
@@ -483,7 +493,14 @@ openPanel now items model =
 
 {-| Shows the video at this address, or downloads it if it isn't in the list yet.
 -}
-openVideo : Units.UiScale -> Coord Units.UiPixels -> Maybe Time.Posix -> List Item -> String -> Model -> ( Model, OutMsg )
+openVideo :
+    Units.UiScale
+    -> Coord Units.UiPixels
+    -> Maybe Time.Posix
+    -> List Item
+    -> String
+    -> Model
+    -> ( Model, OutMsg )
 openVideo scale window now items url model =
     case List.indexedMap Tuple.pair items |> List.filter (\( _, item ) -> videoAddress item == Just url) of
         ( index, _ ) :: _ ->
@@ -658,7 +675,9 @@ onKey scale items event press model =
         skip by =
             case selectedVideo items model of
                 Just video ->
-                    ( goTo event.time items (positionAt event.time (videoLength video) model + by * 5000) model, NoOutMsg )
+                    ( goTo event.time items (positionAt event.time (videoLength video) model + by * 5000) model
+                    , NoOutMsg
+                    )
 
                 Nothing ->
                     move by
@@ -1294,7 +1313,15 @@ windowSizes =
 {-| The viewer's window, filling a window of the given size (UI pixels). The offset (minutes from
 UTC) is for the time the screenshot shown was taken.
 -}
-view : Ui.LazyCache UiId -> Maybe Int -> Units.UiScale -> Maybe Time.Posix -> Coord Units.UiPixels -> List Item -> Model -> Ui.Element UiId
+view :
+    Ui.LazyCache UiId
+    -> Maybe Int
+    -> Units.UiScale
+    -> Maybe Time.Posix
+    -> Coord Units.UiPixels
+    -> List Item
+    -> Model
+    -> Ui.Element UiId
 view lazyCache utcOffsetMinutes scale now window items model =
     let
         selected : Maybe Picture
@@ -1856,7 +1883,14 @@ previewPicture scale ( w, h ) triangles =
         )
 
 
-imageArea : Ui.LazyCache UiId -> Units.UiScale -> Coord Units.UiPixels -> Maybe Picture -> Int -> Model -> Ui.Element UiId
+imageArea :
+    Ui.LazyCache UiId
+    -> Units.UiScale
+    -> Coord Units.UiPixels
+    -> Maybe Picture
+    -> Int
+    -> Model
+    -> Ui.Element UiId
 imageArea lazyCache scale area selected position model =
     Ui.elWithId
         (UiId.MediaViewer MediaViewer.Types.ImageArea)
@@ -1889,7 +1923,11 @@ imageArea lazyCache scale area selected position model =
         )
 
 
-savedInArea : ( Units.UiScale, Coord Units.UiPixels ) -> ( Float, ( Float, Float ) ) -> LargeData WebViewer.Picture.Picture -> Ui.Element UiId
+savedInArea :
+    ( Units.UiScale, Coord Units.UiPixels )
+    -> ( Float, ( Float, Float ) )
+    -> LargeData WebViewer.Picture.Picture
+    -> Ui.Element UiId
 savedInArea ( scale, area ) ( zoom, offset ) picture =
     savedTriangles (LargeData.get picture)
         |> pictureTriangles scale zoom offset area
@@ -1898,7 +1936,11 @@ savedInArea ( scale, area ) ( zoom, offset ) picture =
 
 {-| The frame of the recording `position` milliseconds into it.
 -}
-recordingInArea : ( Units.UiScale, Coord Units.UiPixels ) -> ( Float, ( Float, Float ) ) -> ( LargeData Ui.ScreenRecording, Int ) -> Ui.Element UiId
+recordingInArea :
+    ( Units.UiScale, Coord Units.UiPixels )
+    -> ( Float, ( Float, Float ) )
+    -> ( LargeData Ui.ScreenRecording, Int )
+    -> Ui.Element UiId
 recordingInArea ( scale, area ) ( zoom, offset ) ( recording, position ) =
     Ui.frameAt position (LargeData.get recording)
         |> Ui.screenshotView
@@ -1929,7 +1971,13 @@ atlasTriangles =
 pixels for each of the picture's, with its top left corner at the given point of a box of the
 given size, and cut off at the box.
 -}
-pictureTriangles : Units.UiScale -> Float -> ( Float, Float ) -> Coord Units.UiPixels -> List (Sprite.Triangle Units.DevicePixels) -> List (Sprite.Triangle Units.UiPixels)
+pictureTriangles :
+    Units.UiScale
+    -> Float
+    -> ( Float, Float )
+    -> Coord Units.UiPixels
+    -> List (Sprite.Triangle Units.DevicePixels)
+    -> List (Sprite.Triangle Units.UiPixels)
 pictureTriangles scale zoom offset box triangles =
     let
         ( boxW, boxH ) =

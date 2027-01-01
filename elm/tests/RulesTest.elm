@@ -47,14 +47,24 @@ onlyOwnUiIds =
     Test.describe "OnlyOwnUiIds"
         [ Test.test "an app can make its own ids"
             (\() ->
-                [ moduleText "Paint exposing (a, b)" [ "Paint.Types", "UiId" ] "a =\n    UiId.Paint Paint.Types.Button\n\n\nb =\n    List.map UiId.Paint [ Paint.Types.Button ]"
-                , moduleText "Paint.Canvas exposing (a)" [ "Paint.Types", "UiId" ] "a =\n    UiId.Paint Paint.Types.Button"
+                [ moduleText
+                    "Paint exposing (a, b)"
+                    [ "Paint.Types", "UiId" ]
+                    "a =\n    UiId.Paint Paint.Types.Button\n\n\nb =\n    List.map UiId.Paint [ Paint.Types.Button ]"
+                , moduleText
+                    "Paint.Canvas exposing (a)"
+                    [ "Paint.Types", "UiId" ]
+                    "a =\n    UiId.Paint Paint.Types.Button"
                 ]
                     |> check []
             )
         , Test.test "an app can use an id it is given, match on any, and name an App"
             (\() ->
-                [ moduleText "Paint exposing (a, b, c)" [ "UiId" ] "a id =\n    { id = id }\n\n\nb focus =\n    case focus of\n        Just (UiId.Code _) ->\n            True\n\n        Just UiId.PowerOffButton ->\n            True\n\n        _ ->\n            False\n\n\nc =\n    UiId.CodeApp" ]
+                [ moduleText
+                    "Paint exposing (a, b, c)"
+                    [ "UiId" ]
+                    "a id =\n    { id = id }\n\n\nb focus =\n    case focus of\n        Just (UiId.Code _) ->\n            True\n\n        Just UiId.PowerOffButton ->\n            True\n\n        _ ->\n            False\n\n\nc =\n    UiId.CodeApp"
+                ]
                     |> check []
             )
         , Test.test "an app can't make another app's ids"
@@ -71,7 +81,10 @@ onlyOwnUiIds =
             )
         , Test.test "only the modules given can make the system's ids"
             (\() ->
-                [ moduleText "Paint exposing (a, b)" [ "UiId" ] "a =\n    UiId.PowerOffButton\n\n\nb =\n    UiId.SaveButton"
+                [ moduleText
+                    "Paint exposing (a, b)"
+                    [ "UiId" ]
+                    "a =\n    UiId.PowerOffButton\n\n\nb =\n    UiId.SaveButton"
                 , moduleText "Pictures exposing (a)" [ "UiId" ] "a =\n    UiId.SaveButton"
                 ]
                     |> check [ "Paint:7:5 " ++ systems "PowerOffButton", "Paint:11:5 " ++ systems "SaveButton" ]
@@ -88,10 +101,17 @@ onlyOwnUiIds =
             )
         , Test.test "an app can't make another app's ids through that app's functions"
             (\() ->
-                [ moduleText "Code exposing (fixed, given, uiId, view)" [ "Code.Types", "UiId" ] "uiId =\n    UiId.Code\n\n\nview model =\n    { child = button model }\n\n\nbutton model =\n    { id = uiId Code.Types.Button, text = model }\n\n\ngiven id =\n    { id = id }\n\n\nfixed =\n    1"
-                , moduleText "Paint exposing (a, b, c, d)" [ "Code", "Code.Types" ] "a =\n    Code.uiId Code.Types.Button\n\n\nb =\n    Code.view \"Paint\"\n\n\nc id =\n    Code.given id\n\n\nd =\n    Code.fixed"
+                [ moduleText
+                    "Code exposing (fixed, given, uiId, view)"
+                    [ "Code.Types", "UiId" ]
+                    "uiId =\n    UiId.Code\n\n\nview model =\n    { child = button model }\n\n\nbutton model =\n    { id = uiId Code.Types.Button, text = model }\n\n\ngiven id =\n    { id = id }\n\n\nfixed =\n    1"
+                , moduleText
+                    "Paint exposing (a, b, c, d)"
+                    [ "Code", "Code.Types" ]
+                    "a =\n    Code.uiId Code.Types.Button\n\n\nb =\n    Code.view \"Paint\"\n\n\nc id =\n    Code.given id\n\n\nd =\n    Code.fixed"
                 ]
-                    |> check [ "Paint:8:5 " ++ indirect "Code.uiId" "Code", "Paint:12:5 " ++ indirect "Code.view" "Code" ]
+                    |> check
+                        [ "Paint:8:5 " ++ indirect "Code.uiId" "Code", "Paint:12:5 " ++ indirect "Code.view" "Code" ]
             )
         , Test.test "nor through a system id that only another app makes"
             (\() ->
@@ -102,7 +122,10 @@ onlyOwnUiIds =
             )
         , Test.test "an app can use the system's functions that make the system's ids"
             (\() ->
-                [ moduleText "Pictures exposing (saveable)" [ "UiId" ] "saveable picture =\n    { id = UiId.SaveButton, child = picture }"
+                [ moduleText
+                    "Pictures exposing (saveable)"
+                    [ "UiId" ]
+                    "saveable picture =\n    { id = UiId.SaveButton, child = picture }"
                 , moduleText "Paint exposing (a)" [ "Pictures" ] "a =\n    Pictures.saveable \"picture\""
                 ]
                     |> check []
@@ -152,19 +175,27 @@ qualifiedImports =
         rewrites : List String -> { wanted : String, from : String, to : String } -> Expect.Expectation
         rewrites others { wanted, from, to } =
             fixAll rule (others ++ [ from ])
-                |> Expect.equal (Ok { reports = [ "A:3:8 Write `" ++ wanted ++ "`, and what it gives qualified" ], text = to })
+                |> Expect.equal
+                    (Ok { reports = [ "A:3:8 Write `" ++ wanted ++ "`, and what it gives qualified" ], text = to })
     in
     Test.describe "QualifiedImports"
         [ Test.test "allows plain imports"
             (\() ->
-                moduleText "A exposing (a)" [ "Dict exposing (Dict)", "Json.Encode" ] "a : Dict Int Json.Encode.Value\na =\n    Dict.empty"
+                moduleText
+                    "A exposing (a)"
+                    [ "Dict exposing (Dict)", "Json.Encode" ]
+                    "a : Dict Int Json.Encode.Value\na =\n    Dict.empty"
                     |> allowed []
             )
         , Test.test "writes a type named like its module unqualified"
             (\() ->
                 { wanted = "import Dict exposing (Dict)"
                 , from = moduleText "A exposing (a)" [ "Dict" ] "a : Dict.Dict Int (Maybe Int)\na =\n    Dict.empty"
-                , to = moduleText "A exposing (a)" [ "Dict exposing (Dict)" ] "a : Dict Int (Maybe Int)\na =\n    Dict.empty"
+                , to =
+                    moduleText
+                        "A exposing (a)"
+                        [ "Dict exposing (Dict)" ]
+                        "a : Dict Int (Maybe Int)\na =\n    Dict.empty"
                 }
                     |> rewrites []
             )
@@ -178,7 +209,10 @@ qualifiedImports =
             )
         , Test.test "keeps a constructor of another type qualified"
             (\() ->
-                moduleText "A exposing (a)" [ "E" ] "a : E.Piece -> Int\na p =\n    case p of\n        E.E n ->\n            n\n\n        E.T ->\n            0"
+                moduleText
+                    "A exposing (a)"
+                    [ "E" ]
+                    "a : E.Piece -> Int\na p =\n    case p of\n        E.E n ->\n            n\n\n        E.T ->\n            0"
                     |> allowed [ moduleText "E exposing (Piece(..))" [] "type Piece\n    = E Int\n    | T" ]
             )
         , Test.test "doesn't expose a type named like its module that isn't used"
@@ -193,23 +227,48 @@ qualifiedImports =
             (\() ->
                 { wanted = "import Json.Encode"
                 , from = moduleText "A exposing (a)" [ "Json.Encode as E" ] "a : E.Value\na =\n    E.list E.int [ 1 ]"
-                , to = moduleText "A exposing (a)" [ "Json.Encode" ] "a : Json.Encode.Value\na =\n    Json.Encode.list Json.Encode.int [ 1 ]"
+                , to =
+                    moduleText
+                        "A exposing (a)"
+                        [ "Json.Encode" ]
+                        "a : Json.Encode.Value\na =\n    Json.Encode.list Json.Encode.int [ 1 ]"
                 }
                     |> rewrites []
             )
         , Test.test "qualifies exposed types and constructors, in patterns and lets too"
             (\() ->
                 { wanted = "import B"
-                , from = moduleText "A exposing (a)" [ "B exposing (R, T(..))", "Dict exposing (Dict)" ] "a : Dict Int T -> R\na d =\n    case Dict.get 1 d of\n        Just (X y) ->\n            let\n                f : T -> T\n                f t =\n                    case t of\n                        X z ->\n                            X z\n\n                        Y ->\n                            Y\n            in\n            R (f (X y))\n\n        _ ->\n            R Y"
-                , to = moduleText "A exposing (a)" [ "B", "Dict exposing (Dict)" ] "a : Dict Int B.T -> B.R\na d =\n    case Dict.get 1 d of\n        Just (B.X y) ->\n            let\n                f : B.T -> B.T\n                f t =\n                    case t of\n                        B.X z ->\n                            B.X z\n\n                        B.Y ->\n                            B.Y\n            in\n            B.R (f (B.X y))\n\n        _ ->\n            B.R B.Y"
+                , from =
+                    moduleText
+                        "A exposing (a)"
+                        [ "B exposing (R, T(..))", "Dict exposing (Dict)" ]
+                        "a : Dict Int T -> R\na d =\n    case Dict.get 1 d of\n        Just (X y) ->\n            let\n                f : T -> T\n                f t =\n                    case t of\n                        X z ->\n                            X z\n\n                        Y ->\n                            Y\n            in\n            R (f (X y))\n\n        _ ->\n            R Y"
+                , to =
+                    moduleText
+                        "A exposing (a)"
+                        [ "B", "Dict exposing (Dict)" ]
+                        "a : Dict Int B.T -> B.R\na d =\n    case Dict.get 1 d of\n        Just (B.X y) ->\n            let\n                f : B.T -> B.T\n                f t =\n                    case t of\n                        B.X z ->\n                            B.X z\n\n                        B.Y ->\n                            B.Y\n            in\n            B.R (f (B.X y))\n\n        _ ->\n            B.R B.Y"
                 }
-                    |> rewrites [ moduleText "B exposing (R, T(..))" [] "type T\n    = X Int\n    | Y\n\n\ntype alias R =\n    { t : T }" ]
+                    |> rewrites
+                        [ moduleText
+                            "B exposing (R, T(..))"
+                            []
+                            "type T\n    = X Int\n    | Y\n\n\ntype alias R =\n    { t : T }"
+                        ]
             )
         , Test.test "keeps default imports, and the module's own names, unqualified"
             (\() ->
                 { wanted = "import Maybe"
-                , from = moduleText "A exposing (a)" [ "Maybe exposing (Maybe(..))" ] "type A\n    = A (Maybe Int)\n\n\na : A\na =\n    A (Just 1)"
-                , to = moduleText "A exposing (a)" [ "Maybe" ] "type A\n    = A (Maybe Int)\n\n\na : A\na =\n    A (Just 1)"
+                , from =
+                    moduleText
+                        "A exposing (a)"
+                        [ "Maybe exposing (Maybe(..))" ]
+                        "type A\n    = A (Maybe Int)\n\n\na : A\na =\n    A (Just 1)"
+                , to =
+                    moduleText
+                        "A exposing (a)"
+                        [ "Maybe" ]
+                        "type A\n    = A (Maybe Int)\n\n\na : A\na =\n    A (Just 1)"
                 }
                     |> rewrites []
             )
@@ -218,7 +277,10 @@ qualifiedImports =
                 let
                     text : String
                     text =
-                        moduleText "A exposing (a)" [ "Url.Parser exposing ((</>))" ] "a =\n    Url.Parser.int </> Url.Parser.int"
+                        moduleText
+                            "A exposing (a)"
+                            [ "Url.Parser exposing ((</>))" ]
+                            "a =\n    Url.Parser.int </> Url.Parser.int"
                 in
                 { wanted = "import Url.Parser", from = text, to = text } |> rewrites []
             )
@@ -235,7 +297,13 @@ halts =
                 |> Result.map
                     (\checked ->
                         Rules.Project.reports checked
-                            |> List.map (\report -> String.split "` may call" report.error.message |> List.head |> Maybe.withDefault "" |> String.dropLeft 1)
+                            |> List.map
+                                (\report ->
+                                    String.split "` may call" report.error.message
+                                        |> List.head
+                                        |> Maybe.withDefault ""
+                                        |> String.dropLeft 1
+                                )
                     )
                 |> Expect.equal (Ok expected)
     in
@@ -528,10 +596,17 @@ codeInOneDeclaration =
         , unused "an argument that is only passed on"
             "a x n =\n    if n <= 0 then\n        0\n\n    else\n        a x (n - 1)"
             [ "4:3 The argument `x` is only passed on when the function calls itself" ]
-        , unused "one that is changed on the way is used, as it is read" "a x n =\n    if n <= 0 then\n        0\n\n    else\n        a (x + 1) (n - 1)" []
+        , unused
+            "one that is changed on the way is used, as it is read"
+            "a x n =\n    if n <= 0 then\n        0\n\n    else\n        a (x + 1) (n - 1)"
+            []
         , unused "definitions in a let, and what they take apart"
             "a =\n    let\n        b =\n            1\n\n        c x =\n            c x\n\n        ( d, e ) =\n            ( 1, 2 )\n    in\n    d"
-            [ "6:9 `b` isn't used", "9:9 `c` isn't used", "9:11 The argument `x` is only passed on when the function calls itself", "12:14 `e` isn't used" ]
+            [ "6:9 `b` isn't used"
+            , "9:9 `c` isn't used"
+            , "9:11 The argument `x` is only passed on when the function calls itself"
+            , "12:14 `e` isn't used"
+            ]
         , unused "a name used in one branch isn't used in another"
             "a m =\n    case m of\n        Ok x ->\n            x\n\n        Err x ->\n            0"
             [ "9:13 `x` isn't used" ]
@@ -547,8 +622,16 @@ codeInOneDeclaration =
             "an operator that is easy to read the wrong way round"
             "a =\n    List.map ((-) 1) [ 1 ]"
             [ "5:15 `(-)` with one argument is easy to read the wrong way round" ]
-        , finds (parsed Rules.Operators.rule) "one whose order doesn't matter is fine" "a =\n    List.map ((+) 1) [ 1 ]" []
-        , becomes (parsed Rules.Operators.rule) "a <|" "String.concat <| List.map String.fromInt <| [ 1 ] ++ [ 2 ]" "String.concat (List.map String.fromInt ([ 1 ] ++ [ 2 ]))"
+        , finds
+            (parsed Rules.Operators.rule)
+            "one whose order doesn't matter is fine"
+            "a =\n    List.map ((+) 1) [ 1 ]"
+            []
+        , becomes
+            (parsed Rules.Operators.rule)
+            "a <|"
+            "String.concat <| List.map String.fromInt <| [ 1 ] ++ [ 2 ]"
+            "String.concat (List.map String.fromInt ([ 1 ] ++ [ 2 ]))"
         ]
 
 
@@ -564,7 +647,11 @@ finds rule description code expected =
                         Rules.Project.reports checked
                             |> List.map
                                 (\{ error } ->
-                                    String.fromInt error.region.start.row ++ ":" ++ String.fromInt error.region.start.column ++ " " ++ error.message
+                                    String.fromInt error.region.start.row
+                                        ++ ":"
+                                        ++ String.fromInt error.region.start.column
+                                        ++ " "
+                                        ++ error.message
                                 )
                     )
                 |> Expect.equal (Ok expected)
@@ -605,7 +692,9 @@ simplify =
     in
     Test.describe "Simplify"
         (List.map
-            (\( before, after ) -> becomes (Rules.Rule.ParsedRule (Rules.Local.rule Rules.Simplify.rule)) before before after)
+            (\( before, after ) ->
+                becomes (Rules.Rule.ParsedRule (Rules.Local.rule Rules.Simplify.rule)) before before after
+            )
             [ ( "identity x", "x" )
             , ( "List.map identity list", "list" )
             , ( "list |> List.map identity |> List.reverse", "list |> List.reverse" )
@@ -639,7 +728,10 @@ simplify =
             ++ [ finds (Rules.Rule.ParsedRule (Rules.Local.rule Rules.Simplify.rule))
                     "ifs, cases and lets"
                     "a x f =\n    let\n        b =\n            if x then\n                True\n\n            else\n                False\n\n        c =\n            case x of\n                True ->\n                    b\n\n                False ->\n                    f\n    in\n    c"
-                    [ "5:5 Write what `c` is after `in`, without the name", "7:13 Write the condition alone", "14:13 Write this with `if`" ]
+                    [ "5:5 Write what `c` is after `in`, without the name"
+                    , "7:13 Write the condition alone"
+                    , "14:13 Write this with `if`"
+                    ]
                , ui "an el that does nothing" "Ui.el { pad = Ui.noPadding, style = Ui.NoBorderOrFill } child" "child"
                , ui "an el that only adds padding"
                     "Ui.el { pad = Ui.padXY 8 8, style = Ui.Filled } (Ui.el { pad = Ui.padXY 4 0, style = Ui.NoBorderOrFill } child)"
@@ -647,7 +739,10 @@ simplify =
                , ui "a padding with other sides"
                     "Ui.el { pad = Ui.padXY 8 8, style = Ui.Filled } (Ui.el { pad = { top = 1, bottom = 0, left = 0, right = 0 }, style = Ui.NoBorderOrFill } child)"
                     "Ui.el { pad = { top = 9, bottom = 8, left = 8, right = 8 }, style = Ui.Filled }\n        child"
-               , ui "an el with a style is needed" "Ui.el { pad = Ui.noPadding, style = Ui.Filled } child" "Ui.el { pad = Ui.noPadding, style = Ui.Filled } child"
+               , ui
+                    "an el with a style is needed"
+                    "Ui.el { pad = Ui.noPadding, style = Ui.Filled } child"
+                    "Ui.el { pad = Ui.noPadding, style = Ui.Filled } child"
                , ui "a row of one" "Ui.row 8 [ child ]" "child"
                ]
         )
@@ -655,7 +750,10 @@ simplify =
 
 uiModule : String
 uiModule =
-    moduleText "Ui exposing (Style(..), el, noPadding, padXY, row)" [] "type Style\n    = NoBorderOrFill\n    | Filled\n\n\nnoPadding =\n    padXY 0 0\n\n\npadXY x y =\n    { top = y, bottom = y, left = x, right = x }\n\n\nel : { pad : { top : Int, bottom : Int, left : Int, right : Int }, style : Style } -> Int -> Int\nel _ child =\n    child\n\n\nrow : Int -> List Int -> Int\nrow _ children =\n    List.sum children"
+    moduleText
+        "Ui exposing (Style(..), el, noPadding, padXY, row)"
+        []
+        "type Style\n    = NoBorderOrFill\n    | Filled\n\n\nnoPadding =\n    padXY 0 0\n\n\npadXY x y =\n    { top = y, bottom = y, left = x, right = x }\n\n\nel : { pad : { top : Int, bottom : Int, left : Int, right : Int }, style : Style } -> Int -> Int\nel _ child =\n    child\n\n\nrow : Int -> List Int -> Int\nrow _ children =\n    List.sum children"
 
 
 {-| The rules that need all of a module, or several.
@@ -694,24 +792,42 @@ wholeModules =
     in
     Test.describe "Rules that look at modules"
         [ unusedCode "a value and types that aren't used or exposed"
-            [ moduleText "A exposing (a)" [] "a : Used -> Int\na _ =\n    1\n\n\nb n =\n    b n\n\n\ntype alias Used =\n    Int\n\n\ntype Unused\n    = Unused Int" ]
-            [ "A:9:1 `b` isn't used", "A:9:3 The argument `n` is only passed on when the function calls itself", "A:17:6 `Unused` isn't used" ]
+            [ moduleText
+                "A exposing (a)"
+                []
+                "a : Used -> Int\na _ =\n    1\n\n\nb n =\n    b n\n\n\ntype alias Used =\n    Int\n\n\ntype Unused\n    = Unused Int"
+            ]
+            [ "A:9:1 `b` isn't used"
+            , "A:9:3 The argument `n` is only passed on when the function calls itself"
+            , "A:17:6 `Unused` isn't used"
+            ]
         , unusedCode "a type is used if its constructor is"
             [ moduleText "A exposing (a)" [] "a =\n    case B of\n        B ->\n            1\n\n\ntype T\n    = B" ]
             []
         , Test.test "an import that isn't used, and the fix"
             (\() ->
                 fixAll (Rules.Rule.ParsedRule Rules.UnusedCode.rule)
-                    [ moduleText "A exposing (a)" [ "Dict exposing (Dict)", "Json.Encode", "Set exposing (Set)" ] "a : Dict Int Int -> Int\na _ =\n    Set.size (Set.fromList [ 1 ])" ]
+                    [ moduleText
+                        "A exposing (a)"
+                        [ "Dict exposing (Dict)", "Json.Encode", "Set exposing (Set)" ]
+                        "a : Dict Int Int -> Int\na _ =\n    Set.size (Set.fromList [ 1 ])"
+                    ]
                     |> Expect.equal
                         (Ok
                             { reports = [ "A:4:8 `Json.Encode` is imported but not used" ]
-                            , text = moduleText "A exposing (a)" [ "Dict exposing (Dict)", "Set exposing (Set)" ] "a : Dict Int Int -> Int\na _ =\n    Set.size (Set.fromList [ 1 ])"
+                            , text =
+                                moduleText
+                                    "A exposing (a)"
+                                    [ "Dict exposing (Dict)", "Set exposing (Set)" ]
+                                    "a : Dict Int Int -> Int\na _ =\n    Set.size (Set.fromList [ 1 ])"
                             }
                         )
             )
         , unusedExports "what no other module uses"
-            [ moduleText "B exposing (T, U(..), used, unused)" [] "type alias T =\n    Int\n\n\ntype U\n    = V\n    | W\n\n\nused : T -> U\nused _ =\n    V\n\n\nunused =\n    1"
+            [ moduleText
+                "B exposing (T, U(..), used, unused)"
+                []
+                "type alias T =\n    Int\n\n\ntype U\n    = V\n    | W\n\n\nused : T -> U\nused _ =\n    V\n\n\nunused =\n    1"
             , moduleText "Main exposing (main)" [ "B" ] "main =\n    B.used 1"
             ]
             [ "B:1:36 No other module uses `B.unused`", "B:10:7 Nothing makes a `W`" ]
@@ -720,7 +836,10 @@ wholeModules =
             [ "B:1:20 Nothing imports the module `B`" ]
         , headers "exposing everything, no annotation, and a hidden type"
             [ "module A exposing (..)\n\n\na =\n    1\n"
-            , moduleText "B exposing (T(..), b)" [] "type T\n    = T U\n\n\ntype U\n    = U\n\n\nb : U -> Int\nb _ =\n    1"
+            , moduleText
+                "B exposing (T(..), b)"
+                []
+                "type T\n    = T U\n\n\ntype U\n    = U\n\n\nb : U -> Int\nb _ =\n    1"
             ]
             [ "A:1:19 List what the module exposes"
             , "A:4:1 `a` has no type annotation"
@@ -734,10 +853,20 @@ wholeModules =
             [ "module A exposing (a, b)\n\n{-| Things.\n\n@docs a\n\n-}\n\n\na : Int\na =\n    1\n\n\nb : Int\nb =\n    1\n" ]
             [ "A:1:23 `b` isn't after `@docs` in the module's comment" ]
         , allColors "a list named all that leaves out a constructor"
-            [ colors, moduleText "A exposing (allColors)" [ "Colors" ] "allColors : List Colors.Color\nallColors =\n    [ Colors.Red ]" ]
+            [ colors
+            , moduleText
+                "A exposing (allColors)"
+                [ "Colors" ]
+                "allColors : List Colors.Color\nallColors =\n    [ Colors.Red ]"
+            ]
             [ "A:7:1 `allColors` leaves out Other" ]
         , allColors "one that has them all, and one of another type"
-            [ colors, moduleText "A exposing (allColors, allNames)" [ "Colors" ] "allColors : List Colors.Color\nallColors =\n    [ Colors.Red, Colors.Other 1 ]\n\n\nallNames : List String\nallNames =\n    [ \"a\" ]" ]
+            [ colors
+            , moduleText
+                "A exposing (allColors, allNames)"
+                [ "Colors" ]
+                "allColors : List Colors.Color\nallColors =\n    [ Colors.Red, Colors.Other 1 ]\n\n\nallNames : List String\nallNames =\n    [ \"a\" ]"
+            ]
             []
         ]
 
@@ -750,14 +879,23 @@ testModules =
         reports : Rules.Rule.AnyRule header declaration -> List String -> String -> Result (List String) (List String)
         reports rule others test =
             project rule others
-                |> Result.map (\checked -> Rules.Project.addTest test checked |> Rules.Project.reports |> List.map summary)
+                |> Result.map
+                    (\checked -> Rules.Project.addTest test checked |> Rules.Project.reports |> List.map summary)
     in
     Test.describe "Rules in elm/tests"
         [ Test.test "what a test uses is used, and a Test needs no one to use it"
             (\() ->
-                moduleText "BTest exposing (helper, tests)" [ "B exposing (B)", "Test exposing (Test)" ] "tests : Test\ntests =\n    Test.test B.used (B.X Own)\n\n\ntype Own\n    = Own\n    | Other\n\n\nhelper : B\nhelper =\n    1"
-                    |> reports (Rules.Rule.CheckedRuleAndTests Rules.UnusedExports.rule Rules.UnusedExports.testsCollector)
-                        [ moduleText "B exposing (B, T(..), unused, used)" [] "type alias B =\n    Int\n\n\ntype T\n    = X\n    | Y\n\n\nused : T\nused =\n    Y\n\n\nunused =\n    1" ]
+                moduleText
+                    "BTest exposing (helper, tests)"
+                    [ "B exposing (B)", "Test exposing (Test)" ]
+                    "tests : Test\ntests =\n    Test.test B.used (B.X Own)\n\n\ntype Own\n    = Own\n    | Other\n\n\nhelper : B\nhelper =\n    1"
+                    |> reports
+                        (Rules.Rule.CheckedRuleAndTests Rules.UnusedExports.rule Rules.UnusedExports.testsCollector)
+                        [ moduleText
+                            "B exposing (B, T(..), unused, used)"
+                            []
+                            "type alias B =\n    Int\n\n\ntype T\n    = X\n    | Y\n\n\nused : T\nused =\n    Y\n\n\nunused =\n    1"
+                        ]
                     |> Expect.equal
                         (Ok
                             [ "B:1:30 No other module uses `B.unused`"
@@ -768,8 +906,16 @@ testModules =
             )
         , Test.test "imports are written the same way"
             (\() ->
-                moduleText "BTest exposing (a)" [ "Dict exposing (Dict)", "Json.Encode as E", "Set" ] "a : Dict Int Set.Set\na =\n    E.int"
-                    |> reports (Rules.Rule.CheckedRuleAndTests Rules.QualifiedImports.rule Rules.QualifiedImports.testsCollector) []
+                moduleText
+                    "BTest exposing (a)"
+                    [ "Dict exposing (Dict)", "Json.Encode as E", "Set" ]
+                    "a : Dict Int Set.Set\na =\n    E.int"
+                    |> reports
+                        (Rules.Rule.CheckedRuleAndTests
+                            Rules.QualifiedImports.rule
+                            Rules.QualifiedImports.testsCollector
+                        )
+                        []
                     |> Expect.equal
                         (Ok
                             [ "BTest:4:8 Write `import Json.Encode`, and what it gives qualified"
@@ -781,7 +927,10 @@ testModules =
             (\() ->
                 moduleText "BTest exposing (a)" [] "a =\n    Debug.todo \"\""
                     |> reports
-                        (Rules.Rule.CheckedRuleAndTests (Rules.Local.rule Rules.NoDebug.rule) (Rules.Local.testsCollector Rules.NoDebug.inTests))
+                        (Rules.Rule.CheckedRuleAndTests
+                            (Rules.Local.rule Rules.NoDebug.rule)
+                            (Rules.Local.testsCollector Rules.NoDebug.inTests)
+                        )
                         []
                     |> Expect.equal (Ok [ "BTest:5:5 `Debug.todo` can't be used" ])
             )
@@ -810,7 +959,12 @@ fixes =
                                             { moduleName = name
                                             , declaration = Just declaration
                                             , error = { region = region, message = "No <|", details = [] }
-                                            , fix = Just (Rules.Rule.FixDeclaration declaration (Rules.Ast.replace withoutPizza))
+                                            , fix =
+                                                Just
+                                                    (Rules.Rule.FixDeclaration
+                                                        declaration
+                                                        (Rules.Ast.replace withoutPizza)
+                                                    )
                                             }
                                         )
                                         regions
@@ -823,11 +977,19 @@ fixes =
         [ Test.test "fixes a declaration, and leaves the others and their comments as they are"
             (\() ->
                 fixAll noPizza
-                    [ moduleText "A exposing (a, b)" [ "Dict" ] "{-| Doc. -}\na =\n    -- Why.\n    Dict.size <| Dict.singleton 1 2\n\n\nb =\n    [ 1 -- one\n    , 2\n    ]" ]
+                    [ moduleText
+                        "A exposing (a, b)"
+                        [ "Dict" ]
+                        "{-| Doc. -}\na =\n    -- Why.\n    Dict.size <| Dict.singleton 1 2\n\n\nb =\n    [ 1 -- one\n    , 2\n    ]"
+                    ]
                     |> Expect.equal
                         (Ok
                             { reports = [ "A:9:15 No <|" ]
-                            , text = moduleText "A exposing (a, b)" [ "Dict" ] "{-| Doc. -}\na =\n    -- Why.\n    Dict.size (Dict.singleton 1 2)\n\n\nb =\n    [ 1 -- one\n    , 2\n    ]"
+                            , text =
+                                moduleText
+                                    "A exposing (a, b)"
+                                    [ "Dict" ]
+                                    "{-| Doc. -}\na =\n    -- Why.\n    Dict.size (Dict.singleton 1 2)\n\n\nb =\n    [ 1 -- one\n    , 2\n    ]"
                             }
                         )
             )
@@ -838,12 +1000,23 @@ fixes =
                     variable =
                         Compiler.IR.Canonical.TVar "item"
                 in
-                Rules.Check.check TypeCheck.Packages.interfaces (moduleText "A exposing (a)" [] "a : item -> List item\na x =\n    [ x ]")
+                Rules.Check.check
+                    TypeCheck.Packages.interfaces
+                    (moduleText "A exposing (a)" [] "a : item -> List item\na x =\n    [ x ]")
                     |> Result.map
                         (\( tree, _ ) ->
                             List.concatMap Rules.Ast.infos tree.declarations
                                 |> List.map (\info -> info.tipe ())
-                                |> List.filter (\tipe -> tipe == variable || tipe == Compiler.IR.Canonical.TType Compiler.Elm.ModuleName.list "List" [ variable ])
+                                |> List.filter
+                                    (\tipe ->
+                                        tipe
+                                            == variable
+                                            || tipe
+                                            == Compiler.IR.Canonical.TType
+                                                Compiler.Elm.ModuleName.list
+                                                "List"
+                                                [ variable ]
+                                    )
                                 |> List.length
                         )
                     -- In the annotation `item`, `item` and `List item`, then `x`, `x` and `[ x ]`.
@@ -853,7 +1026,9 @@ fixes =
             (\() ->
                 let
                     ( _, checked ) =
-                        addAll noPizza [ moduleText "A exposing (a)" [ "Dict" ] "a : String\na =\n    Dict.size <| Dict.empty" ]
+                        addAll
+                            noPizza
+                            [ moduleText "A exposing (a)" [ "Dict" ] "a : String\na =\n    Dict.size <| Dict.empty" ]
                 in
                 ( Rules.Project.reports checked |> List.map summary
                 , Rules.Project.fix Nothing checked |> List.map (Tuple.mapSecond (Result.mapError (List.map .title)))
@@ -874,8 +1049,20 @@ fixes =
                                     (\( name, _ ) ->
                                         { moduleName = name
                                         , declaration = Nothing
-                                        , error = { region = { start = { row = 1, column = 1 }, end = { row = 1, column = 1 } }, message = "", details = [] }
-                                        , fix = Just (Rules.Rule.FixDeclaration "a" (Rules.Ast.replace (\_ -> Just (Rules.Ast.value "" "True"))))
+                                        , error =
+                                            { region =
+                                                { start = { row = 1, column = 1 }
+                                                , end = { row = 1, column = 1 }
+                                                }
+                                            , message = ""
+                                            , details = []
+                                            }
+                                        , fix =
+                                            Just
+                                                (Rules.Rule.FixDeclaration
+                                                    "a"
+                                                    (Rules.Ast.replace (\_ -> Just (Rules.Ast.value "" "True")))
+                                                )
                                         }
                                     )
                             }
@@ -935,12 +1122,19 @@ moduleText header imports body =
 
 {-| Adds modules, each after those it imports, and gives the titles of the problems found.
 -}
-addAll : Rules.Rule.AnyRule imports declaration -> List String -> ( List String, Rules.Project.Project imports declaration )
+addAll :
+    Rules.Rule.AnyRule imports declaration
+    -> List String
+    -> ( List String, Rules.Project.Project imports declaration )
 addAll rule modules =
     List.foldl
         (\text ( problems, soFar ) ->
             let
-                added : { project : Rules.Project.Project imports declaration, problems : List Rules.Check.Problem, interfaceChanged : Bool }
+                added :
+                    { project : Rules.Project.Project imports declaration
+                    , problems : List Rules.Check.Problem
+                    , interfaceChanged : Bool
+                    }
                 added =
                     Rules.Project.add text soFar
             in
@@ -950,7 +1144,10 @@ addAll rule modules =
         modules
 
 
-project : Rules.Rule.AnyRule imports declaration -> List String -> Result (List String) (Rules.Project.Project imports declaration)
+project :
+    Rules.Rule.AnyRule imports declaration
+    -> List String
+    -> Result (List String) (Rules.Project.Project imports declaration)
 project rule modules =
     case addAll rule modules of
         ( [], checked ) ->
@@ -962,19 +1159,30 @@ project rule modules =
 
 summary : Rules.Project.Report -> String
 summary report =
-    report.moduleName ++ ":" ++ String.fromInt report.error.region.start.row ++ ":" ++ String.fromInt report.error.region.start.column ++ " " ++ report.error.message
+    report.moduleName
+        ++ ":"
+        ++ String.fromInt report.error.region.start.row
+        ++ ":"
+        ++ String.fromInt report.error.region.start.column
+        ++ " "
+        ++ report.error.message
 
 
 {-| What is reported, and the text of the last module once it is fixed.
 -}
-fixAll : Rules.Rule.AnyRule imports declaration -> List String -> Result (List String) { reports : List String, text : String }
+fixAll :
+    Rules.Rule.AnyRule imports declaration
+    -> List String
+    -> Result (List String) { reports : List String, text : String }
 fixAll rule modules =
     project rule modules
         |> Result.andThen
             (\checked ->
                 case Rules.Project.fix Nothing checked of
                     [ ( _, fixed ) ] ->
-                        Result.map (\text -> { reports = List.map summary (Rules.Project.reports checked), text = text }) fixed
+                        Result.map
+                            (\text -> { reports = List.map summary (Rules.Project.reports checked), text = text })
+                            fixed
                             |> Result.mapError (List.map .title)
 
                     _ ->

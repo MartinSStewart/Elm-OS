@@ -276,7 +276,10 @@ click event uiId model =
             ( model, [] )
 
         Bluesky.Types.AuthorButton index ->
-            withEntry index model (\entry -> open (Bluesky.Api.ProfileScreen (Bluesky.Did.toString entry.post.author.did)) model)
+            withEntry
+                index
+                model
+                (\entry -> open (Bluesky.Api.ProfileScreen (Bluesky.Did.toString entry.post.author.did)) model)
 
         Bluesky.Types.ThreadButton index ->
             withEntry index model (\entry -> open (Bluesky.Api.ThreadScreen entry.post.uri) model)
@@ -697,7 +700,9 @@ gotPosts number result visit =
                 (decodeBody
                     (case visit.screen of
                         Bluesky.Api.ThreadScreen _ ->
-                            Json.Decode.map (\entries -> { entries = entries, cursor = Nothing }) Bluesky.Api.decodeThread
+                            Json.Decode.map
+                                (\entries -> { entries = entries, cursor = Nothing })
+                                Bluesky.Api.decodeThread
 
                         Bluesky.Api.PopularScreen ->
                             Bluesky.Api.decodeFeed
@@ -845,7 +850,11 @@ setPicture number state model =
 -}
 pixelsFor : String -> Model -> Int
 pixelsFor url model =
-    if List.any (\visit -> List.member url (visitPictures model visit).avatars) (model.visit :: model.back ++ model.forward) then
+    if
+        List.any
+            (\visit -> List.member url (visitPictures model visit).avatars)
+            (model.visit :: model.back ++ model.forward)
+    then
         avatarPixels
 
     else
@@ -935,11 +944,23 @@ view savedPictures windowSize time model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.columnFromTop
             gap
-            [ Ui.customText2 Sprite.Small [ { text = "Bluesky", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+            [ Ui.customText2
+                Sprite.Small
+                [ { text = "Bluesky"
+                  , color = Color.textColor
+                  , font = Sprite.Sans Sprite.Bold
+                  , decorations = []
+                  , link = Nothing
+                  }
+                ]
             , Ui.rowFromLeft
                 gap
-                [ Ui.fixed2 (Ui.textInput { id = UiId.Bluesky Bluesky.Types.HandleInput, style = textInputStyle, isValid = True })
-                , \_ -> Ui.button { id = UiId.Bluesky Bluesky.Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go to profile")
+                [ Ui.fixed2
+                    (Ui.textInput
+                        { id = UiId.Bluesky Bluesky.Types.HandleInput, style = textInputStyle, isValid = True }
+                    )
+                , \_ ->
+                    Ui.button { id = UiId.Bluesky Bluesky.Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go to profile")
                 ]
             , Ui.rowFromLeft
                 gap
@@ -961,7 +982,10 @@ view savedPictures windowSize time model =
                     )
                 , button Bluesky.Types.PopularButton "Popular" Color.textColor
                 , button Bluesky.Types.RefreshButton "Refresh" Color.textColor
-                , Ui.checkbox { id = UiId.Bluesky Bluesky.Types.OptionsButton, pad = Ui.padXY 6 0, isChecked = model.showOptions } (Ui.text "Options") |> Ui.fixed2
+                , Ui.checkbox
+                    { id = UiId.Bluesky Bluesky.Types.OptionsButton, pad = Ui.padXY 6 0, isChecked = model.showOptions }
+                    (Ui.text "Options")
+                    |> Ui.fixed2
                 , status
                 ]
             , if model.showOptions then
@@ -1006,7 +1030,10 @@ optionsView : Model -> Ui.TargetSize -> Ui.Element UiId
 optionsView model =
     Ui.column2
         postSpacing
-        [ Ui.checkbox { id = UiId.Bluesky Bluesky.Types.HideRepostsButton, pad = Ui.padXY 6 0, isChecked = model.hideReposts } (Ui.text "Hide reposts") |> Ui.fixed2
+        [ Ui.checkbox
+            { id = UiId.Bluesky Bluesky.Types.HideRepostsButton, pad = Ui.padXY 6 0, isChecked = model.hideReposts }
+            (Ui.text "Hide reposts")
+            |> Ui.fixed2
         , accountList
             "Adult and graphic pictures are shown for"
             Bluesky.Types.RemoveAdultButton
@@ -1018,7 +1045,12 @@ optionsView model =
         ]
 
 
-accountList : String -> (Bluesky.Did.Did -> Bluesky.Types.UiId) -> SeqDict Bluesky.Did.Did String -> Ui.TargetSize -> Ui.Element UiId
+accountList :
+    String
+    -> (Bluesky.Did.Did -> Bluesky.Types.UiId)
+    -> SeqDict Bluesky.Did.Did String
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 accountList title remove accounts =
     Ui.column2
         4
@@ -1068,7 +1100,9 @@ footer visit =
             Just _ ->
                 [ Ui.rowFromLeft
                     0
-                    [ Ui.button2 { id = UiId.Bluesky Bluesky.Types.MoreButton, pad = Ui.padXY 6 0 } (Ui.text2 "More posts")
+                    [ Ui.button2
+                        { id = UiId.Bluesky Bluesky.Types.MoreButton, pad = Ui.padXY 6 0 }
+                        (Ui.text2 "More posts")
                     , Ui.fixed2 Ui.empty
                     ]
                 ]
@@ -1086,7 +1120,12 @@ spanSegment : Bluesky.Api.Span -> Sprite.Segment
 spanSegment span =
     case span.link of
         Just _ ->
-            { text = span.text, color = Color.linkColor, font = Sprite.Sans Sprite.Regular, decorations = [ Sprite.Underline ], link = span.link }
+            { text = span.text
+            , color = Color.linkColor
+            , font = Sprite.Sans Sprite.Regular
+            , decorations = [ Sprite.Underline ]
+            , link = span.link
+            }
 
         Nothing ->
             segment Color.textColor (Sprite.Sans Sprite.Regular) span.text
@@ -1140,7 +1179,13 @@ avatarView pictures url =
     Ui.fixed2 (Ui.left (Units.ui avatarSize) picture)
 
 
-pictureView : SavedPictures.Model -> SeqDict String PictureEntry -> ( Int, Int ) -> Bluesky.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
+pictureView :
+    SavedPictures.Model
+    -> SeqDict String PictureEntry
+    -> ( Int, Int )
+    -> Bluesky.Api.Picture
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 pictureView savedPictures pictures ( boxWidth, boxHeight ) picture target =
     let
         width : Int
@@ -1199,7 +1244,12 @@ picturesView savedPictures model index post =
 
 {-| Pictures side by side, going on in another row under them where they don't fit.
 -}
-picturesRow : SavedPictures.Model -> SeqDict String PictureEntry -> List Bluesky.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
+picturesRow :
+    SavedPictures.Model
+    -> SeqDict String PictureEntry
+    -> List Bluesky.Api.Picture
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 picturesRow savedPictures pictures shown target =
     let
         ( boxWidth, boxHeight ) =
@@ -1243,7 +1293,13 @@ pictureGap =
     4
 
 
-cardView : SavedPictures.Model -> SeqDict String PictureEntry -> Bool -> Bluesky.Api.Card -> Ui.TargetSize -> Ui.Element UiId
+cardView :
+    SavedPictures.Model
+    -> SeqDict String PictureEntry
+    -> Bool
+    -> Bluesky.Api.Card
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 cardView savedPictures pictures sensitive card =
     let
         title : String
@@ -1263,12 +1319,24 @@ cardView savedPictures pictures sensitive card =
                         []
 
                     else
-                        [ pictureView savedPictures pictures ( 300, 160 ) { url = url, alt = card.title, size = Nothing } ]
+                        [ pictureView
+                            savedPictures
+                            pictures
+                            ( 300, 160 )
+                            { url = url, alt = card.title, size = Nothing }
+                        ]
 
                 Nothing ->
                     []
              )
-                ++ linkedText [ { text = title, color = Color.linkColor, font = Sprite.Sans Sprite.Bold, decorations = [ Sprite.Underline ], link = Just card.url } ]
+                ++ linkedText
+                    [ { text = title
+                      , color = Color.linkColor
+                      , font = Sprite.Sans Sprite.Bold
+                      , decorations = [ Sprite.Underline ]
+                      , link = Just card.url
+                      }
+                    ]
                 :: (if String.isEmpty card.description then
                         []
 
@@ -1360,7 +1428,14 @@ plural number one many =
            )
 
 
-entryView : SavedPictures.Model -> Maybe Time.Posix -> Model -> Int -> Bluesky.Api.Entry -> Ui.TargetSize -> Ui.Element UiId
+entryView :
+    SavedPictures.Model
+    -> Maybe Time.Posix
+    -> Model
+    -> Int
+    -> Bluesky.Api.Entry
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 entryView savedPictures time model index entry =
     let
         post : Bluesky.Api.Post
@@ -1427,7 +1502,12 @@ entryView savedPictures time model index entry =
                         []
                     , case post.card of
                         Just card ->
-                            [ cardView savedPictures model.pictures (adultHidden model post.author post.sensitive) card ]
+                            [ cardView
+                                savedPictures
+                                model.pictures
+                                (adultHidden model post.author post.sensitive)
+                                card
+                            ]
 
                         Nothing ->
                             []
@@ -1451,7 +1531,11 @@ entryView savedPictures time model index entry =
         focusedRow : Ui.TargetSize -> Ui.Element UiId
         focusedRow =
             if entry.focused then
-                Ui.el2 { pad = Ui.padXY 4 4, style = Ui.BorderOnly { borderWidth = 1, borderColor = Color.highlightColor } } row
+                Ui.el2
+                    { pad = Ui.padXY 4 4
+                    , style = Ui.BorderOnly { borderWidth = 1, borderColor = Color.highlightColor }
+                    }
+                    row
 
             else
                 row

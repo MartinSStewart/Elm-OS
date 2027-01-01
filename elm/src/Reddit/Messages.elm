@@ -354,7 +354,8 @@ filter is this JSON, percent-encoded:
 -}
 syncUrl : String
 syncUrl =
-    chatHost ++ "/sync?timeout=0&filter=%7B%22presence%22%3A%7B%22types%22%3A%5B%5D%7D%2C%22room%22%3A%7B%22timeline%22%3A%7B%22limit%22%3A30%7D%2C%22state%22%3A%7B%22lazy_load_members%22%3Atrue%7D%7D%7D"
+    chatHost
+        ++ "/sync?timeout=0&filter=%7B%22presence%22%3A%7B%22types%22%3A%5B%5D%7D%2C%22room%22%3A%7B%22timeline%22%3A%7B%22limit%22%3A30%7D%2C%22state%22%3A%7B%22lazy_load_members%22%3Atrue%7D%7D%7D"
 
 
 {-| The messages before `from` of a chat.
@@ -398,10 +399,15 @@ decodeEvent =
                         (\id sender sent text -> Said { id = id, sender = sender, sent = sent, text = text })
                         (Json.Decode.field "event_id" (Json.Decode.map EventId Json.Decode.string))
                         (Json.Decode.field "sender" (Json.Decode.map UserId Json.Decode.string))
-                        (Json.Decode.field "origin_server_ts" (Json.Decode.map (\ms -> floor (ms / 1000)) Json.Decode.float))
+                        (Json.Decode.field
+                            "origin_server_ts"
+                            (Json.Decode.map (\ms -> floor (ms / 1000)) Json.Decode.float)
+                        )
                         (Json.Decode.field "content"
                             (Json.Decode.map2 saidText
-                                (Json.Decode.oneOf [ Json.Decode.field "msgtype" Json.Decode.string, Json.Decode.succeed "" ])
+                                (Json.Decode.oneOf
+                                    [ Json.Decode.field "msgtype" Json.Decode.string, Json.Decode.succeed "" ]
+                                )
                                 -- A deleted message has none, and is left out.
                                 (Json.Decode.field "body" Json.Decode.string)
                             )
@@ -544,7 +550,9 @@ decodeSync =
                     ]
                 )
                 (Json.Decode.oneOf
-                    [ Json.Decode.at [ "summary", "m.heroes" ] (Json.Decode.list (Json.Decode.map UserId Json.Decode.string))
+                    [ Json.Decode.at
+                        [ "summary", "m.heroes" ]
+                        (Json.Decode.list (Json.Decode.map UserId Json.Decode.string))
                     , Json.Decode.succeed []
                     ]
                 )
@@ -552,10 +560,19 @@ decodeSync =
     Json.Decode.map2
         (\join invite ->
             List.map
-                (\( id, room ) -> { room = RoomId id, events = room.events, before = room.before, heroes = room.heroes, invited = False })
+                (\( id, room ) ->
+                    { room = RoomId id
+                    , events = room.events
+                    , before = room.before
+                    , heroes = room.heroes
+                    , invited = False
+                    }
+                )
                 join
                 ++ List.map
-                    (\( id, events ) -> { room = RoomId id, events = events, before = Nothing, heroes = [], invited = True })
+                    (\( id, events ) ->
+                        { room = RoomId id, events = events, before = Nothing, heroes = [], invited = True }
+                    )
                     invite
         )
         (rooms "join" joined)
@@ -572,13 +589,19 @@ mergeSync sent old =
             let
                 fresh : Room
                 fresh =
-                    addEvents each.events { emptyRoom | heroes = each.heroes, before = each.before, invited = each.invited }
+                    addEvents
+                        each.events
+                        { emptyRoom | heroes = each.heroes, before = each.before, invited = each.invited }
 
                 room : Room
                 room =
                     case SeqDict.get each.room old of
                         Just kept ->
-                            if List.any (\message -> List.any (\other -> other.id == message.id) kept.messages) fresh.messages then
+                            if
+                                List.any
+                                    (\message -> List.any (\other -> other.id == message.id) kept.messages)
+                                    fresh.messages
+                            then
                                 { fresh
                                     | messages = unique (kept.messages ++ fresh.messages)
                                     , members = SeqDict.union fresh.members kept.members

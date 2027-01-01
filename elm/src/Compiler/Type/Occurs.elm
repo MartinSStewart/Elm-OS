@@ -98,13 +98,16 @@ occursHelp seen var foundCycle =
                                     IO.pure foundCycle
 
                                 Vars.Record1 fields ext ->
-                                    IO.foldrM (occursHelp newSeen) foundCycle (Dict.values fields) |> IO.andThen (occursHelp newSeen ext)
+                                    IO.foldrM (occursHelp newSeen) foundCycle (Dict.values fields)
+                                        |> IO.andThen (occursHelp newSeen ext)
 
                                 Vars.Unit1 ->
                                     IO.pure foundCycle
 
                                 Vars.Tuple1 a b cs ->
-                                    IO.foldrM (occursHelp newSeen) foundCycle (Maybe.toList cs) |> IO.andThen (occursHelp newSeen b) |> IO.andThen (occursHelp newSeen a)
+                                    IO.foldrM (occursHelp newSeen) foundCycle (Maybe.toList cs)
+                                        |> IO.andThen (occursHelp newSeen b)
+                                        |> IO.andThen (occursHelp newSeen a)
 
                         Vars.Alias _ _ args _ ->
                             IO.foldrM (occursHelp (var :: seen)) foundCycle (List.map Tuple.second args)

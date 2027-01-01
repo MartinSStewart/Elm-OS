@@ -74,7 +74,10 @@ isWebP bytes =
             Bytes.Decode.unsignedInt32 Bytes.BE
     in
     -- "RIFF", the file's size and "WEBP".
-    Bytes.Decode.decode (Bytes.Decode.map3 (\riff _ webp -> riff == 0x52494646 && webp == 0x57454250) word word word) bytes == Just True
+    Bytes.Decode.decode
+        (Bytes.Decode.map3 (\riff _ webp -> riff == 0x52494646 && webp == 0x57454250) word word word)
+        bytes
+        == Just True
 
 
 {-| The most pixels a lossless picture can have: it is kept whole until it is all read.
@@ -308,7 +311,9 @@ alphaRow filter width maybeAbove valueAt =
                         FlatArray.initialize width (\x -> Bitwise.and 255 (aboveAt above x + valueAt x))
 
                     _ ->
-                        fromLeft (\x left -> clamp255 (left + aboveAt above x - aboveAt above (max 0 (x - 1)))) (aboveAt above 0)
+                        fromLeft
+                            (\x left -> clamp255 (left + aboveAt above x - aboveAt above (max 0 (x - 1))))
+                            (aboveAt above 0)
 
 
 
@@ -390,7 +395,10 @@ vp8lPixels width height reader =
         |> Maybe.andThen
             (\( transforms, xSize, afterTransforms ) ->
                 imageStream True xSize height afterTransforms
-                    |> Maybe.map (\( coded, _ ) -> List.foldl (\transform acc -> undo width height transform acc) coded transforms)
+                    |> Maybe.map
+                        (\( coded, _ ) ->
+                            List.foldl (\transform acc -> undo width height transform acc) coded transforms
+                        )
             )
 
 
@@ -427,10 +435,14 @@ readTransforms xSize height done r =
         in
         case kind of
             0 ->
-                blockImage xSize height r2 |> Maybe.andThen (\( b, r3 ) -> readTransforms xSize height (Predictor b.bits b.image b.width :: done) r3)
+                blockImage xSize height r2
+                    |> Maybe.andThen
+                        (\( b, r3 ) -> readTransforms xSize height (Predictor b.bits b.image b.width :: done) r3)
 
             1 ->
-                blockImage xSize height r2 |> Maybe.andThen (\( b, r3 ) -> readTransforms xSize height (ColorTransform b.bits b.image b.width :: done) r3)
+                blockImage xSize height r2
+                    |> Maybe.andThen
+                        (\( b, r3 ) -> readTransforms xSize height (ColorTransform b.bits b.image b.width :: done) r3)
 
             2 ->
                 readTransforms xSize height (SubtractGreen :: done) r2
@@ -626,7 +638,14 @@ readGroups greenSize count done r =
                                                                 (\( distance, r5 ) ->
                                                                     readGroups greenSize
                                                                         (count - 1)
-                                                                        ({ green = green, red = red, blue = blue, alpha = alpha, distance = distance } :: done)
+                                                                        ({ green = green
+                                                                         , red = red
+                                                                         , blue = blue
+                                                                         , alpha = alpha
+                                                                         , distance = distance
+                                                                         }
+                                                                            :: done
+                                                                        )
                                                                         r5
                                                                 )
                                                     )
@@ -1170,7 +1189,14 @@ readLengths lengthCode alphabetSize left prev count done r =
                 Nothing
 
             else
-                readLengths lengthCode alphabetSize (left - 1) prev (count + repeat) (List.repeat repeat value ++ done) r2
+                readLengths
+                    lengthCode
+                    alphabetSize
+                    (left - 1)
+                    prev
+                    (count + repeat)
+                    (List.repeat repeat value ++ done)
+                    r2
 
 
 
@@ -1200,7 +1226,11 @@ addPixels p q =
 
 mapChannels2 : (Int -> Int -> Int) -> Int -> Int -> Int
 mapChannels2 f p q =
-    argb (f (channel 24 p) (channel 24 q)) (f (channel 16 p) (channel 16 q)) (f (channel 8 p) (channel 8 q)) (f (channel 0 p) (channel 0 q))
+    argb
+        (f (channel 24 p) (channel 24 q))
+        (f (channel 16 p) (channel 16 q))
+        (f (channel 8 p) (channel 8 q))
+        (f (channel 0 p) (channel 0 q))
 
 
 average2 : Int -> Int -> Int
@@ -1232,7 +1262,12 @@ undo width height transform image =
                 (\i p ->
                     let
                         e =
-                            Array.get (Bitwise.shiftRightBy bits (i // width) * blocksWidth + Bitwise.shiftRightBy bits (modBy width i)) blocks
+                            Array.get
+                                (Bitwise.shiftRightBy bits (i // width)
+                                    * blocksWidth
+                                    + Bitwise.shiftRightBy bits (modBy width i)
+                                )
+                                blocks
                                 |> Maybe.withDefault 0
 
                         greenToRed =
@@ -1279,7 +1314,12 @@ undo width height transform image =
                                 |> Maybe.withDefault 0
 
                         index =
-                            Bitwise.and mask (Bitwise.shiftRightBy (bitsPerPixel * Bitwise.and x (Bitwise.shiftLeftBy widthBits 1 - 1)) (channel 8 packed))
+                            Bitwise.and
+                                mask
+                                (Bitwise.shiftRightBy
+                                    (bitsPerPixel * Bitwise.and x (Bitwise.shiftLeftBy widthBits 1 - 1))
+                                    (channel 8 packed)
+                                )
                     in
                     Array.get index table |> Maybe.withDefault 0
                 )
@@ -1313,7 +1353,9 @@ undo width height transform image =
                             else
                                 let
                                     mode =
-                                        Array.get (Bitwise.shiftRightBy bits y * modesWidth + Bitwise.shiftRightBy bits x) modes
+                                        Array.get
+                                            (Bitwise.shiftRightBy bits y * modesWidth + Bitwise.shiftRightBy bits x)
+                                            modes
                                             |> Maybe.withDefault 0
                                             |> channel 8
                                 in

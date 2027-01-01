@@ -66,7 +66,13 @@ check projectType pkg ifaces text =
 their annotations say (each needs one), and no interface is made. Much faster for a big module, when
 the others were checked before.
 -}
-checkDeclarations : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> Set Name.Name -> String -> WithTypes
+checkDeclarations :
+    Parse.ProjectType
+    -> Pkg.Name
+    -> Dict ModuleName.Raw I.Interface
+    -> Set Name.Name
+    -> String
+    -> WithTypes
 checkDeclarations projectType pkg ifaces names text =
     checkWith (Only names) projectType pkg ifaces text
 
@@ -148,7 +154,14 @@ checkWith work projectType pkg ifaces text =
                     { checked | result = { result | problems = syntaxProblems ++ result.problems } }
 
                 Err _ ->
-                    untyped { name = "", imports = [], problems = syntaxProblems, interface = Nothing, annotations = Dict.empty, source = Nothing }
+                    untyped
+                        { name = ""
+                        , imports = []
+                        , problems = syntaxProblems
+                        , interface = Nothing
+                        , annotations = Dict.empty
+                        , source = Nothing
+                        }
 
         Ok modul ->
             checkParsed work pkg ifaces text source problems (Result.toMaybe parsed) modul
@@ -157,7 +170,13 @@ checkWith work projectType pkg ifaces text =
 checkParsed work pkg ifaces text source problems parsed modul =
     let
         base =
-            { name = Src.getName modul, imports = List.map Src.getImportName (srcImports modul), problems = [], interface = Nothing, annotations = Dict.empty, source = Just modul }
+            { name = Src.getName modul
+            , imports = List.map Src.getImportName (srcImports modul)
+            , problems = []
+            , interface = Nothing
+            , annotations = Dict.empty
+            , source = Just modul
+            }
     in
     case missingImports ifaces modul of
         first :: others ->
@@ -196,7 +215,12 @@ onlyParsed names module_ =
 canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
     case ReportingResult.run (Canonicalize.canonicalize pkg ifaces modul) of
         Err errs ->
-            untyped { base | problems = problems (NE.map (CanonicalizeError.toReport source) (OneOrMore.destruct NE.Nonempty errs)) }
+            untyped
+                { base
+                    | problems =
+                        problems
+                            (NE.map (CanonicalizeError.toReport source) (OneOrMore.destruct NE.Nonempty errs))
+                }
 
         Ok canonical ->
             let
@@ -208,7 +232,10 @@ canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
                         Err errs ->
                             problems (NE.map (PatternError.toReport source) errs)
 
-                record : { module_ : Can.Module, others : Type.Constraint -> Type.Constraint } -> Maybe Parse.Module -> Recorded
+                record :
+                    { module_ : Can.Module, others : Type.Constraint -> Type.Constraint }
+                    -> Maybe Parse.Module
+                    -> Recorded
                 record { module_, others } parsedPart =
                     let
                         (Can.Module { decls }) =
@@ -220,11 +247,19 @@ canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
                                 Solve.runShared (others constraint)
                                     |> IO.andThen
                                         (\answer ->
-                                            IO.traverseList (readSite nodeIds.mapping) (sitesOfDecls (Array.fromList (String.lines text)) decls [])
+                                            IO.traverseList
+                                                (readSite nodeIds.mapping)
+                                                (sitesOfDecls (Array.fromList (String.lines text)) decls [])
                                                 |> IO.andThen
                                                     (\found ->
                                                         readTypes answer parsedPart module_ nodeIds.mapping
-                                                            |> IO.map (\typed -> { solved = answer, fields = List.filterMap identity found, typed = typed })
+                                                            |> IO.map
+                                                                (\typed ->
+                                                                    { solved = answer
+                                                                    , fields = List.filterMap identity found
+                                                                    , typed = typed
+                                                                    }
+                                                                )
                                                     )
                                         )
                             )
@@ -240,7 +275,13 @@ canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
                             record { module_ = canonical, others = identity } parsed
 
                         Whole ->
-                            { solved = TypeErased.constrain canonical |> IO.andThen Solve.runShared |> IO.unsafePerformIO, fields = [], typed = Nothing }
+                            { solved =
+                                TypeErased.constrain canonical
+                                    |> IO.andThen Solve.runShared
+                                    |> IO.unsafePerformIO
+                            , fields = []
+                            , typed = Nothing
+                            }
             in
             { result =
                 case recorded.solved of
@@ -273,7 +314,11 @@ canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
                                     WithFieldsAndTypes ->
                                         everyError (\_ -> True) canonical errs
                         in
-                        { base | problems = problems (NE.map (TypeError.toReport source (Localizer.fromModule modul)) allErrs) ++ patterns }
+                        { base
+                            | problems =
+                                problems (NE.map (TypeError.toReport source (Localizer.fromModule modul)) allErrs)
+                                    ++ patterns
+                        }
             , fields = recorded.fields
             , typed = recorded.typed
             }
@@ -292,7 +337,12 @@ everyError wanted canonical found =
             found
 
 
-readTypes : Result.Result error answer -> Maybe Parse.Module -> Can.Module -> Array (Maybe Vars.Variable) -> IO (Maybe Typed)
+readTypes :
+    Result.Result error answer
+    -> Maybe Parse.Module
+    -> Can.Module
+    -> Array (Maybe Vars.Variable)
+    -> IO (Maybe Typed)
 readTypes solved parsed canonical mapping =
     case ( solved, parsed ) of
         ( Ok _, Just module_ ) ->
@@ -332,7 +382,9 @@ missingImports ifaces modul =
             srcImports modul
 
         unimported =
-            EverySet.diff (EverySet.fromList identity (Dict.keys ifaces)) (EverySet.fromList identity (List.map Src.getImportName imports))
+            EverySet.diff
+                (EverySet.fromList identity (Dict.keys ifaces))
+                (EverySet.fromList identity (List.map Src.getImportName imports))
     in
     List.filterMap
         (\(Src.Import ( _, A.At region name ) _ _) ->
@@ -340,7 +392,10 @@ missingImports ifaces modul =
                 Nothing
 
             else
-                Just (ImportError.Error { region = region, name = name, unimportedModules = unimported, problem = ImportError.NotFound })
+                Just
+                    (ImportError.Error
+                        { region = region, name = name, unimportedModules = unimported, problem = ImportError.NotFound }
+                    )
         )
         imports
 
@@ -468,7 +523,10 @@ recordType aliases fields var =
                             real
 
                     Vars.Structure (Vars.Record1 more rest) ->
-                        recordType aliases (fields ++ List.filter (\f -> not (List.member f fields)) (Dict.keys more)) rest
+                        recordType
+                            aliases
+                            (fields ++ List.filter (\f -> not (List.member f fields)) (Dict.keys more))
+                            rest
 
                     Vars.Structure Vars.EmptyRecord1 ->
                         IO.pure { aliases = aliases, fields = fields, closed = True }
@@ -541,7 +599,10 @@ sitesOfExpr rows (A.At region info) acc =
             exprs [ value, body ] (sitesOfPattern rows pattern acc)
 
         Can.Case subject branches ->
-            List.foldl (\(Can.CaseBranch pattern body) -> \soFar -> expr body (sitesOfPattern rows pattern soFar)) (expr subject acc) branches
+            List.foldl
+                (\(Can.CaseBranch pattern body) -> \soFar -> expr body (sitesOfPattern rows pattern soFar))
+                (expr subject acc)
+                branches
 
         Can.Accessor field ->
             let
@@ -710,10 +771,22 @@ nameIn rows (A.Region (A.Position startRow startColumn) (A.Position endRow endCo
                                             + String.length name
                                             <= to
                                             && not (isNameChar (String.slice (index - 1) index line))
-                                            && not (isNameChar (String.slice (index + String.length name) (index + String.length name + 1) line))
+                                            && not
+                                                (isNameChar
+                                                    (String.slice
+                                                        (index + String.length name)
+                                                        (index + String.length name + 1)
+                                                        line
+                                                    )
+                                                )
                                     )
                                 |> List.head
-                                |> Maybe.map (\index -> A.Region (A.Position row (index + 1)) (A.Position row (index + 1 + String.length name)))
+                                |> Maybe.map
+                                    (\index ->
+                                        A.Region
+                                            (A.Position row (index + 1))
+                                            (A.Position row (index + 1 + String.length name))
+                                    )
                         )
             )
         |> List.head

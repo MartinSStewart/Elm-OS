@@ -10,16 +10,19 @@ source : String -> Maybe String
 source name =
     case name of
         "Ui" ->
-            Just "module Ui exposing (..)\n\ntype alias Element =\n    Int\n\n\ntype Msg\n    = Click\n    | Hover\n\n\ntext : String -> Element\ntext s =\n    1\n\n\ntextInput : Int\ntextInput =\n    2\n"
+            Just
+                "module Ui exposing (..)\n\ntype alias Element =\n    Int\n\n\ntype Msg\n    = Click\n    | Hover\n\n\ntext : String -> Element\ntext s =\n    1\n\n\ntextInput : Int\ntextInput =\n    2\n"
 
         "Main" ->
             Just "module Main exposing (main)\n\nmain : Int\nmain =\n    1\n\n\nmapAll : Int\nmapAll =\n    2\n"
 
         "YouTube" ->
-            Just "module YouTube exposing (Model, searchInputId, view)\n\ntype alias Model =\n    Int\n\n\nview : Int\nview =\n    1\n\n\nsearchInputId : Int\nsearchInputId =\n    2\n"
+            Just
+                "module YouTube exposing (Model, searchInputId, view)\n\ntype alias Model =\n    Int\n\n\nview : Int\nview =\n    1\n\n\nsearchInputId : Int\nsearchInputId =\n    2\n"
 
         "YouTube.Types" ->
-            Just "module YouTube.Types exposing (Hidden, Shown, UiId(..))\n\ntype UiId\n    = SearchInput\n    | SearchButton\n\n\ntype Hidden\n    = Secret\n\n\ntype alias Shown =\n    Int\n"
+            Just
+                "module YouTube.Types exposing (Hidden, Shown, UiId(..))\n\ntype UiId\n    = SearchInput\n    | SearchButton\n\n\ntype Hidden\n    = Secret\n\n\ntype alias Shown =\n    Int\n"
 
         _ ->
             Nothing
@@ -60,12 +63,24 @@ suite =
             )
         , Test.test "right after the dot"
             (\_ ->
-                suggest "x = Ui." |> Expect.equal [ ( "Click", 0 ), ( "Element", 0 ), ( "Hover", 0 ), ( "Msg", 0 ), ( "text", 0 ), ( "textInput", 0 ) ]
+                suggest "x = Ui."
+                    |> Expect.equal
+                        [ ( "Click", 0 )
+                        , ( "Element", 0 )
+                        , ( "Hover", 0 )
+                        , ( "Msg", 0 )
+                        , ( "text", 0 )
+                        , ( "textInput", 0 )
+                        ]
             )
         , Test.test "module names, written in full" (\_ -> suggest "x = Code.I" |> Expect.equal [ ( "Code.Index", 6 ) ])
-        , Test.test "the start of a module name" (\_ -> suggest "x = Co" |> Expect.equal [ ( "Code", 2 ), ( "Code.Index", 2 ) ])
+        , Test.test
+            "the start of a module name"
+            (\_ -> suggest "x = Co" |> Expect.equal [ ( "Code", 2 ), ( "Code.Index", 2 ) ])
         , Test.test "package module names" (\_ -> suggest "x = Json.E" |> Expect.equal [ ( "Json.Encode", 6 ) ])
-        , Test.test "what a package module exposes" (\_ -> suggest "x = List.ma" |> Expect.equal [ ( "map", 2 ), ( "map2", 2 ) ])
+        , Test.test
+            "what a package module exposes"
+            (\_ -> suggest "x = List.ma" |> Expect.equal [ ( "map", 2 ), ( "map2", 2 ) ])
         , Test.test "a name that isn't a module" (\_ -> suggest "x = D.fo" |> Expect.equal [])
         , Test.test "the module's own functions"
             (\_ ->
@@ -110,7 +125,10 @@ suite =
         , Test.test "fields in a record or an update"
             (\_ ->
                 Expect.equal
-                    [ [ ( "count", 1 ), ( "countdown", 1 ) ], [ ( "text", 1 ) ], [ ( "count", 2 ), ( "countdown", 2 ), ( "Code", 2 ), ( "Code.Index", 2 ) ] ]
+                    [ [ ( "count", 1 ), ( "countdown", 1 ) ]
+                    , [ ( "text", 1 ) ]
+                    , [ ( "count", 2 ), ( "countdown", 2 ), ( "Code", 2 ), ( "Code.Index", 2 ) ]
+                    ]
                     [ suggest "{ model | c", suggest "x = { t", suggest "    , co" ]
             )
         , Test.test "not a field after `||`"
@@ -138,7 +156,9 @@ suite =
         , Test.test "only what another module exposes"
             (\_ ->
                 Expect.equal
-                    [ [ ( "Hidden", 0 ), ( "SearchButton", 0 ), ( "SearchInput", 0 ), ( "Shown", 0 ), ( "UiId", 0 ) ], [] ]
+                    [ [ ( "Hidden", 0 ), ( "SearchButton", 0 ), ( "SearchInput", 0 ), ( "Shown", 0 ), ( "UiId", 0 ) ]
+                    , []
+                    ]
                     [ suggest "x = YouTube.Types."
                     , suggest "x = YouTube.Types.Secre"
                     ]

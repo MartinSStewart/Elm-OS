@@ -77,7 +77,12 @@ suite =
                         Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)
                 in
                 Expect.equal
-                    { small = True, chunks = True, drawn = ( True, True ), undone = ( True, False ), redone = ( True, True ) }
+                    { small = True
+                    , chunks = True
+                    , drawn = ( True, True )
+                    , undone = ( True, False )
+                    , redone = ( True, True )
+                    }
                     { small = Bytes.width (Wire.toBytes (Paint.w3_encode_Model drawn)) < 1000000
                     , chunks = Dict.size drawn.pixels < 60
                     , drawn = ( black drawn 60 30, black drawn 600 300 )
@@ -103,10 +108,12 @@ suite =
                         Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved)
 
                     opened =
-                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SavedButton "Picture 1") cleared)
+                        Tuple.first
+                            (Paint.onClick (TestEvent.sized window) (Paint.Types.SavedButton "Picture 1") cleared)
 
                     delete model =
-                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.DeleteButton "Picture 1") model)
+                        Tuple.first
+                            (Paint.onClick (TestEvent.sized window) (Paint.Types.DeleteButton "Picture 1") model)
 
                     asked =
                         delete cleared
@@ -119,7 +126,15 @@ suite =
                         delete askedAgain
                 in
                 Expect.equal
-                    { names = [ "Picture 1" ], cleared = False, opened = True, undone = False, asked = 1, askedAgain = 1, forgotten = [], chunksKept = True }
+                    { names = [ "Picture 1" ]
+                    , cleared = False
+                    , opened = True
+                    , undone = False
+                    , asked = 1
+                    , askedAgain = 1
+                    , forgotten = []
+                    , chunksKept = True
+                    }
                     { names = List.map .name saved.saved
                     , cleared = black cleared 100 100
                     , opened = black opened 100 100
@@ -127,7 +142,12 @@ suite =
                     , asked = List.length asked.saved
                     , askedAgain = List.length askedAgain.saved
                     , forgotten = List.map .name deleted.saved
-                    , chunksKept = Dict.size saved.pixels == Dict.size (Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved)).pixels
+                    , chunksKept =
+                        Dict.size saved.pixels
+                            == Dict.size
+                                (Tuple.first
+                                    (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved)
+                                ).pixels
                     }
             )
         , Test.test "a sprite opens as the canvas, keeping its transparent pixels, and the canvas grows to fit it"
@@ -137,13 +157,23 @@ suite =
                         Paint.resize window 1920 1152 Paint.init
 
                     sprite =
-                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SpriteButton Sprites.CursorArrow 2) big)
+                        Tuple.first
+                            (Paint.onClick
+                                (TestEvent.sized window)
+                                (Paint.Types.SpriteButton Sprites.CursorArrow 2)
+                                big
+                            )
 
                     alpha x y model =
                         Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> Bitwise.and pixel 0xFF)
                 in
                 Expect.equal
-                    { corner = Just 255, transparent = Just 0, outside = Just (Color.toInt Color.white), size = 1920, undone = Just (Color.toInt Color.white) }
+                    { corner = Just 255
+                    , transparent = Just 0
+                    , outside = Just (Color.toInt Color.white)
+                    , size = 1920
+                    , undone = Just (Color.toInt Color.white)
+                    }
                     { corner = alpha 0 0 sprite
                     , transparent = alpha 20 0 sprite
                     , outside = Paint.pixelAt ( 100, 100 ) sprite
@@ -213,12 +243,20 @@ suite =
                         Paint.pixelAt ( x, 100 ) model == Just (Color.toInt Color.black)
                 in
                 Expect.equal
-                    { size = ( 101, 105 ), outside = Nothing, cut = ( True, False ), undone = True, edge = ( Just (Color.toInt Color.black), white ) }
+                    { size = ( 101, 105 )
+                    , outside = Nothing
+                    , cut = ( True, False )
+                    , undone = True
+                    , edge = ( Just (Color.toInt Color.black), white )
+                    }
                     { size = ( cut.canvas.width, cut.canvas.height )
                     , outside = Paint.pixelAt ( 101, 100 ) cut
                     , cut = ( black wide 100, black wide 102 )
                     , undone = black (Paint.undo cut) 102
-                    , edge = ( Paint.pixelAt ( 49, 10 ) edge, Paint.pixelAt ( 51, 10 ) (Paint.resize window 640 384 edge) )
+                    , edge =
+                        ( Paint.pixelAt ( 49, 10 ) edge
+                        , Paint.pixelAt ( 51, 10 ) (Paint.resize window 640 384 edge)
+                        )
                     }
             )
         , Test.test "undoing a resize shows the whole canvas again"
@@ -230,7 +268,9 @@ suite =
                     undone =
                         Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.UndoButton small)
                 in
-                Expect.equal { width = 640, zoomedOut = True } { width = undone.canvas.width, zoomedOut = undone.zoom <= 2 }
+                Expect.equal
+                    { width = 640, zoomedOut = True }
+                    { width = undone.canvas.width, zoomedOut = undone.zoom <= 2 }
             )
         , Test.test "the size box takes width x height, and Enter resizes the canvas to it"
             (\_ ->
@@ -243,19 +283,35 @@ suite =
                         Paint.onKey
                             { event
                                 | focus = Just Paint.Types.SizeInput
-                                , uiState = (Ui.insertElement (UiId.Paint Paint.Types.SizeInput) (Ui.TextInputState (TextInput.withText text)) Ui.init).uiState
+                                , uiState =
+                                    (Ui.insertElement
+                                        (UiId.Paint Paint.Types.SizeInput)
+                                        (Ui.TextInputState (TextInput.withText text))
+                                        Ui.init
+                                    ).uiState
                             }
                             { key = Keyboard.Enter, repeat = False }
                             Paint.init
                             |> Tuple.mapFirst (\model -> ( model.canvas.width, model.canvas.height ))
                 in
                 Expect.equal
-                    { parsed = [ Just ( 100, 50 ), Just ( 100, 50 ), Just ( 1920, 1152 ), Nothing, Nothing, Nothing, Nothing ]
+                    { parsed =
+                        [ Just ( 100, 50 )
+                        , Just ( 100, 50 )
+                        , Just ( 1920, 1152 )
+                        , Nothing
+                        , Nothing
+                        , Nothing
+                        , Nothing
+                        ]
                     , applied = ( ( 300, 200 ), Paint.LeaveBox )
                     , refused = ( ( 640, 384 ), Paint.NoOutMsg )
                     , text = "640 × 384"
                     }
-                    { parsed = List.map Paint.parseSize [ "100x50", "100 × 50", "1920, 1152", "1921 x 10", "10 x 0", "100", "ten x 10" ]
+                    { parsed =
+                        List.map
+                            Paint.parseSize
+                            [ "100x50", "100 × 50", "1920, 1152", "1921 x 10", "10 x 0", "100", "ten x 10" ]
                     , applied = typed "300x200"
                     , refused = typed "300x"
                     , text = Paint.sizeText Paint.init
@@ -300,7 +356,12 @@ suite =
                         Paint.save "Cat" small |> Paint.resize window 640 384 |> click (Paint.Types.SavedButton "Cat")
                 in
                 Expect.equal
-                    { small = ( 50, 40, 4 ), whole = True, big = True, reopened = ( 50, 40, 4 ), saved = [ ( 50, 40 ) ] }
+                    { small = ( 50, 40, 4 )
+                    , whole = True
+                    , big = True
+                    , reopened = ( 50, 40, 4 )
+                    , saved = [ ( 50, 40 ) ]
+                    }
                     { small = ( small.canvas.width, small.canvas.height, Array.length small.canvas.chunks )
                     , whole = small.zoom == toFloat (round small.zoom)
                     , big = small.zoom > 8
@@ -349,13 +410,19 @@ suite =
                         click Paint.Types.ClearButton transparent
 
                     reopened =
-                        Paint.save "Cat" rubbed |> click Paint.Types.ClearButton |> click (Paint.Types.SavedButton "Cat")
+                        Paint.save "Cat" rubbed
+                            |> click Paint.Types.ClearButton
+                            |> click (Paint.Types.SavedButton "Cat")
 
                     at x model =
                         Paint.pixelAt ( x, 100 ) model
                 in
                 Expect.equal
-                    { rubbed = ( Just 0, white ), filled = ( Just 0, white ), cleared = ( Just 0, Just 0 ), reopened = ( Just 0, white ) }
+                    { rubbed = ( Just 0, white )
+                    , filled = ( Just 0, white )
+                    , cleared = ( Just 0, Just 0 )
+                    , reopened = ( Just 0, white )
+                    }
                     { rubbed = ( at 100 rubbed, at 200 rubbed )
                     , filled = ( at 100 filled, at 200 filled )
                     , cleared = ( at 100 cleared, at 200 cleared )
@@ -488,10 +555,15 @@ suite =
                         { pen | tool = Paint.Types.Pen }
 
                     many =
-                        List.foldl (\i model -> Paint.startStroke (Coord.xy i 10) model |> Paint.endStroke) onePixelPen (List.range 1 130)
+                        List.foldl
+                            (\i model -> Paint.startStroke (Coord.xy i 10) model |> Paint.endStroke)
+                            onePixelPen
+                            (List.range 1 130)
                             |> repeat 140 Paint.undo
                 in
-                Expect.equal [ Just True, Just True, Just False ] [ isRed 1 10 many, isRed 30 10 many, isRed 31 10 many ]
+                Expect.equal
+                    [ Just True, Just True, Just False ]
+                    [ isRed 1 10 many, isRed 30 10 many, isRed 31 10 many ]
             )
         , Test.test "dragging only fills the colour the mouse went down on"
             (\_ ->

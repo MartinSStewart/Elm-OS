@@ -124,7 +124,8 @@ recovery =
             )
         , Test.test "a case branch's body that doesn't parse"
             (\_ ->
-                found "foo x =\n    case x of\n        Nothing ->\n            f (\n\n        Just y ->\n            y\n"
+                found
+                    "foo x =\n    case x of\n        Nothing ->\n            f (\n\n        Just y ->\n            y\n"
                     |> Expect.equal [ Value "foo", BadExpression "f (" ]
             )
         , Test.test "a declaration whose start doesn't parse"
@@ -139,14 +140,26 @@ recovery =
             )
         , Test.test "the strict parse still fails"
             (\_ ->
-                Compiler.Parse.Module.fromByteString Compiler.Parse.Module.Application "module A exposing (..)\n\n\nfoo =\n    1 +\n"
+                Compiler.Parse.Module.fromByteString
+                    Compiler.Parse.Module.Application
+                    "module A exposing (..)\n\n\nfoo =\n    1 +\n"
                     |> Result.toMaybe
                     |> Expect.equal Nothing
             )
         , Test.test "a module recovers, a declaration that doesn't parse at all becoming a value of its name"
             (\_ ->
-                Compiler.Parse.Module.fromByteStringRecovering Compiler.Parse.Module.Application "module A exposing (..)\n\n\nfoo x y\n\n\nbar =\n    foo\n"
-                    |> Result.map (\(Compiler.IR.Source.Module m) -> List.map (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Value v)) -> Compiler.Core.Annotation.toValue (Tuple.second v.name)) m.values |> List.sort)
+                Compiler.Parse.Module.fromByteStringRecovering
+                    Compiler.Parse.Module.Application
+                    "module A exposing (..)\n\n\nfoo x y\n\n\nbar =\n    foo\n"
+                    |> Result.map
+                        (\(Compiler.IR.Source.Module m) ->
+                            List.map
+                                (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Value v)) ->
+                                    Compiler.Core.Annotation.toValue (Tuple.second v.name)
+                                )
+                                m.values
+                                |> List.sort
+                        )
                     |> Expect.equal (Ok [ "bar", "foo" ])
             )
         ]
@@ -163,9 +176,11 @@ lineCounts text =
 splitting : Test
 splitting =
     Test.describe "splitting into declarations"
-        [ Test.test "the header isn't a declaration; a doc comment and an annotation go with the definition; a comment with the one before"
+        [ Test.test
+            "the header isn't a declaration; a doc comment and an annotation go with the definition; a comment with the one before"
             (\_ ->
-                lineCounts "module A exposing (..)\n\nimport B\n\n\n{-| Doc\n-}\nfoo : Int\nfoo =\n    1\n\n\n\n-- SECTION\n\n\nbar =\n    \"\"\"\nnot a declaration\n\"\"\"\n"
+                lineCounts
+                    "module A exposing (..)\n\nimport B\n\n\n{-| Doc\n-}\nfoo : Int\nfoo =\n    1\n\n\n\n-- SECTION\n\n\nbar =\n    \"\"\"\nnot a declaration\n\"\"\"\n"
                     |> Expect.equal [ ( 5, 11 ), ( 16, 5 ) ]
             )
         , Test.test "comments before the first declaration go with it"
@@ -225,7 +240,26 @@ sample =
 
 typed : List String
 typed =
-    [ "\n", "x", " ", "baz : Int\n", "baz =\n", "{-", "-}", "{-| d -}\n", "\"\"\"", "-- c\n", "case x of\n", "let\n", " in ", "(", ")", "import C\n", "    ", "foo", "\nfoo 1 =" ]
+    [ "\n"
+    , "x"
+    , " "
+    , "baz : Int\n"
+    , "baz =\n"
+    , "{-"
+    , "-}"
+    , "{-| d -}\n"
+    , "\"\"\""
+    , "-- c\n"
+    , "case x of\n"
+    , "let\n"
+    , " in "
+    , "("
+    , ")"
+    , "import C\n"
+    , "    "
+    , "foo"
+    , "\nfoo 1 ="
+    ]
 
 
 edit : Fuzz.Fuzzer ( Float, Float, Maybe String )
@@ -261,5 +295,10 @@ incremental =
                         (List.take 8 edits)
             in
             CodeEditor.Declarations.list (CodeEditor.Document.declarations after)
-                |> Expect.equal (CodeEditor.Declarations.list (CodeEditor.Document.declarations (CodeEditor.Document.fromString (CodeEditor.Document.toString after))))
+                |> Expect.equal
+                    (CodeEditor.Declarations.list
+                        (CodeEditor.Document.declarations
+                            (CodeEditor.Document.fromString (CodeEditor.Document.toString after))
+                        )
+                    )
         )

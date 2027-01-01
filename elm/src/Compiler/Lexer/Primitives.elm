@@ -418,7 +418,18 @@ run layoutRows recovering (Parser parser) toBadEnd src =
     let
         initialState : State
         initialState =
-            State { src = src, pos = 0, end = String.length src, indent = 0, row = 1, col = 1, eol = Nothing, layoutRow = 1, layoutRows = layoutRows, recovering = recovering }
+            State
+                { src = src
+                , pos = 0
+                , end = String.length src
+                , indent = 0
+                , row = 1
+                , col = 1
+                , eol = Nothing
+                , layoutRow = 1
+                , layoutRows = layoutRows
+                , recovering = recovering
+                }
     in
     case parser initialState of
         Cok a state ->
@@ -500,10 +511,20 @@ addLocation (Parser parser) =
         (\((State startS) as state) ->
             case parser state of
                 Cok a ((State endS) as s) ->
-                    Cok (A.At (A.Region (A.Position (treeRow startS) startS.col) (A.Position (treeRow endS) endS.col)) a) s
+                    Cok
+                        (A.At
+                            (A.Region (A.Position (treeRow startS) startS.col) (A.Position (treeRow endS) endS.col))
+                            a
+                        )
+                        s
 
                 Eok a ((State endS) as s) ->
-                    Eok (A.At (A.Region (A.Position (treeRow startS) startS.col) (A.Position (treeRow endS) endS.col)) a) s
+                    Eok
+                        (A.At
+                            (A.Region (A.Position (treeRow startS) startS.col) (A.Position (treeRow endS) endS.col))
+                            a
+                        )
+                        s
 
                 Cerr r c t ->
                     Cerr r c t
@@ -635,7 +656,15 @@ recoverFrom bad s err =
         let
             skip : Skip
             skip =
-                recoveryPoint s.src s.end (max 1 s.indent) s.pos { textEnd = s.pos, textBreaks = 0, textCol = s.col } 0 s.col False
+                recoveryPoint
+                    s.src
+                    s.end
+                    (max 1 s.indent)
+                    s.pos
+                    { textEnd = s.pos, textBreaks = 0, textCol = s.col }
+                    0
+                    s.col
+                    False
 
             newState : State
             newState =
@@ -706,7 +735,15 @@ recoveryPoint src end column i text breaks c atLineStart =
                 next =
                     i + charWidthAt src i end char
             in
-            recoveryPoint src end column next { textEnd = next, textBreaks = breaks, textCol = c + 1 } breaks (c + 1) False
+            recoveryPoint
+                src
+                end
+                column
+                next
+                { textEnd = next, textBreaks = breaks, textCol = c + 1 }
+                breaks
+                (c + 1)
+                False
 
 
 

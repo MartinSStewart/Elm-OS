@@ -114,7 +114,16 @@ real check.
 -}
 isSoundFile : LargeData Bytes -> Bool
 isSoundFile bytes =
-    case Bytes.Decode.decode (Bytes.Decode.map3 (\a b c -> [ a, b, c ]) Bytes.Decode.unsignedInt8 Bytes.Decode.unsignedInt8 Bytes.Decode.unsignedInt8) (LargeData.slice 0 3 bytes) of
+    case
+        Bytes.Decode.decode
+            (Bytes.Decode.map3
+                (\a b c -> [ a, b, c ])
+                Bytes.Decode.unsignedInt8
+                Bytes.Decode.unsignedInt8
+                Bytes.Decode.unsignedInt8
+            )
+            (LargeData.slice 0 3 bytes)
+    of
         Just [ 0x49, 0x44, 0x33 ] ->
             True
 
@@ -123,7 +132,10 @@ isSoundFile bytes =
             second >= 0xE0 && modBy 32 second // 8 /= 1 && modBy 8 second // 2 == 1
 
         _ ->
-            Mp4.isMp4 bytes || Ogg.isOgg (read bytes) || Xm.isXm bytes || ElmDoom.Audio.Music.isSong (LargeData.slice 0 12 bytes)
+            Mp4.isMp4 bytes
+                || Ogg.isOgg (read bytes)
+                || Xm.isXm bytes
+                || ElmDoom.Audio.Music.isSong (LargeData.slice 0 12 bytes)
 
 
 {-| What the names of the files that `fromBytes` reads end with, in small letters.
@@ -159,19 +171,31 @@ fromBytes bytes =
 
     else if Ogg.isOgg (read bytes) then
         Vorbis.info (read bytes)
-            |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = OggFormat info })
+            |> Result.map
+                (\info ->
+                    AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = OggFormat info }
+                )
 
     else if Xm.isXm bytes then
         Xm.info bytes
-            |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = XmFormat info })
+            |> Result.map
+                (\info ->
+                    AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = XmFormat info }
+                )
 
     else if ElmDoom.Audio.Music.isSong (LargeData.slice 0 12 bytes) then
         ElmDoom.Audio.Music.info (LargeData.get bytes)
-            |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = DoomFormat info })
+            |> Result.map
+                (\info ->
+                    AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = DoomFormat info }
+                )
 
     else
         Mp3.info (read bytes)
-            |> Result.map (\info -> AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = Mp3Format info })
+            |> Result.map
+                (\info ->
+                    AudioFile { id = Audio.SourceId.fromInt (contentId bytes), bytes = bytes, format = Mp3Format info }
+                )
 
 
 {-| The sound of an MP4 file, which `Mp4.tracks` found in it.
@@ -278,7 +302,13 @@ changePieces change (AudioFile file) =
             AudioFile
                 { file
                     | format = AacPiecesFormat { track | have = have }
-                    , id = Audio.SourceId.fromInt (Dict.foldl (\number _ hash -> modBy 4294967296 (33 * hash + number + 1)) (contentId file.bytes) have)
+                    , id =
+                        Audio.SourceId.fromInt
+                            (Dict.foldl
+                                (\number _ hash -> modBy 4294967296 (33 * hash + number + 1))
+                                (contentId file.bytes)
+                                have
+                            )
                 }
 
         Mp3Format _ ->
@@ -443,7 +473,10 @@ contentId bytes =
                 |> Bytes.Encode.encode
     in
     -- As Audio.elm's sourceId.
-    FlatArray.foldl (\word hash -> modBy 4294967296 (33 * hash + word)) (modBy 4294967296 (5381 + width)) (ByteWords.fromBytes parts)
+    FlatArray.foldl
+        (\word hash -> modBy 4294967296 (33 * hash + word))
+        (modBy 4294967296 (5381 + width))
+        (ByteWords.fromBytes parts)
 
 
 id : AudioFile -> Audio.SourceId.SourceId
@@ -589,7 +622,11 @@ encode { onDisk } (AudioFile file) =
                     , Postcard.unsigned info.stream
                     , Postcard.unsigned info.skip
                     , Postcard.unsigned info.samples
-                    , Postcard.list (\point -> Bytes.Encode.sequence [ Postcard.unsigned point.page, Postcard.unsigned point.samples ]) info.points
+                    , Postcard.list
+                        (\point ->
+                            Bytes.Encode.sequence [ Postcard.unsigned point.page, Postcard.unsigned point.samples ]
+                        )
+                        info.points
                     ]
 
             XmFormat info ->
@@ -613,7 +650,10 @@ encode { onDisk } (AudioFile file) =
                                 , Postcard.unsigned piece.first
                                 , encodeLarge onDisk piece.bytes
                                 , Postcard.list
-                                    (\frame -> Bytes.Encode.sequence [ Postcard.unsigned frame.offset, Postcard.unsigned frame.size ])
+                                    (\frame ->
+                                        Bytes.Encode.sequence
+                                            [ Postcard.unsigned frame.offset, Postcard.unsigned frame.size ]
+                                    )
                                     (Array.toList piece.frames)
                                 ]
                         )
@@ -649,14 +689,24 @@ decodeLarge =
 decode : Bytes.Decode.Decoder (Maybe AudioFile)
 decode =
     Bytes.Decode.map3
-        (\fileId bytes format -> Maybe.map2 (\foundBytes foundFormat -> AudioFile { id = Audio.SourceId.fromInt fileId, bytes = foundBytes, format = foundFormat }) bytes format)
+        (\fileId bytes format ->
+            Maybe.map2
+                (\foundBytes foundFormat ->
+                    AudioFile { id = Audio.SourceId.fromInt fileId, bytes = foundBytes, format = foundFormat }
+                )
+                bytes
+                format
+        )
         Postcard.decodeUnsigned
         decodeLarge
         (Postcard.decodeUnsigned
             |> Bytes.Decode.andThen
                 (\tag ->
                     if tag == 0 then
-                        Bytes.Decode.map5 (\rate channelCount frames skip ( samples, seekPoints ) -> Just (Mp3Format (Mp3.Info rate channelCount frames skip samples seekPoints)))
+                        Bytes.Decode.map5
+                            (\rate channelCount frames skip ( samples, seekPoints ) ->
+                                Just (Mp3Format (Mp3.Info rate channelCount frames skip samples seekPoints))
+                            )
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
@@ -664,12 +714,20 @@ decode =
                             (Postcard.decodeTuple Postcard.decodeUnsigned (Postcard.decodeList Postcard.decodeUnsigned))
 
                     else if tag == 2 then
-                        Bytes.Decode.map5 (\rate channelCount stream skip ( samples, points ) -> Just (OggFormat (Vorbis.Info rate channelCount stream skip samples points)))
+                        Bytes.Decode.map5
+                            (\rate channelCount stream skip ( samples, points ) ->
+                                Just (OggFormat (Vorbis.Info rate channelCount stream skip samples points))
+                            )
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
-                            (Postcard.decodeTuple Postcard.decodeUnsigned (Postcard.decodeList (Bytes.Decode.map2 Vorbis.Point Postcard.decodeUnsigned Postcard.decodeUnsigned)))
+                            (Postcard.decodeTuple
+                                Postcard.decodeUnsigned
+                                (Postcard.decodeList
+                                    (Bytes.Decode.map2 Vorbis.Point Postcard.decodeUnsigned Postcard.decodeUnsigned)
+                                )
+                            )
 
                     else if tag == 3 then
                         Bytes.Decode.map (\samples -> Just (XmFormat { samples = samples })) Postcard.decodeUnsigned
@@ -691,25 +749,55 @@ decode =
                                         }
                                     )
                             )
-                            (Bytes.Decode.map3 Aac.Info Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeUnsigned)
+                            (Bytes.Decode.map3
+                                Aac.Info
+                                Postcard.decodeUnsigned
+                                Postcard.decodeUnsigned
+                                Postcard.decodeUnsigned
+                            )
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
                             (Postcard.decodeList
                                 (Bytes.Decode.map4
                                     (\number first bytes frames ->
-                                        Maybe.map (\found -> ( number, { first = first, bytes = found, frames = Array.fromList frames } )) bytes
+                                        Maybe.map
+                                            (\found ->
+                                                ( number
+                                                , { first = first, bytes = found, frames = Array.fromList frames }
+                                                )
+                                            )
+                                            bytes
                                     )
                                     Postcard.decodeUnsigned
                                     Postcard.decodeUnsigned
                                     decodeLarge
-                                    (Postcard.decodeList (Bytes.Decode.map2 Mp4.Sample Postcard.decodeUnsigned Postcard.decodeUnsigned))
+                                    (Postcard.decodeList
+                                        (Bytes.Decode.map2 Mp4.Sample Postcard.decodeUnsigned Postcard.decodeUnsigned)
+                                    )
                                 )
                             )
 
                     else
                         Bytes.Decode.map5
-                            (\info skip samples frames table -> Maybe.map (\found -> AacFormat { info = info, skip = skip, samples = samples, frames = frames, table = found }) table)
-                            (Bytes.Decode.map3 Aac.Info Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeUnsigned)
+                            (\info skip samples frames table ->
+                                Maybe.map
+                                    (\found ->
+                                        AacFormat
+                                            { info = info
+                                            , skip = skip
+                                            , samples = samples
+                                            , frames = frames
+                                            , table = found
+                                            }
+                                    )
+                                    table
+                            )
+                            (Bytes.Decode.map3
+                                Aac.Info
+                                Postcard.decodeUnsigned
+                                Postcard.decodeUnsigned
+                                Postcard.decodeUnsigned
+                            )
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
@@ -745,10 +833,14 @@ blockAt sample (AudioFile file) =
             { block = (sample + info.skip) // size, index = modBy size (sample + info.skip) }
 
         AacFormat track ->
-            { block = (sample + track.skip) // Aac.samplesPerFrame, index = modBy Aac.samplesPerFrame (sample + track.skip) }
+            { block = (sample + track.skip) // Aac.samplesPerFrame
+            , index = modBy Aac.samplesPerFrame (sample + track.skip)
+            }
 
         AacPiecesFormat track ->
-            { block = (sample + track.skip) // Aac.samplesPerFrame, index = modBy Aac.samplesPerFrame (sample + track.skip) }
+            { block = (sample + track.skip) // Aac.samplesPerFrame
+            , index = modBy Aac.samplesPerFrame (sample + track.skip)
+            }
 
         OggFormat info ->
             let
@@ -762,7 +854,9 @@ blockAt sample (AudioFile file) =
             { block = sample // Xm.samplesPerBlock, index = modBy Xm.samplesPerBlock sample }
 
         DoomFormat _ ->
-            { block = sample // ElmDoom.Audio.Music.samplesPerBlock, index = modBy ElmDoom.Audio.Music.samplesPerBlock sample }
+            { block = sample // ElmDoom.Audio.Music.samplesPerBlock
+            , index = modBy ElmDoom.Audio.Music.samplesPerBlock sample
+            }
 
 
 {-| A decoder whose next block is this one.
@@ -807,7 +901,11 @@ pieceFrame track index =
     Dict.values track.have
         |> List.filter (\piece -> piece.first <= index && index < piece.first + Array.length piece.frames)
         |> List.head
-        |> Maybe.andThen (\piece -> Array.get (index - piece.first) piece.frames |> Maybe.map (\{ offset, size } -> LargeData.slice offset (offset + size) piece.bytes))
+        |> Maybe.andThen
+            (\piece ->
+                Array.get (index - piece.first) piece.frames
+                    |> Maybe.map (\{ offset, size } -> LargeData.slice offset (offset + size) piece.bytes)
+            )
         |> Maybe.withDefault (Bytes.Encode.encode (Bytes.Encode.sequence []))
 
 

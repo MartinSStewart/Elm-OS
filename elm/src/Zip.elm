@@ -43,7 +43,9 @@ entries zip =
                                     Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse done))
 
                                 else
-                                    Bytes.Decode.map (\entry -> Bytes.Decode.Loop ( left - 1, entry :: done )) decodeEntry
+                                    Bytes.Decode.map
+                                        (\entry -> Bytes.Decode.Loop ( left - 1, entry :: done ))
+                                        decodeEntry
                             )
                         )
                     )
@@ -98,14 +100,29 @@ decodeEntry =
             , entry = { name = "", method = method, packedSize = packedSize, size = size, at = at }
             }
         )
-        (Bytes.Decode.map4 (\signature _ method _ -> ( signature, toMethod method )) uint32 (Bytes.Decode.bytes 6) uint16 (Bytes.Decode.bytes 8))
+        (Bytes.Decode.map4
+            (\signature _ method _ -> ( signature, toMethod method ))
+            uint32
+            (Bytes.Decode.bytes 6)
+            uint16
+            (Bytes.Decode.bytes 8)
+        )
         (Bytes.Decode.map2 Tuple.pair uint32 uint32)
-        (Bytes.Decode.map4 (\name extra comment _ -> { name = name, others = extra + comment }) uint16 uint16 uint16 (Bytes.Decode.bytes 8))
+        (Bytes.Decode.map4
+            (\name extra comment _ -> { name = name, others = extra + comment })
+            uint16
+            uint16
+            uint16
+            (Bytes.Decode.bytes 8)
+        )
         uint32
         |> Bytes.Decode.andThen
             (\{ signature, lengths, entry } ->
                 if signature == 0x02014B50 then
-                    Bytes.Decode.map2 (\name _ -> { entry | name = name }) (Bytes.Decode.string lengths.name) (Bytes.Decode.bytes lengths.others)
+                    Bytes.Decode.map2
+                        (\name _ -> { entry | name = name })
+                        (Bytes.Decode.string lengths.name)
+                        (Bytes.Decode.bytes lengths.others)
 
                 else
                     Bytes.Decode.fail
@@ -137,7 +154,10 @@ contents entry zip =
             |> Bytes.Decode.andThen
                 (\( signature, before ) ->
                     if signature == 0x04034B50 then
-                        Bytes.Decode.map2 (\_ packed -> packed) (Bytes.Decode.bytes before) (Bytes.Decode.bytes entry.packedSize)
+                        Bytes.Decode.map2
+                            (\_ packed -> packed)
+                            (Bytes.Decode.bytes before)
+                            (Bytes.Decode.bytes entry.packedSize)
 
                     else
                         Bytes.Decode.fail

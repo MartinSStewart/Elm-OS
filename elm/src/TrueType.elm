@@ -208,7 +208,11 @@ groupRange words at i =
         group =
             at + 16 + 12 * i
     in
-    { first = u32 group words, last = u32 (group + 4) words, firstGlyph = u32 (group + 8) words, listed = FlatArray.empty }
+    { first = u32 group words
+    , last = u32 (group + 4) words
+    , firstGlyph = u32 (group + 8) words
+    , listed = FlatArray.empty
+    }
 
 
 segmentRange : FlatArray Int -> Int -> Int -> Range
@@ -273,7 +277,10 @@ glyphOf char font =
         lastOf i =
             FlatArray.get i font.cmap |> Maybe.map .last |> Maybe.withDefault 0
     in
-    case firstWhere (\i -> lastOf i >= code) (FlatArray.length font.cmap) |> Maybe.andThen (\i -> FlatArray.get i font.cmap) of
+    case
+        firstWhere (\i -> lastOf i >= code) (FlatArray.length font.cmap)
+            |> Maybe.andThen (\i -> FlatArray.get i font.cmap)
+    of
         Just found ->
             if code < found.first then
                 Nothing
@@ -348,7 +355,10 @@ isEmpty glyph font =
 glyphBytes : Int -> Font -> Maybe (FlatArray Int)
 glyphBytes glyph font =
     glyphPlace glyph font
-        |> Maybe.map (\{ start, end } -> ByteWords.fromBytes (LargeData.slice (font.glyf.at + start) (font.glyf.at + end) font.file))
+        |> Maybe.map
+            (\{ start, end } ->
+                ByteWords.fromBytes (LargeData.slice (font.glyf.at + start) (font.glyf.at + end) font.file)
+            )
 
 
 {-| The box a glyph's outline is in.
@@ -402,7 +412,8 @@ outlineHelper depth glyph font =
 
             else
                 parts 64 10 words []
-                    |> List.concatMap (\part -> List.map (List.map (place part)) (outlineHelper (depth - 1) part.glyph font))
+                    |> List.concatMap
+                        (\part -> List.map (List.map (place part)) (outlineHelper (depth - 1) part.glyph font))
 
         Nothing ->
             []
@@ -668,7 +679,9 @@ kerning font =
                 \second ->
                     -- In each lookup only the first table that knows the pair counts.
                     List.foldl
-                        (\tables sum -> sum + (List.filterMap (\table -> table second) tables |> List.head |> Maybe.withDefault 0))
+                        (\tables sum ->
+                            sum + (List.filterMap (\table -> table second) tables |> List.head |> Maybe.withDefault 0)
+                        )
                         0
                         pairs
 

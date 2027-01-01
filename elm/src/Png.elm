@@ -89,7 +89,8 @@ decode limit bytes =
                                         }
 
                                 data =
-                                    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes (List.reverse found.data)))
+                                    Bytes.Encode.encode
+                                        (Bytes.Encode.sequence (List.map Bytes.Encode.bytes (List.reverse found.data)))
                             in
                             case Inflate.zlib (rowBytes header header.width + 1) unfiltering start data of
                                 Just done ->
@@ -134,12 +135,16 @@ chunks =
                             |> Bytes.Decode.andThen
                                 (\kind ->
                                     (if kind == "IDAT" then
-                                        Bytes.Decode.bytes length |> Bytes.Decode.map (\data -> chunk kind [] data found)
+                                        Bytes.Decode.bytes length
+                                            |> Bytes.Decode.map (\data -> chunk kind [] data found)
 
                                      else
                                         bytesList length |> Bytes.Decode.map (\data -> chunk kind data noBytes found)
                                     )
-                                        |> Bytes.Decode.andThen (\step -> Bytes.Decode.unsignedInt32 Bytes.BE |> Bytes.Decode.map (\_ -> step))
+                                        |> Bytes.Decode.andThen
+                                            (\step ->
+                                                Bytes.Decode.unsignedInt32 Bytes.BE |> Bytes.Decode.map (\_ -> step)
+                                            )
                                 )
                     )
         )
@@ -309,7 +314,13 @@ firstPass header state =
         startPass 0 state
 
     else
-        { state | pass = 0, passWidth = header.width, passHeight = header.height, y = 0, previous = noRow header header.width }
+        { state
+            | pass = 0
+            , passWidth = header.width
+            , passHeight = header.height
+            , y = 0
+            , previous = noRow header header.width
+        }
 
 
 {-| Starts pass `i`, or the first after it that has pixels (passes without any have no
@@ -434,7 +445,10 @@ deinterlace state =
                             i // 8
                     in
                     List.indexedMap Tuple.pair adam7
-                        |> List.filter (\( _, p ) -> modBy p.dx (x - p.x) == 0 && x >= p.x && modBy p.dy (y - p.y) == 0 && y >= p.y)
+                        |> List.filter
+                            (\( _, p ) ->
+                                modBy p.dx (x - p.x) == 0 && x >= p.x && modBy p.dy (y - p.y) == 0 && y >= p.y
+                            )
                         |> List.head
                         |> Maybe.map Tuple.first
                         |> Maybe.withDefault 0
@@ -648,7 +662,15 @@ paletteColors palette transparency done =
         red :: green :: blue :: rest ->
             paletteColors rest
                 (List.drop 1 transparency)
-                (red * 16777216 + green * 65536 + blue * 256 + (List.head transparency |> Maybe.withDefault 255) :: done)
+                (red
+                    * 16777216
+                    + green
+                    * 65536
+                    + blue
+                    * 256
+                    + (List.head transparency |> Maybe.withDefault 255)
+                    :: done
+                )
 
         _ ->
             FlatArray.fromList (List.reverse done)
@@ -748,6 +770,12 @@ toPixels state row width =
                     sample (p * 2) * 0x01010100 + sample (p * 2 + 1)
 
                 _ ->
-                    sample (p * 4) * 16777216 + sample (p * 4 + 1) * 65536 + sample (p * 4 + 2) * 256 + sample (p * 4 + 3)
+                    sample (p * 4)
+                        * 16777216
+                        + sample (p * 4 + 1)
+                        * 65536
+                        + sample (p * 4 + 2)
+                        * 256
+                        + sample (p * 4 + 3)
     in
     List.map pixel (List.range 0 (width - 1))

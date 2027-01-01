@@ -790,10 +790,26 @@ displayBox focused width model =
 
 keys : List (List ( Calculator.Types.Key, String, Int ))
 keys =
-    [ [ ( Calculator.Types.Clear, "C", 1 ), ( Calculator.Types.Negate, "±", 1 ), ( Calculator.Types.Backspace, "Del", 1 ), ( Calculator.Types.Operator Calculator.Types.Divide, "÷", 1 ) ]
-    , [ ( Calculator.Types.Digit 7, "7", 1 ), ( Calculator.Types.Digit 8, "8", 1 ), ( Calculator.Types.Digit 9, "9", 1 ), ( Calculator.Types.Operator Calculator.Types.Multiply, "×", 1 ) ]
-    , [ ( Calculator.Types.Digit 4, "4", 1 ), ( Calculator.Types.Digit 5, "5", 1 ), ( Calculator.Types.Digit 6, "6", 1 ), ( Calculator.Types.Operator Calculator.Types.Subtract, "-", 1 ) ]
-    , [ ( Calculator.Types.Digit 1, "1", 1 ), ( Calculator.Types.Digit 2, "2", 1 ), ( Calculator.Types.Digit 3, "3", 1 ), ( Calculator.Types.Operator Calculator.Types.Add, "+", 1 ) ]
+    [ [ ( Calculator.Types.Clear, "C", 1 )
+      , ( Calculator.Types.Negate, "±", 1 )
+      , ( Calculator.Types.Backspace, "Del", 1 )
+      , ( Calculator.Types.Operator Calculator.Types.Divide, "÷", 1 )
+      ]
+    , [ ( Calculator.Types.Digit 7, "7", 1 )
+      , ( Calculator.Types.Digit 8, "8", 1 )
+      , ( Calculator.Types.Digit 9, "9", 1 )
+      , ( Calculator.Types.Operator Calculator.Types.Multiply, "×", 1 )
+      ]
+    , [ ( Calculator.Types.Digit 4, "4", 1 )
+      , ( Calculator.Types.Digit 5, "5", 1 )
+      , ( Calculator.Types.Digit 6, "6", 1 )
+      , ( Calculator.Types.Operator Calculator.Types.Subtract, "-", 1 )
+      ]
+    , [ ( Calculator.Types.Digit 1, "1", 1 )
+      , ( Calculator.Types.Digit 2, "2", 1 )
+      , ( Calculator.Types.Digit 3, "3", 1 )
+      , ( Calculator.Types.Operator Calculator.Types.Add, "+", 1 )
+      ]
     , [ ( Calculator.Types.Digit 0, "0", 2 ), ( Calculator.Types.Point, ".", 1 ), ( Calculator.Types.Equals, "=", 1 ) ]
     ]
 

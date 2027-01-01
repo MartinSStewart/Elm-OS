@@ -406,7 +406,11 @@ updatePage number change model =
             else
                 page
     in
-    { model | page = changeIt model.page, back = List.map changeIt model.back, forward = List.map changeIt model.forward }
+    { model
+        | page = changeIt model.page
+        , back = List.map changeIt model.back
+        , forward = List.map changeIt model.forward
+    }
 
 
 
@@ -439,10 +443,17 @@ gotHttpRequest requestId result model =
                         ( model, [ Decode requestId data.body ] )
 
                     else
-                        ( updatePage number (setImage index (WebViewer.ImageFailed ("status " ++ String.fromInt data.status))) model, [] )
+                        ( updatePage
+                            number
+                            (setImage index (WebViewer.ImageFailed ("status " ++ String.fromInt data.status)))
+                            model
+                        , []
+                        )
 
                 Err error ->
-                    ( updatePage number (setImage index (WebViewer.ImageFailed (Effect.httpErrorToString error))) model, [] )
+                    ( updatePage number (setImage index (WebViewer.ImageFailed (Effect.httpErrorToString error))) model
+                    , []
+                    )
 
 
 gotPage : Result Effect.HttpError Effect.HttpResponse -> Page -> ( Page, List Effect )
@@ -457,7 +468,8 @@ gotPage result page =
             case result of
                 Ok response ->
                     if response.status == 429 then
-                        failed "Wikipedia is getting too many requests from this network. Try again in a minute (Ctrl+R)."
+                        failed
+                            "Wikipedia is getting too many requests from this network. Try again in a minute (Ctrl+R)."
 
                     else
                         case Effect.bodyToString response.body |> Maybe.map (Json.Decode.decodeString decoder) of
@@ -465,7 +477,8 @@ gotPage result page =
                                 use value
 
                             _ ->
-                                failed ("Wikipedia's answer couldn't be read (" ++ String.fromInt response.status ++ ").")
+                                failed
+                                    ("Wikipedia's answer couldn't be read (" ++ String.fromInt response.status ++ ").")
 
                 Err error ->
                     failed (Effect.httpErrorToString error)
@@ -641,7 +654,10 @@ view lazyCache savedPictures windowSize model =
             , Ui.rowFromLeft
                 gap
                 [ Ui.fixed2 (Ui.textInput { id = searchInputId, style = textInputStyle windowSize, isValid = True })
-                , \_ -> Ui.button { id = UiId.Wikipedia Wikipedia.Types.SearchButton, pad = Ui.padXY 6 0 } (Ui.text "Search")
+                , \_ ->
+                    Ui.button
+                        { id = UiId.Wikipedia Wikipedia.Types.SearchButton, pad = Ui.padXY 6 0 }
+                        (Ui.text "Search")
                 ]
             , Ui.rowFromLeft
                 gap
@@ -747,7 +763,13 @@ pageContent lazyCache savedPictures state =
                 0
                 (Ui.customText2
                     Sprite.Big
-                    [ { text = article.title, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+                    [ { text = article.title
+                      , color = Color.textColor
+                      , font = Sprite.Sans Sprite.Bold
+                      , decorations = []
+                      , link = Nothing
+                      }
+                    ]
                     :: List.map (viewBlock lazyCache savedPictures article.images) article.blocks
                 )
 
@@ -761,7 +783,13 @@ viewResult index result =
         ]
 
 
-viewBlock : Ui.LazyCache UiId -> SavedPictures.Model -> Array WebViewer.PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+viewBlock :
+    Ui.LazyCache UiId
+    -> SavedPictures.Model
+    -> Array WebViewer.PageImage
+    -> WebViewer.Types.Block
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 viewBlock lazyCache savedPictures images block =
     case block of
         WebViewer.Types.TextBlock textBlock ->
@@ -784,6 +812,9 @@ viewBlock lazyCache savedPictures images block =
                     Ui.fixed2 Ui.empty
 
 
-blockText : { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span } -> Ui.TargetSize -> Ui.Element UiId
+blockText :
+    { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span }
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 blockText textBlock =
     WebViewer.textBlock (UiId.Wikipedia Wikipedia.Types.Link) textBlock

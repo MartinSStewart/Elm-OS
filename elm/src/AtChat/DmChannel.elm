@@ -53,7 +53,12 @@ type alias E2eeEnabledData =
 type alias DiscordFrontendDmChannel =
     { messages : MessageArray ChannelMessageId (Discord.Id Discord.UserId) (Discord.Id Discord.ChannelId)
     , visibleMessages : VisibleMessages ChannelMessageId
-    , lastTypedAt : SeqDict (Discord.Id Discord.UserId) { time : Time.Posix, messageIndex : Maybe (Id ChannelMessageId) }
+    , lastTypedAt :
+        SeqDict
+            (Discord.Id Discord.UserId)
+            { time : Time.Posix
+            , messageIndex : Maybe (Id ChannelMessageId)
+            }
     , members : NonemptyDict (Discord.Id Discord.UserId) { messagesSent : Int }
     , dateDividerDrawings : SeqDict Date (Drawing (Discord.Id Discord.UserId))
     }
@@ -142,7 +147,11 @@ latestFrontendThreadMessageId thread =
 
 toFrontendHelper :
     Bool
-    -> { a | messages : IdArray messageId (Message messageId userId channelId), threads : SeqDict (Id messageId) BackendThread }
+    ->
+        { a
+            | messages : IdArray messageId (Message messageId userId channelId)
+            , threads : SeqDict (Id messageId) BackendThread
+        }
     -> MessageArray messageId userId channelId
 toFrontendHelper preloadMessages channel =
     loadThreadStarters channel.threads channel.messages (Thread.loadMessages preloadMessages channel.messages)
@@ -193,7 +202,10 @@ loadPage keep pageRequest messagesLoaded channel =
                             VisibleMessages.loadOlder previousOldestVisibleMessage channel.visibleMessages
 
                         PageFrom firstNewMessage ->
-                            VisibleMessages.loadNewer (MessageArray.length messages) firstNewMessage channel.visibleMessages
+                            VisibleMessages.loadNewer
+                                (MessageArray.length messages)
+                                firstNewMessage
+                                channel.visibleMessages
             }
                 |> VisibleMessages.unloadHidden keep
 
@@ -279,8 +291,18 @@ loadMessages messagesLoaded channel =
 
 loadChannelMessages :
     ToBeFilledInByBackend LoadedMessages
-    -> { a | messages : MessageArray ChannelMessageId (Id UserId) (Id ChannelId), visibleMessages : VisibleMessages ChannelMessageId, games : SeqDict (Id ChannelMessageId) Game.MatchData }
-    -> { a | messages : MessageArray ChannelMessageId (Id UserId) (Id ChannelId), visibleMessages : VisibleMessages ChannelMessageId, games : SeqDict (Id ChannelMessageId) Game.MatchData }
+    ->
+        { a
+            | messages : MessageArray ChannelMessageId (Id UserId) (Id ChannelId)
+            , visibleMessages : VisibleMessages ChannelMessageId
+            , games : SeqDict (Id ChannelMessageId) Game.MatchData
+        }
+    ->
+        { a
+            | messages : MessageArray ChannelMessageId (Id UserId) (Id ChannelId)
+            , visibleMessages : VisibleMessages ChannelMessageId
+            , games : SeqDict (Id ChannelMessageId) Game.MatchData
+        }
 loadChannelMessages messagesLoaded channel =
     case messagesLoaded of
         FilledInByBackend messagesLoaded2 ->

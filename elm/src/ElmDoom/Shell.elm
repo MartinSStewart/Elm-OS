@@ -238,7 +238,9 @@ init options wad data =
             options.settings
 
         ( sound, soundCmds ) =
-            Sound.init wad { channels = options.soundChannels, sfxVolume = settings.sfxVolume, musicVolume = settings.musicVolume }
+            Sound.init
+                wad
+                { channels = options.soundChannels, sfxVolume = settings.sfxVolume, musicVolume = settings.musicVolume }
 
         base =
             Game.new wad data NoAction
@@ -259,7 +261,11 @@ init options wad data =
             , gfx = Gfx.load wad
             , -- R_Init's tables and the view size's, made now rather than when the
               -- first level loads (a frame that has enough to do)
-              renderData = Just (RenderData.load wad data |> RenderData.prepareView settings.screenblocks settings.detailLevel Video.width)
+              renderData =
+                Just
+                    (RenderData.load wad data
+                        |> RenderData.prepareView settings.screenblocks settings.detailLevel Video.width
+                    )
             , game = startGame
             , menu = Menu.init mode settings
             , sound = sound
@@ -343,7 +349,8 @@ init options wad data =
                             started =
                                 Game.initNew (Maybe.withDefault Medium options.skill) episode map before
                         in
-                        afterLoad True before started { m0 | game = started } noAcc |> Tuple.mapSecond (.audio >> List.reverse)
+                        afterLoad True before started { m0 | game = started } noAcc
+                            |> Tuple.mapSecond (.audio >> List.reverse)
 
                     else
                         ( startTitle { m0 | game = { startGame | singledemo = False } }, [] )
@@ -370,7 +377,13 @@ startTitle m =
         g =
             m.game
     in
-    { m | game = { g | action = NoAction }, loadgame = Nothing, savegame = Nothing, demosequence = -1, advancedemo = True }
+    { m
+        | game = { g | action = NoAction }
+        , loadgame = Nothing
+        , savegame = Nothing
+        , demosequence = -1
+        , advancedemo = True
+    }
 
 
 {-| How wide the screen is to be from the next frame on: 320 as the original's, or more, to show more of the view at
@@ -792,7 +805,9 @@ menuEffect effect ( m, acc ) =
             ( { m | setsizeneeded = True }, acc )
 
         Menu.PlayerMessage text ->
-            ( { m | game = { g | world = World.updatePlayer console (\p -> { p | message = Just text }) g.world } }, acc )
+            ( { m | game = { g | world = World.updatePlayer console (\p -> { p | message = Just text }) g.world } }
+            , acc
+            )
 
         Menu.ForceMessage ->
             ( { m | messages = Messages.forceNextMessage m.messages }, acc )
@@ -983,7 +998,9 @@ buildTiccmd m =
         Just ( slot, _ ) ->
             ( { withSpecial
                 | buttons =
-                    Bitwise.or Ticcmd.btSpecial (Bitwise.or Ticcmd.btsSaveGame (Bitwise.shiftLeftBy Ticcmd.btsSaveShift slot))
+                    Bitwise.or
+                        Ticcmd.btSpecial
+                        (Bitwise.or Ticcmd.btsSaveGame (Bitwise.shiftLeftBy Ticcmd.btsSaveShift slot))
               }
             , controls
             )
@@ -1221,7 +1238,8 @@ saveRequest demoplayback cmd m =
             && Bitwise.and cmd.buttons Ticcmd.btSpecialMask
             == Ticcmd.btsSaveGame
     then
-        Just ( Bitwise.shiftRightBy Ticcmd.btsSaveShift (Bitwise.and cmd.buttons Ticcmd.btsSaveMask), m.savedescription )
+        Just
+            ( Bitwise.shiftRightBy Ticcmd.btsSaveShift (Bitwise.and cmd.buttons Ticcmd.btsSaveMask), m.savedescription )
 
     else
         m.savegame
@@ -1238,7 +1256,10 @@ pendingActions ( m, acc ) =
 
         reborn =
             not g.params.netgame
-                && (World.player g.params.consoleplayer g.world |> Maybe.map (\p -> p.playerstate == Reborn) |> Maybe.withDefault False)
+                && (World.player g.params.consoleplayer g.world
+                        |> Maybe.map (\p -> p.playerstate == Reborn)
+                        |> Maybe.withDefault False
+                   )
     in
     if reborn then
         ( { m | savegame = Nothing, loadgame = Nothing }, acc )
@@ -1646,7 +1667,12 @@ display m0 =
                                 StatusBar.palette g.world m.hudPlayer
                         in
                         ( if barPalette /= m.stPalette then
-                            { m | statusBar = statusBar, fullscreen = win.height == 200, stPalette = barPalette, palette = barPalette }
+                            { m
+                                | statusBar = statusBar
+                                , fullscreen = win.height == 200
+                                , stPalette = barPalette
+                                , palette = barPalette
+                            }
 
                           else
                             { m | statusBar = statusBar, fullscreen = win.height == 200 }
@@ -1676,7 +1702,12 @@ display m0 =
                                     View.render rd
                                         env
                                         g.world
-                                        { screenblocks = m2.viewBlocks, detailshift = m2.viewDetail, player = m2.displayplayer, skytexture = g.skytexture, screenWidth = screenWidth }
+                                        { screenblocks = m2.viewBlocks
+                                        , detailshift = m2.viewDetail
+                                        , player = m2.displayplayer
+                                        , skytexture = g.skytexture
+                                        , screenWidth = screenWidth
+                                        }
                                         screen2
 
                                 else
@@ -1823,7 +1854,10 @@ startPrecache m =
                 items =
                     RenderData.precacheLevel m.data m.game.world m.game.skytexture rd
             in
-            { m | precache = items, precacheBudget = max 1 ((RenderData.precacheWeight items + precacheSteps - 1) // precacheSteps) }
+            { m
+                | precache = items
+                , precacheBudget = max 1 ((RenderData.precacheWeight items + precacheSteps - 1) // precacheSteps)
+            }
 
         _ ->
             { m | precache = [] }

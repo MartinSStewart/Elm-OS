@@ -449,7 +449,9 @@ onFrame elapsed model =
                         { model | zoom = Nothing }
 
                     else
-                        { model | zoom = Just { zoom | leaving = Just { leaving | elapsed = leaving.elapsed + elapsed } } }
+                        { model
+                            | zoom = Just { zoom | leaving = Just { leaving | elapsed = leaving.elapsed + elapsed } }
+                        }
 
                 Nothing ->
                     model
@@ -596,7 +598,11 @@ pictureElement uiScale window picture { zoom, offset } =
         { size = window
         , triangles =
             Sprite.imagePart
-                { left = -left / zoom, top = -top / zoom, right = (width - left) / zoom, bottom = (height - top) / zoom }
+                { left = -left / zoom
+                , top = -top / zoom
+                , right = (width - left) / zoom
+                , bottom = (height - top) / zoom
+                }
                 picture.image
                 |> Sprite.scaleAndMove zoom offset
                 |> Sprite.clipTo

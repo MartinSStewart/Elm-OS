@@ -425,7 +425,12 @@ readInstrument bytes at =
             in
             if modBy 2 flags == 1 && count > 0 then
                 Just
-                    { points = FlatArray.initialize count (\i -> ( u16 (places.points + 4 * i) header, min 64 (u16 (places.points + 4 * i + 2) header) ))
+                    { points =
+                        FlatArray.initialize
+                            count
+                            (\i ->
+                                ( u16 (places.points + 4 * i) header, min 64 (u16 (places.points + 4 * i + 2) header) )
+                            )
                     , sustain =
                         if Bitwise.and 2 flags /= 0 then
                             Just (ByteWords.byteAt places.sustain header)

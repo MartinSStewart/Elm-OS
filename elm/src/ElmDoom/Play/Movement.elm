@@ -336,7 +336,19 @@ applyFriction env id world =
 
             else if
                 Flags.has Flags.mfCorpse m.flags
-                    && (m.momx > Fixed.fracunit // 4 || m.momx < -Fixed.fracunit // 4 || m.momy > Fixed.fracunit // 4 || m.momy < -Fixed.fracunit // 4)
+                    && (m.momx
+                            > Fixed.fracunit
+                            // 4
+                            || m.momx
+                            < -Fixed.fracunit
+                            // 4
+                            || m.momy
+                            > Fixed.fracunit
+                            // 4
+                            || m.momy
+                            < -Fixed.fracunit
+                            // 4
+                       )
                     && (m.floorz /= (World.sector (World.mobjSector env.level m) world).floorheight)
             then
                 -- do not stop sliding if halfway off a step with some momentum
@@ -412,7 +424,10 @@ zMovement env id world =
                                         in
                                         { p
                                             | viewheight = viewheight
-                                            , deltaviewheight = Int32.shiftRight 3 (Int32.sub Defs.viewHeight viewheight)
+                                            , deltaviewheight =
+                                                Int32.shiftRight
+                                                    3
+                                                    (Int32.sub Defs.viewHeight viewheight)
                                         }
                                     )
                                     world
@@ -606,7 +621,13 @@ nightmareRespawn env id world =
                         Geometry.pointInSubsector x y env.level
 
                     ( newFog, world3 ) =
-                        PMobj.spawnMobj env x y (World.sector (Level.subsector ss env.level).sector world2).floorheight MobjType.Tfog world2
+                        PMobj.spawnMobj
+                            env
+                            x
+                            y
+                            (World.sector (Level.subsector ss env.level).sector world2).floorheight
+                            MobjType.Tfog
+                            world2
 
                     world4 =
                         World.startSound (Sound.FromMobj newFog) Sfx.Telept world3

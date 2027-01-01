@@ -60,7 +60,11 @@ type WifiState
 
 
 type alias WifiStatus =
-    { state : WifiState, ssid : Evergreen.V51.Network.Types.Ssid, ip : Maybe Evergreen.V29.Network.Ipv4.Ipv4, error : String }
+    { state : WifiState
+    , ssid : Evergreen.V51.Network.Types.Ssid
+    , ip : Maybe Evergreen.V29.Network.Ipv4.Ipv4
+    , error : String
+    }
 
 
 type WiredState

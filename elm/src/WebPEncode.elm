@@ -471,7 +471,9 @@ writeNormal lengths writer =
         lengthCode =
             codeOf 7
                 (List.foldl
-                    (\run counts -> Array.set run.symbol ((Array.get run.symbol counts |> Maybe.withDefault 0) + 1) counts)
+                    (\run counts ->
+                        Array.set run.symbol ((Array.get run.symbol counts |> Maybe.withDefault 0) + 1) counts
+                    )
                     (Array.repeat 19 0)
                     runs
                 )
@@ -512,7 +514,11 @@ dropWhileZero list =
 {-| The code lengths as code length symbols: 0 to 15 for themselves, 16 to repeat the
 last length that wasn't 0 (3 to 6 times), 17 and 18 for 3 to 10 and 11 to 138 zeros.
 -}
-runLengths : Int -> List Int -> List { symbol : Int, extraBits : Int, extra : Int } -> List { symbol : Int, extraBits : Int, extra : Int }
+runLengths :
+    Int
+    -> List Int
+    -> List { symbol : Int, extraBits : Int, extra : Int }
+    -> List { symbol : Int, extraBits : Int, extra : Int }
 runLengths previous lengths done =
     case lengths of
         [] ->
@@ -530,7 +536,10 @@ runLengths previous lengths done =
                     n =
                         min run 138
                 in
-                runLengths previous (List.drop (max 1 n) lengths) ({ symbol = 18, extraBits = 7, extra = n - 11 } :: done)
+                runLengths
+                    previous
+                    (List.drop (max 1 n) lengths)
+                    ({ symbol = 18, extraBits = 7, extra = n - 11 } :: done)
 
             else if length == 0 && run >= 3 then
                 let
@@ -538,7 +547,10 @@ runLengths previous lengths done =
                     n =
                         min run 10
                 in
-                runLengths previous (List.drop (max 1 n) lengths) ({ symbol = 17, extraBits = 3, extra = n - 3 } :: done)
+                runLengths
+                    previous
+                    (List.drop (max 1 n) lengths)
+                    ({ symbol = 17, extraBits = 3, extra = n - 3 } :: done)
 
             else if length /= 0 && length == previous && run >= 3 then
                 let
@@ -546,7 +558,10 @@ runLengths previous lengths done =
                     n =
                         min run 6
                 in
-                runLengths previous (List.drop (max 1 n) lengths) ({ symbol = 16, extraBits = 2, extra = n - 3 } :: done)
+                runLengths
+                    previous
+                    (List.drop (max 1 n) lengths)
+                    ({ symbol = 16, extraBits = 2, extra = n - 3 } :: done)
 
             else
                 runLengths

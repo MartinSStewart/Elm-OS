@@ -354,7 +354,10 @@ vector width file =
 colours: its white parts are drawn in `tint`, its black ones stay black. It is quick to
 draw, but slow to make (a few milliseconds), so use it inside a `Ui.lazy`.
 -}
-smooth : { width : Int, tint : Color, uiScale : Units.UiScale } -> LargeData (List VectorEditor.Shape.Layer) -> Ui.Element id
+smooth :
+    { width : Int, tint : Color, uiScale : Units.UiScale }
+    -> LargeData (List VectorEditor.Shape.Layer)
+    -> Ui.Element id
 smooth config file =
     smoothLayers config (LargeData.get file)
 
@@ -399,13 +402,27 @@ vectorThumbnail box text =
             Ui.center { size = box }
                 (Ui.inFront
                     [ ( Coord.origin
-                      , Ui.triangles { size = square, triangles = Sprite.rectangle (Color.checkerColor True) { topLeft = Coord.origin, bottomRight = square } Coord.origin square }
+                      , Ui.triangles
+                            { size = square
+                            , triangles =
+                                Sprite.rectangle
+                                    (Color.checkerColor True)
+                                    { topLeft = Coord.origin, bottomRight = square }
+                                    Coord.origin
+                                    square
+                            }
                       )
                     , ( Coord.origin
                       , Ui.image
                             { size = square
                             , scale = 0.5
-                            , image = Image.fromPixels (Image.fromArray (2 * side) (2 * side) (VectorEditor.Shape.pixels (2 * side) layers))
+                            , image =
+                                Image.fromPixels
+                                    (Image.fromArray
+                                        (2 * side)
+                                        (2 * side)
+                                        (VectorEditor.Shape.pixels (2 * side) layers)
+                                    )
                             , sampling = Sprite.Linear
                             }
                       )
@@ -435,7 +452,8 @@ decodePainting =
                             pixels =
                                 WebP.toPixels picture
                         in
-                        Bytes.Decode.succeed { width = pixels.width, height = pixels.height, image = Image.fromPixels pixels }
+                        Bytes.Decode.succeed
+                            { width = pixels.width, height = pixels.height, image = Image.fromPixels pixels }
 
                     Nothing ->
                         Wire.fail
@@ -447,7 +465,10 @@ decodeLayers =
     Wire.decodeBytes
         |> Bytes.Decode.andThen
             (\bytes ->
-                case Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes |> Maybe.andThen VectorEditor.Shape.decode of
+                case
+                    Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes
+                        |> Maybe.andThen VectorEditor.Shape.decode
+                of
                     Just layers ->
                         Bytes.Decode.succeed layers
 

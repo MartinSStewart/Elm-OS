@@ -226,7 +226,13 @@ move { ctrl } key texts cursor =
                 to (selectAll texts cursor).current
 
             else
-                to { current | offset = lineIn texts current |> Maybe.map (lineEnd current) |> Maybe.withDefault current.offset }
+                to
+                    { current
+                        | offset =
+                            lineIn texts current
+                                |> Maybe.map (lineEnd current)
+                                |> Maybe.withDefault current.offset
+                    }
 
         _ ->
             Nothing
@@ -325,10 +331,16 @@ nextRow direction column texts position =
                         row =
                             case direction of
                                 Up ->
-                                    min (rowCount placed - 1) (floor (toFloat (fromTop - 1 - top - height // 2) / toFloat height))
+                                    min
+                                        (rowCount placed - 1)
+                                        (floor (toFloat (fromTop - 1 - top - height // 2) / toFloat height))
 
                                 Down ->
-                                    max 0 (ceiling (toFloat (fromTop + lineHeight from - top - height // 2) / toFloat height))
+                                    max
+                                        0
+                                        (ceiling
+                                            (toFloat (fromTop + lineHeight from - top - height // 2) / toFloat height)
+                                        )
                     in
                     if row < 0 || row >= rowCount placed then
                         Nothing
@@ -465,7 +477,9 @@ marks texts cursor =
             (\( index, placed ) ->
                 if
                     (index < first.index || index > last.index)
-                        || (Bounds.intersection placed.clip (Bounds.fromTopLeftAndSize placed.position placed.size) == Nothing)
+                        || (Bounds.intersection placed.clip (Bounds.fromTopLeftAndSize placed.position placed.size)
+                                == Nothing
+                           )
                 then
                     Nothing
 
@@ -557,7 +571,10 @@ shownLine texts cursor =
                     let
                         top : Int
                         top =
-                            Coord.yRaw placed.position + rowAt current.offset placed * lineHeight placed - viewport.contentTop
+                            Coord.yRaw placed.position
+                                + rowAt current.offset placed
+                                * lineHeight placed
+                                - viewport.contentTop
                     in
                     Just
                         { id = viewport.id
@@ -687,7 +704,10 @@ lines placed =
         string =
             written placed
 
-        addLine : List Sprite.Segment -> { row : Int, end : Int, done : List Line } -> { row : Int, end : Int, done : List Line }
+        addLine :
+            List Sprite.Segment
+            -> { row : Int, end : Int, done : List Line }
+            -> { row : Int, end : Int, done : List Line }
         addLine withEmpty { row, end, done } =
             let
                 segments : List Sprite.Segment

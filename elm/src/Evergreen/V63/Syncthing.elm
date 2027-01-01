@@ -122,7 +122,12 @@ type alias Folder =
       -- doesn't bring them back.
       files : SeqDict String Entry
     , -- How far in a device's list of files this is, and the list's id.
-      progress : SeqDict Evergreen.V63.Syncthing.DeviceId.DeviceId { indexId : Evergreen.V56.Syncthing.Protobuf.Long, sequence : Int }
+      progress :
+        SeqDict
+            Evergreen.V63.Syncthing.DeviceId.DeviceId
+            { indexId : Evergreen.V56.Syncthing.Protobuf.Long
+            , sequence : Int
+            }
     }
 
 

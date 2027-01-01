@@ -241,7 +241,14 @@ shapeOf voice registers =
                     _ ->
                         0
                 )
-                (max 0 (4 * (FlatArray.get (voice.number // 64) keyScaleLevels |> Maybe.withDefault 0) - 32 * (8 - voice.block)))
+                (max
+                    0
+                    (4
+                        * (FlatArray.get (voice.number // 64) keyScaleLevels |> Maybe.withDefault 0)
+                        - 32
+                        * (8 - voice.block)
+                    )
+                )
     , sustainLevel =
         case bits 4 15 registers.sustain of
             15 ->
@@ -552,7 +559,9 @@ wave waveform phase quieter =
 
         size : Int
         size =
-            Bitwise.shiftRightZfBy (Bitwise.shiftRightZfBy 8 level) (FlatArray.get (Bitwise.and 255 level) powers |> Maybe.withDefault 0)
+            Bitwise.shiftRightZfBy
+                (Bitwise.shiftRightZfBy 8 level)
+                (FlatArray.get (Bitwise.and 255 level) powers |> Maybe.withDefault 0)
     in
     if at >= 0x8000 then
         -1 - size
@@ -659,7 +668,10 @@ renderHelper playing left time envelope1 phase1 output1 before1 envelope2 phase2
 
             newOutput1 : Int
             newOutput1 =
-                wave playing.modulator.waveform (Bitwise.shiftRightZfBy 9 phase1 + modulated) (loudness playing.modulator time envelope1)
+                wave
+                    playing.modulator.waveform
+                    (Bitwise.shiftRightZfBy 9 phase1 + modulated)
+                    (loudness playing.modulator time envelope1)
 
             newOutput2 : Int
             newOutput2 =

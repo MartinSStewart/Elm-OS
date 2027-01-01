@@ -144,7 +144,14 @@ input windowSize taken formatting text =
 
 plainSegments : String -> List TextInputMultiline.Segment
 plainSegments text =
-    [ { text = text, shown = Nothing, font = App.sans, color = Color.textColor, background = Nothing, decorations = [] } ]
+    [ { text = text
+      , shown = Nothing
+      , font = App.sans
+      , color = Color.textColor
+      , background = Nothing
+      , decorations = []
+      }
+    ]
 
 
 {-| How many lines of text fit in a window this tall.
@@ -278,7 +285,11 @@ titleRow width model =
         )
 
 
-formattingOption : Editor.Types.Formatting -> String -> Model -> { id : UiId, isSelected : Bool, label : Ui.Element UiId }
+formattingOption :
+    Editor.Types.Formatting
+    -> String
+    -> Model
+    -> { id : UiId, isSelected : Bool, label : Ui.Element UiId }
 formattingOption formatting label model =
     { id = UiId.Editor (Editor.Types.FormattingButton formatting)
     , isSelected = model.formatting == formatting
@@ -371,7 +382,12 @@ keyHints hints =
     Ui.customText App.bodySize
         (List.concatMap
             (\( key, does ) ->
-                [ { text = key, color = Color.outlineColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
+                [ { text = key
+                  , color = Color.outlineColor
+                  , font = Sprite.Sans Sprite.Bold
+                  , decorations = []
+                  , link = Nothing
+                  }
                 , { text = does, color = Color.outlineColor, font = App.sans, decorations = [], link = Nothing }
                 ]
             )

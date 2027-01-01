@@ -188,7 +188,10 @@ count passed active hour =
         , apps =
             List.foldl
                 (\app apps ->
-                    SeqDict.update app (\before2 -> Just (Quantity.plus passed (Maybe.withDefault Quantity.zero before2))) apps
+                    SeqDict.update
+                        app
+                        (\before2 -> Just (Quantity.plus passed (Maybe.withDefault Quantity.zero before2)))
+                        apps
                 )
                 before.apps
                 active
@@ -235,7 +238,10 @@ sum hours =
             , apps =
                 SeqDict.foldl
                     (\app time apps ->
-                        SeqDict.update app (\before -> Just (Quantity.plus time (Maybe.withDefault Quantity.zero before))) apps
+                        SeqDict.update
+                            app
+                            (\before -> Just (Quantity.plus time (Maybe.withDefault Quantity.zero before)))
+                            apps
                     )
                     together.apps
                     hour.apps

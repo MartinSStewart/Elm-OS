@@ -510,7 +510,8 @@ encode effect =
         Build { modules, running } ->
             let
                 files =
-                    Postcard.list (\( path, text ) -> Bytes.Encode.sequence [ Postcard.string path, Postcard.string text ])
+                    Postcard.list
+                        (\( path, text ) -> Bytes.Encode.sequence [ Postcard.string path, Postcard.string text ])
             in
             Postcard.variant 26 [ files modules, files running ]
 
@@ -619,7 +620,9 @@ encode effect =
                 [ Postcard.unsigned video
                 , encodeBool restart
                 , Postcard.list
-                    (\{ time, data } -> Bytes.Encode.sequence [ Postcard.float64 (Duration.inMilliseconds time), Postcard.bytes data ])
+                    (\{ time, data } ->
+                        Bytes.Encode.sequence [ Postcard.float64 (Duration.inMilliseconds time), Postcard.bytes data ]
+                    )
                     pictures
                 ]
 
@@ -638,7 +641,9 @@ encode effect =
         JoinParts { id, parts } ->
             Postcard.variant 47
                 [ Postcard.string id
-                , Postcard.list (\{ name, sha256 } -> Bytes.Encode.sequence [ Postcard.string name, Postcard.bytes sha256 ]) parts
+                , Postcard.list
+                    (\{ name, sha256 } -> Bytes.Encode.sequence [ Postcard.string name, Postcard.bytes sha256 ])
+                    parts
                 ]
 
         CapturePointer isCaptured ->

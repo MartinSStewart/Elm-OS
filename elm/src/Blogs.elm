@@ -343,7 +343,9 @@ onClick event uiId model =
                     ( model, NoOutMsg )
 
         Blogs.Types.UnfavoriteButton index ->
-            ( { model | favorites = List.take index model.favorites ++ List.drop (index + 1) model.favorites }, NoOutMsg )
+            ( { model | favorites = List.take index model.favorites ++ List.drop (index + 1) model.favorites }
+            , NoOutMsg
+            )
 
         Blogs.Types.ShownFavoriteButton ->
             case shownBlog model of
@@ -398,7 +400,9 @@ onClick event uiId model =
                         (\post ->
                             case post.comments of
                                 CommentsLoaded comments ->
-                                    { post | comments = CommentsLoaded (List.map (Blogs.Comments.toggle index) comments) }
+                                    { post
+                                        | comments = CommentsLoaded (List.map (Blogs.Comments.toggle index) comments)
+                                    }
 
                                 CommentsLoading ->
                                     post
@@ -919,7 +923,10 @@ openListed source post model =
                 in
                 if String.isEmpty (Blogs.PostId.toString post.id) then
                     ( opened
-                        (postState (BodyLoaded content) (CommentsUnavailable "Comments aren't shown for this blog, only for Substack and Medium."))
+                        (postState
+                            (BodyLoaded content)
+                            (CommentsUnavailable "Comments aren't shown for this blog, only for Substack and Medium.")
+                        )
                     , pictures
                     )
 
@@ -1011,7 +1018,12 @@ gotHttpRequest requestId result model =
                     ( model, [ Decode requestId body ] )
 
                 Err error ->
-                    updatePost number (\post state -> ( { post | body = setImage index (WebViewer.ImageFailed error) post.body }, state, [] )) model
+                    updatePost
+                        number
+                        (\post state ->
+                            ( { post | body = setImage index (WebViewer.ImageFailed error) post.body }, state, [] )
+                        )
+                        model
 
         SearchRequest site number ->
             case model.search of
@@ -1161,7 +1173,13 @@ gotList result blog model =
                             ( { model2
                                 | blog =
                                     Maybe.map
-                                        (\shown -> { shown | state = ListFailed "That post isn't among the newest, which is all the feed has." })
+                                        (\shown ->
+                                            { shown
+                                                | state =
+                                                    ListFailed
+                                                        "That post isn't among the newest, which is all the feed has."
+                                            }
+                                        )
                                         model2.blog
                               }
                             , []
@@ -1412,7 +1430,10 @@ view lazyCache savedPictures windowSize model =
                     Just post ->
                         postView lazyCache
                             savedPictures
-                            (shownBlog model |> Maybe.map (\blog -> isFavorite blog.source model) |> Maybe.withDefault False)
+                            (shownBlog model
+                                |> Maybe.map (\blog -> isFavorite blog.source model)
+                                |> Maybe.withDefault False
+                            )
                             post
 
                     Nothing ->
@@ -1454,7 +1475,9 @@ blogsView windowSize model =
                     [ Ui.colorText2 Color.errorColor model.message ]
                  )
                     ++ (if List.isEmpty model.saved && List.isEmpty model.favorites then
-                            [ dimText "Type words to search Substack and Medium, or the address of a blog or a post: astralcodexten.com, name.substack.com, medium.com/@name, or any blog with an RSS feed. Blogs you read are listed here." ]
+                            [ dimText
+                                "Type words to search Substack and Medium, or the address of a blog or a post: astralcodexten.com, name.substack.com, medium.com/@name, or any blog with an RSS feed. Blogs you read are listed here."
+                            ]
 
                         else
                             savedRows model
@@ -1602,7 +1625,9 @@ postsView favorite blog =
                             ListLoaded ->
                                 case blog.nextCursor of
                                     Just _ ->
-                                        Ui.rowFromLeft 0 [ button Blogs.Types.MorePostsButton "More posts", Ui.fixed2 Ui.empty ]
+                                        Ui.rowFromLeft
+                                            0
+                                            [ button Blogs.Types.MorePostsButton "More posts", Ui.fixed2 Ui.empty ]
 
                                     Nothing ->
                                         Ui.fixed2 Ui.empty
@@ -1711,7 +1736,9 @@ postView lazyCache savedPictures favorite state =
                                 Ui.customText2 Sprite.Small [ plain Color.errorColor Sprite.Regular error ]
 
                             BodyLoaded content ->
-                                Ui.column2 0 (List.map (viewBlock lazyCache savedPictures content.images) content.blocks)
+                                Ui.column2
+                                    0
+                                    (List.map (viewBlock lazyCache savedPictures content.images) content.blocks)
                        ]
                     ++ (case state.post of
                             Just post ->
@@ -1773,7 +1800,13 @@ aboutPost post =
         ]
 
 
-viewBlock : Ui.LazyCache UiId -> SavedPictures.Model -> Array WebViewer.PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+viewBlock :
+    Ui.LazyCache UiId
+    -> SavedPictures.Model
+    -> Array WebViewer.PageImage
+    -> WebViewer.Types.Block
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 viewBlock lazyCache savedPictures images block =
     case block of
         WebViewer.Types.TextBlock textBlock ->
@@ -1796,7 +1829,10 @@ viewBlock lazyCache savedPictures images block =
                     Ui.fixed2 Ui.empty
 
 
-blockText : { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span } -> Ui.TargetSize -> Ui.Element UiId
+blockText :
+    { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span }
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 blockText textBlock =
     WebViewer.textBlock (UiId.Blogs Blogs.Types.Link) textBlock
 

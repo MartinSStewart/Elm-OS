@@ -34,7 +34,10 @@ wholeProgram =
                 modules : List ( String, String )
                 modules =
                     SeqDict.toList SourceCode.sourceCode
-                        |> List.filter (\( name, _ ) -> List.any (\start -> String.startsWith start name) [ "AtChat.", "Code.", "Rules.", "Ui" ])
+                        |> List.filter
+                            (\( name, _ ) ->
+                                List.any (\start -> String.startsWith start name) [ "AtChat.", "Code.", "Rules.", "Ui" ]
+                            )
 
                 ( trees, current ) =
                     read modules
@@ -87,7 +90,10 @@ names =
 
         renamed : String -> String -> Result String (List ( String, String ))
         renamed name newName =
-            Code.Tree.rename { module_ = "Shapes", name = name, newName = newName } (Tuple.first code) (Tuple.second code)
+            Code.Tree.rename
+                { module_ = "Shapes", name = name, newName = newName }
+                (Tuple.first code)
+                (Tuple.second code)
                 |> Result.map (\after -> write ( Tuple.first code, after ))
     in
     Test.describe "Names"
@@ -97,7 +103,12 @@ names =
                     |> Expect.equal
                         (Ok
                             [ ( "Page", String.replace "Shapes.area" "Shapes.surface" page )
-                            , ( "Shapes", shapes |> String.replace "area :" "surface :" |> String.replace "area shape" "surface shape" |> String.replace "Size, area, scale" "Size, scale, surface" )
+                            , ( "Shapes"
+                              , shapes
+                                    |> String.replace "area :" "surface :"
+                                    |> String.replace "area shape" "surface shape"
+                                    |> String.replace "Size, area, scale" "Size, scale, surface"
+                              )
                             ]
                         )
             )
@@ -107,22 +118,37 @@ names =
                     |> Expect.equal
                         (Ok
                             [ ( "Page", String.replace "Size" "Dimensions" page )
-                            , ( "Shapes", String.replace "Size" "Dimensions" shapes |> String.replace "Shape(..), Dimensions" "Dimensions, Shape(..)" )
+                            , ( "Shapes"
+                              , String.replace "Size" "Dimensions" shapes
+                                    |> String.replace "Shape(..), Dimensions" "Dimensions, Shape(..)"
+                              )
                             ]
                         )
             )
         , Test.test "A name that is taken is refused"
             (\() -> renamed "area" "scale" |> Expect.equal (Err "Shapes has a scale already."))
         , Test.test "A local's name is refused"
-            (\() -> renamed "area" "radius" |> Expect.equal (Err "Something in Shapes is called radius already, which the new name would clash with."))
+            (\() ->
+                renamed "area" "radius"
+                    |> Expect.equal
+                        (Err "Something in Shapes is called radius already, which the new name would clash with.")
+            )
         , Test.test "Renaming back keeps what changed since"
             (\() ->
-                case Code.Tree.rename { module_ = "Shapes", name = "area", newName = "surface" } (Tuple.first code) (Tuple.second code) of
+                case
+                    Code.Tree.rename
+                        { module_ = "Shapes", name = "area", newName = "surface" }
+                        (Tuple.first code)
+                        (Tuple.second code)
+                of
                     Ok after ->
                         let
                             ( modules, withEdit ) =
                                 Code.Tree.fromTexts isPackage
-                                    [ ( "Page", "module Page exposing (view)\n\nimport Shapes\n\n\nview : Float\nview =\n    Shapes.surface (Shapes.Circle 3)\n" ) ]
+                                    [ ( "Page"
+                                      , "module Page exposing (view)\n\nimport Shapes\n\n\nview : Float\nview =\n    Shapes.surface (Shapes.Circle 3)\n"
+                                      )
+                                    ]
                                     (Tuple.first code)
                                     after
                         in
@@ -130,7 +156,9 @@ names =
                             |> Result.map (\back -> write ( modules, back ))
                             |> Expect.equal
                                 (Ok
-                                    [ ( "Page", "module Page exposing (view)\n\nimport Shapes\n\n\nview : Float\nview =\n    Shapes.area (Shapes.Circle 3)\n" )
+                                    [ ( "Page"
+                                      , "module Page exposing (view)\n\nimport Shapes\n\n\nview : Float\nview =\n    Shapes.area (Shapes.Circle 3)\n"
+                                      )
                                     , ( "Shapes", shapes )
                                     ]
                                 )

@@ -278,7 +278,15 @@ onClick event id before =
                         ( added, requests ) =
                             List.foldl
                                 (\track ( sofar, gets ) ->
-                                    case download { title = track.title, artist = track.artist, licence = album.licence, url = track.url } sofar of
+                                    case
+                                        download
+                                            { title = track.title
+                                            , artist = track.artist
+                                            , licence = album.licence
+                                            , url = track.url
+                                            }
+                                            sofar
+                                    of
                                         ( downloading, HttpGet request url ) ->
                                             ( downloading, ( request, url ) :: gets )
 
@@ -304,7 +312,9 @@ onClick event id before =
                 Just { album, tracks } ->
                     case List.drop index tracks of
                         track :: _ ->
-                            download { title = track.title, artist = track.artist, licence = album.licence, url = track.url } model
+                            download
+                                { title = track.title, artist = track.artist, licence = album.licence, url = track.url }
+                                model
 
                         [] ->
                             ( model, NoOutMsg )
@@ -489,7 +499,9 @@ download { title, artist, licence, url } model =
                 model.requests + 1
         in
         ( { model
-            | downloads = model.downloads ++ [ { number = number, title = title, artist = artist, licence = licence, url = url } ]
+            | downloads =
+                model.downloads
+                    ++ [ { number = number, title = title, artist = artist, licence = licence, url = url } ]
             , requests = number
             , error = ""
           }
@@ -626,7 +638,16 @@ addFile now { url, name } file model =
             orElse fromName (AudioFile.tags file)
     in
     { rest
-        | songs = rest.songs ++ [ { id = Music.SongId.fromInt (rest.requests + 1), title = names.title, artist = names.artist, licence = "", url = url, file = file } ]
+        | songs =
+            rest.songs
+                ++ [ { id = Music.SongId.fromInt (rest.requests + 1)
+                     , title = names.title
+                     , artist = names.artist
+                     , licence = ""
+                     , url = url
+                     , file = file
+                     }
+                   ]
         , requests = rest.requests + 1
     }
 
@@ -780,8 +801,14 @@ soundNow model =
                                     , Audio.audio (Audio.fromFile song.file) start :: queued
                                     )
                                 )
-                                ( Duration.addTo since (Quantity.difference (AudioFile.duration first.file) playback.position)
-                                , [ Audio.audioWithConfig { loop = Nothing, startAt = playback.position } (Audio.fromFile first.file) since ]
+                                ( Duration.addTo
+                                    since
+                                    (Quantity.difference (AudioFile.duration first.file) playback.position)
+                                , [ Audio.audioWithConfig
+                                        { loop = Nothing, startAt = playback.position }
+                                        (Audio.fromFile first.file)
+                                        since
+                                  ]
                                 )
                                 rest
                                 |> Tuple.second
@@ -1051,8 +1078,14 @@ view now windowSize model =
 tabs : Model -> Ui.TargetSize -> Ui.Element UiId
 tabs model _ =
     Ui.radioRow (Ui.padXY 8 2)
-        [ { id = UiId.Music Music.Types.LibraryButton, isSelected = model.screen == LibraryScreen, label = Ui.text "Library" }
-        , { id = UiId.Music Music.Types.FindButton, isSelected = model.screen == FindScreen, label = Ui.text "Find music" }
+        [ { id = UiId.Music Music.Types.LibraryButton
+          , isSelected = model.screen == LibraryScreen
+          , label = Ui.text "Library"
+          }
+        , { id = UiId.Music Music.Types.FindButton
+          , isSelected = model.screen == FindScreen
+          , label = Ui.text "Find music"
+          }
         ]
 
 
@@ -1242,7 +1275,11 @@ findView model =
                                 , Ui.text2 album.title
                                 , dimText (byLine album.artist album.licence)
                                 ]
-                                    ++ (if List.all (\track -> isAdded track.url model || isDownloading track.url model) tracks then
+                                    ++ (if
+                                            List.all
+                                                (\track -> isAdded track.url model || isDownloading track.url model)
+                                                tracks
+                                        then
                                             []
 
                                         else

@@ -55,7 +55,9 @@ type alias Analysis =
 -}
 judge : LargeData Bytes -> Job -> Maybe Analysis
 judge file job =
-    Maybe.map (\network -> read job (GoGame.Net.evaluate network (features job))) (GoGame.Net.fromBytes (LargeData.get file))
+    Maybe.map
+        (\network -> read job (GoGame.Net.evaluate network (features job)))
+        (GoGame.Net.fromBytes (LargeData.get file))
 
 
 {-| The network's answer as it is used here: probabilities of the legal moves, and Black's
@@ -172,7 +174,12 @@ features job =
         startLadders =
             List.foldl
                 (\ladder found ->
-                    if GoGame.Rules.stoneAt ladder.at position == Just (GoGame.Rules.other side) && ladder.liberties > 1 then
+                    if
+                        GoGame.Rules.stoneAt ladder.at position
+                            == Just (GoGame.Rules.other side)
+                            && ladder.liberties
+                            > 1
+                    then
                         List.foldl (\(GoGame.Rules.Point index) set -> Set.insert index set) found ladder.takenBy
 
                     else
@@ -184,7 +191,9 @@ features job =
         captured : List Ladder -> Set Int
         captured found =
             List.foldl
-                (\ladder set -> List.foldl (\(GoGame.Rules.Point index) stones -> Set.insert index stones) set ladder.stones)
+                (\ladder set ->
+                    List.foldl (\(GoGame.Rules.Point index) stones -> Set.insert index stones) set ladder.stones
+                )
                 Set.empty
                 found
 
@@ -278,7 +287,8 @@ features job =
                     job.komi
 
                 GoGame.Rules.Japanese ->
-                    job.komi + toFloat (stonesPlayed GoGame.Rules.Black position - stonesPlayed GoGame.Rules.White position)
+                    job.komi
+                        + toFloat (stonesPlayed GoGame.Rules.Black position - stonesPlayed GoGame.Rules.White position)
 
         selfKomi =
             case side of
@@ -410,7 +420,10 @@ areas : Array (Maybe GoGame.Rules.Side) -> Array (Maybe GoGame.Rules.Side)
 areas stones =
     let
         owned =
-            List.foldl (ownedBy stones) (Array.repeat GoGame.Rules.area Nothing) [ GoGame.Rules.Black, GoGame.Rules.White ]
+            List.foldl
+                (ownedBy stones)
+                (Array.repeat GoGame.Rules.area Nothing)
+                [ GoGame.Rules.Black, GoGame.Rules.White ]
     in
     List.foldl
         (\(GoGame.Rules.Point index) done ->
@@ -433,7 +446,11 @@ type alias Region =
     }
 
 
-ownedBy : Array (Maybe GoGame.Rules.Side) -> GoGame.Rules.Side -> Array (Maybe GoGame.Rules.Side) -> Array (Maybe GoGame.Rules.Side)
+ownedBy :
+    Array (Maybe GoGame.Rules.Side)
+    -> GoGame.Rules.Side
+    -> Array (Maybe GoGame.Rules.Side)
+    -> Array (Maybe GoGame.Rules.Side)
 ownedBy stones side owned =
     let
         stoneThere : GoGame.Rules.Point -> Maybe GoGame.Rules.Side
@@ -450,7 +467,10 @@ ownedBy stones side owned =
                                 GoGame.Rules.chainAt stones at
                         in
                         ( List.foldl (\(GoGame.Rules.Point stone) done -> Dict.insert stone index done) ids chain.stones
-                        , Dict.insert index (Set.fromList (List.map (\(GoGame.Rules.Point free_) -> free_) chain.liberties)) free
+                        , Dict.insert
+                            index
+                            (Set.fromList (List.map (\(GoGame.Rules.Point free_) -> free_) chain.liberties))
+                            free
                         )
 
                     else
@@ -469,7 +489,12 @@ ownedBy stones side owned =
                     else
                         let
                             points =
-                                spread (5 * GoGame.Rules.area) (\there -> stoneThere there /= Just side) [ at ] (Set.singleton index) []
+                                spread
+                                    (5 * GoGame.Rules.area)
+                                    (\there -> stoneThere there /= Just side)
+                                    [ at ]
+                                    (Set.singleton index)
+                                    []
 
                             border =
                                 List.concatMap GoGame.Rules.neighbours points
@@ -516,7 +541,13 @@ ownedBy stones side owned =
 {-| Takes away chains that don't have two regions of their own (every empty point of the
 region a liberty of theirs), until all that are left do.
 -}
-passAlive : Int -> (GoGame.Rules.Point -> Maybe GoGame.Rules.Side) -> Dict Int (Set Int) -> List Region -> Set Int -> Set Int
+passAlive :
+    Int
+    -> (GoGame.Rules.Point -> Maybe GoGame.Rules.Side)
+    -> Dict Int (Set Int)
+    -> List Region
+    -> Set Int
+    -> Set Int
 passAlive stepsLeft stoneThere liberties regions alive =
     let
         eyes : Int -> Int
@@ -530,7 +561,9 @@ passAlive stepsLeft stoneThere liberties regions alive =
                     Set.member chain region.border
                         && Set.isEmpty (Set.diff region.border alive)
                         && List.all
-                            (\((GoGame.Rules.Point index) as there) -> stoneThere there /= Nothing || Set.member index free)
+                            (\((GoGame.Rules.Point index) as there) ->
+                                stoneThere there /= Nothing || Set.member index free
+                            )
                             region.points
                 )
                 regions
@@ -548,7 +581,13 @@ passAlive stepsLeft stoneThere liberties regions alive =
 
 {-| The points connected to those waiting that pass the test.
 -}
-spread : Int -> (GoGame.Rules.Point -> Bool) -> List GoGame.Rules.Point -> Set Int -> List GoGame.Rules.Point -> List GoGame.Rules.Point
+spread :
+    Int
+    -> (GoGame.Rules.Point -> Bool)
+    -> List GoGame.Rules.Point
+    -> Set Int
+    -> List GoGame.Rules.Point
+    -> List GoGame.Rules.Point
 spread stepsLeft test waiting seen found =
     if stepsLeft <= 0 then
         found
@@ -616,7 +655,11 @@ ladders stones =
                                 boardFor stones side
 
                             ladder takenBy =
-                                { at = at, stones = chain.stones, liberties = List.length chain.liberties, takenBy = takenBy }
+                                { at = at
+                                , stones = chain.stones
+                                , liberties = List.length chain.liberties
+                                , takenBy = takenBy
+                                }
                         in
                         case chain.liberties of
                             [ _ ] ->
@@ -631,7 +674,11 @@ ladders stones =
                                     starts =
                                         List.filter
                                             (\liberty ->
-                                                case GoGame.Rules.play (GoGame.Rules.Play liberty) { board | turn = GoGame.Rules.other side } of
+                                                case
+                                                    GoGame.Rules.play
+                                                        (GoGame.Rules.Play liberty)
+                                                        { board | turn = GoGame.Rules.other side }
+                                                of
                                                     Ok after ->
                                                         -- A ko the first move makes is ignored.
                                                         caughtWithOne ladderSteps { after | ko = Nothing } at
@@ -685,7 +732,8 @@ caughtWithOne stepsLeft position at =
 
                     captures =
                         List.concatMap GoGame.Rules.neighbours chain.stones
-                            |> List.filter (\beside -> GoGame.Rules.stoneAt beside position == Just (GoGame.Rules.other side))
+                            |> List.filter
+                                (\beside -> GoGame.Rules.stoneAt beside position == Just (GoGame.Rules.other side))
                             |> List.filterMap
                                 (\beside ->
                                     case (GoGame.Rules.chainAt position.stones beside).liberties of
@@ -913,18 +961,33 @@ sensible position analysis move =
         GoGame.Rules.Play ((GoGame.Rules.Point index) as at) ->
             let
                 ownEye =
-                    List.all (\beside -> GoGame.Rules.stoneAt beside position == Just position.turn) (GoGame.Rules.neighbours at)
+                    List.all
+                        (\beside -> GoGame.Rules.stoneAt beside position == Just position.turn)
+                        (GoGame.Rules.neighbours at)
 
                 settled =
                     (List.drop index analysis.ownership |> List.head |> Maybe.map abs |> Maybe.withDefault 0) > 0.95
 
                 onEdge =
-                    GoGame.Rules.x at == 0 || GoGame.Rules.x at == GoGame.Rules.size - 1 || GoGame.Rules.y at == 0 || GoGame.Rules.y at == GoGame.Rules.size - 1
+                    GoGame.Rules.x at
+                        == 0
+                        || GoGame.Rules.x at
+                        == GoGame.Rules.size
+                        - 1
+                        || GoGame.Rules.y at
+                        == 0
+                        || GoGame.Rules.y at
+                        == GoGame.Rules.size
+                        - 1
 
                 alone =
                     List.all
                         (\there ->
-                            abs (GoGame.Rules.x there - GoGame.Rules.x at) + abs (GoGame.Rules.y there - GoGame.Rules.y at) > 2 || GoGame.Rules.stoneAt there position == Nothing
+                            abs (GoGame.Rules.x there - GoGame.Rules.x at)
+                                + abs (GoGame.Rules.y there - GoGame.Rules.y at)
+                                > 2
+                                || GoGame.Rules.stoneAt there position
+                                == Nothing
                         )
                         GoGame.Rules.boardPoints
             in
@@ -972,7 +1035,12 @@ deadStones analysis position =
                                 (GoGame.Rules.chainAt position.stones at).stones
 
                             total =
-                                List.foldl (\(GoGame.Rules.Point stone) sum -> sum + (Array.get stone ownership |> Maybe.withDefault 0)) 0 stones
+                                List.foldl
+                                    (\(GoGame.Rules.Point stone) sum ->
+                                        sum + (Array.get stone ownership |> Maybe.withDefault 0)
+                                    )
+                                    0
+                                    stones
 
                             mean =
                                 total / toFloat (List.length stones)
@@ -989,7 +1057,9 @@ deadStones analysis position =
                                 List.foldl (\(GoGame.Rules.Point stone) set -> Set.insert stone set) seen stones
                         in
                         if lost then
-                            ( List.foldl (\(GoGame.Rules.Point stone) set -> Set.insert stone set) dead stones, nowSeen )
+                            ( List.foldl (\(GoGame.Rules.Point stone) set -> Set.insert stone set) dead stones
+                            , nowSeen
+                            )
 
                         else
                             ( dead, nowSeen )

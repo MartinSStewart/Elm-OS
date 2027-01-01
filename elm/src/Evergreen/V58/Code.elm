@@ -170,7 +170,9 @@ build gets written for it.
 -}
 runningSource : SeqDict String String
 runningSource =
-    SeqDict.filter (\name _ -> not (isLocalMigrationModule name || isWrittenForBuild name)) Evergreen.V58.SourceCode.sourceCode
+    SeqDict.filter
+        (\name _ -> not (isLocalMigrationModule name || isWrittenForBuild name))
+        Evergreen.V58.SourceCode.sourceCode
 
 
 isWrittenForBuild : String -> Bool

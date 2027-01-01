@@ -25,8 +25,14 @@ nvme =
     , layout = "abc"
     , table = Install.Types.Gpt
     , regions =
-        [ { start = 1048576, bytes = gib // 2, partition = Just { number = 1, name = "EFI", contents = Install.Types.EfiSystem } }
-        , { start = 1048576 + gib // 2, bytes = 50 * gib, partition = Just { number = 2, name = "Mint", contents = Install.Types.Ext4 } }
+        [ { start = 1048576
+          , bytes = gib // 2
+          , partition = Just { number = 1, name = "EFI", contents = Install.Types.EfiSystem }
+          }
+        , { start = 1048576 + gib // 2
+          , bytes = 50 * gib
+          , partition = Just { number = 2, name = "Mint", contents = Install.Types.Ext4 }
+          }
         , { start = 1048576 + gib // 2 + 50 * gib, bytes = 40 * gib, partition = Nothing }
         ]
     }
@@ -36,7 +42,16 @@ nvme =
 -}
 stick : Install.Types.Disk
 stick =
-    { nvme | name = "sda", model = "USB stick", bytes = 8 * gib, usb = True, booted = True, busy = True, layout = "s", regions = [] }
+    { nvme
+        | name = "sda"
+        , model = "USB stick"
+        , bytes = 8 * gib
+        , usb = True
+        , booted = True
+        , busy = True
+        , layout = "s"
+        , regions = []
+    }
 
 
 listed : Install.Model
@@ -56,9 +71,18 @@ laptopListed =
             | installed = True
             , regions =
                 List.take 2 nvme.regions
-                    ++ [ { start = 52 * gib, bytes = gib // 4, partition = Just { number = 3, name = "Elm OS", contents = Install.Types.EfiSystem } }
-                       , { start = 52 * gib + gib // 4, bytes = 7 * gib // 4, partition = Just { number = 4, name = "Elm OS tools", contents = Install.Types.ElmOsTools } }
-                       , { start = 54 * gib, bytes = 8 * gib, partition = Just { number = 5, name = "Elm OS data", contents = Install.Types.ElmOsData } }
+                    ++ [ { start = 52 * gib
+                         , bytes = gib // 4
+                         , partition = Just { number = 3, name = "Elm OS", contents = Install.Types.EfiSystem }
+                         }
+                       , { start = 52 * gib + gib // 4
+                         , bytes = 7 * gib // 4
+                         , partition = Just { number = 4, name = "Elm OS tools", contents = Install.Types.ElmOsTools }
+                         }
+                       , { start = 54 * gib
+                         , bytes = 8 * gib
+                         , partition = Just { number = 5, name = "Elm OS data", contents = Install.Types.ElmOsData }
+                         }
                        ]
           }
         , stick
@@ -80,12 +104,17 @@ suite =
             (\_ ->
                 let
                     installed =
-                        Install.disksListed [ { nvme | booted = True, installed = True }, { stick | booted = False } ] listed
+                        Install.disksListed
+                            [ { nvme | booted = True, installed = True }, { stick | booted = False } ]
+                            listed
                 in
                 Expect.equal False (Install.fromUsbStick installed)
             )
         , Test.test "opening it lists the disks"
-            (\_ -> Tuple.second (Install.onAppOpen TestEvent.event Install.init) |> Expect.equal (Install.Host [ Effect.ListDisks ]))
+            (\_ ->
+                Tuple.second (Install.onAppOpen TestEvent.event Install.init)
+                    |> Expect.equal (Install.Host [ Effect.ListDisks ])
+            )
         , Test.test "installing in free space sends the disk's layout back"
             (\_ ->
                 listed
@@ -94,7 +123,15 @@ suite =
                     |> Install.onClick TestEvent.event Install.Types.ConfirmButton
                     |> Tuple.second
                     |> Expect.equal
-                        (Install.Host [ Effect.Install { disk = "nvme0n1", layout = "abc", target = Install.Types.FreeSpace (1048576 + gib // 2 + 50 * gib), keepData = True } ])
+                        (Install.Host
+                            [ Effect.Install
+                                { disk = "nvme0n1"
+                                , layout = "abc"
+                                , target = Install.Types.FreeSpace (1048576 + gib // 2 + 50 * gib)
+                                , keepData = True
+                                }
+                            ]
+                        )
             )
         , Test.test "picking a partition targets it by number"
             (\_ ->
@@ -134,5 +171,8 @@ suite =
                     |> Expect.equal Install.NoOutMsg
             )
         , Test.test "sizes read like a disk's label"
-            (\_ -> List.map Install.sizeText [ 1000204886016, 8000000000, 512000000 ] |> Expect.equal [ "1 TB", "8 GB", "512 MB" ])
+            (\_ ->
+                List.map Install.sizeText [ 1000204886016, 8000000000, 512000000 ]
+                    |> Expect.equal [ "1 TB", "8 GB", "512 MB" ]
+            )
         ]

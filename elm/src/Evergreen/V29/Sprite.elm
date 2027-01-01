@@ -45,7 +45,15 @@ type alias Vertex =
 
 
 type Triangle units
-    = Triangle { a : Vertex, b : Vertex, c : Vertex, color : Color, sampling : Sampling, tile : Maybe Tile, uvSpace : UvSpace }
+    = Triangle
+        { a : Vertex
+        , b : Vertex
+        , c : Vertex
+        , color : Color
+        , sampling : Sampling
+        , tile : Maybe Tile
+        , uvSpace : UvSpace
+        }
 
 
 {-| What a triangle's u, v (and tile) are measured in: atlas pixels, or the pixels of a

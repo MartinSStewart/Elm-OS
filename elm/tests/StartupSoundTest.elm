@@ -44,11 +44,19 @@ suite =
             )
         , Test.test "it plays the first time ever"
             (\() ->
-                StartupSound.init |> StartupSound.booted Nothing (Just thisBoot) |> after 0 |> voiceCount |> Expect.greaterThan 0
+                StartupSound.init
+                    |> StartupSound.booted Nothing (Just thisBoot)
+                    |> after 0
+                    |> voiceCount
+                    |> Expect.greaterThan 0
             )
         , Test.test "it doesn't play when only the program restarts"
             (\() ->
-                StartupSound.init |> StartupSound.booted (Just thisBoot) (Just thisBoot) |> after 0 |> voiceCount |> Expect.equal 0
+                StartupSound.init
+                    |> StartupSound.booted (Just thisBoot) (Just thisBoot)
+                    |> after 0
+                    |> voiceCount
+                    |> Expect.equal 0
             )
         , Test.test "it doesn't play again when the clock is set back"
             (\() ->

@@ -84,8 +84,12 @@ projectType =
 -}
 parse : String -> Result Compiler.Parse.Error.Module Rules.Ast.ParsedModule
 parse text =
-    Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule projectType) Compiler.Parse.Error.ModuleBadEnd text
-        |> Result.map (convert { expr = \_ _ -> (), pattern = \_ _ -> (), annotation = \_ -> (), resolve = \_ -> Nothing } text)
+    Compiler.Lexer.Primitives.fromByteStringWithRows
+        (Compiler.Parse.Module.chompModule projectType)
+        Compiler.Parse.Error.ModuleBadEnd
+        text
+        |> Result.map
+            (convert { expr = \_ _ -> (), pattern = \_ _ -> (), annotation = \_ -> (), resolve = \_ -> Nothing } text)
 
 
 {-| The module parsed from `text`, with its regions on the text's own rows
@@ -246,7 +250,10 @@ region_ (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position star
     { start = { row = startRow, column = startColumn }, end = { row = endRow, column = endColumn } }
 
 
-convertImport : Context info -> Compiler.IR.Source.C1 Compiler.IR.Source.Import -> Maybe (Rules.Ast.Import Rules.Ast.Region)
+convertImport :
+    Context info
+    -> Compiler.IR.Source.C1 Compiler.IR.Source.Import
+    -> Maybe (Rules.Ast.Import Rules.Ast.Region)
 convertImport context ( before, Compiler.IR.Source.Import ( nameComments, Compiler.Core.Annotation.At region name ) alias_ ( ( beforeExposing, afterExposing ), exposing_ ) ) =
     if region == Compiler.Core.Annotation.zero then
         -- One of the default imports, which the parser adds.
@@ -274,7 +281,10 @@ convertImport context ( before, Compiler.IR.Source.Import ( nameComments, Compil
             }
 
 
-convertExposing : Context info -> Compiler.IR.Source.Exposing -> ( List Compiler.IR.Source.FComment, Rules.Ast.Exposing )
+convertExposing :
+    Context info
+    -> Compiler.IR.Source.Exposing
+    -> ( List Compiler.IR.Source.FComment, Rules.Ast.Exposing )
 convertExposing context exposing_ =
     case exposing_ of
         Compiler.IR.Source.Open before after ->
@@ -337,7 +347,10 @@ commentsBefore before =
     { before = before, after = [], endOfLine = Nothing }
 
 
-convertDeclaration : Context info -> Compiler.IR.Source.C2 Compiler.Parse.Declaration.Decl -> Rules.Ast.Declaration Rules.Ast.Region info
+convertDeclaration :
+    Context info
+    -> Compiler.IR.Source.C2 Compiler.Parse.Declaration.Decl
+    -> Rules.Ast.Declaration Rules.Ast.Region info
 convertDeclaration context ( declarationComments, declaration ) =
     let
         comments : Rules.Ast.Comments
@@ -351,7 +364,9 @@ convertDeclaration context ( declarationComments, declaration ) =
                     String.slice offset (offset + length) fptr
                 )
 
-        variables : List (Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String)) -> List { comments : List Compiler.IR.Source.FComment, name : String }
+        variables :
+            List (Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String))
+            -> List { comments : List Compiler.IR.Source.FComment, name : String }
         variables =
             List.map (\( before, Compiler.Core.Annotation.At _ name ) -> { comments = before, name = name })
     in
@@ -515,7 +530,12 @@ convertExpr context comments ((Compiler.Core.Annotation.At region expr) as whole
         ownLayout =
             layout context region
 
-        field : Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 Compiler.IR.Source.Expr ) -> Rules.Ast.Field Rules.Ast.Region info
+        field :
+            Compiler.IR.Source.C2Eol
+                ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String)
+                , Compiler.IR.Source.C1 Compiler.IR.Source.Expr
+                )
+            -> Rules.Ast.Field Rules.Ast.Region info
         field ( fieldComments, ( ( nameComments, Compiler.Core.Annotation.At nameRegion name ), ( valueComments, (Compiler.Core.Annotation.At valueRegion _) as value ) ) ) =
             { region = region_ nameRegion
             , comments = commentsEol fieldComments
@@ -649,7 +669,9 @@ convertExpr context comments ((Compiler.Core.Annotation.At region expr) as whole
             node AccessKind (Rules.Ast.Access (expr0 context record) { region = region_ nameRegion, name = name })
 
         Compiler.IR.Source.Update record ( after, ( first, rest ) ) ->
-            node UpdateKind (Rules.Ast.RecordUpdate ownLayout (expr2 context record) (List.map field (first :: rest)) after)
+            node
+                UpdateKind
+                (Rules.Ast.RecordUpdate ownLayout (expr2 context record) (List.map field (first :: rest)) after)
 
         Compiler.IR.Source.Record ( after, fields ) ->
             node RecordKind (Rules.Ast.RecordLiteral ownLayout (List.map field fields) after)
@@ -671,7 +693,10 @@ convertExpr context comments ((Compiler.Core.Annotation.At region expr) as whole
             node UnparsedKind (Rules.Ast.UnparsedExpr text)
 
 
-convertLet : Context info -> Compiler.IR.Source.C2 (Compiler.Core.Annotation.Located Compiler.IR.Source.Def) -> Rules.Ast.LetDefinition Rules.Ast.Region info
+convertLet :
+    Context info
+    -> Compiler.IR.Source.C2 (Compiler.Core.Annotation.Located Compiler.IR.Source.Def)
+    -> Rules.Ast.LetDefinition Rules.Ast.Region info
 convertLet context ( comments, Compiler.Core.Annotation.At _ definition ) =
     case definition of
         Compiler.IR.Source.Define (Compiler.Core.Annotation.At nameRegion name) arguments body annotation ->
@@ -705,7 +730,11 @@ pattern2 context ( comments, pattern ) =
     convertPattern context (comments2 comments) pattern
 
 
-convertPattern : Context info -> Rules.Ast.Comments -> Compiler.IR.Source.Pattern -> Rules.Ast.Pattern Rules.Ast.Region info
+convertPattern :
+    Context info
+    -> Rules.Ast.Comments
+    -> Compiler.IR.Source.Pattern
+    -> Rules.Ast.Pattern Rules.Ast.Region info
 convertPattern context comments (Compiler.Core.Annotation.At region pattern) =
     let
         node : PatternKind -> Rules.Ast.PatternNode Rules.Ast.Region info -> Rules.Ast.Pattern Rules.Ast.Region info
@@ -747,7 +776,11 @@ convertPattern context comments (Compiler.Core.Annotation.At region pattern) =
 
         Compiler.IR.Source.PTuple first second rest ->
             node TuplePatternKind
-                (Rules.Ast.TuplePattern (pattern2 context first) (pattern2 context second) (List.map (pattern2 context) rest))
+                (Rules.Ast.TuplePattern
+                    (pattern2 context first)
+                    (pattern2 context second)
+                    (List.map (pattern2 context) rest)
+                )
 
         Compiler.IR.Source.PCtor _ name arguments ->
             node ConstructorPatternKind
@@ -755,7 +788,10 @@ convertPattern context comments (Compiler.Core.Annotation.At region pattern) =
 
         Compiler.IR.Source.PCtorQual _ qualifier name arguments ->
             node ConstructorPatternKind
-                (Rules.Ast.ConstructorPattern { qualifier = qualifier, name = name } (List.map (pattern1 context) arguments))
+                (Rules.Ast.ConstructorPattern
+                    { qualifier = qualifier, name = name }
+                    (List.map (pattern1 context) arguments)
+                )
 
         Compiler.IR.Source.PList ( after, items ) ->
             node ListPatternKind (Rules.Ast.ListPattern (List.map (pattern2 context) items) after)
@@ -787,19 +823,31 @@ convertPattern context comments (Compiler.Core.Annotation.At region pattern) =
 -- TYPES
 
 
-rootAnnotation : Context info -> Rules.Ast.Comments -> Compiler.IR.Source.Type -> Rules.Ast.Annotation Rules.Ast.Region info
+rootAnnotation :
+    Context info
+    -> Rules.Ast.Comments
+    -> Compiler.IR.Source.Type
+    -> Rules.Ast.Annotation Rules.Ast.Region info
 rootAnnotation context comments tipe =
     convertAnnotation context comments (context.infos.resolve tipe) tipe
 
 
-rootAnnotation1 : Context info -> Compiler.IR.Source.C1 Compiler.IR.Source.Type -> Rules.Ast.Annotation Rules.Ast.Region info
+rootAnnotation1 :
+    Context info
+    -> Compiler.IR.Source.C1 Compiler.IR.Source.Type
+    -> Rules.Ast.Annotation Rules.Ast.Region info
 rootAnnotation1 context ( before, tipe ) =
     rootAnnotation context (commentsBefore before) tipe
 
 
 {-| `resolved` is what the type checker makes of `tipe`, so it has the same shape.
 -}
-convertAnnotation : Context info -> Rules.Ast.Comments -> Maybe (Compiler.IR.Canonical.Type String) -> Compiler.IR.Source.Type -> Rules.Ast.Annotation Rules.Ast.Region info
+convertAnnotation :
+    Context info
+    -> Rules.Ast.Comments
+    -> Maybe (Compiler.IR.Canonical.Type String)
+    -> Compiler.IR.Source.Type
+    -> Rules.Ast.Annotation Rules.Ast.Region info
 convertAnnotation context comments resolved (Compiler.Core.Annotation.At region tipe) =
     let
         node : Rules.Ast.AnnotationNode Rules.Ast.Region info -> Rules.Ast.Annotation Rules.Ast.Region info
@@ -815,7 +863,10 @@ convertAnnotation context comments resolved (Compiler.Core.Annotation.At region 
         ownLayout =
             layout context region
 
-        named : Rules.Ast.Reference -> List (Compiler.IR.Source.C1 Compiler.IR.Source.Type) -> Rules.Ast.Annotation Rules.Ast.Region info
+        named :
+            Rules.Ast.Reference
+            -> List (Compiler.IR.Source.C1 Compiler.IR.Source.Type)
+            -> Rules.Ast.Annotation Rules.Ast.Region info
         named reference arguments =
             node
                 (Rules.Ast.NamedType ownLayout
@@ -831,7 +882,12 @@ convertAnnotation context comments resolved (Compiler.Core.Annotation.At region 
                     )
                 )
 
-        field : Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 Compiler.IR.Source.Type ) -> Rules.Ast.TypeField Rules.Ast.Region info
+        field :
+            Compiler.IR.Source.C2Eol
+                ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String)
+                , Compiler.IR.Source.C1 Compiler.IR.Source.Type
+                )
+            -> Rules.Ast.TypeField Rules.Ast.Region info
         field ( fieldComments, ( ( nameComments, Compiler.Core.Annotation.At nameRegion name ), ( typeComments, (Compiler.Core.Annotation.At typeRegion _) as fieldType ) ) ) =
             { region = region_ nameRegion
             , comments = commentsEol fieldComments
@@ -890,7 +946,10 @@ convertAnnotation context comments resolved (Compiler.Core.Annotation.At region 
 
         Compiler.IR.Source.TTuple first second rest ->
             let
-                item : Int -> Compiler.IR.Source.C2Eol Compiler.IR.Source.Type -> Rules.Ast.Annotation Rules.Ast.Region info
+                item :
+                    Int
+                    -> Compiler.IR.Source.C2Eol Compiler.IR.Source.Type
+                    -> Rules.Ast.Annotation Rules.Ast.Region info
                 item index ( itemComments, itemType ) =
                     convertAnnotation context
                         (commentsEol itemComments)
@@ -925,7 +984,11 @@ restOfFunction context end resolved ( comments, tipe ) =
                             _ ->
                                 ( Nothing, Nothing )
                 in
-                convertAnnotation context (around (commentsEol comments) (commentsEol ( [], [], eol ))) resolvedFirst first
+                convertAnnotation
+                    context
+                    (around (commentsEol comments) (commentsEol ( [], [], eol )))
+                    resolvedFirst
+                    first
                     :: restOfFunction context end resolvedRest rest
 
             else

@@ -94,7 +94,10 @@ init wad =
     let
         font =
             List.range fontStart fontEnd
-                |> List.map (\c -> Wad.lump ("STCFN" ++ String.padLeft 3 '0' (String.fromInt c)) wad |> Maybe.andThen Video.patch)
+                |> List.map
+                    (\c ->
+                        Wad.lump ("STCFN" ++ String.padLeft 3 '0' (String.fromInt c)) wad |> Maybe.andThen Video.patch
+                    )
                 |> Array.fromList
 
         height =
@@ -209,7 +212,10 @@ ticker { showMessages } world n (Model st0) =
                 if not st1.notToBeFuckedWith || st1.dontFuckWithMe then
                     ( Model
                         { st1
-                            | message = addText text { x = st1.message.x, y = st1.message.y, text = [], needsupdate = 4 }
+                            | message =
+                                addText
+                                    text
+                                    { x = st1.message.x, y = st1.message.y, text = [], needsupdate = 4 }
                             , messageOn = True
                             , counter = msgTimeout
                             , notToBeFuckedWith = st1.dontFuckWithMe
@@ -290,7 +296,14 @@ erase automap view back (Model st) fb0 =
                         if from < to then
                             acc
                                 |> Video.copyRect -side from (view.x + side) (to - from) back -side from
-                                |> Video.copyRect (view.x + view.width) from (view.x + side) (to - from) back (view.x + view.width) from
+                                |> Video.copyRect
+                                    (view.x + view.width)
+                                    from
+                                    (view.x + side)
+                                    (to - from)
+                                    back
+                                    (view.x + view.width)
+                                    from
 
                         else
                             acc

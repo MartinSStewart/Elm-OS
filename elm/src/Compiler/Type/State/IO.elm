@@ -170,7 +170,14 @@ zero and nothing remembered.
 -}
 emptyNameState : NameState
 emptyNameState =
-    { taken = CoreDict.empty, normals = 0, numbers = 0, comparables = 0, appendables = 0, compAppends = 0, canMemo = CoreDict.empty }
+    { taken = CoreDict.empty
+    , normals = 0
+    , numbers = 0
+    , comparables = 0
+    , appendables = 0
+    , compAppends = 0
+    , canMemo = CoreDict.empty
+    }
 
 
 {-| Returns the current name state, leaving the state unchanged.
@@ -382,7 +389,13 @@ traverseMapWithKey toComparable f dict s0 =
 {-| Runs `f` on each of `pairs` in list order, inserting each result into
 `result` under its key.
 -}
-traverseMapGo : (k -> comparable) -> (k -> a -> IO b) -> List ( k, a ) -> Dict comparable k b -> State -> ( State, Dict comparable k b )
+traverseMapGo :
+    (k -> comparable)
+    -> (k -> a -> IO b)
+    -> List ( k, a )
+    -> Dict comparable k b
+    -> State
+    -> ( State, Dict comparable k b )
 traverseMapGo toComparable f pairs result s0 =
     case pairs of
         [] ->

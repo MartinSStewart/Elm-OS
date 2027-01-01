@@ -117,7 +117,8 @@ run job =
             StudiedPicture (WebViewer.Picture.study (LargeData.get body))
 
         SyncthingList body ->
-            SyncthingListRead (Syncthing.Protocol.readList (\path -> Syncthing.Types.kindOf path /= Nothing) (LargeData.get body))
+            SyncthingListRead
+                (Syncthing.Protocol.readList (\path -> Syncthing.Types.kindOf path /= Nothing) (LargeData.get body))
 
         SyncthingRead kind body ->
             SyncthingFileRead
