@@ -27,6 +27,7 @@ module YouTube.Api exposing
     , searchRequest
     , startRequest
     , target
+    , videoAddress
     , videoFrom
     , videoRequest
     , viewsText
@@ -344,6 +345,21 @@ errorText error =
 type Target
     = VideoTarget YouTube.Types.VideoId
     | ChannelTarget YouTube.Types.ChannelId
+
+
+{-| The address of a video's page on its site, which `target` reads back.
+-}
+videoAddress : YouTube.Types.VideoId -> String
+videoAddress videoId =
+    case videoId of
+        YouTube.Types.YouTubeVideo id ->
+            "https://www.youtube.com/watch?v=" ++ id
+
+        YouTube.Types.VimeoVideo id ->
+            "https://vimeo.com/" ++ id
+
+        YouTube.Types.BilibiliVideo id ->
+            "https://www.bilibili.com/video/" ++ id
 
 
 {-| What an address on YouTube, Vimeo or bilibili leads to; Nothing for any other.

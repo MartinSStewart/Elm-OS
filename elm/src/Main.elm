@@ -11547,6 +11547,9 @@ youTubeApp _ =
 
                 YouTube.ToggleMute ->
                     ( changeAppVolume UiId.YouTubeApp (SoundVolume.toggleMute model.time) model, [] )
+
+                YouTube.Copy text ->
+                    ( { model | clipboard = text }, [] )
     , handlers =
         { onAppOpen = YouTube.onAppOpen
         , onAppClose = YouTube.onAppClose

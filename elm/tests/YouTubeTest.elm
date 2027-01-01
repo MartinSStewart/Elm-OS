@@ -53,6 +53,36 @@ suite =
                 , ( "https://www.bilibili.com/", Nothing )
                 ]
             )
+        , Test.test "the address that Copy link gives leads back to the video"
+            (\_ ->
+                let
+                    videos : List YouTube.Types.VideoId
+                    videos =
+                        [ YouTube.Types.YouTubeVideo "aqz-KE-bpKQ"
+                        , YouTube.Types.VimeoVideo "76979871"
+                        , YouTube.Types.VimeoVideo "76979871/8272103f6e"
+                        , YouTube.Types.BilibiliVideo "BV1GJ411x7h7"
+                        ]
+                in
+                List.map (\video -> YouTube.Api.target (YouTube.Api.videoAddress video)) videos
+                    |> Expect.equal (List.map (\video -> Just (YouTube.Api.VideoTarget video)) videos)
+            )
+        , Test.test "Copy link copies the address of the video shown, and says so until another page is"
+            (\_ ->
+                let
+                    watching : YouTube.Model
+                    watching =
+                        YouTube.init |> (\init -> { init | player = Just playing.player })
+
+                    ( copied, outMsg ) =
+                        YouTube.onClick TestEvent.event YouTube.Types.CopyLinkButton watching
+
+                    ( left, _ ) =
+                        YouTube.onClick TestEvent.event YouTube.Types.HistoryButton copied
+                in
+                ( outMsg, copied.hasCopiedLink, left.hasCopiedLink )
+                    |> Expect.equal ( YouTube.Copy "https://www.youtube.com/watch?v=aqz-KE-bpKQ", True, False )
+            )
         , Test.test "search results are videos and channels, without what isn't known"
             (\_ ->
                 Json.Decode.decodeString YouTube.Api.decodePage searchAnswer
@@ -343,6 +373,14 @@ suite =
             )
         , Test.test "a video without subtitles has none"
             (\_ -> Json.Decode.decodeString YouTube.Subtitles.decode """{"trackingParams":"a"}""" |> Expect.equal (Ok []))
+        , Test.test "a video whose subtitles are turned off can still have chapters, which have none"
+            (\_ ->
+                Json.Decode.decodeString YouTube.Subtitles.decode """{"content":{"engagementPanelSectionListRenderer":{"content":{"sectionListRenderer":{"contents":[
+{"itemSectionRenderer":{"header":{"macroMarkersPanelItemViewModel":{"item":{"timelineChapterViewModel":{"title":"Chapter 1"}}}}}},
+{"itemSectionRenderer":{"header":{"macroMarkersPanelItemViewModel":{"item":{"timelineChapterViewModel":{"title":"Chapter 2"}}}}}}
+]}}}}}"""
+                    |> Expect.equal (Ok [])
+            )
         , Test.test "a long paragraph is shown in parts, one after another"
             (\_ ->
                 let

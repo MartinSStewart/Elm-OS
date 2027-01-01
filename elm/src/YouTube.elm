@@ -110,6 +110,8 @@ type alias Model =
     , showsSubtitles : Bool
     , -- Those of the player's video.
       subtitles : Subtitles
+    , -- Whether "Copy link" was pressed since the page was opened, which its button then says.
+      hasCopiedLink : Bool
     , -- The videos' and channels' pictures, by their addresses.
       pictures : SeqDict PictureAddress PictureEntry
     , -- The channels subscribed to whose pages were asked for to get their pictures, by the numbers of the requests.
@@ -206,6 +208,8 @@ type OutMsg
       -- The app's volume, which Main keeps as the app list sets it too: to this level (0 to 1).
     | SetVolume Float
     | ToggleMute
+      -- Put this on the clipboard.
+    | Copy String
 
 
 init : Model
@@ -226,6 +230,7 @@ init =
     , fillsWindow = False
     , showsSubtitles = False
     , subtitles = NotAsked
+    , hasCopiedLink = False
     , pictures = SeqDict.empty
     , avatarRequests = SeqDict.empty
     , counter = 1
@@ -363,8 +368,21 @@ onClick event id model =
     if id == YouTube.Types.MuteButton then
         ( model, ToggleMute )
 
+    else if id == YouTube.Types.CopyLinkButton then
+        copyLink model
+
     else
         click event id model |> toOutMsg
+
+
+copyLink : Model -> ( Model, OutMsg )
+copyLink model =
+    case model.player of
+        Just player ->
+            ( { model | hasCopiedLink = True }, Copy (YouTube.Api.videoAddress (YouTube.Player.videoId player)) )
+
+        Nothing ->
+            ( model, NoOutMsg )
 
 
 click : App.Event YouTube.Types.UiId -> YouTube.Types.UiId -> Model -> ( Model, List Effect )
@@ -521,6 +539,10 @@ click event id model =
             ( model, [] )
 
         YouTube.Types.MuteButton ->
+            -- `onClick` handles it.
+            ( model, [] )
+
+        YouTube.Types.CopyLinkButton ->
             -- `onClick` handles it.
             ( model, [] )
 
@@ -1079,9 +1101,13 @@ goForward now model =
 goTo : Maybe Time.Posix -> Model -> ( Model, List Effect )
 goTo now changed =
     let
+        left : Model
+        left =
+            rememberPosition now changed
+
         model : Model
         model =
-            rememberPosition now changed
+            { left | hasCopiedLink = False }
     in
     case model.visit.page of
         WatchPage video ->
@@ -2956,7 +2982,17 @@ aboutView time model video player =
                     Nothing ->
                         [ Ui.text video.channel ]
                  )
-                    ++ [ Ui.colorText Color.dimTextColor (joined [ video.views, ageText time video.age ]) ]
+                    ++ [ Ui.colorText Color.dimTextColor (joined [ video.views, ageText time video.age ])
+
+                       -- Last, so that nothing moves when what it says changes.
+                       , textButton YouTube.Types.CopyLinkButton
+                            (if model.hasCopiedLink then
+                                "Link copied"
+
+                             else
+                                "Copy link"
+                            )
+                       ]
                 )
             )
         , case YouTube.Player.info player of

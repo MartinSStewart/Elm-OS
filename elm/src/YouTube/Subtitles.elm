@@ -57,10 +57,25 @@ decode =
                     Just _ ->
                         Json.Decode.at
                             [ "content", "engagementPanelSectionListRenderer", "content", "sectionListRenderer", "contents" ]
-                            (Json.Decode.list
-                                (Json.Decode.at [ "itemSectionRenderer", "contents" ] (Json.Decode.list decodeParagraph))
-                            )
+                            (Json.Decode.list (Json.Decode.field "itemSectionRenderer" decodeSection))
                             |> Json.Decode.map (\sections -> List.concat sections |> List.filterMap identity |> toSubtitles)
+
+                    Nothing ->
+                        Json.Decode.succeed []
+            )
+
+
+{-| A chapter's paragraphs, or all of a video without chapters. A chapter in which nothing is said has no `contents`, and
+a video whose subtitles are turned off can still have its chapters, none of them with any.
+-}
+decodeSection : Json.Decode.Decoder (List (Maybe ( Int, String )))
+decodeSection =
+    Json.Decode.maybe (Json.Decode.field "contents" Json.Decode.value)
+        |> Json.Decode.andThen
+            (\contents ->
+                case contents of
+                    Just _ ->
+                        Json.Decode.field "contents" (Json.Decode.list decodeParagraph)
 
                     Nothing ->
                         Json.Decode.succeed []
