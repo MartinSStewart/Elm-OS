@@ -1,4 +1,4 @@
-module CodeTest exposing (annotating, checkingOut, committingPictures, history, localNavigation, moduleSearch, navigation, recentCalls, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
+module CodeTest exposing (annotating, checkingOut, committingPictures, frozenModules, history, localNavigation, moduleSearch, navigation, recentCalls, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
 
 import Code
 import Code.Module
@@ -195,6 +195,32 @@ running =
                         ]
             )
         ]
+
+
+frozenModules : Test
+frozenModules =
+    Test.test "the frozen copies of old versions aren't read into trees, the local migration is"
+        (\_ ->
+            let
+                model =
+                    Code.init
+            in
+            Code.readModules
+                { model
+                    | saved =
+                        modulesOf
+                            [ ( "Color", "module Color exposing (a)\n" )
+                            , ( "Evergreen.Migrate.Local", "module Evergreen.Migrate.Local exposing (a)\n" )
+                            , ( "Evergreen.Migrate.V3", "module Evergreen.Migrate.V3 exposing (a)\n" )
+                            , ( "Evergreen.V3.Color", "module Evergreen.V3.Color exposing (a)\n" )
+                            ]
+                }
+                |> .saved
+                |> SeqDict.filter (\_ module_ -> Code.Module.isRead module_)
+                |> SeqDict.keys
+                |> List.sort
+                |> Expect.equal [ "Color", "Evergreen.Migrate.Local" ]
+        )
 
 
 withMigration : SeqDict String Code.Module.Module

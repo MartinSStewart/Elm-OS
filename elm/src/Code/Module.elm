@@ -132,27 +132,45 @@ shipped texts =
 
 
 {-| Modules with their texts made again, after the program started. Most modules are as the
-program has them in itself, and finding that is far quicker than printing them.
+program has them in itself, and finding that is far quicker than printing them. A module kept as
+its text takes the program's String too, so there is one copy of it in memory.
 -}
 restored : Shipped -> SeqDict String Module -> SeqDict String Module
 restored inProgram modules =
     SeqDict.map
         (\name ((Module stored made) as module_) ->
-            case ( stored, made ) of
-                ( Tree { hash }, NotMade ) ->
+            case stored of
+                NotRead text_ ->
                     case SeqDict.get name inProgram of
                         Just found ->
-                            if found.hash == hash then
-                                Module stored (Made found.text)
+                            if found.text == text_ then
+                                Module (NotRead found.text) made
 
                             else
-                                Module stored (Made (text module_))
+                                module_
 
                         Nothing ->
-                            Module stored (Made (text module_))
+                            module_
 
-                _ ->
+                OnlyText _ ->
                     module_
+
+                Tree { hash } ->
+                    case made of
+                        NotMade ->
+                            case SeqDict.get name inProgram of
+                                Just found ->
+                                    if found.hash == hash then
+                                        Module stored (Made found.text)
+
+                                    else
+                                        Module stored (Made (text module_))
+
+                                Nothing ->
+                                    Module stored (Made (text module_))
+
+                        Made _ ->
+                            module_
         )
         modules
 

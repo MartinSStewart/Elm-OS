@@ -2558,6 +2558,15 @@ localTypes modules model =
     }
 
 
+{-| Whether a module is a frozen copy of an old version, or a migration between two (under
+Evergreen), which are only there to be compiled: the Code app doesn't read or check them, or
+offer them. Not those of a migration made on this computer (`isLocalMigrationModule`).
+-}
+isFrozen : String -> Bool
+isFrozen name =
+    String.startsWith "Evergreen." name && not (isLocalMigrationModule name)
+
+
 isLocalCopy : String -> Bool
 isLocalCopy name =
     String.startsWith "Evergreen.Local." name || String.startsWith "Evergreen.LocalNew." name
@@ -2884,7 +2893,7 @@ programStarted build uiState model =
 
 
 {-| Reads some of the modules that are still text into trees (Code.Module.read), as many as fit in a
-frame: after going to other code there can be a thousand.
+frame: after going to other code there can be hundreds. The frozen ones (`isFrozen`) stay text.
 -}
 readModules : Model -> Model
 readModules model =
@@ -2900,7 +2909,7 @@ readModules model =
 
 toRead : SeqDict String Code.Module.Module -> SeqDict String Code.Module.Module
 toRead modules =
-    SeqDict.filter (\_ module_ -> not (Code.Module.isRead module_)) modules
+    SeqDict.filter (\name module_ -> not (Code.Module.isRead module_ || isFrozen name)) modules
 
 
 readSome : SeqDict String Code.Module.Module -> SeqDict String Code.Module.Module
@@ -7257,7 +7266,7 @@ moveTargets typed actions model =
 
         new : List String
         new =
-            if isModuleName wanted && wanted /= actions.module_ && not (List.member wanted names) then
+            if isModuleName wanted && wanted /= actions.module_ && not (isFrozen wanted || List.member wanted names) then
                 [ wanted ]
 
             else
@@ -7733,7 +7742,7 @@ suggestions typeCheck codeFocused input model =
                     , localNames =
                         List.map .name (Code.Locals.definitions syntax)
                             ++ Code.Locals.scopeAt ( line + 1, column + 1 ) syntax
-                    , moduleNames = moduleNames model
+                    , moduleNames = List.filter (\name -> not (isFrozen name)) (moduleNames model)
                     , textOf = \name -> moduleText name model
                     , packageModules = Set.toList packageModules
                     , packageNames = packageNames
