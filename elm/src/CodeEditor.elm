@@ -12,6 +12,7 @@ module CodeEditor exposing
     , chunkEdit
     , completeBeforeCursor
     , cursorLineAndColumn
+    , cursorLineState
     , declarations
     , declaresCustomType
     , exposed
@@ -307,6 +308,18 @@ textBeforeCursor model =
                 CodeEditor.Document.position model.cursorPosition model.document
         in
         String.left (column + restOfWord model.cursorPosition model) (CodeEditor.Document.line line model.document).text
+
+
+{-| What the cursor's line starts inside of: a comment or a string that goes over lines,
+or neither.
+-}
+cursorLineState : Model -> ElmSyntax.State
+cursorLineState model =
+    let
+        ( line, _ ) =
+            CodeEditor.Document.position model.cursorPosition model.document
+    in
+    (CodeEditor.Document.line line model.document).start
 
 
 {-| How many characters of the name the cursor is in come after it (0 if it is at the end).

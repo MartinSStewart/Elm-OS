@@ -73,6 +73,8 @@ type UiId
     | ActionButton Int
     | MoveTargetInput
     | MoveTargetButton String
+      -- One of the autocomplete's suggestions, by its place in the list.
+    | SuggestionButton Int
       -- The box the new name is typed in, to rename it.
     | RenameInput
       -- The box for the type to write a migration function for (WritingMigration).

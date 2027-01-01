@@ -5655,7 +5655,7 @@ choose_Chess_Types_UiId put i =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "githubApiKey", "showOptions", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion", "histories", "shared", "confirmUndo" ] (field_Code_Model put value)
+    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "githubApiKey", "showOptions", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggesting", "histories", "shared", "confirmUndo" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -5739,7 +5739,7 @@ field_Code_Model put value i =
             ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
         26 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
+            ModelTree.opaqueTree "Code.Suggestions" (ModelTree.Put (\x -> ModelTree.apply put { value | suggesting = x })) value.suggesting
 
         27 ->
             ModelTree.seqDict ModelTree.string tree_CodeEditor_History (ModelTree.Put (\x -> ModelTree.apply put { value | histories = x })) value.histories
@@ -6272,6 +6272,9 @@ tree_Code_Types_UiId put value =
         Code.Types.MoveTargetButton _ ->
             ModelTree.variant "MoveTargetButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.SuggestionButton _ ->
+            ModelTree.variant "SuggestionButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
         Code.Types.RenameInput ->
             ModelTree.variant "RenameInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
@@ -6421,6 +6424,9 @@ args_Code_Types_UiId put value i =
 
         Code.Types.MoveTargetButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.MoveTargetButton new))) a0
+
+        Code.Types.SuggestionButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.SuggestionButton new))) a0
 
         Code.Types.RenameInput ->
             ModelTree.noChild i

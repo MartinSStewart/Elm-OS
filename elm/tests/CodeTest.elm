@@ -1,4 +1,4 @@
-module CodeTest exposing (annotating, checkingOut, committingPictures, frozenModules, history, localNavigation, moduleSearch, navigation, recentCalls, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
+module CodeTest exposing (annotating, autocomplete, checkingOut, committingPictures, frozenModules, history, localNavigation, moduleSearch, navigation, recentCalls, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
 
 import Code
 import Code.Module
@@ -1221,6 +1221,137 @@ committingPictures =
                 Code.changeDrawings (List.filter (\other -> other.function /= "sprite_Chess_pawn")) start
                     |> functions
                     |> Expect.equal (Just (List.filter ((/=) "sprite_Chess_pawn") inHead |> List.sort))
+            )
+        ]
+
+
+{-| The suggestions show once a character is typed, not for a click or an arrow key.
+-}
+autocomplete : Test
+autocomplete =
+    let
+        counter =
+            "module Counter exposing (marks)\n\nmarks : Int\nmarks =\n    1\n\n\nother : Int\nother =\n    \n"
+
+        start =
+            Code.init |> (\init -> { init | saved = modulesOf [ ( "Counter", counter ) ] })
+
+        input =
+            UiId.Code Code.Types.Input
+
+        editor uiState =
+            Ui.getCodeEditor input uiState
+
+        -- The module open, the code box focused and the cursor on the last line of code.
+        opened =
+            let
+                ( model, uiState, _ ) =
+                    clickCode (Code.Types.ModuleButton "Counter") Ui.init start
+
+                end =
+                    String.length counter - 1
+            in
+            ( model
+            , Ui.insertElement input
+                (Ui.CodeEditorState (CodeEditor.select (Code.style (Coord.xy 832 1035) model) end end (editor uiState)))
+                uiState
+                |> Ui.setFocus (Just input)
+            )
+
+        event uiState =
+            TestEvent.sized (Coord.xy 832 1035)
+                |> (\base -> { base | uiState = uiState.uiState, focus = Just Code.Types.Input, hasFocus = True })
+
+        -- A key as Main does it: the app first, then the text box.
+        press key ( model, uiState ) =
+            let
+                ( pressed, outMsg ) =
+                    Code.onKey TypeCheck.emptyCache (event uiState) { key = key, repeat = False } model
+            in
+            case outMsg of
+                Code.Changed changed _ ->
+                    ( pressed, changed )
+
+                Code.KeyUsed ->
+                    ( pressed, uiState )
+
+                Code.FindCalls _ ->
+                    ( pressed, uiState )
+
+                Code.NoOutMsg ->
+                    case key of
+                        Keyboard.Character character ->
+                            let
+                                typed =
+                                    Ui.insertElement input (Ui.CodeEditorState (CodeEditor.paste (Code.style (Coord.xy 832 1035) pressed) character (editor uiState))) uiState
+                            in
+                            ( Code.onTextInput TypeCheck.emptyCache (event typed) Code.Types.Input "" pressed |> Tuple.first
+                            , typed
+                            )
+
+                        _ ->
+                            ( pressed, uiState )
+
+        typeText text state =
+            List.foldl (\c soFar -> press (Keyboard.Character (String.fromChar c)) soFar) state (String.toList text)
+
+        click ( model, uiState ) =
+            let
+                ( clicked, clickedUiState, _ ) =
+                    clickCode Code.Types.Input uiState model
+            in
+            ( clicked, clickedUiState |> Ui.setFocus (Just input) )
+
+        lastWord ( _, uiState ) =
+            CodeEditor.text (editor uiState) |> String.words |> List.reverse |> List.head
+    in
+    Test.describe "Code autocomplete"
+        [ Test.test "Tab takes a suggestion for what was typed"
+            (\_ -> opened |> typeText "mar" |> press Keyboard.Tab |> lastWord |> Expect.equal (Just "marks"))
+        , Test.test "none after a click"
+            (\_ -> opened |> typeText "mar" |> click |> press Keyboard.Tab |> lastWord |> Expect.equal (Just "mar"))
+        , Test.test "Ctrl+Space asks for them again"
+            (\_ ->
+                let
+                    ( model, uiState ) =
+                        opened |> typeText "mar" |> click
+
+                    event1 =
+                        event uiState
+
+                    asked =
+                        Code.onKey TypeCheck.emptyCache { event1 | ctrl = True } { key = Keyboard.Spacebar, repeat = False } model
+                            |> Tuple.first
+                in
+                ( asked, uiState ) |> press Keyboard.Tab |> lastWord |> Expect.equal (Just "marks")
+            )
+        , Test.test "none after an arrow key"
+            (\_ ->
+                opened
+                    |> typeText "mar"
+                    |> press Keyboard.ArrowRight
+                    |> press Keyboard.Tab
+                    |> lastWord
+                    |> Expect.equal (Just "mar")
+            )
+        , Test.test "Escape hides them and keeps the focus"
+            (\_ ->
+                opened
+                    |> typeText "mar"
+                    |> press Keyboard.Escape
+                    |> (\( model, uiState ) -> ( uiState.focus, ( model, uiState ) |> press Keyboard.Tab |> lastWord ))
+                    |> Expect.equal ( Just input, Just "mar" )
+            )
+        , Test.test "a click on a suggestion takes it"
+            (\_ ->
+                let
+                    ( model, uiState ) =
+                        opened |> typeText "mar"
+
+                    ( clicked, clickedUiState, _ ) =
+                        clickCode (Code.Types.SuggestionButton 0) uiState model
+                in
+                lastWord ( clicked, clickedUiState ) |> Expect.equal (Just "marks")
             )
         ]
 

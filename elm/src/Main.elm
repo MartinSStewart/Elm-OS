@@ -10205,7 +10205,7 @@ codeApp model =
         , onClick = Code.onClick (model.paint.saved ++ model.vectorEditor.saved) model.typeCheck
         , onKey = Code.onKey model.typeCheck
         , onSlide = Code.onSlide
-        , onTextInput = Code.onTextInput
+        , onTextInput = Code.onTextInput model.typeCheck
         }
     }
 

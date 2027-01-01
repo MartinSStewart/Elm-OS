@@ -1,6 +1,7 @@
 module Code exposing
     ( Model
     , OutMsg(..)
+    , Suggestions
     , VersionHere(..)
     , actionsKey
     , afterEvent
@@ -233,8 +234,8 @@ type alias Model =
     -- The Alt+Enter menu, by the cursor.
     , actions : Maybe Code.Types.Actions
 
-    -- Which of the autocomplete's suggestions Tab takes (from 0), moved by Ctrl+Up and Down.
-    , suggestion : Int
+    -- The autocomplete.
+    , suggesting : Suggestions
 
     -- What there is to undo in the modules that aren't open, by name, and the changes to
     -- several modules that are steps of those histories, by id. Going to other code forgets both.
@@ -243,6 +244,30 @@ type alias Model =
 
     -- Undoing this change would lose others, as the message by the cursor says: Ctrl+Z again does it.
     , confirmUndo : Maybe Int
+    }
+
+
+{-| The autocomplete only shows once a character is typed: a click or moving the cursor
+hides it.
+-}
+type Suggestions
+    = NoSuggestions
+    | -- A character is being typed: once it is in the text, what could follow it is worked
+      -- out.
+      TypingCharacter
+    | Listed SuggestionList
+
+
+{-| What could be typed at the cursor, for the module with this name, its text at this
+`revision` and the cursor at this place, and which of `items` Tab takes (from 0), moved by
+Ctrl+Up and Down.
+-}
+type alias SuggestionList =
+    { module_ : String
+    , revision : Int
+    , cursor : Int
+    , items : List Code.Suggest.Item
+    , picked : Int
     }
 
 
@@ -274,7 +299,7 @@ init =
     , lastKey = Nothing
     , usages = Nothing
     , actions = Nothing
-    , suggestion = 0
+    , suggesting = NoSuggestions
     , histories = SeqDict.empty
     , shared = SeqDict.empty
     , confirmUndo = Nothing
@@ -802,7 +827,7 @@ onKey typeCheck event press model =
                         (\() -> actionsKey boxStyle typeCheck press.key (uiModel event) model)
                 of
                     Just ( code, uiState ) ->
-                        ( code, Changed uiState [] )
+                        ( { code | suggesting = NoSuggestions }, Changed uiState [] )
 
                     Nothing ->
                         textBoxKey typeCheck boxStyle event press.key (closeActions model)
@@ -1138,10 +1163,10 @@ hereAndIn open names =
 
 
 {-| A key for the code (with the Alt+Enter menu closed): Ctrl+Up and Down pick a
-suggestion while any show, Tab takes it, Ctrl+S saves, Ctrl+F finds, Alt+Enter shows the
-menu, F2 goes to the next problem the type check found (Shift+F2 to the one before),
-Alt+Shift+Left and Right go through the cursor's history, and Alt+Shift+Up and Down
-move the line. The rest go to the text box.
+suggestion while any show, Tab takes it, Escape hides them and Ctrl+Space asks for them,
+Ctrl+S saves, Ctrl+F finds, Alt+Enter shows the menu, F2 goes to the next problem the type
+check found (Shift+F2 to the one before), Alt+Shift+Left and Right go through the cursor's
+history, and Alt+Shift+Up and Down move the line. The rest go to the text box.
 -}
 textBoxKey :
     TypeCheck.TypeCheckCache
@@ -1155,10 +1180,10 @@ textBoxKey typeCheck boxStyle event key model =
         moved : Maybe Model
         moved =
             if event.ctrl && key == Keyboard.ArrowUp then
-                moveSuggestion -1 typeCheck (uiModel event) model
+                moveSuggestion -1 (uiModel event) model
 
             else if event.ctrl && key == Keyboard.ArrowDown then
-                moveSuggestion 1 typeCheck (uiModel event) model
+                moveSuggestion 1 (uiModel event) model
 
             else
                 Nothing
@@ -1167,21 +1192,35 @@ textBoxKey typeCheck boxStyle event key model =
         changed ( code, uiState ) =
             ( code, Changed uiState [] )
 
-        -- The suggestion picked goes back to the first after any other key.
+        -- Any other key the app uses hides the suggestions.
         reset : Model
         reset =
-            resetSuggestion model
+            { model | suggesting = NoSuggestions }
+
+        suggested : Maybe SuggestionList
+        suggested =
+            shownSuggestions True (Ui.getCodeEditor (UiId.Code Code.Types.Input) (uiModel event)) model
     in
     case moved of
         Just code ->
             ( code, KeyUsed )
 
         Nothing ->
-            if event.alt && key == Keyboard.Enter then
+            if key == Keyboard.Escape && suggested /= Nothing then
+                ( reset, KeyUsed )
+
+            else if event.ctrl && key == Keyboard.Spacebar then
+                ( suggestionsTyped typeCheck (uiModel event) { model | suggesting = TypingCharacter }, KeyUsed )
+
+            else if event.alt && key == Keyboard.Enter then
                 ( openActions (uiModel event) reset, KeyUsed )
 
             else if key == Keyboard.Tab && not event.ctrl && not event.alt && not event.shift then
-                case acceptSuggestion boxStyle typeCheck (uiModel event) model of
+                case
+                    Maybe.andThen
+                        (\shown -> acceptSuggestion boxStyle shown.picked (uiModel event) model)
+                        suggested
+                of
                     Just uiState ->
                         ( reset, Changed uiState [] )
 
@@ -1220,7 +1259,94 @@ textBoxKey typeCheck boxStyle event key model =
                     )
 
             else
-                ( reset, NoOutMsg )
+                ( { model | suggesting = suggestionsAfterKey event key model.suggesting }, NoOutMsg )
+
+
+{-| What becomes of the autocomplete after a key that goes to the code: typing a character
+asks for suggestions, deleting keeps them, and anything else (moving the cursor, say) hides
+them.
+-}
+suggestionsAfterKey : App.Event Code.Types.UiId -> Keyboard.Key -> Suggestions -> Suggestions
+suggestionsAfterKey event key suggesting =
+    case key of
+        Keyboard.Character _ ->
+            if event.ctrl || event.alt then
+                NoSuggestions
+
+            else
+                TypingCharacter
+
+        Keyboard.Backspace ->
+            suggesting
+
+        Keyboard.Delete ->
+            suggesting
+
+        Keyboard.Spacebar ->
+            NoSuggestions
+
+        Keyboard.Enter ->
+            NoSuggestions
+
+        Keyboard.Escape ->
+            NoSuggestions
+
+        Keyboard.Tab ->
+            NoSuggestions
+
+        Keyboard.ArrowLeft ->
+            NoSuggestions
+
+        Keyboard.ArrowRight ->
+            NoSuggestions
+
+        Keyboard.ArrowUp ->
+            NoSuggestions
+
+        Keyboard.ArrowDown ->
+            NoSuggestions
+
+        Keyboard.Home ->
+            NoSuggestions
+
+        Keyboard.End ->
+            NoSuggestions
+
+        Keyboard.PageUp ->
+            NoSuggestions
+
+        Keyboard.PageDown ->
+            NoSuggestions
+
+        Keyboard.F2 ->
+            NoSuggestions
+
+        Keyboard.ScrollLock ->
+            suggesting
+
+        Keyboard.PrintScreen ->
+            suggesting
+
+        Keyboard.BrightnessDown ->
+            suggesting
+
+        Keyboard.BrightnessUp ->
+            suggesting
+
+        Keyboard.VolumeMute ->
+            suggesting
+
+        Keyboard.VolumeDown ->
+            suggesting
+
+        Keyboard.VolumeUp ->
+            suggesting
+
+        Keyboard.Windows ->
+            suggesting
+
+        Keyboard.Other ->
+            suggesting
 
 
 {-| There are no sliders to move.
@@ -1230,12 +1356,16 @@ onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-{-| The text in one of the app's boxes changed: the move's and the module search's lists
-follow it, and the find bar goes to the first match.
+{-| The text in one of the app's boxes changed: the autocomplete's, the move's and the
+module search's lists follow it, and the find bar goes to the first match. Takes the type
+check.
 -}
-onTextInput : App.Event Code.Types.UiId -> Code.Types.UiId -> String -> Model -> ( Model, OutMsg )
-onTextInput event id _ model =
+onTextInput : TypeCheck.TypeCheckCache -> App.Event Code.Types.UiId -> Code.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput typeCheck event id _ model =
     case id of
+        Code.Types.Input ->
+            ( suggestionsTyped typeCheck (uiModel event) model, NoOutMsg )
+
         Code.Types.MoveTargetInput ->
             ( moveTargetTyped model, NoOutMsg )
 
@@ -1304,13 +1434,23 @@ click pictures id boxStyle typeCheck uiState model =
                 _ ->
                     False
 
+        -- A click anywhere but on a suggestion hides them.
+        suggestionsHidden : Model
+        suggestionsHidden =
+            case id of
+                Code.Types.SuggestionButton _ ->
+                    model
+
+                _ ->
+                    { model | suggesting = NoSuggestions }
+
         menuClosed : Model
         menuClosed =
             if inMenu then
-                model
+                suggestionsHidden
 
             else
-                { model | actions = Nothing }
+                { suggestionsHidden | actions = Nothing }
     in
     onClickHelp pictures
         id
@@ -1345,6 +1485,14 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
 
         Code.Types.Input ->
             ( model, uiState, [] )
+
+        Code.Types.SuggestionButton index ->
+            ( { model | suggesting = NoSuggestions }
+            , Ui.setFocus
+                (Just (UiId.Code Code.Types.Input))
+                (acceptSuggestion boxStyle index uiState model |> Maybe.withDefault uiState)
+            , []
+            )
 
         Code.Types.ModulesViewport ->
             ( model, uiState, [] )
@@ -5619,7 +5767,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped tokenTyped running s
                                 ++ [ Ui.codeEditor
                                         { id = UiId.Code Code.Types.Input, style = boxStyle, underlines = underlines }
                                         |> withActionsMenu boxStyle input moveTarget model
-                                        |> withSuggestions boxStyle typeCheck input codeFocused model
+                                        |> withSuggestions boxStyle input codeFocused model
                                    ]
                                 ++ (case model.usages of
                                         Just usages ->
@@ -7906,125 +8054,172 @@ actionsMenu editor typed actions model =
         (Ui.column 4 content)
 
 
-{-| What could be typed where the cursor is (Code.Suggest), in the code only: not while the
-Alt+Enter menu shows, and not without the box's focus.
+{-| The text in the code changed: where that was a character being typed (or a deletion
+while suggestions showed), what could follow it is worked out. Takes the type check.
 -}
-suggestions : TypeCheck.TypeCheckCache -> Bool -> CodeEditor.Model -> Model -> List Code.Suggest.Item
-suggestions typeCheck codeFocused input model =
-    case model.module_ of
-        Just thisModule ->
-            if codeFocused && codeShown model && shownActions model == Nothing then
-                let
-                    -- The open module's as it is now, the others' as last checked.
-                    fieldNames : () -> List String
-                    fieldNames () =
-                        (List.map .name (Code.Locals.find syntax).fields
-                            ++ List.concatMap
-                                (\known ->
-                                    if known.module_ == thisModule then
-                                        []
-
-                                    else
-                                        known.fields
-                                )
-                                (TypeCheck.knownAliases typeCheck)
-                        )
-                            |> Set.fromList
-                            |> Set.toList
-
-                    ( line, column ) =
-                        CodeEditor.cursorLineAndColumn input
-
-                    syntax : List CodeEditor.Declarations.Declaration
-                    syntax =
-                        CodeEditor.declarations input
-                in
-                Code.Suggest.suggest
-                    { before = CodeEditor.textBeforeCursor input
-                    , fieldNames = fieldNames
-                    , localNames =
-                        List.map .name (Code.Locals.definitions syntax)
-                            ++ Code.Locals.scopeAt ( line + 1, column + 1 ) syntax
-                    , moduleNames = List.filter (\name -> not (isFrozen name)) (moduleNames model)
-                    , textOf = \name -> moduleText name model
-                    , packageModules = Set.toList packageModules
-                    , packageNames = packageNames
+suggestionsTyped : TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Model
+suggestionsTyped typeCheck uiState model =
+    let
+        worked : Model
+        worked =
+            case model.module_ of
+                Just open ->
+                    let
+                        editor : CodeEditor.Model
+                        editor =
+                            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+                    in
+                    { model
+                        | suggesting =
+                            Listed
+                                { module_ = open
+                                , revision = editor.revision
+                                , cursor = editor.cursorPosition
+                                , items = completions typeCheck editor open model
+                                , picked = 0
+                                }
                     }
 
-            else
-                []
+                Nothing ->
+                    model
+    in
+    case model.suggesting of
+        NoSuggestions ->
+            model
 
-        Nothing ->
-            []
+        TypingCharacter ->
+            worked
+
+        Listed _ ->
+            worked
 
 
-{-| Tab in the code: puts the first suggestion in place of what is typed. Nothing when there
-is none (Tab goes on to indent).
+{-| What could be typed where the cursor is (Code.Suggest) in the module `open`.
 -}
-acceptSuggestion : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Maybe (Ui.Model UiId)
-acceptSuggestion boxStyle typeCheck uiState model =
+completions : TypeCheck.TypeCheckCache -> CodeEditor.Model -> String -> Model -> List Code.Suggest.Item
+completions typeCheck input open model =
+    let
+        -- The open module's as it is now, the others' as last checked.
+        fieldNames : () -> List String
+        fieldNames () =
+            (List.map .name (Code.Locals.find syntax).fields
+                ++ List.concatMap
+                    (\known ->
+                        if known.module_ == open then
+                            []
+
+                        else
+                            known.fields
+                    )
+                    (TypeCheck.knownAliases typeCheck)
+            )
+                |> Set.fromList
+                |> Set.toList
+
+        ( line, column ) =
+            CodeEditor.cursorLineAndColumn input
+
+        syntax : List CodeEditor.Declarations.Declaration
+        syntax =
+            CodeEditor.declarations input
+    in
+    Code.Suggest.suggest
+        { before = CodeEditor.textBeforeCursor input
+        , state = CodeEditor.cursorLineState input
+        , fieldNames = fieldNames
+        , localNames =
+            List.map .name (Code.Locals.definitions syntax)
+                ++ Code.Locals.scopeAt ( line + 1, column + 1 ) syntax
+        , moduleNames = List.filter (\name -> not (isFrozen name)) (moduleNames model)
+        , textOf = \name -> moduleText name model
+        , packageModules = Set.toList packageModules
+        , packageNames = packageNames
+        }
+
+
+{-| The suggestions to list: none without the code box's focus, while the Alt+Enter menu
+shows, or once the text or the cursor changed without them being worked out again.
+-}
+shownSuggestions : Bool -> CodeEditor.Model -> Model -> Maybe SuggestionList
+shownSuggestions codeFocused input model =
+    case model.suggesting of
+        Listed suggested ->
+            if
+                codeFocused
+                    && codeShown model
+                    && (shownActions model == Nothing)
+                    && (model.module_ == Just suggested.module_)
+                    && (input.revision == suggested.revision)
+                    && (input.cursorPosition == suggested.cursor)
+                    && not (List.isEmpty suggested.items)
+            then
+                Just suggested
+
+            else
+                Nothing
+
+        NoSuggestions ->
+            Nothing
+
+        TypingCharacter ->
+            Nothing
+
+
+{-| Puts the suggestion at `index` in place of what is typed. Nothing when there is none
+(Tab then goes on to indent).
+-}
+acceptSuggestion : CodeEditor.Style -> Int -> Ui.Model UiId -> Model -> Maybe (Ui.Model UiId)
+acceptSuggestion boxStyle index uiState model =
     let
         editor : CodeEditor.Model
         editor =
             Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
     in
-    case List.drop model.suggestion (suggestions typeCheck True editor model) |> List.head of
-        Just first ->
-            Just
-                (Ui.insertElement (UiId.Code Code.Types.Input)
-                    (Ui.CodeEditorState (CodeEditor.completeBeforeCursor boxStyle first.replace first.text editor))
+    shownSuggestions True editor model
+        |> Maybe.andThen (\suggested -> List.head (List.drop index suggested.items))
+        |> Maybe.map
+            (\item ->
+                Ui.insertElement (UiId.Code Code.Types.Input)
+                    (Ui.CodeEditorState (CodeEditor.completeBeforeCursor boxStyle item.replace item.text editor))
                     uiState
-                )
-
-        Nothing ->
-            Nothing
+            )
 
 
 {-| Ctrl+Up or Down: the previous or next suggestion is the one Tab takes. Nothing when
 none show (the key goes on to the box).
 -}
-moveSuggestion : Int -> TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Maybe Model
-moveSuggestion by typeCheck uiState model =
-    let
-        count : Int
-        count =
-            List.length (suggestions typeCheck True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model)
-    in
-    if count == 0 then
-        Nothing
-
-    else
-        Just { model | suggestion = clamp 0 (count - 1) (model.suggestion + by) }
-
-
-{-| Any other key: Tab takes the first suggestion again.
--}
-resetSuggestion : Model -> Model
-resetSuggestion model =
-    { model | suggestion = 0 }
+moveSuggestion : Int -> Ui.Model UiId -> Model -> Maybe Model
+moveSuggestion by uiState model =
+    shownSuggestions True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model
+        |> Maybe.map
+            (\suggested ->
+                { model
+                    | suggesting =
+                        Listed { suggested | picked = clamp 0 (List.length suggested.items - 1) (suggested.picked + by) }
+                }
+            )
 
 
 {-| The code box with the suggestions under the cursor (above it when there isn't room),
-the one Tab picks first. The arrow keys don't touch them.
+the one Tab picks first. A click on one takes it. The arrow keys don't touch them.
 -}
 withSuggestions :
     CodeEditor.Style
-    -> TypeCheck.TypeCheckCache
     -> CodeEditor.Model
     -> Bool
     -> Model
     -> Ui.Element UiId
     -> Ui.Element UiId
-withSuggestions boxStyle typeCheck input codeFocused model box =
-    case suggestions typeCheck codeFocused input model of
-        [] ->
+withSuggestions boxStyle input codeFocused model box =
+    case shownSuggestions codeFocused input model of
+        Nothing ->
             box
 
-        items ->
+        Just suggested ->
             let
                 menu : Ui.Element UiId
                 menu =
-                    suggestionsMenu model.suggestion items
+                    suggestionsMenu suggested.picked suggested.items
 
                 ( menuW, menuH ) =
                     Coord.toTuple (Ui.size menu)
@@ -8050,7 +8245,7 @@ withSuggestions boxStyle typeCheck input codeFocused model box =
 
 
 suggestionsMenu : Int -> List Code.Suggest.Item -> Ui.Element UiId
-suggestionsMenu selected items =
+suggestionsMenu picked items =
     Ui.el
         { pad = Ui.padXY 4 4
         , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.fillColor }
@@ -8059,10 +8254,10 @@ suggestionsMenu selected items =
             2
             (List.indexedMap
                 (\n item ->
-                    Ui.el
-                        { pad = Ui.padXY 4 1
-                        , style =
-                            if n == selected then
+                    let
+                        look : Ui.Style
+                        look =
+                            if n == picked then
                                 Ui.BorderAndFill
                                     { borderWidth = 1
                                     , borderColor = Color.focusedUiColor
@@ -8071,6 +8266,13 @@ suggestionsMenu selected items =
 
                             else
                                 Ui.NoBorderOrFill
+                    in
+                    Ui.customButton
+                        { id = UiId.Code (Code.Types.SuggestionButton n)
+                        , pad = Ui.padXY 4 1
+                        , inFront = []
+                        , style = look
+                        , borderAndFillFocus = look
                         }
                         (Ui.customText
                             Sprite.Small
