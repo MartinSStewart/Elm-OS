@@ -18134,6 +18134,9 @@ tree_UiId_UiId put value =
         UiId.WindowCloseButton _ ->
             ModelTree.variant "WindowCloseButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.WindowCloseOthersButton _ ->
+            ModelTree.variant "WindowCloseOthersButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.WindowMuteButton _ ->
             ModelTree.variant "WindowMuteButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -18328,6 +18331,9 @@ args_UiId_UiId put value i =
 
         UiId.WindowCloseButton a0 ->
             tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.WindowCloseButton new))) a0
+
+        UiId.WindowCloseOthersButton a0 ->
+            tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.WindowCloseOthersButton new))) a0
 
         UiId.WindowMuteButton a0 ->
             tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.WindowMuteButton new))) a0

@@ -3687,6 +3687,9 @@ click model id =
         UiId.WindowCloseButton app ->
             closeApp app model
 
+        UiId.WindowCloseOthersButton app ->
+            closeApps (otherAppsOnDisplay app model) ( model, [] )
+
         UiId.WindowMuteButton app ->
             ( changeAppVolume app (SoundVolume.toggleMute model.time) model, [] )
 
@@ -3893,6 +3896,9 @@ elementChanged elementEvent id model =
         UiId.WindowCloseButton _ ->
             ( model, [] )
 
+        UiId.WindowCloseOthersButton _ ->
+            ( model, [] )
+
         UiId.WindowMuteButton _ ->
             ( model, [] )
 
@@ -3930,19 +3936,39 @@ openApp app display model =
         noRoomFor =
             SeqDict.keys moved.appDisplays
                 |> List.filter (\other -> (displayOf other moved).id == display.id && not (shownOn display other moved))
-
-        closeNext : UiId.App -> ( Model, List Effect ) -> ( Model, List Effect )
-        closeNext other ( soFar, effects ) =
-            closeApp other soFar |> Tuple.mapSecond (\more -> effects ++ more)
     in
-    List.foldl closeNext
+    closeApps noRoomFor
         (if appIsOpen app model then
             ( moved, [] )
 
          else
             onAppOpen app moved
         )
-        noRoomFor
+
+
+{-| `closeApp` for each of `apps`, adding what they ask for to the effects so far.
+-}
+closeApps : List UiId.App -> ( Model, List Effect ) -> ( Model, List Effect )
+closeApps apps start =
+    let
+        closeNext : UiId.App -> ( Model, List Effect ) -> ( Model, List Effect )
+        closeNext app ( soFar, effects ) =
+            closeApp app soFar |> Tuple.mapSecond (\more -> effects ++ more)
+    in
+    List.foldl closeNext start apps
+
+
+{-| The open apps on the display `app` shows on, without `app`.
+-}
+otherAppsOnDisplay : UiId.App -> Model -> List UiId.App
+otherAppsOnDisplay app model =
+    let
+        display : Display
+        display =
+            displayOf app model
+    in
+    SeqDict.keys model.appDisplays
+        |> List.filter (\other -> other /= app && (displayOf other model).id == display.id)
 
 
 {-| Closes an app, if it is open, and lets it know (`onAppClose`). Keys stop going to it.
@@ -4171,6 +4197,9 @@ appOf id =
             Nothing
 
         UiId.WindowCloseButton _ ->
+            Nothing
+
+        UiId.WindowCloseOthersButton _ ->
             Nothing
 
         UiId.WindowMuteButton _ ->
@@ -6906,6 +6935,9 @@ dragSelect focus mouse position model =
         UiId.WindowCloseButton _ ->
             model
 
+        UiId.WindowCloseOthersButton _ ->
+            model
+
         UiId.WindowMuteButton _ ->
             model
 
@@ -8682,7 +8714,7 @@ displayUi model display =
         top : Int
         top =
             if model.showAppList then
-                Coord.yRaw (Ui.size (windowControls UiId.SystemInfoApp model)) + 8
+                Coord.yRaw (Ui.size (windowControls UiId.SystemInfoApp (Coord.x displaySize) model)) + 8
 
             else
                 8
@@ -12737,7 +12769,7 @@ appList model display panel =
             let
                 element : Ui.Element UiId
                 element =
-                    windowControls app model
+                    windowControls app (Quantity.minus (Coord.x topLeft) (Coord.x bottomRight)) model
             in
             ( Coord.xy (Coord.xRaw bottomRight - Coord.xRaw (Ui.size element)) (Coord.yRaw topLeft), element )
     in
@@ -12754,35 +12786,63 @@ appList model display panel =
 
 
 {-| What is in the top right corner of an open app's window while the app list is shown: its
-volume, if it makes sound, and a button to close it.
+volume, if it makes sound, a button to close the other apps on its display, if there are
+any, and a button to close it. In a window too narrow for all of that beside each other,
+the buttons go under the volume.
 -}
-windowControls : UiId.App -> Model -> Ui.Element UiId
-windowControls app model =
+windowControls : UiId.App -> Quantity Int Units.UiPixels -> Model -> Ui.Element UiId
+windowControls app windowWidth model =
     let
         closeButton : Ui.Element UiId
         closeButton =
-            Ui.button { id = UiId.WindowCloseButton app, pad = Ui.padXY 16 1 } (Ui.text "Close")
+            Ui.button { id = UiId.WindowCloseButton app, pad = Ui.padXY 16 1 } (Ui.bigText "Close")
+
+        closeButtons : List (Ui.Element UiId)
+        closeButtons =
+            if List.isEmpty (otherAppsOnDisplay app model) then
+                [ closeButton ]
+
+            else
+                [ Ui.button
+                    { id = UiId.WindowCloseOthersButton app, pad = Ui.padXY 8 1 }
+                    (Ui.text "Close others")
+                , closeButton
+                ]
+
+        panel : Ui.Element UiId -> Ui.Element UiId
+        panel contents =
+            Ui.elWithId UiId.AppListPanel { pad = Ui.padXY 6 6, style = Ui.defaultElBorderAndFill } contents
     in
-    Ui.elWithId
-        UiId.AppListPanel
-        { pad = Ui.padXY 6 6, style = Ui.defaultElBorderAndFill }
-        (Ui.row
-            16
-            (case appAudio app model of
-                App.AppAudio _ ->
-                    [ SoundVolume.controls
+    case appAudio app model of
+        App.AppAudio _ ->
+            let
+                volume : Ui.Element UiId
+                volume =
+                    SoundVolume.controls
                         { muteId = UiId.WindowMuteButton app
                         , sliderId = UiId.WindowVolumeSlider app
                         , sliderWidth = Units.ui 160
                         }
                         (appVolume app model)
-                    , closeButton
-                    ]
 
-                App.NoAppAudio ->
-                    [ closeButton ]
-            )
-        )
+                besideEachOther : Ui.Element UiId
+                besideEachOther =
+                    panel (Ui.row 16 (volume :: closeButtons))
+            in
+            if Coord.x (Ui.size besideEachOther) |> Quantity.lessThanOrEqualTo windowWidth then
+                besideEachOther
+
+            else
+                panel
+                    (Ui.column
+                        6
+                        [ volume
+                        , Ui.right { width = Coord.x (Ui.size volume) } (Ui.row 16 closeButtons)
+                        ]
+                    )
+
+        App.NoAppAudio ->
+            panel (Ui.row 16 closeButtons)
 
 
 {-| Along the bottom of the display: a button for each app, what is typed to find one, and

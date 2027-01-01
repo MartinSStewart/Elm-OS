@@ -124,6 +124,7 @@ type UiId
     | AppListPanel
       -- The controls on an open app's window while the app list is shown.
     | WindowCloseButton App
+    | WindowCloseOthersButton App
     | WindowMuteButton App
     | WindowVolumeSlider App
     | AppListChooseKey
