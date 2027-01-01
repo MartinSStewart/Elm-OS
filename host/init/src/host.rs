@@ -48,7 +48,7 @@ const SOUND_READY_WITHIN: f64 = 1.0;
 /// Elm draws only when asked.
 ///
 /// On the GPU we ask when the renderer reports a page flip, so frames follow the
-/// display's refresh, and Elm reads the mouse one refresh before its frame shows.
+/// display's refresh (with several, one of them: common/src/pacing.rs), and Elm reads the mouse one refresh before its frame shows.
 /// ELMOS_FRAMES_IN_FLIGHT=2 pipelines frames instead: we also ask as soon as a frame
 /// has gone to the renderer, so Elm works on the next one while the current one
 /// waits for its flip. That absorbs slow frames (no missed vsyncs) at the cost of

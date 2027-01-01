@@ -4,6 +4,7 @@ pub mod atlas;
 pub mod cursor;
 pub mod drm;
 pub mod msglog;
+pub mod pacing;
 pub mod pieces;
 pub mod priority;
 mod font;

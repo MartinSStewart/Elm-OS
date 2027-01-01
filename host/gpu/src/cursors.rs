@@ -4,8 +4,8 @@
 //! page flip waiting for the display, Intel's driver has it wait for the flip (on laptops whose
 //! screen refreshes itself, PSR2, each flip changes the cursor's plane too), and the next flip
 //! waits for the move. Moves then piled up, so the cursor trailed behind the mouse, and frames came
-//! late. So only the newest place is used, and never while a flip is waiting: `Cursor::before_flip`
-//! puts the cursor there just before one.
+//! late. So only the newest place is used, and never while that display waits for a flip:
+//! `Cursor::before_flip` puts the cursor there just before one.
 
 use crate::ffi::*;
 use common::cursor::{Picture, Wanted, PLANE};
@@ -28,6 +28,11 @@ pub struct CursorPlane {
     connector: u32,
     pub crtc: u32,
     bo: *mut gbm_bo,
+    /// A page flip is waiting for this display.
+    flipping: bool,
+    flipped_at: Instant,
+    /// It doesn't show `State::image` yet.
+    stale: bool,
 }
 
 impl CursorPlane {
@@ -43,7 +48,7 @@ impl CursorPlane {
             GBM_FORMAT_ARGB8888,
             GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE,
         );
-        let c = CursorPlane { connector: out.connector, crtc: out.crtc, bo };
+        let c = CursorPlane { connector: out.connector, crtc: out.crtc, bo, flipping: false, flipped_at: Instant::now(), stale: false };
         if bo.is_null() || !c.draw(card, &Picture::default().plane_image(0), [0, 0]) {
             eprintln!("[gpu] no cursor plane on {}", out.name);
             return None;
@@ -74,33 +79,44 @@ struct State {
     /// The connector the cursor is on now; it is off screen on the others.
     on: u32,
     wanted: Wanted,
-    /// A page flip is waiting for the display.
-    flipping: bool,
-    flipped_at: Instant,
+    /// The cursor (Picture::plane_image) and its hot spot.
+    image: (Vec<u32>, [usize; 2]),
 }
 
 // SAFETY: after setup, the buffers are only used with the lock on this.
 unsafe impl Send for State {}
 
 impl State {
-    fn show(&mut self) {
-        let wanted = std::mem::take(&mut self.wanted);
-        if let Some((fill, picture)) = wanted.picture {
-            let img = picture.plane_image(fill);
-            for p in &self.planes {
-                p.draw(&self.card, &img, picture.hot);
+    /// Shows what is wanted on the displays that can take it now; the rest stays wanted.
+    /// `about_to_flip` needn't wait for its last flip to settle: the next one would be late.
+    fn show(&mut self, about_to_flip: Option<u32>) {
+        if let Some((fill, picture)) = self.wanted.picture.take() {
+            self.image = (picture.plane_image(fill), picture.hot);
+            for p in &mut self.planes {
+                p.stale = true;
             }
         }
-        if let Some((connector, x, y)) = wanted.place {
-            if connector != self.on {
-                for p in self.planes.iter().filter(|p| p.connector == self.on) {
-                    p.hide(&self.card);
-                }
-                self.on = connector;
+        let free = |p: &CursorPlane| {
+            !p.flipping && (about_to_flip == Some(p.connector) || p.flipped_at.elapsed() >= AFTER_FLIP)
+        };
+        for p in self.planes.iter_mut().filter(|p| p.stale && free(p)) {
+            p.draw(&self.card, &self.image.0, self.image.1);
+            p.stale = false;
+        }
+        let Some((connector, x, y)) = self.wanted.place else { return };
+        // Both the display it goes to and the one it leaves, so it is never on two, or none.
+        if !self.planes.iter().filter(|p| p.connector == connector || p.connector == self.on).all(free) {
+            return;
+        }
+        self.wanted.place = None;
+        if connector != self.on {
+            for p in self.planes.iter().filter(|p| p.connector == self.on) {
+                p.hide(&self.card);
             }
-            for p in self.planes.iter().filter(|p| p.connector == connector) {
-                drm::move_cursor(&self.card, p.crtc, x, y);
-            }
+            self.on = connector;
+        }
+        for p in self.planes.iter().filter(|p| p.connector == connector) {
+            drm::move_cursor(&self.card, p.crtc, x, y);
         }
     }
 }
@@ -116,7 +132,7 @@ impl Cursor {
             p.hide(&card);
         }
         let on = planes[0].connector;
-        let state = State { card, planes, on, wanted: Wanted::default(), flipping: false, flipped_at: Instant::now() };
+        let state = State { card, planes, on, wanted: Wanted::default(), image: (Vec::new(), [0, 0]) };
         let cursor = Cursor(Arc::new(Mutex::new(state)));
         let follows = cursor.clone();
         std::thread::spawn(move || {
@@ -149,24 +165,26 @@ impl Cursor {
             }
             let mut state = self.state();
             state.wanted.read(&mut input);
-            if !state.flipping && state.flipped_at.elapsed() >= AFTER_FLIP {
-                state.show();
-            }
-            waiting = !state.wanted.is_empty();
+            state.show(None);
+            waiting = !state.wanted.is_empty() || state.planes.iter().any(|p| p.stale);
         }
     }
 
-    /// Right before a frame's page flips: until `flipped`, the cursor stays where it is.
-    pub fn before_flip(&self) {
+    /// Right before a page flip on this display: until `flipped`, its cursor stays as it is.
+    pub fn before_flip(&self, connector: u32) {
         let mut state = self.state();
-        state.show();
-        state.flipping = true;
+        state.show(Some(connector));
+        for p in state.planes.iter_mut().filter(|p| p.connector == connector) {
+            p.flipping = true;
+        }
     }
 
-    /// The frame is on the screen.
-    pub fn flipped(&self) {
+    /// That flip is on the screen.
+    pub fn flipped(&self, connector: u32) {
         let mut state = self.state();
-        state.flipping = false;
-        state.flipped_at = Instant::now();
+        for p in state.planes.iter_mut().filter(|p| p.connector == connector) {
+            p.flipping = false;
+            p.flipped_at = Instant::now();
+        }
     }
 }

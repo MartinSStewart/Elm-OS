@@ -24,8 +24,7 @@ serial log with ELMOS_TEST=1 (scripts/testfacts.py, Main.testFacts): which apps 
 on each display, and where each toolbar button is.
 
 With --gpu it only checks that the GPU renderer starts again on both displays once the
-second is plugged in, and keeps getting frames on screen (each frame waits for every
-display's page flip): QEMU can't screendump a head drawn with OpenGL, and its SDL
+second is plugged in, and keeps getting frames on screen: QEMU can't screendump a head drawn with OpenGL, and its SDL
 front end aborts when the second head is unplugged. --gpu needs an X server for that
 front end (DISPLAY, e.g. xvfb-run); without --gpu nothing does.
 """
