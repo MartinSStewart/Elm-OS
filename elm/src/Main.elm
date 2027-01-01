@@ -3275,6 +3275,9 @@ keyPressed code down repeat model =
     else if model2.ctrl && model2.shift && key == Keyboard.Character "Q" && down then
         ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
 
+    else if model2.showUiBorders && key == Keyboard.Escape && down then
+        ( { model2 | showUiBorders = False, uiSourceMap = Nothing }, [] )
+
     else if Keyboard.isShift code then
         if down && not repeat && appIsOpen UiId.CodeApp model2 && shiftIsForCode model2 then
             let

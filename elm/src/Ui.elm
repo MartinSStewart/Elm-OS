@@ -3581,8 +3581,14 @@ sourcesAtHelper model point clip position element found =
             Lazy _ _ child ->
                 sourcesAtHelper model point clip position child found
 
-            OnHover _ child ->
-                sourcesAtHelper model point clip position child found
+            OnHover data child ->
+                -- The mouse is over it, so what only shows then is in front of it.
+                case inElement (Coord.plus data.position position) data.shown of
+                    Just inShown ->
+                        Just inShown
+
+                    Nothing ->
+                        inElement position child
 
     else
         Nothing
