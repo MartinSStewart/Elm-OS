@@ -47,6 +47,10 @@ those within `fillRadiusFactor` times the brush's radius (at least a pixel) from
 wherever the mouse is, but only the colour that was under the mouse when it went down, and the
 pixels the stroke has already filled count as that colour.
 
+With Dither on, the pen and the fill tool paint only some of the pixels: those where a 4 x 4
+Bayer matrix (`bayer`), repeated over the canvas, has a number below the dither level. A slider
+sets the level, from 1 to 16 pixels of each 16. The fill tool reaches just as far as without it.
+
 The canvas is any size up to `maxCanvasWidth` x `maxCanvasHeight` pixels (a pixel per UI pixel at a zoom
 of 1), typed in the SizeInput box. It is kept as 32 x 32 pixel chunks (as in an Image), which
 can stick out past its right and bottom edges: what is out there isn't painted, shown or
@@ -80,7 +84,7 @@ import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
-import OneOrGreater
+import OneOrGreater exposing (OneOrGreater)
 import Paint.ColorSpace
 import Paint.Types
 import Set exposing (Set)
@@ -108,6 +112,11 @@ type alias Model =
     , pickingColor : Bool
     , brush : Int -- the brush's radius, in canvas pixels
     , tool : Paint.Types.Tool
+
+    -- Whether the pen and the fill tool paint only some of the pixels (`isPainted`), and how
+    -- many of each 16 they do then.
+    , dithering : Bool
+    , ditherLevel : OneOrGreater
 
     -- The canvases before the latest changes (newest first), and the ones undone.
     , undoable : List Canvas
@@ -187,6 +196,8 @@ init =
     , pickingColor = False
     , brush = 3
     , tool = Paint.Types.Pen
+    , dithering = False
+    , ditherLevel = OneOrGreater.atLeastOne (ditherLevels // 2)
     , undoable = []
     , redoable = []
     , saved = []
@@ -306,6 +317,39 @@ chunksAcross canvas =
 brushes : List Int
 brushes =
     [ 0, 1, 3, 6, 12 ]
+
+
+{-| How many dither levels there are: one for each pixel of the `bayer` matrix.
+-}
+ditherLevels : Int
+ditherLevels =
+    16
+
+
+{-| The 4 x 4 Bayer matrix, row by row. While dithering, a canvas pixel is painted if the number
+at its place in its 4 x 4 square is below the dither level. So each level paints the pixels the
+one below it does, and one more of each square, spread as evenly as they can be.
+-}
+bayer : Array Int
+bayer =
+    [ [ 0, 8, 2, 10 ]
+    , [ 12, 4, 14, 6 ]
+    , [ 3, 11, 1, 9 ]
+    , [ 15, 7, 13, 5 ]
+    ]
+        |> List.concat
+        |> Array.fromList
+
+
+{-| Whether the pen and the fill tool paint this canvas pixel: every one, unless dithering.
+-}
+isPainted : Model -> Int -> Int -> Bool
+isPainted model x y =
+    not model.dithering
+        || (Array.get (modBy 4 y * 4 + modBy 4 x) bayer
+                |> Maybe.map (\threshold -> threshold < OneOrGreater.toInt model.ditherLevel)
+                |> Maybe.withDefault False
+           )
 
 
 {-| A white canvas: every chunk is `blankChunk`, which `pixels` always has.
@@ -871,7 +915,7 @@ paint dabs model =
         (\index painted ->
             case chunkAt painted index of
                 Just chunk ->
-                    setChunk index (paintChunk model.canvas index r color onCanvas chunk) painted
+                    setChunk index (paintChunk model index r color onCanvas chunk) painted
 
                 Nothing ->
                     painted
@@ -882,9 +926,12 @@ paint dabs model =
 
 {-| The chunk with the dabs that reach it painted on, inside the canvas.
 -}
-paintChunk : Canvas -> Int -> Int -> Int -> List ( Int, Int ) -> Image.Chunk -> Image.Chunk
-paintChunk canvas index r color dabs chunk =
+paintChunk : Model -> Int -> Int -> Int -> List ( Int, Int ) -> Image.Chunk -> Image.Chunk
+paintChunk model index r color dabs chunk =
     let
+        canvas =
+            model.canvas
+
         across =
             chunksAcross canvas
 
@@ -905,7 +952,7 @@ paintChunk canvas index r color dabs chunk =
                 (\py pixels2 ->
                     List.foldl
                         (\px pixels3 ->
-                            if (px - x) * (px - x) + (py - y) * (py - y) <= r * r + r then
+                            if (px - x) * (px - x) + (py - y) * (py - y) <= r * r + r && isPainted model px py then
                                 Array.set ((py - top) * chunkSize + (px - left)) color pixels3
 
                             else
@@ -968,6 +1015,7 @@ type alias Work =
 {-| Fill around each point, in the brush's colour: the pixels of the stroke's target colour
 that are within the fill radius of the point by walking (over pixels that are the target
 colour, a step to any of the 8 pixels around one, diagonals costing the square root of 2).
+While dithering it walks the same way, but paints only some of the pixels (`setPixel`).
 -}
 fill : List ( Int, Int ) -> Model -> Model
 fill points model =
@@ -1120,13 +1168,13 @@ fillAround model r color target ( cx, cy ) previous =
 
             else
                 ( push ( nx, ny, nextDistance ) queue
-                , setDistance nextDistance key (setPixel across canvasWidth_ color ( nx, ny ) w)
+                , setDistance nextDistance key (setPixel model color ( nx, ny ) w)
                 )
     in
     if cx >= 0 && cy >= 0 && cx < canvasWidth_ && cy < canvasHeight_ && isWalkable start ( cx, cy ) then
         spread (maxVisits r)
             (Queue [ ( cx, cy, 0 ) ] [])
-            (setDistance 0 (cy * canvasWidth_ + cx) (setPixel across canvasWidth_ color ( cx, cy ) start))
+            (setDistance 0 (cy * canvasWidth_ + cx) (setPixel model color ( cx, cy ) start))
 
     else
         start
@@ -1184,18 +1232,19 @@ loadChunk model index loaded =
             chunkAt model index |> Maybe.map Image.chunkPixels
 
 
-{-| Paints the pixel and notes it as filled, unless it was filled already.
+{-| Paints the pixel and notes it as filled, unless it was filled already, or dithering
+leaves it out (it stays the target colour, so the fill still walks over it).
 -}
-setPixel : Int -> Int -> Int -> ( Int, Int ) -> Work -> Work
-setPixel across width color ( x, y ) work =
+setPixel : Model -> Int -> ( Int, Int ) -> Work -> Work
+setPixel model color ( x, y ) work =
     let
         index =
-            chunkIndexOf across x y
+            chunkIndexOf (chunksAcross model.canvas) x y
 
         key =
-            y * width + x
+            y * model.canvas.width + x
     in
-    if Set.member key work.filled then
+    if Set.member key work.filled || not (isPainted model x y) then
         work
 
     else
@@ -1535,9 +1584,9 @@ onKey event keyPress model =
     else if
         event.ctrl
             || event.alt
-            || (keyPress.repeat && (keyPress.key == Keyboard.Character "k" || keyPress.key == Keyboard.Character "l"))
+            || (keyPress.repeat && List.member keyPress.key (List.map Keyboard.Character [ "d", "k", "l" ]))
     then
-        -- (Held down, K and L would switch back and forth.)
+        -- (Held down, D, K and L would switch back and forth.)
         ( model, NoOutMsg )
 
     else
@@ -1564,6 +1613,9 @@ hotkey key model =
 
         Keyboard.Character "k" ->
             Just Paint.Types.PickButton
+
+        Keyboard.Character "d" ->
+            Just Paint.Types.DitherButton
 
         Keyboard.Character "t" ->
             Just Paint.Types.TransparentButton
@@ -1611,6 +1663,18 @@ onSlide _ id level model =
     case id of
         Paint.Types.ColorSlider channel ->
             ( setChannel channel level model, NoOutMsg )
+
+        Paint.Types.DitherSlider ->
+            -- The slider's ends are the lowest and the highest dither level.
+            ( { model
+                | ditherLevel =
+                    OneOrGreater.atLeastOne (1 + round (clamp 0 1 level * toFloat (ditherLevels - 1)))
+              }
+            , NoOutMsg
+            )
+
+        Paint.Types.DitherButton ->
+            ( model, NoOutMsg )
 
         Paint.Types.ClearButton ->
             ( model, NoOutMsg )
@@ -1797,6 +1861,12 @@ click windowSize id model =
 
         Paint.Types.ToolButton tool ->
             { model | tool = tool }
+
+        Paint.Types.DitherButton ->
+            { model | dithering = not model.dithering }
+
+        Paint.Types.DitherSlider ->
+            model
 
         Paint.Types.ColorSlider _ ->
             model
@@ -2161,7 +2231,17 @@ sidebar usages typedSize model =
                             ]
                         )
                    , Ui.radioRow (Ui.padXY 3 3) (List.map (brushOption model) brushes)
-                   , Ui.row 4
+                   , Ui.checkbox
+                        { id = UiId.Paint Paint.Types.DitherButton, pad = Ui.padXY 6 3, isChecked = model.dithering }
+                        (App.hotkeyLabel "" "D" "ither")
+                   ]
+                ++ (if model.dithering then
+                        [ ditherSlider model ]
+
+                    else
+                        []
+                   )
+                ++ [ Ui.row 4
                         [ zoomButton Paint.Types.ZoomOutButton "-"
                         , zoomButton Paint.Types.ZoomInButton "+"
                         , Ui.el { pad = Ui.padXY 6 3, style = Ui.NoBorderOrFill }
@@ -2373,6 +2453,24 @@ thumbnail box file =
 
         Nothing ->
             Ui.center { size = box } (Ui.text "?")
+
+
+{-| The dither level's slider, and how many of each 16 pixels it paints.
+-}
+ditherSlider : Model -> Ui.Element UiId
+ditherSlider model =
+    let
+        level =
+            OneOrGreater.toInt model.ditherLevel
+    in
+    Ui.row 8
+        [ Ui.slider
+            { id = UiId.Paint Paint.Types.DitherSlider
+            , width = Units.ui 125
+            , level = toFloat (level - 1) / toFloat (ditherLevels - 1)
+            }
+        , Ui.text (String.fromInt level ++ "/" ++ String.fromInt ditherLevels)
+        ]
 
 
 zoomButton : Paint.Types.UiId -> String -> Ui.Element UiId

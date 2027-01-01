@@ -37,6 +37,10 @@ type UiId
     | BrushButton Int
       -- A tool, by which one.
     | ToolButton Tool
+      -- Turns dithering on and off: painting only some of the pixels.
+    | DitherButton
+      -- How many of each 16 pixels dithering paints.
+    | DitherSlider
       -- The canvas size, typed as width x height in pixels: Enter (or ResizeButton) applies it.
     | SizeInput
     | ResizeButton

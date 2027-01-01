@@ -8,6 +8,7 @@ import Coord exposing (Coord)
 import Dict
 import Expect
 import Keyboard
+import OneOrGreater
 import Paint
 import Paint.Types
 import Sprites
@@ -588,7 +589,82 @@ suite =
                 Expect.equal [ Just True, Just False, Just False ]
                     [ isRed 103 100 model, isRed 106 100 model, isRed 109 100 model ]
             )
+        , Test.test "each dither level paints one more pixel of each 4 x 4 square, keeping the ones below"
+            (\_ ->
+                let
+                    -- The pixels the pen paints of the square at (96, 96), which the brush covers.
+                    square level =
+                        let
+                            pen =
+                                dithered level (fillModel 6)
+                        in
+                        { pen | tool = Paint.Types.Pen }
+                            |> Paint.startStroke (Coord.xy 100 100)
+                            |> redPixels { left = 96, top = 96, size = 4 }
+
+                    squares =
+                        List.map square (List.range 1 16)
+
+                    keeps lower higher =
+                        List.all (\pixel -> List.member pixel higher) lower
+                in
+                Expect.equal
+                    { counts = List.range 1 16, nested = True }
+                    { counts = List.map List.length squares
+                    , nested = List.map2 keeps squares (List.drop 1 squares) |> List.all identity
+                    }
+            )
+        , Test.test "a dithered fill reaches as far as a solid one, also dragged, but paints half at level 8"
+            (\_ ->
+                let
+                    drag model =
+                        model
+                            |> Paint.startStroke (Coord.xy 100 100)
+                            |> Paint.strokeBy (Coord.xy 20 0)
+                            |> redPixels { left = 80, top = 80, size = 60 }
+                in
+                Expect.equal
+                    (drag (fillModel 2) |> List.filter (\( x, y ) -> modBy 2 (x + y) == 0))
+                    (drag (dithered 8 (fillModel 2)))
+            )
+        , Test.test "D turns dithering on and off, and the slider snaps to its 16 levels"
+            (\_ ->
+                let
+                    event =
+                        TestEvent.sized window
+
+                    press model =
+                        Paint.onKey event { key = Keyboard.Character "d", repeat = False } model |> Tuple.first
+
+                    slid level =
+                        Paint.onSlide event Paint.Types.DitherSlider level Paint.init
+                            |> Tuple.first
+                            |> .ditherLevel
+                            |> OneOrGreater.toInt
+                in
+                Expect.equal
+                    { pressed = ( True, False ), levels = [ 1, 1, 2, 9, 16 ] }
+                    { pressed = ( (press Paint.init).dithering, (press (press Paint.init)).dithering )
+                    , levels = List.map slid [ 0, 0.03, 0.04, 0.5, 1 ]
+                    }
+            )
         ]
+
+
+dithered : Int -> Paint.Model -> Paint.Model
+dithered level model =
+    { model | dithering = True, ditherLevel = OneOrGreater.atLeastOne level }
+
+
+redPixels : { left : Int, top : Int, size : Int } -> Paint.Model -> List ( Int, Int )
+redPixels { left, top, size } model =
+    List.concatMap
+        (\y ->
+            List.range left (left + size - 1)
+                |> List.filter (\x -> isRed x y model == Just True)
+                |> List.map (\x -> ( x, y ))
+        )
+        (List.range top (top + size - 1))
 
 
 fillModel : Int -> Paint.Model

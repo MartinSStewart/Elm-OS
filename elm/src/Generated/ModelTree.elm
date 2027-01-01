@@ -13233,7 +13233,7 @@ field_Paint_Canvas put value i =
 
 
 tree_Paint_Model put value =
-    ModelTree.record [ "canvas", "color", "space", "channels", "pickingColor", "brush", "tool", "undoable", "redoable", "saved", "picking", "deleting", "pixels", "stroke", "lastPoint", "zoom", "offset", "panning" ] (field_Paint_Model put value)
+    ModelTree.record [ "canvas", "color", "space", "channels", "pickingColor", "brush", "tool", "dithering", "ditherLevel", "undoable", "redoable", "saved", "picking", "deleting", "pixels", "stroke", "lastPoint", "zoom", "offset", "panning" ] (field_Paint_Model put value)
 
 
 field_Paint_Model put value i =
@@ -13260,33 +13260,39 @@ field_Paint_Model put value i =
             tree_Paint_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
 
         7 ->
-            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dithering = x })) value.dithering
 
         8 ->
-            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
+            tree_OneOrGreater_OneOrGreater (ModelTree.Put (\x -> ModelTree.apply put { value | ditherLevel = x })) value.ditherLevel
 
         9 ->
-            ModelTree.list tree_Paint_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
 
         10 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
 
         11 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
+            ModelTree.list tree_Paint_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         12 ->
-            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
 
         13 ->
-            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
 
         14 ->
-            ModelTree.maybe (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | lastPoint = x })) value.lastPoint
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
 
         15 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
 
         16 ->
+            ModelTree.maybe (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | lastPoint = x })) value.lastPoint
+
+        17 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        18 ->
             ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         _ ->
@@ -13404,6 +13410,12 @@ tree_Paint_Types_UiId put value =
         Paint.Types.ToolButton _ ->
             ModelTree.variant "ToolButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
+        Paint.Types.DitherButton ->
+            ModelTree.variant "DitherButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.DitherSlider ->
+            ModelTree.variant "DitherSlider" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
         Paint.Types.SizeInput ->
             ModelTree.variant "SizeInput" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
@@ -13488,6 +13500,12 @@ args_Paint_Types_UiId put value i =
         Paint.Types.ToolButton a0 ->
             tree_Paint_Types_Tool (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.ToolButton new))) a0
 
+        Paint.Types.DitherButton ->
+            ModelTree.noChild i
+
+        Paint.Types.DitherSlider ->
+            ModelTree.noChild i
+
         Paint.Types.SizeInput ->
             ModelTree.noChild i
 
@@ -13557,6 +13575,8 @@ names_Paint_Types_UiId =
     , "RedoButton"
     , "Canvas"
     , "TransparentButton"
+    , "DitherButton"
+    , "DitherSlider"
     , "SizeInput"
     , "ResizeButton"
     , "SaveButton"
@@ -13590,36 +13610,42 @@ choose_Paint_Types_UiId put i =
             ModelTree.apply put Paint.Types.TransparentButton
 
         5 ->
-            ModelTree.apply put Paint.Types.SizeInput
+            ModelTree.apply put Paint.Types.DitherButton
 
         6 ->
-            ModelTree.apply put Paint.Types.ResizeButton
+            ModelTree.apply put Paint.Types.DitherSlider
 
         7 ->
-            ModelTree.apply put Paint.Types.SaveButton
+            ModelTree.apply put Paint.Types.SizeInput
 
         8 ->
-            ModelTree.apply put Paint.Types.NameInput
+            ModelTree.apply put Paint.Types.ResizeButton
 
         9 ->
-            ModelTree.apply put Paint.Types.LoadButton
+            ModelTree.apply put Paint.Types.SaveButton
 
         10 ->
-            ModelTree.apply put Paint.Types.PicturesViewport
+            ModelTree.apply put Paint.Types.NameInput
 
         11 ->
-            ModelTree.apply put Paint.Types.UsagesViewport
+            ModelTree.apply put Paint.Types.LoadButton
 
         12 ->
-            ModelTree.apply put Paint.Types.PickButton
+            ModelTree.apply put Paint.Types.PicturesViewport
 
         13 ->
-            ModelTree.apply put Paint.Types.ZoomOutButton
+            ModelTree.apply put Paint.Types.UsagesViewport
 
         14 ->
-            ModelTree.apply put Paint.Types.ZoomInButton
+            ModelTree.apply put Paint.Types.PickButton
 
         15 ->
+            ModelTree.apply put Paint.Types.ZoomOutButton
+
+        16 ->
+            ModelTree.apply put Paint.Types.ZoomInButton
+
+        17 ->
             ModelTree.apply put Paint.Types.ActualSizeButton
 
         _ ->
